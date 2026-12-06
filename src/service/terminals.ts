@@ -1,0 +1,136 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
+import { userInfo } from 'node:os'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { basename, isAbsolute, relative } from 'node:path'
+import type { Terminal as HeadlessTerminal } from '@xterm/headless'
+import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
+import type { TerminalFrame, TerminalInfo } from '../shared/terminal'
+import { TERMINAL_HOST_SOURCE } from './terminal-host'
+import headless from '@xterm/headless'
+import serialize from '@xterm/addon-serialize'
+
+const ptyRequire = createRequire(import.meta.url)
+const MAX_BUFFER = 512 * 1024
+interface Entry {
+  info: TerminalInfo; scope: string; child: ChildProcess; terminal: HeadlessTerminal; serializer: Serializer
+  ready: Promise<void>; closed: Promise<void>; sequence: number; resetAfter: number
+  chunks: { sequence: number; data: string }[]; chars: number; parsed: Promise<void>
+  pending: Map<string, { resolve: () => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>
+  inputs: Map<string, Promise<void>>; inputChars: number
+}
+function within(root: string, cwd: string) { const path = relative(root, cwd); return !path || (!isAbsolute(path) && path !== '..' && !path.startsWith('../') && !path.startsWith('..\\')) }
+export function terminalEnvironment(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) if (typeof value === 'string' && !key.startsWith('KONA_') && !key.startsWith('ELECTRON_') && !key.startsWith('GIT_') && !['NODE_OPTIONS','NODE_PATH','CLAUDECODE','NO_COLOR'].includes(key)) env[key] = value
+  return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Kona' }
+}
+export class Terminals {
+  private entries = new Map<string, Entry>()
+  private requests = new Map<string, string>()
+  private stopping = false
+  constructor(private changed: () => void) {}
+  list(sessionId: string): TerminalInfo[] { return [...this.entries.values()].filter(entry => entry.info.sessionId === sessionId).map(entry => ({ ...entry.info })) }
+  activeCount(): number { return [...this.entries.values()].filter(entry => entry.info.state !== 'exited').length }
+  hasWorkspace(cwd: string): boolean { return [...this.entries.values()].some(entry => entry.info.state !== 'exited' && (within(entry.scope, cwd) || within(cwd, entry.scope))) }
+  hasSession(id: string): boolean { return this.list(id).some(info => info.state !== 'exited') }
+  private entry(sessionId: string, id: string): Entry {
+    const value = this.entries.get(id)
+    if (!value || value.info.sessionId !== sessionId) throw new Error('终端已不存在，请刷新列表后新建终端。')
+    return value
+  }
+  async open(sessionId: string, requestId: string, cwd: string, scope: string, cols: number, rows: number): Promise<TerminalInfo> {
+    const previous = this.requests.get(requestId)
+    if (previous) { const entry = this.entry(sessionId, previous); await entry.ready; return { ...entry.info } }
+    if (this.stopping) throw new Error('后台正在退出。')
+    if (process.platform === 'win32') throw new Error('Windows 终端尚未验证，当前版本暂不启用。')
+    if (this.activeCount() >= 8 || this.list(sessionId).filter(info => info.state !== 'exited').length >= 3) throw new Error('最多同时打开 8 个终端，每个会话最多 3 个。')
+    for (const [id, entry] of this.entries) if (this.entries.size >= 32 && entry.info.state === 'exited') { entry.terminal.dispose(); this.entries.delete(id) }
+    const shell = userInfo().shell || '/bin/sh'
+    if (!isAbsolute(shell)) throw new Error('无法确定本机默认 Shell。')
+    const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(shell), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
+    const terminal = new headless.Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true }), serializer = new serialize.SerializeAddon()
+    terminal.loadAddon(serializer as unknown as Parameters<HeadlessTerminal['loadAddon']>[0])
+    const bundled = fileURLToPath(new URL('./native/node-pty/lib/index.js', import.meta.url))
+    const hostEnv = { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), KONA_PTY_MODULE: existsSync(bundled) ? bundled : ptyRequire.resolve('node-pty') }
+    const child = spawn(process.execPath, ['-e', TERMINAL_HOST_SOURCE], { env: hostEnv, cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
+    let readyResolve!: () => void, readyReject!: (error: Error) => void, closeResolve!: () => void
+    const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject }), closed = new Promise<void>(resolve => { closeResolve = resolve })
+    const entry: Entry = { info, scope, child, terminal, serializer, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
+    this.entries.set(id, entry); this.requests.set(requestId, id)
+    if (this.requests.size > 200) this.requests.delete(this.requests.keys().next().value!)
+    const timer = setTimeout(() => { readyReject(new Error('终端启动超时。')); void this.close(sessionId, id) }, 10000)
+    const finish = (code: number | null) => {
+      clearTimeout(timer); readyReject(new Error('终端启动失败或已退出。'))
+      entry.info.state = 'exited'; entry.info.exitCode ??= code
+      for (const pending of entry.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('终端已经结束。')) }
+      entry.pending.clear(); closeResolve(); this.changed()
+    }
+    child.on('error', () => finish(null)); child.on('close', code => finish(code))
+    child.on('message', (message: { type: string; data?: string; id?: string; error?: string; message?: string; exitCode?: number }) => {
+      if (message.type === 'ready') { clearTimeout(timer); readyResolve(); this.changed() }
+      else if (message.type === 'fault') readyReject(new Error(message.message ?? '终端启动失败。'))
+      else if (message.type === 'exit') { entry.info.exitCode = message.exitCode ?? null }
+      else if (message.type === 'data' && typeof message.data === 'string') {
+        const data = message.data
+        // Headless xterm owns protocol responses and the bounded reconnect screen.
+        entry.parsed = new Promise(resolve => terminal.write(data, () => {
+          entry.sequence++; entry.chunks.push({ sequence: entry.sequence, data }); entry.chars += data.length
+          while (entry.chars > MAX_BUFFER && entry.chunks.length > 1) entry.chars -= entry.chunks.shift()!.data.length
+          if (child.connected) child.send({ type: 'ack', size: data.length }, () => {})
+          resolve()
+        }))
+      } else if (message.type === 'response' && message.id) {
+        const request = entry.pending.get(message.id); if (!request) return
+        clearTimeout(request.timer); entry.pending.delete(message.id)
+        if (message.error) request.reject(new Error(message.error)); else request.resolve()
+      }
+    })
+    terminal.onData(data => { if (child.connected && entry.info.state === 'running') child.send({ type: 'write', id: randomUUID(), data }, () => {}) })
+    child.send({ type: 'start', shell, cwd, cols, rows, env: terminalEnvironment() }, error => { if (error) readyReject(new Error('终端启动失败。')) })
+    await ready
+    return { ...entry.info }
+  }
+  private command(entry: Entry, value: Record<string, unknown>): Promise<void> {
+    if (!entry.child.connected || entry.info.state !== 'running') return Promise.reject(new Error('终端已经结束。'))
+    const id = randomUUID()
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { entry.pending.delete(id); reject(new Error('终端响应超时；输入可能已生效，请勿自动重发。')) }, 5000)
+      entry.pending.set(id, { resolve, reject, timer })
+      entry.child.send({ ...value, id }, error => { if (error) { clearTimeout(timer); entry.pending.delete(id); reject(new Error('终端连接中断；输入可能已生效。')) } })
+    })
+  }
+  async read(sessionId: string, id: string, after?: number): Promise<TerminalFrame> {
+    const entry = this.entry(sessionId, id); await entry.parsed
+    const reset = after === undefined || after > entry.sequence || after < entry.resetAfter || after < (entry.chunks[0]?.sequence ?? 1) - 1
+    return { terminal: { ...entry.info }, sequence: entry.sequence, reset, data: reset ? entry.serializer.serialize() : entry.chunks.filter(chunk => chunk.sequence > after!).map(chunk => chunk.data).join('') }
+  }
+  write(sessionId: string, id: string, inputId: string, data: string): Promise<void> {
+    const entry = this.entry(sessionId, id), previous = entry.inputs.get(inputId)
+    if (previous) return previous
+    if (!data || data.length > 16384 || entry.inputChars + data.length > 65536) return Promise.reject(new Error('终端输入过长或尚未发送完成。'))
+    entry.inputChars += data.length
+    const job = this.command(entry, { type: 'write', data }).finally(() => { entry.inputChars -= data.length })
+    entry.inputs.set(inputId, job); if (entry.inputs.size > 1000) entry.inputs.delete(entry.inputs.keys().next().value!)
+    return job
+  }
+  async resize(sessionId: string, id: string, cols: number, rows: number): Promise<void> {
+    const entry = this.entry(sessionId, id)
+    if (entry.info.cols === cols && entry.info.rows === rows) return
+    await entry.parsed; await this.command(entry, { type: 'resize', cols, rows })
+    entry.terminal.resize(cols, rows); entry.info.cols = cols; entry.info.rows = rows
+    entry.resetAfter = ++entry.sequence
+  }
+  async close(sessionId: string, id: string): Promise<void> {
+    const entry = this.entry(sessionId, id)
+    if (entry.info.state === 'exited') return
+    entry.info.state = 'closing'; this.changed()
+    if (entry.child.connected) entry.child.send({ type: 'close' }, () => {})
+    else entry.child.kill('SIGTERM')
+    const timer = setTimeout(() => entry.child.kill('SIGTERM'), 3000)
+    try { await entry.closed } finally { clearTimeout(timer) }
+  }
+  async dispose(): Promise<void> { this.stopping = true; await Promise.allSettled([...this.entries.values()].map(entry => this.close(entry.info.sessionId, entry.info.id))); for (const entry of this.entries.values()) entry.terminal.dispose(); this.entries.clear() }
+}

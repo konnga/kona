@@ -1,0 +1,55 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, join, relative } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Session, WorkspaceChanges } from '../shared/protocol'
+
+const exec = promisify(execFile)
+async function git(cwd: string, args: string[]): Promise<string> {
+  const result = await exec('git', ['--no-pager', '--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { cwd, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } })
+  return result.stdout
+}
+export async function head(cwd: string): Promise<string | null> {
+  try { const sha = (await git(cwd, ['rev-parse', '--verify', 'HEAD'])).trim(); return /^[a-f0-9]{40,64}$/.test(sha) ? sha : null } catch { return null }
+}
+export async function prepareWorkspace(project: string, home: string, isolated: boolean) {
+  const baseCommit = await head(project)
+  if (!isolated) return { cwd: project, baseCommit, worktree: false }
+  if (!baseCommit) throw new Error('独立工作副本需要已有提交的 Git 仓库')
+  const key = randomUUID().slice(0, 12), cwd = join(home, 'worktrees', key)
+  await mkdir(join(home, 'worktrees'), { recursive: true })
+  await git(project, ['worktree', 'add', '-b', `kona/${key}`, cwd, baseCommit])
+  return { cwd, baseCommit, worktree: true }
+}
+export async function changes(session: Session): Promise<WorkspaceChanges> {
+  let branch: string
+  try { branch = (await git(session.cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() }
+  catch { return { isGit: false, cwd: session.cwd, branch: '', files: [], note: '当前目录不是已有提交的 Git 仓库。' } }
+  const base = session.baseCommit ?? 'HEAD'
+  const tracked = (await git(session.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-status', '-z', base, '--'])).split('\0')
+  const files: WorkspaceChanges['files'] = []
+  for (let index = 0; index + 1 < tracked.length; index += 2) if (tracked[index + 1]) files.push({ path: tracked[index + 1]!, status: tracked[index]! })
+  const untracked = (await git(session.cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+  files.push(...untracked.map(path => ({ path, status: '?' })))
+  return { isGit: true, cwd: session.cwd, branch, files, note: session.worktree ? '相对会话开始时的提交，包含未提交与新文件。' : '包含该目录中其他操作产生的改动。' }
+}
+export async function diff(session: Session, path: string): Promise<string> {
+  const current = await changes(session)
+  const file = current.files.find(file => file.path === path)
+  if (!file || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error('文件不在当前改动列表中')
+  if (file.status !== '?') {
+    const output = await git(session.cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', session.baseCommit ?? 'HEAD', '--', path])
+    return output.length > 200000 ? output.slice(0, 200000) + '\n…差异过长，已截断。' : output || '没有可显示的文本差异。'
+  }
+  const root = await realpath(session.cwd), resolved = await realpath(join(root, path)), rel = relative(root, resolved)
+  if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('新文件指向工作目录之外，无法预览')
+  const stats = await stat(resolved)
+  if (!stats.isFile() || stats.size > 200000) return '文件不是普通文件或超过 200 KB，请在项目中查看。'
+  const bytes = await readFile(resolved)
+  if (bytes.includes(0)) return '二进制文件，无法显示文本差异。'
+  const text = bytes.toString('utf8'), lines = text ? text.split('\n') : []
+  const newline = text.endsWith('\n')
+  if (newline) lines.pop()
+  return `--- /dev/null\n+++ ${JSON.stringify(path)}\n@@ -0,0 +${lines.length ? 1 : 0},${lines.length} @@\n` + lines.map(line => `+${line}\n`).join('') + (text && !newline ? '\\ No newline at end of file\n' : '')
+}

@@ -1,0 +1,154 @@
+import { createHash } from 'node:crypto'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, resolve } from 'node:path'
+import { git as command } from './git-command'
+import type { GitBranch, GitCommit, GitComparison, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository } from '../shared/git-history'
+
+// Reading a commit ID must mean that exact object, independent of replace refs.
+const git = (root: string, args: string[], input?: Buffer) => command(root, ['--no-replace-objects', ...args], undefined, 15000, input)
+const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+function oid(value: string) { if (!oidPattern.test(value)) throw new Error('提交 ID 无效，请从历史列表重新选择。'); return value }
+function utf8(bytes: Buffer): string { const text = bytes.toString('utf8'); if (!Buffer.from(text).equals(bytes)) throw new Error('Git 包含非 UTF-8 名称，当前历史视图无法读取。'); return text }
+function filePath(path: string, optional = false) {
+  if (optional && !path) return
+  if (!path || path.length > 4096 || path.includes('\0') || isAbsolute(path) || path.split('/').some(value => !value || value === '.' || value === '..' || value.toLowerCase() === '.git')) throw new Error('历史文件路径无效。')
+}
+async function root(cwd: string) { return realpath((await git(cwd, ['rev-parse', '--show-toplevel'])).toString().replace(/\n$/, '')) }
+async function localHistory(directory: string) {
+  // Apple Git 2.39 lacks --no-lazy-fetch. Fail before object access in partial
+  // clones rather than allow cat-file/diff to silently contact a promisor remote.
+  const config = await git(directory, ['config', '--list', '-z'])
+  for (const entry of config.toString().split('\0')) {
+    const split = entry.indexOf('\n'), key = entry.slice(0, split < 0 ? undefined : split).toLowerCase(), value = split < 0 ? '' : entry.slice(split + 1)
+    if (key === 'extensions.partialclone' || (/^remote\..*\.promisor$/.test(key) && !/^(false|no|off|0)$/i.test(value))) throw new Error('此仓库使用 partial clone，历史查看暂不启用，以免 Git 自动联网获取对象。请在原 Git 工具中查看或使用完整本地克隆。')
+  }
+  const graftPath = (await git(directory, ['rev-parse', '--git-path', 'info/grafts'])).toString().replace(/\n$/, '')
+  try { if ((await stat(resolve(directory, graftPath))).size > 0) throw new Error('此仓库使用旧式 grafts 历史改写，当前历史视图暂不支持。') }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+}
+async function head(cwd: string) {
+  const [tip, ref] = await Promise.all([
+    git(cwd, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']).then(bytes => oid(bytes.toString().trim())).catch(() => null),
+    git(cwd, ['symbolic-ref', '-q', 'HEAD']).then(bytes => utf8(bytes).trimEnd()).catch(() => null),
+  ])
+  return { head: tip, currentRef: ref }
+}
+export async function gitRepository(cwd: string): Promise<GitRepository> {
+  let directory: string
+  try { directory = await root(cwd) } catch { return { isGit: false, root: cwd, head: null, currentRef: null, revision: '', branches: [], shallow: false } }
+  await localHistory(directory)
+  const before = await head(directory)
+  const [refs, trees, shallowPath] = await Promise.all([
+    git(directory, ['for-each-ref', '--count=2001', '--sort=refname', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(symref)', 'refs/heads/', 'refs/remotes/']),
+    git(directory, ['worktree', 'list', '--porcelain', '-z']),
+    git(directory, ['rev-parse', '--git-path', 'shallow']),
+  ])
+  let shallow = Buffer.alloc(0)
+  try {
+    const path = resolve(directory, shallowPath.toString().replace(/\n$/, '')), info = await stat(path)
+    if (info.size > 1024 * 1024) throw new Error('浅克隆边界过大，请在原 Git 工具中查看。')
+    shallow = await readFile(path)
+  } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  const occupied = new Map<string, string[]>(); let path = ''
+  for (const value of utf8(trees).split('\0')) {
+    if (value.startsWith('worktree ')) path = value.slice(9)
+    if (value.startsWith('branch ')) { const ref = value.slice(7), paths = occupied.get(ref) ?? []; paths.push(path); occupied.set(ref, paths) }
+  }
+  const lines = utf8(refs).split('\n').filter(Boolean)
+  if (lines.length > 2000) throw new Error('分支超过 2000 个，请在原 Git 工具中筛选。')
+  const branches: GitBranch[] = []
+  for (const line of lines) {
+    const fields = line.split('\0'); if (fields.length !== 4) throw new Error('Git 分支输出无法解析。')
+    const [ref, tip, upstream, symbolic] = fields as [string,string,string,string]
+    if (symbolic) continue // origin/HEAD is an alias rather than another branch.
+    const remote = ref.startsWith('refs/remotes/')
+    if (!remote && !ref.startsWith('refs/heads/')) throw new Error('Git 返回了未知分支类型。')
+    branches.push({ ref, name: ref.slice(remote ? 13 : 11), remote, oid: oid(tip), upstream: upstream || null, upstreamOid: null, worktrees: occupied.get(ref) ?? [] })
+  }
+  const byRef = new Map(branches.map(branch => [branch.ref, branch.oid]))
+  for (const branch of branches) branch.upstreamOid = branch.upstream ? byRef.get(branch.upstream) ?? null : null
+  const after = await head(directory)
+  if (before.head !== after.head || before.currentRef !== after.currentRef) throw new Error('HEAD 正在变化，请刷新分支与历史。')
+  const revision = createHash('sha256').update(JSON.stringify([directory, before])).update(refs).update(trees).update(shallow).digest('hex')
+  return { isGit: true, root: directory, ...before, revision, branches, shallow: !!shallow.length }
+}
+
+// cat-file length framing keeps arbitrary commit messages out of record separators.
+async function commits(directory: string, ids: string[]): Promise<GitCommit[]> {
+  if (!ids.length) return []
+  await localHistory(directory)
+  for (const value of ids) oid(value)
+  const bytes = await git(directory, ['cat-file', '--batch'], Buffer.from(ids.join('\n') + '\n'))
+  let offset = 0
+  return ids.map(id => {
+    const newline = bytes.indexOf(10, offset)
+    if (newline < 0) throw new Error('Git 提交内容不完整。')
+    const header = bytes.subarray(offset, newline).toString(), match = /^([a-f0-9]+) commit (\d+)$/.exec(header)
+    if (!match || match[1] !== id) throw new Error('提交对象不存在或不是 commit；浅克隆可能缺少更早对象。')
+    const size = Number(match[2]), start = newline + 1, end = start + size
+    if (!Number.isSafeInteger(size) || size > 1024 * 1024 || end >= bytes.length || bytes[end] !== 10) throw new Error('提交说明超过 1 MB 或内容不完整，请在原工具中查看。')
+    const raw = bytes.subarray(start, end); offset = end + 1
+    const split = raw.indexOf('\n\n'); if (split < 0) throw new Error('提交对象格式无效。')
+    const rawHeaders = raw.subarray(0, split).toString('utf8'), encoding = /^encoding (.+)$/m.exec(rawHeaders)?.[1] ?? 'utf-8'
+    let text: string
+    try { text = new TextDecoder(encoding, { fatal: true }).decode(raw) } catch { throw new Error('此提交的文本编码无法显示，请在原 Git 工具中查看。') }
+    const delimiter = text.indexOf('\n\n'), headers = text.slice(0, delimiter), message = text.slice(delimiter + 2)
+    const parents = [...headers.matchAll(/^parent ([a-f0-9]+)$/gm)].map(match => oid(match[1]!))
+    const author = /^author (.*) <(.*)> (-?\d+) ([+-]\d{4})$/m.exec(headers)
+    if (!author) throw new Error('提交作者格式无法解析。')
+    const authoredAt = Number(author[3]) * 1000
+    if (!Number.isFinite(authoredAt) || Math.abs(authoredAt) > 8640000000000000) throw new Error('提交时间超出显示范围。')
+    const lines = message.replace(/\n+$/, '').split('\n'), subject = lines.shift() ?? ''
+    return { oid: id, parents, author: author[1]!, email: author[2]!, authoredAt, subject, body: lines.join('\n').replace(/^\n+/, '') }
+  })
+}
+function changed(repository: GitRepository, revision: string) { if (!repository.isGit || repository.revision !== revision) throw new Error('分支、HEAD 或历史边界已变化，请刷新后继续。') }
+export async function gitLog(cwd: string, input: GitLogInput): Promise<GitLogPage> {
+  oid(input.tip); filePath(input.path, true)
+  if (!Number.isInteger(input.offset) || input.offset < 0 || input.offset > 9950 || input.search.length > 200 || /[\0\r\n]/.test(input.search)) throw new Error('历史查询参数无效。')
+  const repository = await gitRepository(cwd); changed(repository, input.revision)
+  const branch = repository.branches.find(branch => branch.ref === input.ref)
+  if ((input.ref === 'HEAD' ? repository.head : branch?.oid) !== input.tip) throw new Error('所选分支已变化，请刷新后重新选择。')
+  const args = ['log', '--topo-order', '--no-decorate', '--no-show-signature', '--no-renames', '--format=%H', '--max-count=51', `--skip=${input.offset}`, ...(input.search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${input.search}`] : []), input.tip, '--', ...(input.path ? [input.path] : [])]
+  const ids = (await git(repository.root, args)).toString().trim().split('\n').filter(Boolean).map(oid)
+  const values = await commits(repository.root, ids.slice(0, 50))
+  let tracking: GitLogPage['tracking'] = null
+  if (branch?.upstream && branch.upstreamOid) {
+    const counts = (await git(repository.root, ['rev-list', '--left-right', '--count', `${input.tip}...${branch.upstreamOid}`, '--'])).toString().trim().split(/\s+/).map(Number)
+    if (counts.length !== 2 || !counts.every(Number.isSafeInteger)) throw new Error('上游比较无法解析。')
+    tracking = { upstream: branch.upstream, ahead: counts[0]!, behind: counts[1]! }
+  }
+  changed(await gitRepository(cwd), input.revision)
+  const more = ids.length > 50, capped = more && input.offset + 50 >= 10000
+  return { commits: values, tip: input.tip, nextOffset: more && !capped ? input.offset + 50 : null, capped, tracking }
+}
+export async function gitCommitDetail(cwd: string, id: string): Promise<GitCommit> { return (await commits(await root(cwd), [oid(id)]))[0]! }
+export async function readGitCommits(cwd: string, ids: string[]): Promise<GitCommit[]> {
+  if (ids.length > 50) throw new Error('一次最多读取 50 个提交。')
+  return commits(await root(cwd), ids.map(oid))
+}
+const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--line-prefix=', '--unified=3', '--inter-hunk-context=0', '--no-indent-heuristic', '--diff-algorithm=myers', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ']
+async function comparison(directory: string, from: string | null, to: string): Promise<GitComparison> {
+  const values = await commits(directory, from ? [oid(from), oid(to)] : [oid(to)])
+  if (from === null && values[0]!.parents.length) throw new Error('仅根提交可以与空版本比较，请选择明确的父提交。')
+  const bytes = await git(directory, ['diff-tree', '--no-commit-id', '-r', ...diffOptions, '--name-status', '-z', ...(from ? [from, to] : ['--root', to]), '--'])
+  const fields = utf8(bytes).split('\0'); if (fields.pop() !== '' || fields.length % 2) throw new Error('版本差异列表无法解析。')
+  const files: GitComparison['files'] = []
+  for (let index = 0; index < fields.length; index += 2) {
+    const status = fields[index]!, path = fields[index + 1]!; filePath(path)
+    if (!/^[AMDTUXB]$/.test(status)) throw new Error('未知文件差异类型。')
+    files.push({ path, status })
+  }
+  if (files.length > 2000) throw new Error('版本差异超过 2000 个文件，请在原 Git 工具中筛选。')
+  return { from, to, files }
+}
+export async function gitComparison(cwd: string, from: string | null, to: string) { return comparison(await root(cwd), from, to) }
+export async function gitHistoryPatch(cwd: string, from: string | null, to: string, path: string): Promise<GitHistoryPatch> {
+  filePath(path)
+  const directory = await root(cwd), value = await comparison(directory, from, to)
+  if (!value.files.some(file => file.path === path)) throw new Error('该文件不在所选版本差异中。')
+  const bytes = await git(directory, ['-c', 'diff.suppressBlankEmpty=false', 'diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions, ...(from ? [from, to] : ['--root', to]), '--', path])
+  const patch = bytes.toString('utf8')
+  if (!Buffer.from(patch).equals(bytes)) return { from, to, path, patch: '此差异包含非 UTF-8 内容，请在原工具中查看。', truncated: false }
+  return { from, to, path, patch: patch.slice(0, 200000), truncated: patch.length > 200000 }
+}
