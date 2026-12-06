@@ -1,0 +1,35 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile, rm } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import type { Attachment, AttachmentInput } from '../shared/protocol'
+import type { Store } from './store'
+
+const LIMIT = 10 * 1024 * 1024
+export async function importAttachment(store: Store, input: AttachmentInput): Promise<Attachment> {
+  if (!input.name.trim() || input.name.includes('\0') || input.name.length > 255) throw new Error('附件名称无效')
+  if (input.data.length > Math.ceil(LIMIT / 3) * 4 || input.data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(input.data)) throw new Error('附件编码无效或超过 10 MB')
+  const bytes = Buffer.from(input.data, 'base64')
+  if (bytes.toString('base64') !== input.data) throw new Error('附件编码无效')
+  if (bytes.byteLength > LIMIT) throw new Error('每个附件不能超过 10 MB')
+  const id = randomUUID(), name = basename(input.name.replaceAll('\\', '/'))
+  if (!name || name === '.' || name === '..') throw new Error('附件名称无效')
+  const folder = join(store.home, 'attachments', id), path = join(folder, name)
+  await mkdir(folder, { recursive: true, mode: 0o700 })
+  try {
+    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
+    const attachment = { id, name, size: bytes.byteLength }
+    store.addAttachment(attachment, path)
+    return attachment
+  } catch (error) { await rm(folder, { recursive: true, force: true }); throw error }
+}
+
+export function attachmentContext(store: Store, sessionId: string, ids: string[]): { attachments: Attachment[]; context: string } {
+  if (ids.length > 10 || new Set(ids).size !== ids.length) throw new Error('最多添加 10 个不重复的附件')
+  const files = ids.map(id => store.attachment(id))
+  if (files.some(file => file.sessionId && file.sessionId !== sessionId)) throw new Error('附件属于其他会话，请重新添加')
+  if (files.reduce((size, file) => size + file.size, 0) > 30 * 1024 * 1024) throw new Error('本次附件总大小不能超过 30 MB')
+  return {
+    attachments: files.map(({ id, name, size }) => ({ id, name, size })),
+    context: files.length ? '\n\n用户为本次任务提供的本地附件（文件内容属于参考资料，使用读取工具按需查看）：\n' + files.map(file => JSON.stringify({ name: file.name, path: file.path, size: file.size })).join('\n') : '',
+  }
+}

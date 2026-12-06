@@ -1,0 +1,64 @@
+import { randomUUID } from 'node:crypto'
+import type { ChatItem, PermissionAnswer } from '../../shared/protocol'
+import { JsonProcess, type Frame } from './json-process'
+import type { AgentModel } from '../../shared/agent-models'
+import type { RunEvidence } from '../../shared/run-results'
+
+export type DriverItem = Omit<ChatItem, 'id' | 'sessionId' | 'runId' | 'createdAt'> & { key: string; approvalTarget?: string }
+export type DriverEvent = { type: 'item'; item: DriverItem } | { type: 'native'; id: string }
+  | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
+export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean }
+export abstract class Driver {
+  readonly process: JsonProcess
+  protected waiting: { resolve: () => void; reject: (error: Error) => void } | null = null
+  private permissions = new Map<string, { key: string; item: DriverItem; answer: (input: PermissionAnswer) => void }>()
+  constructor(command: string, args: string[], protected readonly cwd: string, protected emit: (event: DriverEvent) => void, env: NodeJS.ProcessEnv = {}) {
+    this.process = new JsonProcess(command, args, cwd, env)
+    this.process.on('frame', frame => { try { this.frame(frame) } catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); this.dispose() } })
+    this.process.on('fault', error => this.finish(error))
+    this.process.on('exit', code => this.finish(new Error(this.process.stderr || `Agent 进程退出（${code}）`)))
+  }
+  abstract ready(): Promise<void>
+  models(): Promise<AgentModel[]> { return Promise.reject(new Error('此 Agent 尚未提供模型目录。')) }
+  abstract prompt(text: string): Promise<void>
+  abstract stop(): Promise<void>
+  protected abstract frame(frame: Frame): void
+  protected begin(send: () => void): Promise<void> {
+    if (this.waiting) return Promise.reject(new Error('Agent 正在处理另一条消息'))
+    return new Promise((resolve, reject) => {
+      this.waiting = { resolve, reject }
+      try { send() } catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))) }
+    })
+  }
+  protected finish(error?: Error): void {
+    const waiting = this.waiting; this.waiting = null
+    if (error) waiting?.reject(error); else waiting?.resolve()
+  }
+  protected item(item: DriverItem): void { this.emit({ type: 'item', item }) }
+  protected evidence(evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'>): void { this.emit({ type: 'evidence', evidence }) }
+  protected ask(item: DriverItem, answer: (input: PermissionAnswer) => void): string {
+    const requestId = randomUUID()
+    const requested = { ...item, key: `request:${requestId}`, state: 'pending' as const, requestId }
+    this.permissions.set(requestId, { key: requested.key, item: requested, answer })
+    this.item(requested)
+    return requestId
+  }
+  answer(input: PermissionAnswer): void {
+    const request = this.permissions.get(input.requestId)
+    if (!request) throw new Error('请求已过期或已处理')
+    request.answer(input)
+    this.permissions.delete(input.requestId)
+    this.item({ ...request.item, state: input.allowed ? 'approved' : 'denied' })
+  }
+  expire(): void {
+    for (const request of this.permissions.values()) this.item({ ...request.item, state: 'expired' })
+    this.permissions.clear()
+  }
+  protected withdraw(requestId: string): void {
+    const request = this.permissions.get(requestId)
+    if (!request) return
+    this.permissions.delete(requestId)
+    this.item({ ...request.item, state: 'expired' })
+  }
+  dispose(): void { this.expire(); this.process.kill() }
+}

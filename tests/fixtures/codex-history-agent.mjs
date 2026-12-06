@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// Protocol fixture only. It does not call a model or read actual Codex history.
+import { readFileSync, appendFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+if (process.argv.includes('--version')) { console.log('codex-history-fixture'); process.exit(0) }
+const send = value => process.stdout.write(JSON.stringify(value) + '\n')
+for await (const line of createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line), params = request.params ?? {}
+  const fixture = JSON.parse(readFileSync(join(process.cwd(), '.native-history-fixture.json'), 'utf8'))
+  if (request.id === undefined) continue
+  appendFileSync(join(process.cwd(), '.native-history-calls.jsonl'), JSON.stringify({ method: request.method, params }) + '\n')
+  const ok = result => send({ jsonrpc: '2.0', id: request.id, result })
+  const thread = fixture.threads.find(thread => thread.id === params.threadId)
+  switch (request.method) {
+    case 'initialize': ok({}); break
+    case 'model/list': {
+      const models = fixture.models ?? [{ id: 'fixture-model', model: 'fixture-model', displayName: 'Fixture Model', hidden: false }], start = Number(params.cursor ?? 0), size = fixture.modelPageSize ?? 100
+      ok({ data: models.slice(start, start + size), nextCursor: fixture.repeatModelCursor ? '0' : start + size < models.length ? String(start + size) : null }); break
+    }
+    case 'thread/start': {
+      const created = { id: 'native-created', cwd: params.cwd, name: 'Native created fixture', preview: '', createdAt: 1796227200, updatedAt: 1796227201, status: { type: 'idle' } }
+      if (params.ephemeral) { ok({ thread: created }); break }
+      fixture.threads.push(created); fixture.items[created.id] = []
+      writeFileSync(join(process.cwd(), '.native-history-fixture.json'), JSON.stringify(fixture)); ok({ thread: created }); break
+    }
+    case 'thread/list': ok({ data: params.searchTerm ? fixture.threads.filter(thread => thread.name.includes(params.searchTerm)) : fixture.threads, nextCursor: null }); break
+    case 'thread/read': if (thread) ok({ thread }); else send({ jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Not found' } }); break
+    case 'thread/items/list': {
+      const entries = (fixture.items[params.threadId] ?? []).slice().reverse(), start = Number(params.cursor ?? 0), count = fixture.pageSize ?? 50
+      ok({ data: entries.slice(start, start + count), nextCursor: start + count < entries.length ? String(start + count) : null }); break
+    }
+    case 'thread/resume': ok({ thread: { ...thread, id: fixture.resumedId ?? params.threadId } }); break
+    case 'turn/start': {
+      fixture.items[params.threadId] ??= []
+      fixture.items[params.threadId].push(
+        { turnId: 'new-turn', startedAtMs: Date.now(), item: { id: 'new-user', type: 'userMessage', content: params.input } },
+        { turnId: 'new-turn', startedAtMs: Date.now(), item: { id: 'new-answer', type: 'agentMessage', text: 'NATIVE_RESUMED' } },
+      )
+      writeFileSync(join(process.cwd(), '.native-history-fixture.json'), JSON.stringify(fixture))
+      ok({ turn: { id: 'new-turn' } })
+      send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId: params.threadId, turn: { id: 'new-turn' } } })
+      send({ jsonrpc: '2.0', method: 'item/completed', params: { threadId: params.threadId, turnId: 'new-turn', item: { id: 'new-answer', type: 'agentMessage', text: 'NATIVE_RESUMED' } } })
+      send({ jsonrpc: '2.0', method: 'turn/completed', params: { threadId: params.threadId, turn: { id: 'new-turn', status: 'completed' } } }); break
+    }
+    default: send({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Unexpected method in history fixture' } })
+  }
+}

@@ -1,0 +1,342 @@
+import { capabilityMutationSchema } from './capability-mutation-schema'
+import { createServer } from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { WebSocketServer, WebSocket } from 'ws'
+import { z } from 'zod'
+import { Store } from './store'
+import { Manager } from './manager'
+import { agentId } from './agents/catalog'
+import type { ServiceDescriptor, ServiceNotice } from '../shared/protocol'
+import { RUNTIME_BUILD } from '../shared/runtime'
+import { ServiceLifecycle } from './lifecycle'
+import { sessionForClient, supportsPrivateInput } from './client-capabilities'
+import { workbuddyCredentialSchema } from './agents/workbuddy'
+
+const home = process.env.KONA_HOME
+if (!home) throw new Error('KONA_HOME is required')
+mkdirSync(home, { recursive: true, mode: 0o700 })
+const metadata = join(home, 'service.json'), lock = join(home, 'service.lock')
+const owner = JSON.stringify({ pid: process.pid, nonce: randomBytes(16).toString('hex') })
+function claim(): void {
+  try { const fd = openSync(lock, 'wx', 0o600); writeFileSync(fd, owner); closeSync(fd) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    const previous = readFileSync(lock, 'utf8')
+    const pid: unknown = JSON.parse(previous).pid
+    if (!Number.isInteger(pid) || Number(pid) <= 0) throw new Error('后台锁文件无效，请检查 Kona 数据目录')
+    try { process.kill(Number(pid), 0); throw new Error('Kona 后台已经运行') }
+    catch (probe) { if ((probe as NodeJS.ErrnoException).code !== 'ESRCH') throw probe }
+    if (readFileSync(lock, 'utf8') !== previous) throw new Error('后台正在启动，请重试')
+    unlinkSync(lock)
+    const fd = openSync(lock, 'wx', 0o600); writeFileSync(fd, owner); closeSync(fd)
+  }
+}
+claim()
+const token = randomBytes(32).toString('hex')
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
+const manager = new Manager(new Store(resolve(home)), changed)
+const lifecycle = new ServiceLifecycle(() => manager.activeCount())
+const notices = new Set<string>()
+let noticeTimer: NodeJS.Timeout | undefined
+function changed(notice: ServiceNotice): void {
+  notices.add(notice.sessionId ?? '')
+  noticeTimer ??= setTimeout(() => {
+    for (const sessionId of notices) {
+      const data = JSON.stringify({ type: 'changed', ...(sessionId ? { sessionId } : {}) })
+      for (const client of sockets.clients) if (client.readyState === WebSocket.OPEN) client.send(data)
+    }
+    notices.clear(); noticeTimer = undefined
+  }, 50)
+}
+function authorized(header: string | undefined): boolean {
+  const received = Buffer.from(header ?? ''), expected = Buffer.from(`Bearer ${token}`)
+  return received.length === expected.length && timingSafeEqual(received, expected)
+}
+const short = z.string().min(1).max(500)
+const cols = z.number().int().min(20).max(300), rows = z.number().int().min(5).max(120)
+const commitId = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
+const presetReference = z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).strict()
+const presetSelection = z.object({ role: presetReference.nullable(), template: presetReference.nullable() }).strict()
+const presetDefaults = { agentId: short, model: z.string().max(4096), historyMode: z.enum(['native', 'local']) }
+const codeReview = z.object({
+  id: z.string().uuid(),
+  path: z.string().min(1).max(4096).refine(path => !path.includes('\0') && !/^[a-z]:/i.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git')),
+  side: z.enum(['old', 'new']),
+  start: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  end: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  code: z.string().max(12000),
+  offset: z.number().int().nonnegative().max(200000),
+}).strict().refine(note => note.end >= note.start && note.end - note.start < 200)
+const requestSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('capabilities.edit'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['skill','mcp']), itemId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('capabilities.change-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), mutation: capabilityMutationSchema }),
+  z.object({ method: z.enum(['capabilities.change-apply','capabilities.change-discard']), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('capabilities.change-restore'), id: short, requestId: z.string().uuid(), recoveryId: z.string().uuid() }),
+  z.object({ method: z.enum(['capabilities.change-recoveries','capabilities.runtime']), id: short }),
+  z.object({ method: z.literal('capabilities.toggle-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), mcpId: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }),
+  z.object({ method: z.literal('capabilities.restore-prepare'), id: short, requestId: z.string().uuid(), recoveryId: z.string().uuid() }),
+  z.object({ method: z.enum(['capabilities.apply', 'capabilities.discard']), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('capabilities.recoveries'), id: short }),
+  z.object({ method: z.enum(['capabilities.inspect', 'capabilities.cancel']), id: short }),
+  z.object({ method: z.literal('capabilities.skill'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), skillId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('presets.list') }),
+  z.object({ method: z.literal('presets.role-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), instructions: z.string().min(1).max(12000), capabilities: z.object({ skills: z.array(z.string().min(1).max(128)).max(30), mcp: z.array(z.string().min(1).max(128)).max(30) }).optional() }).strict() }),
+  z.object({ method: z.literal('presets.template-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), title: z.string().min(1).max(200), goal: z.string().min(1).max(20000), plan: z.string().max(20000), isolated: z.boolean(), roleId: z.string().uuid().nullable() }).strict() }),
+  z.object({ method: z.literal('presets.archive'), kind: z.enum(['role', 'template']), id: z.string().uuid(), revision: z.number().int().positive(), archived: z.boolean() }),
+  z.object({ method: z.literal('internal.workbuddy-auth'), id: z.enum(['workbuddy', 'workbuddy-ai']), credential: workbuddyCredentialSchema.nullable() }),
+  z.object({ method: z.literal('native.list'), projectId: short, agentId: short, cursor: z.string().min(1).max(10000).optional(), search: z.string().max(200).optional() }),
+  z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), cursor: z.string().min(1).max(10000).optional() }),
+  z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('snapshot') }), z.object({ method: z.literal('agents.refresh') }),
+  z.object({ method: z.literal('agents.configure'), id: short, command: z.string().max(2000) }),
+  z.object({ method: z.literal('agents.probe'), id: short }),
+  z.object({ method: z.enum(['agents.check-model', 'agents.cancel-model-check']), id: short }),
+  z.object({ method: z.literal('agents.models'), projectId: short, agentId: short }),
+  z.object({ method: z.literal('projects.add'), path: short }),
+  z.object({ method: z.literal('sessions.create'), projectId: short, agentId: short, model: z.string().max(4096).optional(), isolated: z.boolean().optional(), historyMode: z.enum(['native', 'local']).optional() }),
+  z.object({ method: z.literal('sessions.get'), id: short }),
+  z.object({ method: z.literal('runs.list'), id: short, before: z.string().uuid().optional() }),
+  z.object({ method: z.literal('runs.get'), id: short, runId: z.string().uuid() }),
+  z.object({ method: z.literal('runs.answer'), id: short, runId: z.string().uuid() }),
+  z.object({ method: z.literal('runs.artifact'), id: short, runId: z.string().uuid(), path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('runs.artifact-data'), id: short, runId: z.string().uuid(), path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('tasks.result-receipt'), id: short, runId: z.string().uuid() }),
+  z.object({ method: z.literal('tasks.artifact'), id: short, receiptId: z.string().uuid(), path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('tasks.artifact-data'), id: short, receiptId: z.string().uuid(), path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('runs.evidence'), id: short, runId: z.string().uuid(), key: z.string().min(1).max(500) }),
+  z.object({ method: z.literal('tasks.create'), presets: presetSelection.optional(), projectId: short, agentId: short, title: z.string().trim().min(1).max(200), goal: z.string().trim().min(1).max(20000), plan: z.string().max(20000), model: z.string().max(4096).optional(), isolated: z.boolean().optional(), historyMode: z.enum(['native', 'local']).optional() }),
+  z.object({ method: z.literal('tasks.get'), id: short }),
+  z.object({ method: z.literal('tasks.delegate-prepare'), parentId: short, revision: z.number().int().positive(), input: z.object({ presets: presetSelection.optional(), agentId: short, title: z.string().min(1).max(200), goal: z.string().min(1).max(20000), plan: z.string().max(20000), model: z.string().max(4096), historyMode: z.enum(['native', 'local']) }) }),
+  z.object({ method: z.enum(['tasks.delegate-apply', 'tasks.delegate-discard']), parentId: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('tasks.result-prepare'), childId: short, revision: z.number().int().positive(), summary: z.string().min(1).max(4000) }),
+  z.object({ method: z.enum(['tasks.result-apply', 'tasks.result-discard']), childId: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('tasks.result-feedback'), parentId: short, childId: short }),
+  z.object({ method: z.literal('tasks.queue'), parentId: short }),
+  z.object({ method: z.literal('tasks.dependencies'), childId: short, revision: z.number().int().positive(), dependencies: z.array(short).max(15) }),
+  z.object({ method: z.literal('tasks.queue-prepare'), parentId: short, revision: z.number().int().positive(), taskIds: z.array(short).min(1).max(16), concurrency: z.number().int().min(1).max(4) }),
+  z.object({ method: z.enum(['tasks.queue-apply', 'tasks.queue-discard']), parentId: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('tasks.queue-control'), parentId: short, batchId: z.string().uuid(), revision: z.number().int().positive(), action: z.enum(['pause', 'resume', 'cancel']) }),
+  z.object({ method: z.literal('tasks.queue-cancel-entry'), parentId: short, entryId: z.string().uuid() }),
+  z.object({ method: z.literal('tasks.edit'), id: short, revision: z.number().int().positive(), content: z.object({ title: z.string().trim().min(1).max(200), goal: z.string().trim().min(1).max(20000), plan: z.string().max(20000) }) }),
+  z.object({ method: z.literal('tasks.link'), id: short, revision: z.number().int().positive(), sessionId: short }),
+  z.object({ method: z.literal('tasks.transition'), id: short, revision: z.number().int().positive(), action: z.enum(['review', 'accept', 'reopen']), note: z.string().max(4000).optional() }),
+  z.object({ method: z.literal('attachments.import'), name: z.string().min(1).max(255), data: z.string().max(13981016) }),
+  z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional() }),
+  z.object({ method: z.literal('reviews.list'), id: short, before: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }),
+  z.object({ method: z.literal('reviews.get'), id: short, reviewId: z.string().uuid() }),
+  z.object({ method: z.literal('reviews.resolve'), id: short, reviewId: z.string().uuid(), resolved: z.boolean() }),
+  z.object({ method: z.literal('sessions.stop'), id: short }),
+  z.object({ method: z.literal('sessions.rename'), id: short, title: z.string().trim().min(1).max(200) }),
+  z.object({ method: z.literal('sessions.archive'), id: short, archived: z.boolean() }),
+  z.object({ method: z.literal('sessions.changes'), id: short }),
+  z.object({ method: z.literal('files.list'), id: short, path: z.string().max(4096), hidden: z.boolean() }),
+  z.object({ method: z.literal('files.read'), id: short, path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1048576) }),
+  z.object({ method: z.literal('terminal.list'), id: short }),
+  z.object({ method: z.literal('terminal.open'), id: short, requestId: z.string().uuid(), cols, rows }),
+  z.object({ method: z.literal('terminal.read'), id: short, terminalId: z.string().uuid(), after: z.number().int().nonnegative().optional() }),
+  z.object({ method: z.literal('terminal.write'), id: short, terminalId: z.string().uuid(), inputId: z.string().uuid(), data: z.string().min(1).max(16384) }),
+  z.object({ method: z.literal('terminal.resize'), id: short, terminalId: z.string().uuid(), cols, rows }),
+  z.object({ method: z.literal('terminal.close'), id: short, terminalId: z.string().uuid() }),
+  z.object({ method: z.literal('sessions.diff'), id: short, path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('git.conflict'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.conflict-save'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), version: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1048576) }),
+  z.object({ method: z.literal('git.conflict-resolve'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), version: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.state'), id: short }),
+  z.object({ method: z.literal('git.operation-prepare'), id: short, action: z.enum(['continue', 'abort']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.enum(['git.operation-apply', 'git.operation-discard']), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('git.repository'), id: short }),
+  z.object({ method: z.literal('git.remotes'), id: short }),
+  z.object({ method: z.literal('pr.context'), id: short }),
+  z.object({ method: z.literal('pr.configure'), command: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('pr.prepare'), id: short, requestId: z.string().uuid(), input: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('link'), revision: z.string().regex(/^[a-f0-9]{64}$/), url: z.string().min(1).max(2048) }),
+    z.object({ kind: z.literal('create'), revision: z.string().regex(/^[a-f0-9]{64}$/), ref: z.string().min(1).max(500), tip: commitId, headRemote: z.string().min(1).max(240), baseRemote: z.string().min(1).max(240), headBranch: z.string().min(1).max(240), baseBranch: z.string().max(240), title: z.string().min(1).max(256), body: z.string().max(60000), draft: z.boolean() }),
+  ]) }),
+  z.object({ method: z.literal('pr.discard'), id: short, requestId: z.string().uuid() }),
+  z.object({ method: z.literal('pr.apply'), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('pr.acknowledge'), id: short, attemptId: z.string().uuid() }),
+  z.object({ method: z.literal('git.push-prepare'), id: short, requestId: z.string().uuid(), input: z.object({ ref: z.string().min(1).max(500), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), remote: z.string().min(1).max(240), remoteRef: z.string().min(1).max(500) }) }),
+  z.object({ method: z.literal('git.push-discard'), id: short, requestId: z.string().uuid() }),
+  z.object({ method: z.literal('git.push-apply'), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('git.outgoing'), id: short, input: z.object({ ref: z.string().min(1).max(500), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950) }) }),
+  z.object({ method: z.literal('git.branch-prepare'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), action: z.discriminatedUnion('kind', [z.object({ kind: z.literal('create'), name: z.string().min(1).max(240), startPoint: commitId }), z.object({ kind: z.literal('switch'), ref: z.string().min(1).max(500) }), z.object({ kind: z.literal('delete'), ref: z.string().min(1).max(500) })]) }),
+  z.object({ method: z.literal('git.branch-apply'), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.literal('git.log'), id: short, input: z.object({ ref: z.string().min(1).max(4096), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950), search: z.string().max(200), path: z.string().max(4096) }) }),
+  z.object({ method: z.literal('git.commit-detail'), id: short, oid: commitId }),
+  z.object({ method: z.literal('git.comparison'), id: short, from: commitId.nullable(), to: commitId }),
+  z.object({ method: z.literal('git.history-patch'), id: short, from: commitId.nullable(), to: commitId, path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('git.preview'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.enum(['git.stage', 'git.unstage']), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.hunk'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), hunkId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.lines'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), lineIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(2000) }),
+  z.object({ method: z.literal('git.commit'), id: short, message: z.string().min(1).max(10000), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('sessions.handoff'), id: short, agentId: short, instruction: z.string().max(20000) }),
+  z.object({ method: z.literal('sessions.answer'), sessionId: short, requestId: short, allowed: z.boolean(), answers: z.record(z.string(), z.string().max(20000)).optional(), formValues: z.record(z.string().max(128), z.union([z.string().max(20000), z.number().finite(), z.boolean(), z.array(z.string().max(20000)).max(100)])).refine(value => Object.keys(value).length <= 30).optional() }),
+])
+async function dispatch(value: unknown, privateInput: boolean): Promise<unknown> {
+  const p = requestSchema.parse(value)
+  switch (p.method) {
+    case 'capabilities.edit': return manager.capabilityEdit(p.id, p.revision, p.kind, p.itemId)
+    case 'capabilities.change-prepare': return manager.prepareCapabilityChange(p.id, p.requestId, p.revision, p.mutation)
+    case 'capabilities.change-apply': return manager.applyCapabilityChange(p.id, p.planId)
+    case 'capabilities.change-discard': return manager.discardCapabilityChange(p.id, p.planId)
+    case 'capabilities.change-restore': return manager.prepareCapabilityRecovery(p.id, p.requestId, p.recoveryId)
+    case 'capabilities.change-recoveries': return manager.capabilityRecoveries(p.id)
+    case 'capabilities.runtime': return manager.inspectCapabilityRuntime(p.id)
+    case 'capabilities.toggle-prepare': return manager.prepareMcpToggle(p.id, p.requestId, p.revision, p.mcpId, p.enabled)
+    case 'capabilities.restore-prepare': return manager.prepareMcpRestore(p.id, p.requestId, p.recoveryId)
+    case 'capabilities.apply': return manager.applyMcpConfiguration(p.id, p.planId)
+    case 'capabilities.discard': return manager.discardMcpConfiguration(p.id, p.planId)
+    case 'capabilities.recoveries': return manager.mcpConfigurationRecoveries(p.id)
+    case 'capabilities.inspect': return manager.inspectAgentCapabilities(p.id)
+    case 'capabilities.cancel': return manager.cancelCapabilityInspection(p.id)
+    case 'capabilities.skill': return manager.readCapabilitySkill(p.id, p.revision, p.skillId)
+    case 'presets.list': return manager.taskPresets()
+    case 'presets.role-save': return manager.saveAgentRole(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
+    case 'presets.template-save': return manager.saveTaskTemplate(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
+    case 'presets.archive': return manager.archiveTaskPreset(p.kind, p.id, p.revision, p.archived)
+    case 'internal.workbuddy-auth': return manager.setWorkbuddyCredential(p.id, p.credential)
+    case 'native.list': return manager.nativeSessions({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.cursor ? { cursor: p.cursor } : {}), ...(p.search ? { search: p.search } : {}) })
+    case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.cursor ? { cursor: p.cursor } : {}) })
+    case 'native.link': return manager.linkNativeSession({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId })
+    case 'snapshot': return manager.snapshot()
+    case 'agents.refresh': return manager.refreshAgents()
+    case 'agents.configure': return manager.configureAgent(p.id, p.command)
+    case 'agents.probe': return manager.probeAgent(p.id)
+    case 'agents.check-model': return manager.checkAgentModel(p.id)
+    case 'agents.cancel-model-check': return manager.cancelAgentModelCheck(p.id)
+    case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId))
+    case 'projects.add': return manager.addProject(p.path)
+    case 'sessions.create': return manager.createSession({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.model ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
+    case 'sessions.get': return sessionForClient(manager.detail(p.id), privateInput)
+    case 'tasks.create': return manager.createTask({ ...(p.presets ? { presets: p.presets } : {}), projectId: p.projectId, agentId: agentId(p.agentId), title: p.title, goal: p.goal, plan: p.plan, ...(p.model !== undefined ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
+    case 'tasks.get': return manager.task(p.id)
+    case 'tasks.delegate-prepare': return manager.prepareDelegation(p.parentId, p.revision, { title: p.input.title, goal: p.input.goal, plan: p.input.plan, model: p.input.model, historyMode: p.input.historyMode, agentId: agentId(p.input.agentId), ...(p.input.presets ? { presets: p.input.presets } : {}) })
+    case 'tasks.delegate-apply': return manager.applyDelegation(p.parentId, p.planId)
+    case 'tasks.delegate-discard': return manager.discardDelegation(p.parentId, p.planId)
+    case 'tasks.result-prepare': return manager.prepareTaskResult(p.childId, p.revision, p.summary)
+    case 'tasks.result-apply': return manager.applyTaskResult(p.childId, p.planId)
+    case 'tasks.result-discard': return manager.discardTaskResult(p.childId, p.planId)
+    case 'tasks.result-feedback': return manager.taskResultFeedback(p.parentId, p.childId)
+    case 'tasks.queue': return manager.taskQueueView(p.parentId)
+    case 'tasks.dependencies': return manager.setTaskDependencies(p.childId, p.revision, p.dependencies)
+    case 'tasks.queue-prepare': return manager.prepareTaskQueue(p.parentId, p.revision, p.taskIds, p.concurrency)
+    case 'tasks.queue-apply': return manager.applyTaskQueue(p.parentId, p.planId)
+    case 'tasks.queue-discard': return manager.discardTaskQueue(p.parentId, p.planId)
+    case 'tasks.queue-control': return manager.controlTaskQueue(p.parentId, p.batchId, p.revision, p.action)
+    case 'tasks.queue-cancel-entry': return manager.cancelQueuedTask(p.parentId, p.entryId)
+    case 'tasks.edit': return manager.editTask(p.id, p.revision, p.content)
+    case 'tasks.link': return manager.linkTaskSession(p.id, p.revision, p.sessionId)
+    case 'tasks.transition': return manager.transitionTask(p.id, p.revision, p.action, p.note)
+    case 'sessions.send': return manager.send(p.id, p.text, p.attachmentIds, p.reviews)
+    case 'reviews.list': return manager.codeReviews(p.id, p.before)
+    case 'reviews.get': return manager.codeReview(p.id, p.reviewId)
+    case 'reviews.resolve': return manager.resolveCodeReview(p.id, p.reviewId, p.resolved)
+    case 'attachments.import': return manager.importAttachment({ name: p.name, data: p.data })
+    case 'sessions.stop': return manager.stop(p.id)
+    case 'sessions.rename': return manager.rename(p.id, p.title)
+    case 'sessions.archive': return manager.archive(p.id, p.archived)
+    case 'sessions.changes': return manager.changes(p.id)
+    case 'runs.list': return manager.sessionRuns(p.id, p.before)
+    case 'runs.get': return manager.runResults(p.id, p.runId)
+    case 'runs.answer': return manager.runAnswer(p.id, p.runId)
+    case 'runs.artifact': return manager.runArtifact(p.id, p.runId, p.path)
+    case 'runs.artifact-data': return manager.runArtifactData(p.id, p.runId, p.path)
+    case 'tasks.result-receipt': return manager.taskResultReceipt(p.id, p.runId)
+    case 'tasks.artifact': return manager.taskArtifact(p.id, p.receiptId, p.path)
+    case 'tasks.artifact-data': return manager.taskArtifactData(p.id, p.receiptId, p.path)
+    case 'runs.evidence': return manager.runEvidence(p.id, p.runId, p.key)
+    case 'files.list': return manager.listFiles(p.id, p.path, p.hidden)
+    case 'files.read': return manager.readWorkspaceFile(p.id, p.path)
+    case 'files.save': return manager.saveWorkspaceFile(p.id, p.path, p.revision, p.text)
+    case 'terminal.list': return manager.terminals(p.id)
+    case 'terminal.open': return manager.openTerminal(p.id, p.requestId, p.cols, p.rows)
+    case 'terminal.read': return manager.readTerminal(p.id, p.terminalId, p.after)
+    case 'terminal.write': return manager.writeTerminal(p.id, p.terminalId, p.inputId, p.data)
+    case 'terminal.resize': return manager.resizeTerminal(p.id, p.terminalId, p.cols, p.rows)
+    case 'terminal.close': return manager.closeTerminal(p.id, p.terminalId)
+    case 'sessions.diff': return manager.diff(p.id, p.path)
+    case 'git.conflict': return manager.gitConflict(p.id, p.path, p.revision)
+    case 'git.conflict-save': return manager.saveGitConflict(p.id, p.path, p.revision, p.version, p.text)
+    case 'git.conflict-resolve': return manager.resolveGitConflict(p.id, p.path, p.revision, p.version)
+    case 'git.state': return manager.gitState(p.id)
+    case 'git.operation-prepare': return manager.prepareGitOperation(p.id, p.action, p.revision)
+    case 'git.operation-apply': return manager.applyGitOperation(p.id, p.planId)
+    case 'git.operation-discard': return manager.discardGitOperation(p.id, p.planId)
+    case 'git.repository': return manager.gitRepository(p.id)
+    case 'git.remotes': return manager.gitRemotes(p.id)
+    case 'pr.context': return manager.pullRequestContext(p.id)
+    case 'pr.configure': return manager.configureGitHub(p.command)
+    case 'pr.prepare': return manager.preparePullRequest(p.id, p.requestId, p.input)
+    case 'pr.discard': return manager.discardPullRequest(p.id, p.requestId)
+    case 'pr.apply': return manager.applyPullRequest(p.id, p.planId)
+    case 'pr.acknowledge': return manager.acknowledgePullRequestAttempt(p.id, p.attemptId)
+    case 'git.push-prepare': return manager.prepareGitPush(p.id, p.requestId, p.input)
+    case 'git.push-discard': return manager.discardGitPush(p.id, p.requestId)
+    case 'git.push-apply': return manager.applyGitPush(p.id, p.planId)
+    case 'git.outgoing': return manager.gitOutgoing(p.id, p.input)
+    case 'git.branch-prepare': return manager.prepareGitBranch(p.id, p.action, p.revision)
+    case 'git.branch-apply': return manager.applyGitBranch(p.id, p.planId)
+    case 'git.log': return manager.gitLog(p.id, p.input)
+    case 'git.commit-detail': return manager.gitCommitDetail(p.id, p.oid)
+    case 'git.comparison': return manager.gitComparison(p.id, p.from, p.to)
+    case 'git.history-patch': return manager.gitHistoryPatch(p.id, p.from, p.to, p.path)
+    case 'git.preview': return manager.gitPreview(p.id, p.path, p.side, p.revision)
+    case 'git.stage': case 'git.unstage': return manager.gitStage(p.id, p.path, p.revision, p.method === 'git.unstage')
+    case 'git.hunk': return manager.gitApplyHunk(p.id, p.path, p.side, p.revision, p.hunkId)
+    case 'git.lines': return manager.gitApplyLines(p.id, p.path, p.side, p.revision, p.lineIds)
+    case 'git.commit': return manager.gitCommit(p.id, p.message, p.revision)
+    case 'sessions.handoff': return manager.handoff(p.id, p.agentId, p.instruction)
+    case 'sessions.answer': return manager.answer({ sessionId: p.sessionId, requestId: p.requestId, allowed: p.allowed, ...(p.answers ? { answers: p.answers } : {}), ...(p.formValues ? { formValues: p.formValues } : {}) }, privateInput)
+  }
+}
+const server = createServer(async (req, res) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  if (req.headers.origin || !authorized(req.headers.authorization)) { res.writeHead(401); res.end(JSON.stringify({ error: 'Unauthorized' })); return }
+  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), shutdownIfIdle: true })); return }
+  if (req.method === 'POST' && req.url === '/shutdown-if-idle') {
+    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: '后台版本已变化，请重新连接' })); return }
+    if (!lifecycle.requestIdleShutdown()) { res.writeHead(409); res.end(JSON.stringify({ error: '任务或操作尚未结束，后台继续运行' })); return }
+    res.once('finish', () => void close())
+    res.end(JSON.stringify({ accepted: true })); return
+  }
+  if (req.method !== 'POST' || req.url !== '/rpc') { res.writeHead(404); res.end('{}'); return }
+  let release: (() => void) | undefined
+  try {
+    release = lifecycle.enter()
+    const chunks: Buffer[] = []; let size = 0
+    for await (const chunk of req) { size += chunk.length; if (size > 15 * 1024 * 1024) throw new Error('请求过大'); chunks.push(chunk) }
+    const result = await dispatch(JSON.parse(Buffer.concat(chunks).toString('utf8')), supportsPrivateInput(req.headers['x-kona-client-capabilities']))
+    res.end(JSON.stringify({ result: result ?? null }))
+  } catch (error) { res.writeHead(lifecycle.isClosing() ? 503 : 400); res.end(JSON.stringify({ error: error instanceof z.ZodError ? '请求参数无效' : error instanceof Error ? error.message : '后台请求失败' })) }
+  finally { release?.() }
+})
+server.on('upgrade', (request, socket, head) => {
+  if (request.url !== '/events' || request.headers.origin || !authorized(request.headers.authorization)) { socket.destroy(); return }
+  sockets.handleUpgrade(request, socket, head, client => { client.on('error', () => {}); sockets.emit('connection', client) })
+})
+await manager.refreshAgents()
+server.listen(0, '127.0.0.1', () => {
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('无法创建本机服务')
+  const descriptor: ServiceDescriptor = { port: address.port, token, pid: process.pid, version: 1 }
+  const temporary = `${metadata}.${process.pid}`
+  writeFileSync(temporary, JSON.stringify(descriptor), { mode: 0o600 }); renameSync(temporary, metadata)
+})
+let closing = false
+async function close(): Promise<void> {
+  if (closing) return; closing = true
+  lifecycle.close()
+  if (noticeTimer) clearTimeout(noticeTimer)
+  for (const client of sockets.clients) client.terminate()
+  server.close(); sockets.close()
+  await manager.close()
+  try { if (readFileSync(lock, 'utf8') === owner) unlinkSync(lock) } catch {}
+  try { if (JSON.parse(readFileSync(metadata, 'utf8')).token === token) unlinkSync(metadata) } catch {}
+  process.exit(0)
+}
+process.on('SIGTERM', () => void close()); process.on('SIGINT', () => void close())

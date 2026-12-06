@@ -1,0 +1,146 @@
+import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
+import { record, textOf, type Frame } from './json-process'
+import { acpModels } from './model-catalog'
+import { approvalPath, fileToolTarget } from './approval-target'
+import type { AgentModel } from '../../shared/agent-models'
+
+export function acpModelChoice(opened: Frame, requested: string): { method: string; params: Frame } {
+  const configs: Frame[] = Array.isArray(opened.configOptions) ? opened.configOptions : []
+  const models = configs.filter(option => option.category === 'model' || (!option.category && option.id === 'model'))
+  if (models.length) {
+    if (models.length !== 1 || models[0]!.type !== 'select' || typeof models[0]!.id !== 'string') throw new Error('Agent 返回的模型配置不明确，已停止选择模型。')
+    const config = models[0]!, options: Frame[] = (Array.isArray(config.options) ? config.options : []).flatMap((option: Frame) => Array.isArray(option.options) ? option.options : [option])
+    const exact = options.filter(option => option.value === requested), named = options.filter(option => option.name === requested)
+    const matches = exact.length ? exact : named
+    if (matches.length !== 1 || typeof matches[0]!.value !== 'string') throw new Error('模型未出现在 Agent 的可选列表中，或名称不唯一。请使用准确的模型标识或留空沿用默认模型。')
+    return { method: 'session/set_config_option', params: { configId: config.id, value: matches[0]!.value } }
+  }
+  const options: Frame[] = Array.isArray(opened.models?.availableModels) ? opened.models.availableModels : []
+  const exact = options.filter(option => option.modelId === requested), named = options.filter(option => option.name === requested)
+  const matches = exact.length ? exact : named
+  if (matches.length !== 1 || typeof matches[0]!.modelId !== 'string') throw new Error('Agent 未提供可匹配的模型选项，请留空沿用默认模型。')
+  return { method: 'session/set_model', params: { modelId: matches[0]!.modelId } }
+}
+
+export class AcpDriver extends Driver {
+  private sessionId = ''
+  private message = 0
+  private messageKind = ''
+  private content = ''
+  private stopping = false
+  private supportsClose = false
+  private closing = false
+  private opened: Frame = {}
+  private tools = new Map<string, DriverItem>()
+  private requests = new Map<string, { id: string | number; localId: string; signature: string; response: Frame | undefined; withdrawn: boolean }>()
+  constructor(private launch: Launch, emit: (event: DriverEvent) => void, private options: { args?: string[]; requireDefault?: boolean } = {}) { super(launch.command, options.args ?? ['acp'], launch.cwd, emit, launch.env) }
+  async ready(): Promise<void> {
+    const init = await this.process.request('initialize', { protocolVersion: 1, clientInfo: { name: 'kona', version: '0.1.0' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
+    if (init.protocolVersion !== 1) throw new Error('该 Agent 的 ACP 版本尚不兼容')
+    this.supportsClose = !!init.agentCapabilities?.sessionCapabilities?.close
+    const canResume = init.agentCapabilities?.sessionCapabilities?.resume && typeof init.agentCapabilities.sessionCapabilities.resume === 'object'
+    const method = this.launch.nativeId ? canResume ? 'session/resume' : init.agentCapabilities?.loadSession === true ? 'session/load' : null : 'session/new'
+    if (!method) throw new Error('此 Agent 未声明原生会话恢复能力；请新建会话')
+    const opened = await this.process.request(method, { cwd: this.launch.cwd, mcpServers: [], ...(this.launch.nativeId ? { sessionId: this.launch.nativeId } : {}) })
+    this.opened = opened
+    this.sessionId = String(opened.sessionId ?? this.launch.nativeId ?? '')
+    if (!this.sessionId) throw new Error('ACP Agent 未返回 session ID')
+    if (this.launch.nativeId && this.sessionId !== this.launch.nativeId) throw new Error('Agent 返回了不同的原生会话，未发送新消息。')
+    if (Array.isArray(opened.modes?.availableModes) && opened.modes.availableModes.some((m: Frame) => m.id === 'default')) await this.process.request('session/set_mode', { sessionId: this.sessionId, modeId: 'default' })
+    else if (this.options.requireDefault) throw new Error('此运行时未提供逐项审批模式，已停止启动。')
+    if (this.launch.model) {
+      const choice = acpModelChoice(opened, this.launch.model)
+      const result = await this.process.request(choice.method, { sessionId: this.sessionId, ...choice.params })
+      if (choice.method === 'session/set_config_option' && !result.configOptions?.some((option: Frame) => option.id === choice.params.configId && option.currentValue === choice.params.value)) throw new Error('Agent 未确认所选模型，已停止发送任务。')
+    }
+    this.emit({ type: 'native', id: this.sessionId })
+  }
+  override async models(): Promise<AgentModel[]> { return acpModels(this.opened) }
+  prompt(text: string): Promise<void> {
+    if (this.closing) return Promise.reject(new Error('Agent 会话正在关闭'))
+    if (this.waiting) return Promise.reject(new Error('Agent 正在处理另一条消息'))
+    this.expire(); this.requests.clear(); this.tools.clear(); this.stopping = false
+    this.message = 0; this.messageKind = ''; this.content = ''
+    return this.begin(() => {
+      void this.process.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }, 'rpc', 3600000).then(result => {
+        const reasons: Record<string, string> = { refusal: 'Agent 拒绝了请求', max_tokens: '达到模型输出上限，本次任务未完整结束。', max_turn_requests: '达到 Agent 的轮次请求上限，本次任务未完整结束。', cancelled: 'Agent 已取消本次任务。' }
+        const success = result.stopReason === 'end_turn' || result.stopReason === 'cancelled' && this.stopping
+        this.finish(success ? undefined : new Error(reasons[result.stopReason] ?? 'Agent 返回了未知的结束状态，无法确认本次任务完成。'))
+      }, error => this.finish(error))
+    })
+  }
+  async stop(): Promise<void> { this.stopping = true; this.expire(); this.process.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } }) }
+  override dispose(): void {
+    if (this.closing) return
+    this.closing = true; this.stopping = true; this.expire()
+    if (this.supportsClose && this.sessionId && this.process.alive) {
+      // The ACP close response is the native persistence barrier. Killing the
+      // process first can lose a reply already delivered by session/prompt.
+      void this.process.request('session/close', { sessionId: this.sessionId }, 'rpc', 3000).catch(() => {}).finally(() => this.process.kill())
+    } else this.process.kill()
+  }
+  override expire(): void {
+    for (const request of this.requests.values()) if (!request.response && !request.withdrawn) {
+      request.withdrawn = true
+      try { this.process.send({ jsonrpc: '2.0', id: request.id, result: { outcome: { outcome: 'cancelled' } } }) } catch {}
+    }
+    super.expire()
+  }
+  protected override finish(error?: Error): void { this.expire(); super.finish(error) }
+  protected frame(frame: Frame): void {
+    const params = record(frame.params)
+    if (frame.method === '$/cancel_request' && frame.id === undefined) {
+      const entry = this.requests.get(JSON.stringify(params.requestId))
+      if (entry && !entry.response && !entry.withdrawn) { entry.withdrawn = true; this.withdraw(entry.localId); this.process.send({ jsonrpc: '2.0', id: entry.id, result: { outcome: { outcome: 'cancelled' } } }) }
+      return
+    }
+    if (frame.id !== undefined && frame.method) {
+      if (frame.method === 'session/request_permission') {
+        if (!this.waiting || this.stopping || params.sessionId !== this.sessionId) { this.process.send({ jsonrpc: '2.0', id: frame.id, result: { outcome: { outcome: 'cancelled' } } }); return }
+        const nativeKey = JSON.stringify(frame.id), signature = JSON.stringify(params), previous = this.requests.get(nativeKey)
+        if (previous) {
+          if (previous.signature !== signature) throw new Error('Agent 重复审批 ID 对应的参数已改变，已停止运行。')
+          if (previous.response) this.process.send(previous.response)
+          return
+        }
+        if (this.requests.size >= 2000) throw new Error('Agent 单轮审批请求超过上限。')
+        const tool = record(params.toolCall), options: Frame[] = Array.isArray(params.options) ? params.options : []
+        if (typeof tool.toolCallId !== 'string' || !tool.toolCallId || options.some(o => typeof o.optionId !== 'string') || new Set(options.map(o => o.optionId)).size !== options.length) throw new Error('Agent 审批请求的工具或选项标识无效。')
+        const once = options.find(o => o.kind === 'allow_once'), entry = { id: frame.id as string | number, localId: '', signature, response: undefined as Frame | undefined, withdrawn: false }
+        this.requests.set(nativeKey, entry)
+        const target = Array.isArray(tool.locations) && tool.locations.length === 1
+          ? approvalPath(record(tool.locations[0]).path, this.cwd)
+          : fileToolTarget(tool.title, tool.rawInput, this.cwd)
+        entry.localId = this.ask({ key: '', kind: 'approval', title: String(tool.title ?? '工具调用'), text: JSON.stringify(tool.rawInput ?? tool.content ?? {}, null, 2), state: 'pending', ...target }, answer => {
+          if (!this.waiting || this.stopping || entry.withdrawn) throw new Error('请求已过期或已取消。')
+          if (answer.allowed && !once) throw new Error('Agent 未提供仅允许此次的选项，请拒绝或停止')
+          const reject = options.find(o => o.kind === 'reject_once')
+          const option = answer.allowed ? once : reject
+          entry.response = { jsonrpc: '2.0', id: frame.id, result: { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } } }
+          this.process.send(entry.response)
+        })
+      } else this.process.send({ jsonrpc: '2.0', id: frame.id, error: { code: -32601, message: `Kona 不支持 ${String(frame.method)}` } })
+      return
+    }
+    // A load-only server replays history. Preview handles it separately; do not
+    // copy that replay into the new execution's persisted event stream.
+    if (frame.method !== 'session/update' || !this.waiting) return
+    if (this.sessionId && params.sessionId !== this.sessionId) return
+    const update = record(params.update)
+    if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') {
+      const kind = update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'thinking'
+      if (this.messageKind !== kind) { this.message++; this.messageKind = kind; this.content = '' }
+      this.content += textOf(record(update.content).text)
+      this.item({ key: `message:${this.message}`, kind, title: '', text: this.content, state: 'running' })
+    }
+    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      this.messageKind = ''
+      if (typeof update.toolCallId !== 'string' || !update.toolCallId) throw new Error('ACP 工具更新缺少标识。')
+      const key = `tool:${update.toolCallId}`, old = this.tools.get(key)
+      const state = update.status === undefined ? old?.state ?? 'running' : ['failed', 'cancelled'].includes(update.status) ? 'error' : update.status === 'completed' ? 'done' : 'running'
+      const text = update.rawOutput !== undefined ? JSON.stringify(update.rawOutput, null, 2) : update.rawInput !== undefined ? JSON.stringify(update.rawInput, null, 2) : Array.isArray(update.content) ? textOf(update.content.map((c: Frame) => c.content ?? c)) : old?.text ?? ''
+      const item: DriverItem = { key, kind: 'tool', title: String(update.title ?? old?.title ?? '工具调用'), text, state }
+      this.tools.set(key, item); this.item(item)
+    }
+  }
+}

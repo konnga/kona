@@ -1,0 +1,88 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, copyFileSync, chmodSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AcpDriver, acpModelChoice } from '../src/service/agents/acp.ts'
+import type { DriverEvent } from '../src/service/agents/driver.ts'
+
+async function setup(config: object, model = '') {
+  const cwd = mkdtempSync(join(tmpdir(), 'kona-acp-runtime-')), command = join(cwd, 'agent')
+  copyFileSync('tests/fixtures/acp-runtime-agent.mjs', command); chmodSync(command, 0o755)
+  writeFileSync(join(cwd, '.acp-runtime-fixture.json'), JSON.stringify(config))
+  const events: DriverEvent[] = [], driver = new AcpDriver({ command, cwd, model, nativeId: null }, event => events.push(event))
+  return { driver, events, flushed: () => existsSync(join(cwd, '.native-flushed')), calls: () => readFileSync(join(cwd, '.acp-runtime-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)), close: async () => { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) } }
+}
+async function until(predicate: () => boolean) { for (let i = 0; i < 100; i++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)) }; assert.fail('ACP fixture timed out') }
+const options = { configOptions: [{ id: 'route', category: 'model', type: 'select', currentValue: 'old', options: [{ group: 'provider', name: 'Provider', options: [{ value: '["provider","model"]', name: 'Test Model' }] }] }] }
+
+test('ACP chooses advertised config options or legacy model ids and requires an acknowledged selection', async () => {
+  assert.deepEqual(acpModelChoice(options, 'Test Model'), { method: 'session/set_config_option', params: { configId: 'route', value: '["provider","model"]' } })
+  assert.throws(() => acpModelChoice(options, 'unadvertised'), /未出现在/)
+  assert.throws(() => acpModelChoice({ configOptions: [{ ...options.configOptions[0], options: [{ value: 'a', name: 'same' }, { value: 'b', name: 'same' }] }] }, 'same'), /不唯一/)
+  let fixture = await setup({ opened: options }, 'Test Model')
+  try { await fixture.driver.ready(); assert(fixture.calls().some(f => f.method === 'session/set_config_option' && f.params.value === '["provider","model"]')); assert(!fixture.calls().some(f => f.method === 'session/set_model')) } finally { await fixture.close() }
+  fixture = await setup({ opened: { models: { availableModels: [{ modelId: 'legacy', name: 'Old Model' }] } } }, 'legacy')
+  try { await fixture.driver.ready(); assert(fixture.calls().some(f => f.method === 'session/set_model' && f.params.modelId === 'legacy')) } finally { await fixture.close() }
+  fixture = await setup({ opened: options, noConfirm: true }, 'Test Model')
+  try { await assert.rejects(() => fixture.driver.ready(), /未确认/); assert(!fixture.calls().some(f => f.method === 'session/prompt')) } finally { await fixture.close() }
+})
+
+test('ACP preserves partial tool updates and refuses to mark token limits or unexpected endings as completion', async () => {
+  let fixture = await setup({ scenario: 'tool' })
+  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); const tools = fixture.events.flatMap(e => e.type === 'item' && e.item.kind === 'tool' ? [e.item] : []); assert.equal(tools.at(-1)?.text, '"file contents"'); assert.equal(tools.at(-1)?.state, 'done'); assert.equal(tools.at(-1)?.title, 'Read completed') } finally { await fixture.close() }
+  for (const stopReason of ['max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'new-status']) {
+    fixture = await setup({ stopReason })
+    try { await fixture.driver.ready(); await assert.rejects(() => fixture.driver.prompt('test')) } finally { await fixture.close() }
+  }
+})
+
+test('ACP permissions bind to the active session and turn, deduplicate requests, and expire on withdrawal or stop', async () => {
+  let fixture = await setup({ scenario: 'outside' })
+  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); assert(!fixture.events.some(e => e.type === 'item' && e.item.kind === 'approval')); assert.equal(fixture.calls().filter(f => f.result?.outcome?.outcome === 'cancelled').length, 2) } finally { await fixture.close() }
+  for (const allowed of [true, false]) {
+    fixture = await setup({ scenario: 'approve' })
+    try {
+      await fixture.driver.ready(); const run = fixture.driver.prompt('test')
+      await until(() => fixture.events.some(e => e.type === 'item' && e.item.state === 'pending'))
+      const pending = fixture.events.flatMap(e => e.type === 'item' && e.item.state === 'pending' ? [e.item] : [])
+      assert.equal(pending.length, 1); fixture.driver.answer({ sessionId: 's', requestId: pending[0]!.requestId!, allowed }); await run
+      assert(fixture.calls().some(f => f.id === 'perm' && f.result?.outcome?.optionId === (allowed ? 'yes' : 'no')))
+    } finally { await fixture.close() }
+  }
+  fixture = await setup({ scenario: 'withdraw' })
+  try {
+    await fixture.driver.ready(); const run = fixture.driver.prompt('test'); await until(() => fixture.events.some(e => e.type === 'item' && e.item.state === 'expired'))
+    const expired = fixture.events.flatMap(e => e.type === 'item' && e.item.state === 'expired' ? [e.item] : [])[0]!
+    assert.throws(() => fixture.driver.answer({ sessionId: 's', requestId: expired.requestId!, allowed: true }), /过期/)
+    await fixture.driver.stop(); await run
+  } finally { await fixture.close() }
+  fixture = await setup({ scenario: 'changed' })
+  try { await fixture.driver.ready(); await assert.rejects(() => fixture.driver.prompt('test'), /参数已改变/); assert(fixture.events.some(e => e.type === 'item' && e.item.state === 'expired')) } finally { await fixture.close() }
+  fixture = await setup({ scenario: 'approve' })
+  try {
+    await fixture.driver.ready(); const run = fixture.driver.prompt('test')
+    await until(() => fixture.events.some(e => e.type === 'item' && e.item.state === 'pending'))
+    const pending = fixture.events.flatMap(e => e.type === 'item' && e.item.state === 'pending' ? [e.item] : [])[0]!
+    await fixture.driver.stop(); await run
+    assert.throws(() => fixture.driver.answer({ sessionId: 's', requestId: pending.requestId!, allowed: true }), /过期/)
+    assert(fixture.calls().some(f => f.id === 'perm' && f.result?.outcome?.outcome === 'cancelled'))
+  } finally { await fixture.close() }
+})
+
+test('ACP disposal waits for advertised native session close to flush, is idempotent and bounds an unresponsive close', async () => {
+  let fixture = await setup({ close: true })
+  try {
+    await fixture.driver.ready(); await fixture.driver.prompt('test')
+    fixture.driver.dispose(); fixture.driver.dispose()
+    await assert.rejects(() => fixture.driver.prompt('late prompt'), /正在关闭/)
+    await fixture.driver.process.closed
+    assert(fixture.flushed()); assert.equal(fixture.calls().filter(f => f.method === 'session/close').length, 1)
+    assert.equal(fixture.calls().filter(f => f.method === 'session/prompt').length, 1)
+  } finally { await fixture.close() }
+  fixture = await setup({ close: 'never' })
+  try {
+    await fixture.driver.ready(); const start = Date.now(); fixture.driver.dispose(); await fixture.driver.process.closed
+    assert(!fixture.flushed()); assert(Date.now() - start < 6000); assert.equal(fixture.driver.process.alive, false)
+  } finally { await fixture.close() }
+})

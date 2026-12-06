@@ -1,0 +1,81 @@
+import { randomUUID } from 'node:crypto'
+import { Driver, type DriverEvent, type Launch } from './driver'
+import { record, textOf, type Frame } from './json-process'
+import { ClaudeContent, claudeRetryDetail } from './claude-content'
+import { modelCatalog } from './model-catalog'
+import { fileToolTarget } from './approval-target'
+import type { AgentModel } from '../../shared/agent-models'
+
+export class ClaudeDriver extends Driver {
+  private content = new ClaudeContent(item => this.item(item))
+  private requests = new Map<string, { localId: string; signature: string; response?: Frame; withdrawn?: boolean }>()
+  private nativeId: string | null
+  private modelOptions: unknown
+  constructor(launch: Launch, emit: (event: DriverEvent) => void) {
+    super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default', ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : [])], launch.cwd, emit, launch.env)
+    this.nativeId = launch.nativeId
+  }
+  async ready(): Promise<void> { const result = await this.process.request('initialize', {}, 'claude'); this.modelOptions = result.models }
+  override async models(): Promise<AgentModel[]> {
+    if (!Array.isArray(this.modelOptions)) throw new Error('此 Claude Code 未返回模型目录，可手动填写或沿用默认模型。')
+    return modelCatalog(this.modelOptions.map((value: Frame) => ({ id: value.value, name: value.displayName })))
+  }
+  prompt(text: string): Promise<void> {
+    if (this.waiting) return Promise.reject(new Error('Claude 正在处理另一条消息'))
+    this.expire(); this.requests.clear(); this.content = new ClaudeContent(item => this.item(item))
+    return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }))
+  }
+  async stop(): Promise<void> { await this.process.request('interrupt', {}, 'claude', 5000) }
+  protected frame(frame: Frame): void {
+    if (typeof frame.session_id === 'string' && !frame.parent_tool_use_id) {
+      if (this.nativeId && this.nativeId !== frame.session_id) throw new Error('Claude 返回了不同的原生会话，已停止运行并保留原关联。')
+      this.nativeId = frame.session_id; this.emit({ type: 'native', id: frame.session_id })
+    }
+    if (frame.type === 'system' && frame.subtype === 'api_retry' && this.waiting) this.item({ key: 'api-retry', kind: 'notice', title: '正在重试模型请求', text: claudeRetryDetail(frame), state: 'done' })
+    if (frame.type === 'control_cancel_request') {
+      const pending = this.requests.get(String(frame.request_id))
+      if (pending) { this.withdraw(pending.localId); pending.withdrawn = true; delete pending.response }
+      return
+    }
+    if (frame.type === 'control_request') {
+      const request = record(frame.request), input = record(request.input)
+      const nativeId = String(frame.request_id ?? '')
+      if (!nativeId) throw new Error('Claude 审批请求缺少标识')
+      const previous = this.requests.get(nativeId), signature = JSON.stringify(request)
+      if (previous) {
+        if (previous.withdrawn) return
+        if (previous.signature !== signature) { this.withdraw(previous.localId); this.requests.delete(nativeId); throw new Error('Claude 重复审批 ID 对应的参数已改变，已停止运行。') }
+        if (previous.response) this.process.send(previous.response)
+        return
+      }
+      if (!this.waiting) {
+        this.process.send({ type: 'control_response', response: { subtype: 'error', request_id: nativeId, error: 'No active Kona turn' } }); return
+      }
+      if (request.subtype !== 'can_use_tool') {
+        this.process.send({ type: 'control_response', response: { subtype: 'error', request_id: frame.request_id, error: 'Kona does not support this control request' } }); return
+      }
+      const questions = request.tool_name === 'AskUserQuestion' && Array.isArray(input.questions) ? input.questions.map((q: Frame) => ({ id: String(q.question), text: String(q.question), options: Array.isArray(q.options) ? q.options.map((o: Frame) => String(o.label)) : [] })) : undefined
+      const entry: { localId: string; signature: string; response?: Frame; withdrawn?: boolean } = { localId: '', signature }
+      this.requests.set(nativeId, entry)
+      entry.localId = this.ask({ key: '', kind: questions ? 'question' : 'approval', title: questions ? '需要你补充' : String(request.tool_name ?? '工具调用'), text: JSON.stringify(input, null, 2), state: 'pending', ...(questions ? { questions } : fileToolTarget(request.tool_name, input, this.cwd)) }, answer => {
+        const response = answer.allowed ? { behavior: 'allow', updatedInput: questions ? { ...input, answers: answer.answers ?? {} } : input } : { behavior: 'deny', message: '用户拒绝了此次操作。' }
+        const reply = { type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response } }
+        this.process.send(reply)
+        const saved = this.requests.get(nativeId)
+        if (saved) saved.response = reply
+      })
+      return
+    }
+    if (!this.waiting) return
+    if (frame.type === 'stream_event') this.content.stream(frame)
+    if (frame.type === 'assistant') this.content.assistant(frame)
+    if (frame.type === 'user' && Array.isArray(frame.message?.content)) {
+      for (const block of frame.message.content) if (block.type === 'tool_result') this.item({ key: `tool:${block.tool_use_id}`, kind: 'tool', title: '', text: textOf(block.content), state: block.is_error ? 'error' : 'done' })
+    }
+    if (frame.type === 'result') {
+      if (!this.content.sawText && frame.result) this.item({ key: 'result', kind: 'assistant', title: '', text: String(frame.result), state: frame.is_error ? 'error' : 'done' })
+      this.expire(); this.requests.clear()
+      this.finish(frame.is_error ? new Error(textOf(frame.result) || (Array.isArray(frame.errors) ? frame.errors.join('\n') : String(frame.subtype ?? 'Claude 执行失败'))) : undefined)
+    }
+  }
+}

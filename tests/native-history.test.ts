@@ -1,0 +1,81 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, copyFileSync, chmodSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { Manager } from '../src/service/manager.ts'
+import { Store } from '../src/service/store.ts'
+import { codexHistoryItem } from '../src/service/agents/codex-history.ts'
+import { CodexDriver } from '../src/service/agents/codex.ts'
+
+test('native browsing is scoped, paginated and read-only; linking stores references, duplicate links reuse the session and continuation resumes native ID', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-native-history-')), projectPath = join(home, 'project'), outside = join(home, 'outside')
+  mkdirSync(projectPath); mkdirSync(outside)
+  const command = join(home, 'codex-fixture'); copyFileSync(join(process.cwd(), 'tests/fixtures/codex-history-agent.mjs'), command); chmodSync(command, 0o755)
+  const thread = (id: string, cwd: string, active = false) => ({ id, cwd, name: `Native ${id}`, preview: '', createdAt: 100, updatedAt: 200, status: { type: active ? 'active' : 'notLoaded' } })
+  writeFileSync(join(projectPath, '.native-history-fixture.json'), JSON.stringify({ threads: [thread('source', projectPath), thread('other-project', outside), thread('busy', projectPath, true)], pageSize: 1, items: {
+    source: [
+      { turnId: 'old-turn', startedAtMs: 100, item: { id: 'u', type: 'userMessage', content: [{ type: 'text', text: 'Original history remains native' }] } },
+      { turnId: 'old-turn', startedAtMs: 110, item: { id: 'a', type: 'agentMessage', text: 'Original answer remains native' } },
+    ],
+  } }))
+  let manager = new Manager(new Store(join(home, 'kona')), () => {})
+  try {
+    await manager.configureAgent('codex', command)
+    const project = await manager.addProject(projectPath)
+    const input = { projectId: project.id, agentId: 'codex' as const }
+    const list = await manager.nativeSessions(input)
+    assert.deepEqual(list.threads.map(t => t.id), ['source', 'busy'])
+    const latest = await manager.nativeHistory({ ...input, nativeId: 'source' })
+    assert.equal(latest.items[0]?.text, 'Original answer remains native')
+    assert.equal(latest.nextCursor, '1')
+    const older = await manager.nativeHistory({ ...input, nativeId: 'source', cursor: latest.nextCursor! })
+    assert.equal(older.items[0]?.kind, 'user'); assert.equal(older.nextCursor, null)
+    await assert.rejects(() => manager.nativeHistory({ ...input, nativeId: 'other-project' }), /不属于所选项目/)
+    const calls = () => readFileSync(join(projectPath, '.native-history-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(calls().some(call => ['thread/resume', 'thread/start', 'turn/start'].includes(call.method)), false)
+    assert.equal(calls().some(call => call.method === 'thread/items/list' && call.params.threadId === 'other-project'), false)
+    await assert.rejects(() => manager.linkNativeSession({ ...input, nativeId: 'busy' }), /仍在运行/)
+    const linked = await manager.linkNativeSession({ ...input, nativeId: 'source' })
+    assert.equal(linked.nativeLinked, true); assert.equal(linked.nativeId, 'source'); assert.equal(linked.cwd, project.path)
+    assert.equal(manager.detail(linked.id).items.length, 0)
+    const duplicate = await manager.linkNativeSession({ ...input, nativeId: 'source' }); assert.equal(duplicate.id, linked.id)
+    assert.equal(manager.snapshot().sessions.length, 1)
+    const db = new DatabaseSync(join(home, 'kona/kona.sqlite'), { readOnly: true })
+    assert.equal(db.prepare('SELECT count(*) AS n FROM items').get()?.n, 0); db.close()
+    // An existing Kona worktree keeps its own cwd even though its project points to the source checkout.
+    writeFileSync(join(outside, '.native-history-fixture.json'), JSON.stringify({ threads: [thread('worktree-native', outside)], items: { 'worktree-native': [{ turnId: 'worktree-turn', item: { id: 'a', type: 'agentMessage', text: 'Worktree history' } }] } }))
+    const worktreeSession = manager.store.createSession(project.id, 'codex', '', { cwd: outside, baseCommit: null, worktree: true })
+    manager.store.nativeId(worktreeSession.id, 'worktree-native')
+    assert.equal((await manager.nativeHistory({ ...input, nativeId: 'worktree-native' })).items[0]?.text, 'Worktree history')
+    assert.equal((await manager.linkNativeSession({ ...input, nativeId: 'worktree-native' })).id, worktreeSession.id)
+    await manager.close(); manager = new Manager(new Store(join(home, 'kona')), () => {})
+    await manager.refreshAgents()
+    assert.equal(manager.detail(linked.id).session.nativeId, 'source')
+    manager.send(linked.id, 'Continue the original task')
+    for (let i = 0; i < 100; i++) { if (manager.detail(linked.id).session.state === 'idle') break; await new Promise(resolve => setTimeout(resolve, 30)) }
+    assert.equal(manager.detail(linked.id).session.state, 'idle')
+    assert(manager.detail(linked.id).items.some(item => item.text === 'NATIVE_RESUMED'))
+    assert.equal(calls().filter(call => call.method === 'thread/resume')[0].params.threadId, 'source')
+    assert.equal(calls().some(call => call.method === 'thread/start'), false)
+  } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }
+})
+
+test('native history is inert text, never a live permission request', () => {
+  const item = codexHistoryItem('thread', 'turn', { id: 'item', type: 'userMessage', content: [{ type: 'text', text: '<script>history</script>' }, { type: 'localImage', path: '/tmp/photo.png' }] }, 1)
+  assert.equal(item.text, '<script>history</script>\n[localImage] /tmp/photo.png')
+  const permission = codexHistoryItem('thread', 'turn', { id: 'old-permission', type: 'requestApproval', requestId: 'old' }, 1)
+  assert.equal(permission.kind, 'notice'); assert.equal(permission.state, 'done'); assert.equal(permission.requestId, undefined)
+})
+
+test('native resume refuses a different returned thread ID before sending user input', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-native-identity-')), command = join(home, 'fixture')
+  copyFileSync(join(process.cwd(), 'tests/fixtures/codex-history-agent.mjs'), command); chmodSync(command, 0o755)
+  writeFileSync(join(home, '.native-history-fixture.json'), JSON.stringify({ threads: [], resumedId: 'unexpected-fork', items: {} }))
+  const driver = new CodexDriver({ command, cwd: home, nativeId: 'original', model: '' }, () => {})
+  try {
+    await assert.rejects(() => driver.ready(), /不同的原生会话/)
+    assert.equal(readFileSync(join(home, '.native-history-calls.jsonl'), 'utf8').includes('turn/start'), false)
+  } finally { driver.dispose(); await driver.process.closed; rmSync(home, { recursive: true, force: true }) }
+})
