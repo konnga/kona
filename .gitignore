@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+release/
+.package/
+.verification/
+*.tsbuildinfo
+.DS_Store
+.env.local
+.env.*.local

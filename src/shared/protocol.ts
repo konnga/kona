@@ -1,0 +1,103 @@
+export type AgentId = 'claude' | 'codex' | 'pi' | 'dsh' | 'zcode' | 'antigravity' | 'chatgpt' | 'workbuddy' | 'workbuddy-ai' | 'doubao'
+export type SessionState = 'idle' | 'starting' | 'running' | 'awaiting' | 'stopping' | 'error'
+export type ItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'approval' | 'question' | 'notice'
+export type ItemState = 'running' | 'done' | 'error' | 'pending' | 'approved' | 'denied' | 'expired'
+export type HistoryMode = 'native' | 'local'
+
+export interface AgentInfo {
+  id: AgentId
+  name: string
+  command: string | null
+  version: string | null
+  installed: boolean
+  supported: boolean
+  detail: string
+  probe: AgentProbe | null
+  modelCheck?: AgentModelCheck | null
+  modelCheckRunning?: boolean
+  accountConnected?: boolean
+  transport: 'claude' | 'codex' | 'pi' | 'acp' | 'zcode' | 'application'
+}
+export interface AgentProbe { status: 'connected' | 'failed'; checkedAt: number; detail: string }
+export interface AgentModelCheck { status: 'passed' | 'failed' | 'cancelled'; checkedAt: number; detail: string }
+export interface Project { id: string; path: string; name: string; createdAt: number }
+export interface Session {
+  id: string; projectId: string; agentId: AgentId; title: string; model: string
+  state: SessionState; nativeId: string | null; archived: boolean; createdAt: number; updatedAt: number
+  cwd: string; baseCommit: string | null; worktree: boolean; handoffFrom: string | null
+  nativeLinked: boolean
+  historyMode: HistoryMode
+}
+export interface Question { id: string; text: string; options: string[]; secret?: boolean }
+export interface ChatItem {
+  id: string; sessionId: string; runId: string; kind: ItemKind; title: string; text: string
+  state: ItemState; createdAt: number; requestId?: string; questions?: Question[]
+  approval?: { duration: 'turn'; permissions: string[] }
+  form?: import('./input-form').InputForm
+  attachments?: Attachment[]
+}
+export interface Attachment { id: string; name: string; size: number }
+export interface AttachmentInput { name: string; data: string }
+export interface Snapshot {
+  projects: Project[]; sessions: Session[]; agents: AgentInfo[]
+  tasks?: import('./tasks').Task[]; pending?: import('./tasks').PendingWork[]
+  latestRuns?: import('./tasks').TaskRun[]
+  queueWork?: import('./work-overview').QueueWork[]
+  workActivities?: import('./work-overview').WorkActivity[]
+}
+export interface SessionDetail { session: Session; items: ChatItem[] }
+export interface CreateSession { projectId: string; agentId: AgentId; model?: string; isolated?: boolean; historyMode?: HistoryMode }
+export interface WorkspaceChanges { isGit: boolean; cwd: string; branch: string; files: { path: string; status: string }[]; note: string }
+export interface PermissionAnswer { sessionId: string; requestId: string; allowed: boolean; answers?: Record<string, string>; formValues?: Record<string, import('./input-form').FormValue> }
+export interface ServiceNotice { sessionId?: string; reason?: string }
+export interface ServiceDescriptor { port: number; token: string; pid: number; version: 1 }
+
+import type { CapabilityManagementBridge } from './capability-management'
+import type { RunResultsBridge } from './run-results'
+export interface RuntimeBridge extends RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+  nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
+  nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
+  linkNativeSession(input: Omit<NativeReadInput, 'cursor'>): Promise<Session>
+  snapshot(): Promise<Snapshot>
+  refreshAgents(): Promise<AgentInfo[]>
+  configureAgent(id: AgentId, command: string): Promise<AgentInfo[]>
+  probeAgent(id: AgentId): Promise<AgentProbe>
+  checkAgentModel(id: AgentId): Promise<void>
+  cancelAgentModelCheck(id: AgentId): Promise<void>
+  agentModels(projectId: string, agentId: AgentId): Promise<import('./agent-models').AgentModel[]>
+  addProject(path: string): Promise<Project>
+  createSession(input: CreateSession): Promise<Session>
+  session(id: string): Promise<SessionDetail>
+  send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[]): Promise<void>
+  codeReviews(id: string, before?: number): Promise<CodeReviewPage>
+  codeReview(id: string, reviewId: string): Promise<CodeReview | null>
+  resolveCodeReview(id: string, reviewId: string, resolved: boolean): Promise<void>
+  importAttachment(input: AttachmentInput): Promise<Attachment>
+  stop(id: string): Promise<void>
+  answer(input: PermissionAnswer): Promise<void>
+  rename(id: string, title: string): Promise<void>
+  archive(id: string, archived: boolean): Promise<void>
+  changes(id: string): Promise<WorkspaceChanges>
+  diff(id: string, path: string): Promise<string>
+  handoff(id: string, agentId: AgentId, instruction: string): Promise<Session>
+  onChange(listener: (notice: ServiceNotice) => void): () => void
+}
+import type { NativeHistoryPage, NativeListInput, NativeReadInput, NativeThreadPage } from './native-history'
+import type { CodeReview, CodeReviewInput, CodeReviewPage } from './code-reviews'
+import type { GitBridge } from './git'
+import type { GitHistoryBridge } from './git-history'
+import type { GitBranchBridge } from './git-branches'
+import type { TaskBridge } from './tasks'
+import type { FileBridge } from './files'
+import type { TerminalBridge } from './terminal'
+
+import type { GitConflictBridge } from './git-conflicts'
+import type { GitOperationBridge } from './git-operations'
+import type { GitRemoteBridge } from './git-remotes'
+import type { GitPushBridge } from './git-push'
+import type { PullRequestBridge } from './pull-requests'
+import type { DelegationBridge } from './delegations'
+import type { TaskQueueBridge } from './task-queue'
+import type { TaskPresetBridge } from './task-presets'
+import type { McpConfigurationBridge } from './mcp-configuration'
+import type { AgentCapabilitiesBridge } from './agent-capabilities'
