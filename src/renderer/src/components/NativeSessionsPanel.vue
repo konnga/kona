@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { BButton, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
+import ConversationItem from './ConversationItem.vue'
+import type { AgentId, AgentInfo, ChatItem, Project, Session } from '../../../shared/protocol'
+import { NATIVE_HISTORY_AGENTS, type NativeThread } from '../../../shared/native-history'
+
+const props = defineProps<{ projects: Project[]; agents: AgentInfo[]; target: Session | null; projectId?: string }>()
+const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ select: [session: Session] }>()
+const project = ref(''), query = ref(''), threads = ref<NativeThread[]>([]), selected = ref<NativeThread | null>(null)
+const items = ref<ChatItem[]>([]), listCursor = ref<string | null>(null), historyCursor = ref<string | null>(null)
+const busy = ref(false), error = ref(''), linking = ref(false)
+const visitedList = new Set<string>(), visitedHistory = new Set<string>()
+const agentId = ref<AgentId>('codex'), listedQuery = ref('')
+const historyAgents = computed(() => NATIVE_HISTORY_AGENTS.flatMap(id => props.agents.filter(agent => agent.id === id && agent.installed)))
+const available = computed(() => historyAgents.value.some(agent => agent.id === agentId.value))
+const agentName = computed(() => props.agents.find(agent => agent.id === agentId.value)?.name ?? 'Agent')
+let generation = 0
+function api() { if (!window.desktop) throw new Error('请在桌面应用中读取原生会话。'); return window.desktop }
+function message(value: unknown): string { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '读取原生会话失败' }
+watch(open, value => {
+  generation++; busy.value = false; linking.value = false; error.value = ''; selected.value = null; threads.value = []; items.value = []; query.value = ''
+  listCursor.value = null; historyCursor.value = null; visitedList.clear(); visitedHistory.clear()
+  if (!value) return
+  project.value = props.target?.projectId ?? props.projects.find(project => project.id === props.projectId)?.id ?? props.projects[0]?.id ?? ''
+  agentId.value = props.target?.agentId ?? historyAgents.value[0]?.id ?? 'codex'
+  if (props.target && NATIVE_HISTORY_AGENTS.includes(props.target.agentId) && props.target.nativeId) void read(props.target.nativeId)
+  else if (project.value && available.value) void list()
+})
+async function list(more = false): Promise<void> {
+  if (!project.value || busy.value) return
+  more = more && query.value.trim() === listedQuery.value
+  const seq = ++generation, cursor = more ? listCursor.value : null
+  busy.value = true; error.value = ''; selected.value = null; items.value = []; historyCursor.value = null
+  if (!more) { threads.value = []; listCursor.value = null; visitedList.clear(); listedQuery.value = query.value.trim() }
+  try {
+    if (cursor && visitedList.has(cursor)) throw new Error('Agent 返回了重复的分页位置，请刷新列表。')
+    const result = await api().nativeSessions({ projectId: project.value, agentId: agentId.value, ...(cursor ? { cursor } : {}), ...(listedQuery.value ? { search: listedQuery.value } : {}) })
+    if (generation !== seq) return
+    if (cursor) visitedList.add(cursor)
+    threads.value = [...new Map([...threads.value, ...result.threads].map(thread => [thread.id, thread])).values()]
+    listCursor.value = result.nextCursor
+  } catch (value) { if (generation === seq) error.value = message(value) }
+  finally { if (generation === seq) busy.value = false }
+}
+async function read(id: string, more = false): Promise<void> {
+  if (busy.value) return
+  const seq = ++generation, cursor = more ? historyCursor.value : null
+  busy.value = true; error.value = ''
+  if (!more) { selected.value = threads.value.find(thread => thread.id === id) ?? null; items.value = []; historyCursor.value = null; visitedHistory.clear() }
+  try {
+    if (cursor && visitedHistory.has(cursor)) throw new Error('Agent 返回了重复的分页位置，请重新打开历史。')
+    const page = await api().nativeHistory({ projectId: project.value, agentId: agentId.value, nativeId: id, ...(cursor ? { cursor } : {}) })
+    if (generation !== seq) return
+    if (cursor) visitedHistory.add(cursor)
+    selected.value = page.thread
+    items.value = [...new Map([...page.items, ...items.value].map(item => [item.id, item])).values()]
+    historyCursor.value = page.nextCursor
+  } catch (value) { if (generation === seq) error.value = message(value) }
+  finally { if (generation === seq) busy.value = false }
+}
+async function link(): Promise<void> {
+  if (!selected.value || linking.value || busy.value) return
+  const seq = generation
+  linking.value = true; error.value = ''
+  try {
+    const session = await api().linkNativeSession({ projectId: project.value, agentId: agentId.value, nativeId: selected.value.id })
+    if (generation !== seq) return
+    emit('select', session); open.value = false
+  } catch (value) { if (generation === seq) error.value = message(value) }
+  finally { if (generation === seq) linking.value = false }
+}
+</script>
+
+<template>
+  <BSheet v-model:open="open" :title="selected?.title ?? '原生会话'" description="" side="right" class="native-sessions-panel">
+    <div class="native-sessions-content">
+      <template v-if="!selected">
+        <BSelectButton v-model="agentId" label="原生会话 Agent" :options="historyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy || linking" @update:model-value="list()" />
+        <BSelectButton v-model="project" label="原生会话项目" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
+        <form class="native-search" @submit.prevent="list()"><BSearchField v-model="query" label="搜索原生会话" placeholder="搜索会话" :disabled="busy" /><BButton type="submit" :disabled="busy || !project || !available">查询</BButton></form>
+        <p v-if="!available" class="muted">先在 Agent 设置中配置支持原生历史的 Agent。</p>
+        <p v-else-if="!project" class="muted">先添加项目，再查看对应目录的原生会话。</p>
+        <div class="native-thread-list"><BButton v-for="thread in threads" :key="thread.id" variant="ghost" class="native-thread" :disabled="busy" @click="read(thread.id)"><span>{{ thread.title }}</span><time v-if="thread.updatedAt">{{ new Date(thread.updatedAt).toLocaleDateString() }}</time></BButton></div>
+        <p v-if="!busy && available && project && !threads.length && !error" class="muted">{{ listCursor ? '本页没有匹配会话，可继续加载。' : `此项目没有匹配的 ${agentName} 会话。` }}</p>
+        <BButton v-if="listCursor" :disabled="busy" @click="list(true)">更多会话</BButton>
+      </template>
+      <template v-else>
+        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton size="sm" :disabled="busy || linking" @click="read(selected.id)">刷新历史</BButton></div>
+        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationItem v-for="item in items" :key="item.id" :item="item" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
+        <p v-if="selected.active" class="muted">原生会话仍在运行，请先在原客户端结束任务。</p>
+        <p v-else class="muted">继续前请结束其他客户端中的同一任务。旧历史由 {{ agentName }} 保管。</p>
+      </template>
+      <BSpinner v-if="busy" label="正在读取原生历史" size="sm" />
+      <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+    </div>
+    <template v-if="selected" #footer><BButton variant="primary" :disabled="busy || linking || selected.active" @click="link">{{ linking ? '正在关联…' : '在 Kona 中继续' }}</BButton></template>
+  </BSheet>
+</template>

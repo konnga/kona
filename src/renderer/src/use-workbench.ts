@@ -1,0 +1,227 @@
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import type { AgentId, Attachment, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
+import type { RuntimeStatus } from '../../shared/runtime'
+import { NativeTranscript, emptyNativeTranscript } from './native-transcript'
+import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
+import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
+import type { ReviewDraftReference, ReviewFeedback } from './diff-review'
+import { REVIEW_COMMENT_PREFIX, submittedReviewComment, type CodeReviewInput } from '../../shared/code-reviews'
+
+type DraftReference = ({ kind: 'plan' } & PlanDraftReference) | ({ kind: 'review' } & ReviewDraftReference)
+
+export function useWorkbench() {
+  const snapshot = ref<Snapshot>({ projects: [], sessions: [], agents: [] })
+  const detail = ref<SessionDetail | null>(null)
+  const activeId = ref(''), projectId = ref(''), agentId = ref<AgentId>('claude'), model = ref('')
+  watch([agentId, projectId], () => { model.value = '' })
+  const error = ref(''), connected = ref(false), loading = ref(true), sending = ref(false)
+  const connectionError = ref('')
+  const runtime = ref<RuntimeStatus>({ state: 'disconnected', detail: '', canRestart: false })
+  const transcript = reactive(emptyNativeTranscript())
+  const native = new NativeTranscript(transcript, { nativeHistory: input => api().nativeHistory(input) })
+  const drafts = reactive<Record<string, string>>({})
+  const referencesBySession = reactive<Record<string, DraftReference[]>>({})
+  const isolated = ref(false), attaching = ref(false)
+  const historyMode = ref<HistoryMode>('native')
+  const nativeHistoryAvailable = computed(() => NATIVE_HISTORY_AGENTS.includes(agentId.value))
+  const probing = reactive<Record<string, boolean>>({})
+  const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
+  const attachments = computed(() => attachmentsBySession[activeId.value || 'new'] ?? [])
+  const draft = computed({ get: () => drafts[activeId.value || 'new'] ?? '', set: (text: string) => setDraft(activeId.value || 'new', text) })
+  const references = computed(() => referencesBySession[activeId.value] ?? [])
+  const planReferences = computed(() => references.value.filter(reference => reference.kind === 'plan'))
+  const reviewReferences = computed(() => references.value.filter(reference => reference.kind === 'review'))
+  function setDraft(id: string, text: string): void {
+    drafts[id] = text
+    const entries = referencesBySession[id]
+    if (!entries) return
+    const message = `\n${text}\n`
+    const remaining = entries.filter(reference => message.includes(`\n${reference.quote}\n`))
+    if (!remaining.length) delete referencesBySession[id]
+    else if (remaining.length !== entries.length) referencesBySession[id] = remaining
+  }
+  const session = computed(() => detail.value?.session ?? null)
+  const running = computed(() => session.value ? ['starting', 'running', 'awaiting', 'stopping'].includes(session.value.state) : false)
+  const readyAgents = computed(() => snapshot.value.agents.filter(agent => agent.supported && agent.installed && agent.accountConnected !== false))
+  let unsubscribe: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined
+  let disposed = false, again = false
+  let refreshJob: Promise<void> | undefined
+  let restoredSelection = false
+  function savePreference(key: string, value: string) {
+    try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch {}
+  }
+  function preference(key: string) { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
+  watch(activeId, id => savePreference('kona.lastSession', id))
+  watch(projectId, id => savePreference('kona.lastProject', id))
+  watch(agentId, id => savePreference('kona.lastAgent', id))
+  function selectedContext(value: SessionDetail) {
+    projectId.value = value.session.projectId
+    agentId.value = value.session.agentId
+  }
+  function api() { if (!window.desktop) throw new Error('请使用桌面应用连接本机 Agent。'); return window.desktop }
+  async function attempt<T>(action: () => Promise<T>, clearError = true): Promise<T | undefined> {
+    if (clearError) error.value = ''
+    try { return await action() } catch (cause) { error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause) }
+  }
+  function refresh(): Promise<void> {
+    if (refreshJob) { again = true; return refreshJob }
+    refreshJob = (async () => {
+      do { again = false; await readSnapshot() } while (again && !disposed)
+    })().finally(() => { refreshJob = undefined; loading.value = false })
+    return refreshJob
+  }
+  async function readSnapshot(): Promise<void> {
+      snapshot.value = await api().snapshot(); connected.value = true
+      runtime.value = await api().runtimeStatus()
+      if (!restoredSelection) {
+        restoredSelection = true
+        const previous = snapshot.value.sessions.find(session => session.id === preference('kona.lastSession') && !session.archived)
+        if (previous) {
+          activeId.value = previous.id
+          projectId.value = previous.projectId
+          agentId.value = previous.agentId
+        } else {
+          const savedProject = preference('kona.lastProject'), savedAgent = preference('kona.lastAgent')
+          projectId.value = snapshot.value.projects.find(project => project.id === savedProject)?.id ?? ''
+          if (readyAgents.value.some(agent => agent.id === savedAgent)) agentId.value = savedAgent as AgentId
+          savePreference('kona.lastSession', '')
+        }
+      }
+      if (!snapshot.value.projects.some(project => project.id === projectId.value)) projectId.value = snapshot.value.projects[0]?.id ?? ''
+      if (!readyAgents.value.some(a => a.id === agentId.value) && readyAgents.value[0]) agentId.value = readyAgents.value[0].id
+      const id = activeId.value
+      if (id) {
+        const result = await api().session(id)
+        if (activeId.value === id) {
+          detail.value = result
+          if (transcript.sessionId !== id) void native.select(result)
+          else native.update(result)
+        }
+      }
+  }
+  async function synchronize(): Promise<void> {
+    try { await refresh(); connectionError.value = '' }
+    catch (cause) { connectionError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '后台暂时无法连接。' }
+  }
+  async function select(id: string): Promise<void> {
+    restoredSelection = true
+    activeId.value = id; detail.value = null; void native.select(null)
+    if (id) await attempt(async () => {
+      const result = await api().session(id)
+      if (activeId.value === id) { detail.value = result; selectedContext(result); void native.select(result) }
+    })
+  }
+  async function addProject(): Promise<void> {
+    await attempt(async () => { const path = await api().chooseProject(); if (!path) return; const project = await api().addProject(path); projectId.value = project.id; await refresh() })
+  }
+  async function send(text: string): Promise<void> {
+    if ((!text.trim() && !attachments.value.length) || sending.value || attaching.value || running.value) return
+    sending.value = true
+    let draftKey = activeId.value || 'new'
+    let submittedDraft = drafts[draftKey] ?? ''
+    const selectedAttachments = [...attachments.value]
+    const originalSelection = activeId.value
+    const message = text.trim()
+    const reviews: CodeReviewInput[] = []
+    for (const reference of reviewReferences.value) {
+      const offset = `\n${message}`.lastIndexOf(`\n${reference.quote}${REVIEW_COMMENT_PREFIX}`)
+      if (offset < 0) continue
+      const { id, path, side, start, end, code } = reference.note
+      const review = { id, path, side, start, end, code, offset }
+      if (submittedReviewComment(message, review)) reviews.push(review)
+    }
+    await attempt(async () => {
+      let id = originalSelection
+      if (!id) {
+        if (!projectId.value) throw new Error('先选择一个项目。')
+        const session = await api().createSession({ projectId: projectId.value, agentId: agentId.value, isolated: isolated.value, historyMode: nativeHistoryAvailable.value ? historyMode.value : 'local', ...(model.value.trim() ? { model: model.value } : {}) })
+        id = session.id
+        setDraft(id, text); attachmentsBySession[id] = selectedAttachments
+        submittedDraft = text
+        setDraft('new', ''); attachmentsBySession.new = []; draftKey = id
+        if (activeId.value === originalSelection) { activeId.value = id; detail.value = { session, items: [] } }
+      }
+      await api().send(id, message, selectedAttachments.map(file => file.id), reviews.length ? reviews : undefined)
+      // Explicitly show current execution immediately; native reading resumes
+      // only after the run settles and its transcript is available.
+      if (activeId.value === id && transcript.sessionId !== id) void native.select(detail.value)
+      native.runAccepted(id)
+      const currentDraft = drafts[draftKey] ?? ''
+      const submittedPrefix = `${submittedDraft}\n\n`
+      if (currentDraft === submittedDraft) setDraft(draftKey, '')
+      else if (submittedDraft && currentDraft.startsWith(submittedPrefix)) setDraft(draftKey, currentDraft.slice(submittedPrefix.length))
+      attachmentsBySession[draftKey] = []
+      await refresh()
+    })
+    sending.value = false
+  }
+  async function attach(files: File[]): Promise<void> {
+    if (attaching.value || running.value || sending.value) return
+    const key = activeId.value || 'new', previous = attachmentsBySession[key] ?? []
+    attaching.value = true
+    await attempt(async () => {
+      if (files.length + previous.length > 10) throw new Error('最多添加 10 个附件。')
+      if (files.some(file => file.size > 10 * 1024 * 1024)) throw new Error('每个附件不能超过 10 MB。')
+      if ([...files, ...previous].reduce((total, file) => total + file.size, 0) > 30 * 1024 * 1024) throw new Error('附件总大小不能超过 30 MB。')
+      for (const file of files) {
+        const data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(new Error(`无法读取 ${file.name}`)); reader.readAsDataURL(file)
+        })
+        const attached = await api().importAttachment({ name: file.name, data })
+        attachmentsBySession[key] = [...(attachmentsBySession[key] ?? []), attached]
+      }
+    })
+    attaching.value = false
+  }
+  function removeAttachment(id: string): void { const key = activeId.value || 'new'; attachmentsBySession[key] = (attachmentsBySession[key] ?? []).filter(file => file.id !== id) }
+  function appendFeedback(id: string, text: string): void { setDraft(id, drafts[id] ? `${drafts[id]}\n\n${text}` : text) }
+  function appendReferences(id: string, text: string, added: DraftReference[]): void {
+    appendFeedback(id, text)
+    const quotes = new Set(added.map(reference => reference.quote))
+    const entries = referencesBySession[id] ?? []
+    referencesBySession[id] = [...entries.filter(entry => !quotes.has(entry.quote)), ...added]
+  }
+  function appendPlanFeedback({ sessionId, text, reference }: PlanFeedback): void {
+    appendReferences(sessionId, text, [{ kind: 'plan', ...reference }])
+  }
+  function appendReviewFeedback({ sessionId, text, references }: ReviewFeedback): void {
+    if (references?.length) appendReferences(sessionId, text, references.map(reference => ({ kind: 'review', ...reference })))
+    else appendFeedback(sessionId, text)
+  }
+  async function handoff(target: AgentId, instruction: string, id = activeId.value): Promise<boolean> {
+    if (!id || sending.value) return false
+    sending.value = true
+    const success = await attempt(async () => {
+      const next = await api().handoff(id, target, instruction)
+      await refresh(); if (activeId.value === id) await select(next.id)
+      return true
+    })
+    sending.value = false
+    return success === true
+  }
+  async function stop(): Promise<void> { if (activeId.value) await attempt(() => api().stop(activeId.value)) }
+  async function answer(input: PermissionAnswer): Promise<void> { await attempt(async () => { await api().answer(input); await refresh() }) }
+  async function archive(): Promise<void> {
+    if (!session.value) return
+    await attempt(async () => { await api().archive(activeId.value, !session.value!.archived); await refresh() })
+  }
+  async function rename(title: string): Promise<void> { if (activeId.value) await attempt(async () => { await api().rename(activeId.value, title); await refresh() }) }
+  async function configure(id: AgentId, command: string): Promise<void> { await attempt(async () => { await api().configureAgent(id, command); await refresh() }) }
+  async function probeAgent(id: AgentId): Promise<void> {
+    if (probing[id]) return
+    probing[id] = true
+    try { await attempt(async () => { await api().probeAgent(id); await refresh() }) } finally { probing[id] = false }
+  }
+  async function detect(): Promise<void> { await attempt(async () => { await api().refreshAgents(); await refresh() }) }
+  async function reconnect(): Promise<void> { await attempt(async () => { await api().reconnectRuntime(); runtime.value = await api().runtimeStatus(); await refresh() }) }
+  onMounted(() => {
+    unsubscribe = window.desktop?.onChange(notice => {
+      if (notice.reason === 'runtime-status') { void api().runtimeStatus().then(value => { runtime.value = value }).catch(() => {}); return }
+      if (notice.reason === 'disconnected') { connected.value = false; return }
+      if (!timer) timer = setTimeout(() => { timer = undefined; void synchronize() }, 60)
+    })
+    void synchronize().finally(() => { loading.value = false })
+  })
+  onUnmounted(() => { disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
+  return { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
+}

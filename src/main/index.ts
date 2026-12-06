@@ -1,0 +1,194 @@
+import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { fileURLToPath } from 'node:url'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { ServiceClient } from './service-client'
+import { WorkBuddyConnection } from './workbuddy'
+import { EncryptedCredentialStore } from './credential-store'
+import { DoubaoConnection } from './doubao'
+import { z } from 'zod'
+import { WorkbuddyAccount } from './workbuddy-account'
+import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
+import type { WorkbuddyAgent } from '../shared/workbuddy-account'
+import type { AgentInfo, Snapshot, SessionDetail } from '../shared/protocol'
+
+app.setName('Kona')
+if (process.env.KONA_HOME) app.setPath('userData', process.env.KONA_HOME)
+const singleInstance = app.requestSingleInstanceLock()
+if (!singleInstance) app.quit()
+const service = new ServiceClient(app.getPath('userData'), notice => {
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send('runtime:changed', notice)
+})
+let workbuddy: WorkBuddyConnection | undefined
+let doubao: DoubaoConnection | undefined
+const workbuddyAccounts = new Map<WorkbuddyAgent, WorkbuddyAccount>()
+async function attachWorkbuddyAccount(id: WorkbuddyAgent): Promise<void> {
+  const auth = await workbuddyAccounts.get(id)!.credential()
+  await service.call({ method: 'internal.workbuddy-auth', id, credential: { access: auth.access, expiresAt: auth.expiresAt, uid: auth.uid, domain: auth.domain, enterpriseId: auth.enterpriseId } })
+}
+async function withAccountStatus(agents: AgentInfo[]): Promise<AgentInfo[]> {
+  return Promise.all(agents.map(async agent => {
+    if (!isWorkbuddyAgent(agent.id)) return agent
+    try { return { ...agent, accountConnected: (await workbuddyAccounts.get(agent.id)!.status()).signedIn } }
+    catch { return { ...agent, accountConnected: false, detail: '账号文件无法读取，请在账号入口检查或移除本机登录。' } }
+  }))
+}
+
+function createWindow(): void {
+  const rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
+  const devRendererUrl = rendererUrl ? new URL(rendererUrl).href : undefined
+  const window = new BrowserWindow({
+    title: 'Kona',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 28 } } : {}),
+    width: 1180,
+    height: 800,
+    minWidth: 380,
+    minHeight: 560,
+    show: false,
+    webPreferences: {
+      preload: fileURLToPath(new URL('../preload/index.cjs', import.meta.url)),
+      additionalArguments: process.platform === 'darwin' ? ['--kona-integrated-titlebar'] : [],
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  window.setMenuBarVisibility(false)
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event) => {
+    // Vite reloads the entry page when its optimized dependencies change.
+    if (event.url !== devRendererUrl) event.preventDefault()
+  })
+  window.webContents.on('will-prevent-unload', event => {
+    const choice = dialog.showMessageBoxSync(window, { type: 'warning', title: '有未保存的文件', message: '文件修改尚未保存，仍要关闭窗口吗？', detail: '关闭后将丢弃当前窗口中的文件草稿。', buttons: ['继续编辑', '丢弃并关闭'], defaultId: 0, cancelId: 0 })
+    if (choice === 1) event.preventDefault()
+  })
+  window.once('ready-to-show', () => {
+    if (process.env.KONA_TEST_MODE !== '1') window.show()
+  })
+
+  if (devRendererUrl) void window.loadURL(devRendererUrl)
+  else void window.loadFile(fileURLToPath(new URL('../renderer/index.html', import.meta.url)))
+}
+
+void app.whenReady().then(() => {
+  if (!singleInstance) return
+  for (const id of ['workbuddy', 'workbuddy-ai'] as const) {
+    workbuddyAccounts.set(id, new WorkbuddyAccount(id, new EncryptedCredentialStore(join(app.getPath('userData'), `${id}-account.credentials`), id), url => shell.openExternal(url), () => {
+      for (const window of BrowserWindow.getAllWindows()) { window.webContents.send('workbuddy-account:changed'); window.webContents.send('runtime:changed', {}) }
+    }))
+  }
+  for (const action of ['status', 'signin', 'cancel', 'signout']) ipcMain.handle(`workbuddy-account:${action}`, async (event, input: unknown) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const id = z.enum(['workbuddy', 'workbuddy-ai']).parse(input), account = workbuddyAccounts.get(id)!
+    if (action === 'status') return account.status()
+    if (action === 'signin') return account.begin()
+    if (action === 'cancel') return account.cancel()
+    await service.call({ method: 'internal.workbuddy-auth', id, credential: null })
+    await account.forget()
+  })
+  doubao = new DoubaoConnection(new EncryptedCredentialStore(join(app.getPath('userData'), 'doubao.credentials'), '豆包'), url => shell.openExternal(url), () => {
+    for (const window of BrowserWindow.getAllWindows()) window.webContents.send('doubao:changed')
+  })
+  const doubaoHandlers: Record<string, (input: unknown) => unknown> = {
+    status: () => doubao!.status(), configure: input => doubao!.configure(input), authorize: () => doubao!.authorize(), cancel: () => doubao!.cancelAuthorization(), forget: () => doubao!.forget(),
+    sessions: input => doubao!.sessions(z.object({ cursor: z.string().optional() }).parse(input).cursor),
+    session: input => doubao!.session(z.object({ id: z.string() }).parse(input).id),
+    messages: input => { const p = z.object({ id: z.string(), cursor: z.string().optional() }).parse(input); return doubao!.messages(p.id, p.cursor) },
+    create: input => doubao!.create(z.object({ name: z.string() }).parse(input).name),
+    send: input => { const p = z.object({ id: z.string(), text: z.string() }).parse(input); return doubao!.send(p.id, p.text) },
+    interrupt: input => { const p = z.object({ id: z.string(), messageId: z.string() }).parse(input); return doubao!.interrupt(p.id, p.messageId) },
+  }
+  for (const [name, handle] of Object.entries(doubaoHandlers)) ipcMain.handle(`doubao:${name}`, (event, input: unknown) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    try { return handle(input) } catch (error) { if (error instanceof z.ZodError) throw new Error('豆包请求参数无效。'); throw error }
+  })
+  workbuddy = new WorkBuddyConnection(new EncryptedCredentialStore(join(app.getPath('userData'), 'workbuddy.credentials')), url => shell.openExternal(url), () => {
+    for (const window of BrowserWindow.getAllWindows()) window.webContents.send('workbuddy:changed')
+  })
+  const workbuddyHandlers: Record<string, (input: unknown) => unknown> = {
+    status: () => workbuddy!.status(), configure: input => workbuddy!.configure(input), authorize: () => workbuddy!.authorize(),
+    cancel: () => workbuddy!.cancelAuthorization(), forget: () => workbuddy!.forget(), check: () => workbuddy!.check(),
+    messages: input => workbuddy!.messages(input), send: input => workbuddy!.send(input),
+  }
+  for (const [name, handle] of Object.entries(workbuddyHandlers)) ipcMain.handle(`workbuddy:${name}`, (event, input: unknown) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return handle(input)
+  })
+  ipcMain.handle('runtime:status', event => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return service.status()
+  })
+  ipcMain.handle('runtime:reconnect', event => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return service.reconnect()
+  })
+  ipcMain.handle('runtime:call', async (event, request: unknown) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const value = z.object({ method: z.string() }).passthrough().parse(request)
+    if (value.method.startsWith('internal.')) throw new Error('Invalid renderer method')
+    let target: unknown
+    if (['agents.probe', 'agents.check-model'].includes(value.method)) target = value.id
+    if (['agents.models', 'sessions.create', 'sessions.handoff', 'tasks.create'].includes(value.method)) target = value.agentId
+    if (value.method === 'sessions.send') target = ((await service.call({ method: 'sessions.get', id: value.id })) as SessionDetail).session.agentId
+    if (isWorkbuddyAgent(target)) await attachWorkbuddyAccount(target)
+    const result = await service.call(request)
+    if (value.method === 'snapshot') { const snapshot = result as Snapshot; return { ...snapshot, agents: await withAccountStatus(snapshot.agents) } }
+    if (['agents.refresh', 'agents.configure'].includes(value.method)) return withAccountStatus(result as AgentInfo[])
+    return result
+  })
+  ipcMain.handle('link:open', async (event, input: unknown) => {
+    if (!BrowserWindow.fromWebContents(event.sender) || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const url = new URL(z.string().max(8192).parse(input))
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持普通 HTTP／HTTPS 链接。')
+    await shell.openExternal(url.href)
+  })
+  ipcMain.handle('project:choose', async (event): Promise<string | null> => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const result = await dialog.showOpenDialog(window, {
+      title: '选择项目',
+      properties: ['openDirectory'],
+    })
+    return result.canceled ? null : result.filePaths[0] ?? null
+  })
+  ipcMain.handle('artifact:save', async (event, input: unknown): Promise<boolean> => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const request = z.discriminatedUnion('kind', [z.object({kind:z.literal('run'),id:z.string().min(1).max(500),runId:z.string().uuid(),path:z.string().min(1).max(4096)}),z.object({kind:z.literal('task'),id:z.string().min(1).max(500),receiptId:z.string().uuid(),path:z.string().min(1).max(4096)})]).parse(input)
+    const result = z.object({ path: z.string().min(1).max(4096), data: z.string().max(45 * 1024 * 1024) }).parse(await service.call({ ...request, method: request.kind === 'run' ? 'runs.artifact-data' : 'tasks.artifact-data' }))
+    const bytes = Buffer.from(result.data, 'base64')
+    if (bytes.length > 32 * 1024 * 1024 || bytes.toString('base64') !== result.data) throw new Error('文件快照数据无效。')
+    const choice = await dialog.showSaveDialog(window, { title: '保存运行产物副本', defaultPath: basename(result.path), properties: ['showOverwriteConfirmation'] })
+    if (choice.canceled || !choice.filePath) return false
+    const parent = await realpath(dirname(choice.filePath)), target = join(parent, basename(choice.filePath))
+    const snapshot = await service.call({method:'snapshot'}) as Snapshot
+    const roots = new Set([...snapshot.projects.map(p=>p.path),...snapshot.sessions.map(s=>s.cwd),app.getPath('userData')])
+    for (const root of roots) {
+      let canonical: string
+      try { canonical = await realpath(root) } catch { continue }
+      const rel = relative(canonical,target)
+      if (!rel || rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel)) throw new Error('副本请保存到工作目录和 Kona 数据目录之外。')
+    }
+    const before = await lstat(parent), temporary = join(parent, `.kona-export-${randomUUID()}`)
+    try {
+      await writeFile(temporary, bytes, {flag:'wx',mode:0o600})
+      const after = await lstat(parent)
+      if (before.ino !== after.ino || before.dev !== after.dev || !after.isDirectory()) throw new Error('保存目录已变化，请重新选择。')
+      await rename(temporary,target)
+    } finally { await unlink(temporary).catch(()=>{}) }
+    return true
+  })
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('second-instance', () => { const window = BrowserWindow.getAllWindows()[0]; if (window) { window.show(); window.focus() } })
+app.on('will-quit', () => { service.disconnect(); workbuddy?.close(); doubao?.close(); for (const account of workbuddyAccounts.values()) account.close() })
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

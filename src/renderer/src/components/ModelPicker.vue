@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { BButton, BSelectButton, BSpinner, BTextField } from '@buddy-ui/vue'
+import type { AgentInfo } from '../../../shared/protocol'
+import { MODEL_CATALOG_AGENTS, type AgentModel } from '../../../shared/agent-models'
+
+const props = defineProps<{ agent: AgentInfo | undefined; projectId: string; disabled: boolean }>()
+const model = defineModel<string>({ required: true })
+const catalog = defineModel<{ context: string; models: AgentModel[] } | null>('catalog', { required: true })
+const context = computed(() => [props.agent?.id, props.agent?.command, props.agent?.version, props.projectId].join('\0'))
+const choices = computed(() => catalog.value?.context === context.value ? catalog.value.models : [])
+const loaded = computed(() => catalog.value?.context === context.value)
+const busy = ref(false), error = ref(''), manual = ref(false)
+const supported = computed(() => !!props.agent && MODEL_CATALOG_AGENTS.includes(props.agent.id))
+const options = computed(() => [{ value: 'default', label: '沿用 Agent 默认模型' }, ...choices.value.map((model, index) => ({ value: `model:${index}`, label: model.name })), { value: 'custom', label: '手动填写' }])
+const selection = computed({
+  get: () => manual.value ? 'custom' : !model.value ? 'default' : choices.value.some(choice => choice.id === model.value) ? `model:${choices.value.findIndex(choice => choice.id === model.value)}` : 'custom',
+  set(value: string) {
+    manual.value = value === 'custom'
+    if (value === 'default') model.value = ''
+    else if (value.startsWith('model:')) { const choice = choices.value[Number(value.slice(6))]; if (choice) model.value = choice.id }
+  },
+})
+let generation = 0
+watch(context, () => { generation++; catalog.value = null; busy.value = false; error.value = ''; manual.value = false; model.value = '' })
+onUnmounted(() => { generation++ })
+async function load(): Promise<void> {
+  if (busy.value || !props.agent || !props.projectId || props.disabled) return
+  const current = ++generation, agentId = props.agent.id, projectId = props.projectId
+  busy.value = true; error.value = ''
+  try {
+    if (!window.desktop) throw new Error('请在桌面应用中读取模型。')
+    const result = await window.desktop.agentModels(projectId, agentId)
+    if (generation !== current) return
+    catalog.value = { context: context.value, models: result }
+  } catch (value) { if (generation === current) error.value = value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '模型列表读取失败。' }
+  finally { if (generation === current) busy.value = false }
+}
+</script>
+
+<template>
+  <div class="model-picker">
+    <template v-if="supported">
+      <BSelectButton v-model="selection" label="模型" :options="options" :disabled="disabled || busy" />
+      <div class="model-picker-actions"><BButton size="sm" :disabled="disabled || busy || !projectId || !agent?.installed" @click="load">{{ loaded ? '刷新模型' : '读取模型' }}</BButton><BSpinner v-if="busy" size="sm" label="正在读取模型" /></div>
+      <p v-if="loaded && !choices.length" class="muted">Agent 尚未返回可选模型，可沿用默认模型或手动填写。</p>
+      <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+    </template>
+    <BTextField v-if="!supported || selection === 'custom'" v-model="model" label="模型名称" placeholder="沿用 Agent 默认模型" :disabled="disabled" :maxlength="4096" />
+  </div>
+</template>
