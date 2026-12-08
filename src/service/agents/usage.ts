@@ -6,9 +6,10 @@ import { join } from 'node:path'
 import type { AgentId } from '../../shared/protocol'
 import { usageWindowLabel, type AgentUsage, type AgentUsageWindow } from '../../shared/agent-usage'
 import { JsonProcess, record } from './json-process'
+import { readDeepseekBalance } from './deepseek-balance'
 
 const exec = promisify(execFile)
-export type UsageResult = Pick<AgentUsage, 'state' | 'detail' | 'windows' | 'failureKind' | 'retryAt' | 'automaticPaused'>
+export type UsageResult = Pick<AgentUsage, 'state' | 'detail' | 'windows' | 'balance' | 'failureKind' | 'retryAt' | 'automaticPaused'>
 const unavailable = (failureKind: AgentUsage['failureKind'] = 'network'): UsageResult => ({ state: 'unavailable', detail: '暂时无法读取额度，请检查原客户端后刷新。', windows: [], ...(failureKind ? { failureKind } : {}) })
 const signedOut = (): UsageResult => ({ state: 'signed-out', detail: '需要在原客户端登录后刷新额度；自动读取已暂停。', windows: [], failureKind: 'login-required', automaticPaused: true })
 const unsupported = (detail = '此 Agent 暂未提供可读取的额度接口。'): UsageResult => ({ state: 'unsupported', detail, windows: [] })
@@ -167,5 +168,6 @@ export async function readAgentUsage(id: AgentId, command: string | null, cwd: s
   if (id === 'codex') return codexUsage(command, cwd, env, signal)
   if (id === 'antigravity') return antigravityUsage(command, env, signal)
   if (id === 'claude') return claudeUsage(env, signal)
+  if (id === 'dsh') return readDeepseekBalance(env, signal)
   return unsupported()
 }

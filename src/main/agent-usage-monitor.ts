@@ -78,7 +78,7 @@ export class AgentUsageMonitor {
     this.expiry = undefined
     const now = Date.now(), times: number[] = []
     for (const viewer of this.viewers.values()) for (const sample of viewer.samples.values()) {
-      if (!sample.windows.length) continue
+      if (!sample.windows.length && !sample.balance) continue
       if (sample.expiresAt !== undefined && sample.expiresAt > now) times.push(sample.expiresAt)
       for (const window of sample.windows) if (window.resetsAt !== null && window.resetsAt > now) times.push(window.resetsAt)
     }

@@ -1,12 +1,15 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { z } from 'zod'
 import type { ServiceClient } from './service-client'
-import type { AgentUsage } from '../shared/agent-usage'
+import type { AgentUsage, AgentUsageTarget } from '../shared/agent-usage'
 import { AgentUsageMonitor } from './agent-usage-monitor'
 
 const subscription = z.object({ id: z.string().min(1).max(100), targets: z.array(z.object({ agentId: z.enum(['claude', 'codex', 'pi', 'dsh', 'zcode', 'antigravity', 'chatgpt', 'workbuddy', 'workbuddy-ai', 'doubao']), sessionId: z.string().min(1).max(500).optional() }).strict()).max(10) }).strict().refine(value => new Set(value.targets.map(target => target.agentId)).size === value.targets.length)
-export function createAgentUsageMonitor(service: ServiceClient) {
-  return new AgentUsageMonitor(async (target, mode) => await service.call({ method: 'agents.usage', id: target.agentId, sessionId: target.sessionId, ...(mode === 'manual' ? { refresh: true } : { mode }) }) as AgentUsage, () => service.status().state === 'connected')
+export function createAgentUsageMonitor(service: ServiceClient, beforeBalanceRead?: (target: AgentUsageTarget) => Promise<void>) {
+  return new AgentUsageMonitor(async (target, mode) => {
+    if (target.agentId === 'dsh' && mode !== 'cached') await beforeBalanceRead?.(target)
+    return await service.call({ method: 'agents.usage', id: target.agentId, sessionId: target.sessionId, ...(mode === 'manual' ? { refresh: true } : { mode }) }) as AgentUsage
+  }, () => service.status().state === 'connected')
 }
 export function attachAgentUsage(window: BrowserWindow, monitor: AgentUsageMonitor) {
   monitor.attach(window.id, {

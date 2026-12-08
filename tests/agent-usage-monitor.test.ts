@@ -51,3 +51,19 @@ test('subscription generations fence old account responses, old unwatch cannot r
     assert.equal(reads, before); assert.equal(updates.at(-1)?.usage?.state, 'expired'); assert.deepEqual(updates.at(-1)?.usage?.windows, [])
   } finally { monitor.close() }
 })
+
+test('monetary balance expires through the window scheduler without percentage windows', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 11, 8) })
+  const updates: AgentUsageUpdate[] = []
+  const value: AgentUsage = { agentId: 'dsh', profileId: '', state: 'ready', detail: 'balance', windows: [], checkedAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 500,
+    balance: { provider: 'deepseek', source: 'harness-account', amounts: [{ currency: 'CNY', total: 8.6, granted: 0, toppedUp: 8.6 }] } }
+  let reads = 0
+  const monitor = new AgentUsageMonitor(async () => { reads++; return value }, () => true)
+  try {
+    monitor.attach(1, { active: () => false, send: update => updates.push(update) })
+    monitor.watch(1, { id: 'balance', targets: [{ agentId: 'dsh' }] }); await drain()
+    assert.equal(updates.at(-1)?.usage?.balance?.amounts[0]?.total, 8.6)
+    const before = reads; t.mock.timers.tick(501); await drain()
+    assert.equal(reads, before); assert.equal(updates.at(-1)?.usage?.state, 'expired'); assert.equal(updates.at(-1)?.usage?.balance, undefined)
+  } finally { monitor.close() }
+})

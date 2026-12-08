@@ -5,8 +5,10 @@ import { BButton, BScrollArea, BSelectButton, BSlider, BSwitch } from '@buddy-ui
 import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import AgentSettings from './AgentSettings.vue'
+import { useCurrency } from '../currency'
 declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
+const currency = useCurrency()
 const props = defineProps<{ agents: AgentInfo[]; projects: Project[]; runtime: RuntimeStatus; available: boolean; error: string }>()
 const theme = defineModel<'system' | 'light' | 'dark'>('theme', { required: true })
 const workspaceOpen = defineModel<boolean>('workspaceOpen', { required: true })
@@ -35,6 +37,9 @@ onMounted(() => { heading.value?.focus() })
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
         <template v-if="section === 'general'">
           <div class="settings-row"><span>外观</span><BSelectButton v-model="theme" label="外观" :options="[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]" /></div>
+          <div class="settings-row"><span>费用换算货币</span><BSelectButton v-model="currency.preference.value" label="费用换算货币" :options="currency.options.value" :disabled="currency.saving.value" /></div>
+          <p v-if="currency.error.value" role="alert" class="inspection-error">{{ currency.error.value }}</p>
+          <p v-if="currency.state.value && currency.state.value.currency !== 'USD'" class="muted">{{ currency.rateLabel.value }}</p>
           <div class="settings-row"><span>新会话历史保存</span><BSelectButton v-model="historyMode" label="新会话历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" /></div>
           <div class="settings-row"><span>新会话使用独立工作副本</span><BSwitch v-model="isolated" label="新会话使用独立工作副本" /></div>
         </template>

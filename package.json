@@ -111,7 +111,14 @@
     "verify:workbuddy-profiles": "node scripts/verify-workbuddy-profiles.mjs",
     "release:readiness": "node scripts/release-readiness.mjs",
     "verify:linux-core": "node scripts/verify-linux-core.mjs",
-    "verify:agent-install-desktop": "node scripts/verify-agent-install-desktop.mjs"
+    "verify:agent-install-desktop": "node scripts/verify-agent-install-desktop.mjs",
+    "verify:usage-dashboard": "node --import tsx scripts/verify-usage-dashboard.mjs",
+    "verify:usage-dashboard-native": "node --import tsx scripts/verify-usage-dashboard-native.mjs",
+    "verify:usage-parity": "node --import tsx scripts/verify-usage-parity.mjs",
+    "verify:usage-formats": "node scripts/verify-usage-formats.mjs",
+    "verify:usage-adapter-worker": "node --import tsx scripts/verify-usage-adapter-worker.mjs",
+    "verify:usage-all-sources": "node --import tsx scripts/verify-usage-all-sources.mjs",
+    "verify:currency-deepseek": "node --import tsx scripts/verify-currency-deepseek.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.335",
@@ -141,6 +148,7 @@
     "@xterm/headless": "6.0.0",
     "@xterm/xterm": "6.0.0",
     "entities": "9.0.0",
+    "fzstd": "0.1.1",
     "marked": "18.4.0",
     "node-pty": "1.1.0",
     "vue": "3.5.46",

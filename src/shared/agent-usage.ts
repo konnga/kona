@@ -8,6 +8,11 @@ export interface AgentUsageWindow {
   usedPercent: number
   resetsAt: number | null
 }
+export interface AgentBalance {
+  provider: 'deepseek'
+  source: 'harness-account' | 'api-key'
+  amounts: { currency: 'CNY' | 'USD'; total: number; granted: number; toppedUp: number }[]
+}
 export interface AgentUsage {
   agentId: AgentId
   profileId: string
@@ -16,6 +21,7 @@ export interface AgentUsage {
   checkedAt: number
   updatedAt: number | null
   windows: AgentUsageWindow[]
+  balance?: AgentBalance
   failureKind?: 'network' | 'timeout' | 'rate-limited' | 'parse' | 'login-required' | 'command-unsupported' | 'version' | 'cancelled'
   retryAt?: number
   automaticPaused?: boolean
@@ -38,8 +44,9 @@ export interface AgentUsageBridge {
 
 // Time invalidates an observation; it never manufactures a full allowance.
 export function visibleAgentUsage(value: AgentUsage, now = Date.now()): AgentUsage {
-  if (!value.windows.length) return value
+  if (!value.windows.length && !value.balance) return value
   const expired = value.expiresAt !== undefined && value.expiresAt <= now
+  if (expired && value.balance) { const { balance: _balance, ...rest } = value; return { ...rest, windows: [], state: 'expired', detail: '上次余额已过期，请刷新。' } }
   const windows = expired ? [] : value.windows.filter(window => window.resetsAt === null || window.resetsAt > now)
   if (windows.length === value.windows.length) return value
   return { ...value, windows, ...(windows.length ? {} : { state: 'expired' as const, detail: '上次额度已过期，请刷新。' }) }

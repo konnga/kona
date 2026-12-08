@@ -1,0 +1,56 @@
+import type { ChartDatum } from '@buddy-ui/vue'
+import type { UsageGroup, UsageTotals } from '../../shared/usage-dashboard'
+
+export const usageNumber = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(value)
+export const usageDollars = (value: number) => `$${value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: value > 0 && value < .01 ? 4 : 2 })}`
+export const usageUnknown = (value: UsageTotals) => value.records > 0 && value.records === value.unknownRecords && value.tokens === 0
+export const usageAmount = (value: UsageTotals) => usageUnknown(value) ? '—' : usageNumber(value.tokens)
+export const usageMoney = (value: UsageTotals) => value.pricedTokens ? usageDollars(value.costUsd) : '—'
+export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? '请求次数未知' : `${value.unknownRequests ? '已知 ' : ''}${value.requests.toLocaleString('zh-CN')} 次请求`
+export function usageCacheRate(value: UsageTotals) {
+  if (!value.cacheSampleInput) return '缓存命中率未知'
+  const label = value.cacheRead === null || value.unknownRecords > 0 ? '已知样本命中率' : '缓存命中率'
+  return `${label} ${(value.cacheSampleRead / value.cacheSampleInput * 100).toFixed(1)}%`
+}
+export const usageChartColors = {
+  tokens: 'var(--au-chart-4)',
+  input: 'var(--au-chart-1)',
+  output: 'var(--au-chart-5)',
+  cacheRead: 'var(--au-chart-8)',
+  cacheWrite: 'var(--au-chart-3)',
+  cost: 'color-mix(in srgb, var(--au-chart-8) 70%, var(--au-chart-3))',
+  trend: 'var(--au-chart-9)',
+  activity: 'var(--au-chart-7)',
+  other: 'var(--au-text-tertiary)',
+}
+export const usageColors = ['var(--au-chart-6)', usageChartColors.input, usageChartColors.output, usageChartColors.cost, usageChartColors.cacheWrite, usageChartColors.trend, usageChartColors.activity, usageChartColors.tokens, 'var(--au-chart-2)']
+export const usageActivityColor = (level: number) => level === 0 ? 'var(--au-surface-muted)' : `color-mix(in srgb, ${usageChartColors.activity} ${25 + level * 18}%, var(--au-surface-muted))`
+
+/** Decorative trend only; nulls create gaps instead of implying zero consumption. */
+export function usageSparkline(values: (number | null)[]) {
+  const known = values.filter((value): value is number => value !== null)
+  if (known.length < 2) return ''
+  const min = Math.min(...known), span = Math.max(...known) - min || 1
+  let gap = true
+  return values.map((value, index) => {
+    if (value === null) { gap = true; return '' }
+    const command = gap ? 'M' : 'L'; gap = false
+    return `${command}${(index / Math.max(1, values.length - 1) * 76 + 2).toFixed(1)},${(27 - (value - min) / span * 22).toFixed(1)}`
+  }).join(' ')
+}
+
+export function usageHeatmap(days: UsageGroup[]): ChartDatum[] {
+  if (!days.length) return []
+  const first = Date.parse(`${days[0]!.id}T12:00:00Z`), start = first - (new Date(first).getUTCDay() + 6) % 7 * 86400000
+  const last = Date.parse(`${days.at(-1)!.id}T12:00:00Z`), byDay = new Map(days.map(day => [day.id, day]))
+  const weeks: ChartDatum[] = []
+  for (let at = start; at <= last; at += 7 * 86400000) {
+    const id = new Date(at).toISOString().slice(0, 10), values: Record<string, number | null> = {}
+    for (let day = 0; day < 7; day++) {
+      const row = byDay.get(new Date(at + day * 86400000).toISOString().slice(0, 10))
+      values[String(day)] = row && !usageUnknown(row) ? row.tokens : null
+    }
+    weeks.push({ id, label: id.slice(5).replace('-', '/'), values })
+  }
+  return weeks
+}

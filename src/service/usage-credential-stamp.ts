@@ -10,6 +10,7 @@ export async function usageCredentialStamp(context: UsageContext): Promise<strin
   const env = { ...process.env, ...await context.environment() }, home = homedir()
   const files = context.agent.id === 'codex' ? [join(env.CODEX_HOME || join(home, '.codex'), 'auth.json')]
     : context.agent.id === 'claude' ? [join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), '.credentials.json')]
+    : context.agent.id === 'dsh' ? [join(env.DSH_HOME || join(home, '.dsh'), '.credentials.yaml'), ...(env.DSH_HOME ? [] : [join(env.DEEPSEEK_HOME || join(home, '.deepseek'), 'credentials.json'), join(env.DEEPSEEK_HOME || join(home, '.deepseek'), 'auth.json'), join(env.OPENCODE_HOME || (process.platform === 'darwin' ? join(home, 'Library/Application Support/opencode') : process.platform === 'win32' ? join(env.APPDATA || join(home, 'AppData/Roaming'), 'opencode') : join(env.XDG_DATA_HOME || join(home, '.local/share'), 'opencode')), 'auth.json')])]
     : [join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')]
   if (process.platform === 'darwin') files.push(join(home, 'Library', 'Keychains', 'login.keychain-db'))
   const values = await Promise.all(files.map(async path => {

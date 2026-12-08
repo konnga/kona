@@ -23,9 +23,14 @@ export class AgentUsageReader {
     const key = JSON.stringify([agent.id, agent.command, agent.version, profileId, context.revision])
     const commandKey = JSON.stringify([agent.id, agent.command, agent.version])
     let old = this.cache.get(key)
+    const credentialRevision = agent.id === 'dsh' ? await this.credentialStamp(context).catch(() => undefined) : undefined
+    if (agent.id === 'dsh' && old) {
+      const stamp = credentialRevision
+      if (stamp !== undefined && old.credentialStamp !== undefined && stamp !== old.credentialStamp) { this.cache.delete(key); old = undefined }
+    }
     const now = Date.now()
     const base: AgentUsage = { agentId: agent.id, profileId, state: 'idle', detail: '等待窗口激活后读取额度。', checkedAt: 0, updatedAt: null, windows: [] }
-    if (!agent.installed || !agent.command || !['codex', 'claude', 'antigravity'].includes(agent.id) || context.profileKind === 'api') {
+    if (!agent.installed || !agent.command || !['codex', 'claude', 'antigravity', 'dsh'].includes(agent.id) || context.profileKind === 'api' && agent.id !== 'dsh') {
       const value: AgentUsage = { ...base, checkedAt: now, state: !agent.installed ? 'not-installed' : 'unsupported', detail: !agent.installed ? '本机尚未安装此 Agent。' : context.profileKind === 'api' ? 'API 配置没有 5h / 1w 订阅额度。' : '此 Agent 暂未提供可读取的额度接口。' }
       this.save(key, { value, failures: 0 }); return value
     }
@@ -60,11 +65,15 @@ export class AgentUsageReader {
       const ttl = result.failureKind === 'rate-limited' ? USAGE_LIMITED_STALE_MS : USAGE_STALE_MS
       const previous = old?.value
       const retained = failed && previous?.updatedAt !== null && previous?.updatedAt !== undefined && checkedAt - previous.updatedAt <= ttl ? previous : null
-      let value: AgentUsage = retained ? { ...base, ...result, state: 'stale', checkedAt, updatedAt: retained.updatedAt, windows: retained.windows, expiresAt: retained.updatedAt! + ttl } : { ...base, ...result, checkedAt, updatedAt: result.state === 'ready' ? checkedAt : null, ...(result.state === 'ready' ? { expiresAt: checkedAt + USAGE_STALE_MS } : {}) }
+      let value: AgentUsage = retained ? { ...base, ...result, state: 'stale', checkedAt, updatedAt: retained.updatedAt, windows: retained.windows, ...(retained.balance ? { balance: retained.balance } : {}), expiresAt: retained.updatedAt! + ttl } : { ...base, ...result, checkedAt, updatedAt: result.state === 'ready' ? checkedAt : null, ...(result.state === 'ready' ? { expiresAt: checkedAt + USAGE_STALE_MS } : {}) }
       if (retryAt !== undefined) value.retryAt = retryAt
       if (result.failureKind === 'command-unsupported') this.blockedCommands.add(commandKey)
       value = visibleAgentUsage(value, checkedAt)
-      const stamp = result.automaticPaused && result.failureKind === 'login-required' ? await this.credentialStamp(context).catch(() => undefined) : undefined
+      const stamp = agent.id === 'dsh' || result.automaticPaused && result.failureKind === 'login-required' ? await this.credentialStamp(context).catch(() => undefined) : undefined
+      if (agent.id === 'dsh' && credentialRevision !== undefined && stamp !== credentialRevision) {
+        this.cache.delete(key)
+        return { ...base, state: 'unavailable' as const, detail: '账号凭据在读取期间变化，请刷新余额。', checkedAt: Date.now(), failureKind: 'cancelled' as const }
+      }
       if (abort.signal.aborted || this.closed) return { ...base, ...cancelled(), checkedAt: Date.now() }
       this.save(key, { value, failures, ...(stamp !== undefined ? { credentialStamp: stamp } : {}) }); return value
     })().finally(() => { if (this.jobs.get(key)?.abort === abort) this.jobs.delete(key) })

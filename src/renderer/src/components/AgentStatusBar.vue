@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { RefreshCw } from '@lucide/vue'
+import { RefreshCw, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import type { AgentId, AgentInfo, Session } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { usageRemaining, type AgentUsage } from '../../../shared/agent-usage'
 import { agentUsageContext, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
+import { nativeMoney } from '../../../shared/currency'
 
 const props = defineProps<{ agents: AgentInfo[]; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
 const entries = computed(() => {
@@ -33,9 +34,11 @@ function accountName(agent: AgentInfo) { return props.session?.agentId === agent
 function accountId(agent: AgentInfo) { return props.session?.agentId === agent.id ? props.session.profileId ?? '' : agent.selectedProfile?.id ?? '' }
 function buttonLabel(agent: AgentInfo) {
   const value = usage(agent), windows = headline(agent)
+  if (value?.balance) return `${agent.name}，${value.state === 'stale' ? '上次' : ''}账号余额 ${value.balance.amounts.map(amount => nativeMoney(amount.total, amount.currency)).join('，')}，查看详情`
   return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}剩余额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${usageRemaining(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
 }
 function time(value: number) { return new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
+function compactReset(value: number | null) { return value === null ? '' : `${new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 重置` }
 function reset(value: number | null) { return value === null ? '未提供重置时间' : value <= Date.now() ? '已到重置时间，请刷新' : `${time(value)} 重置` }
 async function refresh(agent: AgentInfo, force = false) {
   if (!props.available || disposed || loading(agent)) return
@@ -88,13 +91,17 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
   <footer class="agent-status-bar" aria-label="Agent 状态栏">
     <BScrollArea class="agent-status-scroll" orientation="horizontal" label="本机 Agent 额度">
       <div class="agent-status-items">
-        <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :title="agent.name" side="top" align="start" :width="320" class="agent-usage-popover">
+        <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :label="agent.name" :show-close="false" side="top" align="start" :width="320" class="agent-usage-popover">
           <template #trigger>
             <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)" :title="buttonLabel(agent)">
               <AgentIcon :agent="agent.id" /><span class="agent-status-name">{{ agent.name }}</span><span v-if="accountName(agent)" class="agent-status-account">{{ accountName(agent) }}</span>
               <span v-if="running(agent)" class="agent-status-running" aria-hidden="true" />
-              <template v-if="headline(agent).length">
-                <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ usageRemaining(window) }}%</span></span>
+              <template v-if="usage(agent)?.balance">
+                <span class="agent-status-quota"><span>余额</span><span>{{ nativeMoney(usage(agent)!.balance!.amounts[0]!.total, usage(agent)!.balance!.amounts[0]!.currency) }}</span></span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+              </template>
+              <template v-else-if="headline(agent).length">
+                <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ usageRemaining(window) }}%</span><template v-if="agent.id === 'antigravity' && window.resetsAt !== null"><span class="agent-status-reset-separator" aria-hidden="true">·</span><span class="agent-status-reset">{{ compactReset(window.resetsAt) }}</span></template></span>
                 <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
                 <span v-if="groups(agent).length > 1" class="agent-status-state">+{{ groups(agent).length - 1 }}</span>
               </template>
@@ -102,18 +109,18 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
             </BButton>
           </template>
           <div class="agent-usage-content">
-            <p class="agent-usage-updated">剩余额度<span v-if="accountName(agent)"> · {{ accountName(agent) }}</span><span v-if="usage(agent)?.updatedAt"> · {{ time(usage(agent)!.updatedAt!) }} 更新</span></p>
+            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}</h2><div><BButton variant="ghost" size="sm" icon-only :aria-label="loading(agent) ? '正在读取额度' : '刷新额度'" :title="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></BButton><BButton variant="ghost" size="sm" icon-only aria-label="关闭" title="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></BButton></div></header>
             <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || '后台离线，连接后可读取额度。' }}</p>
             <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? '正在读取原生账号额度…' : usage(agent)?.detail ?? '尚未读取额度。' }}<span v-if="usage(agent)?.state === 'stale'"> 当前显示上次成功读取的额度。</span></p>
             <div v-for="group in groups(agent)" :key="group.name" class="agent-usage-group">
               <strong v-if="agent.id === 'antigravity' || groups(agent).length > 1">{{ group.name }}</strong>
               <div v-for="window in group.windows" :key="window.id" class="agent-usage-window">
-                <BMeter :value="100 - window.usedPercent" :label="window.label" :low="20" :high="50" :optimum="100" />
-                <span class="agent-usage-reset">{{ reset(window.resetsAt) }}</span>
+                <div class="agent-usage-window-heading"><span>{{ window.label }}</span><span class="agent-usage-window-detail"><span class="agent-usage-window-value">{{ usageRemaining(window) }}%</span><span class="agent-usage-reset-separator" aria-hidden="true">·</span><span class="agent-usage-reset">{{ reset(window.resetsAt) }}</span></span></div>
+                <BMeter :value="100 - window.usedPercent" :label="window.label" :show-value="false" :low="20" :high="50" :optimum="100" />
               </div>
             </div>
+            <dl v-for="amount in usage(agent)?.balance?.amounts ?? []" :key="amount.currency" class="agent-balance-amounts"><dt>赠送余额</dt><dd>{{ nativeMoney(amount.granted, amount.currency) }}</dd><dt>充值余额</dt><dd>{{ nativeMoney(amount.toppedUp, amount.currency) }}</dd></dl>
           </div>
-          <template #footer><BButton variant="ghost" size="sm" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" />{{ loading(agent) ? '读取中…' : '刷新额度' }}</BButton></template>
         </BPopover>
         <span v-if="!entries.length" class="agent-status-empty">{{ props.available ? '暂无本机 Agent' : '正在连接后台…' }}</span>
       </div>
@@ -132,9 +139,10 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-item[data-current] { color: var(--au-text); background: var(--au-selection-surface); }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
-.agent-status-quota { display: inline-flex; gap: 4px; font-variant-numeric: tabular-nums; }
-.agent-status-quota > :last-child { color: var(--au-text); }
-.agent-status-quota[data-low] > :last-child { color: var(--au-danger); }
+.agent-status-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.agent-status-quota > :nth-child(2) { color: var(--au-text); }
+.agent-status-reset, .agent-status-reset-separator { color: var(--au-text-tertiary); font-size: 11px; }
+.agent-status-quota[data-low] > :nth-child(2) { color: var(--au-danger); }
 .agent-status-item[data-stale] .agent-status-quota { opacity: .65; }
 .agent-status-state, .agent-status-empty { color: var(--au-text-tertiary); font-size: 12px; }
 .agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
@@ -143,13 +151,22 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-runtime[data-offline] > span { background: var(--au-text-tertiary); }
 .agent-usage-popover.au-popover { animation: none; }
 .agent-usage-content { display: grid; gap: 16px; max-height: min(460px, 65dvh); overflow: auto; }
-.agent-usage-updated, .agent-usage-reset { margin: 0; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; }
+.agent-usage-header { display: flex; align-items: center; justify-content: space-between; }
+.agent-usage-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--au-text); font-size: 18px; font-weight: 600; --au-icon-size: 20px; }
+.agent-usage-header > div { display: flex; align-items: center; gap: 4px; }
+.agent-usage-reset { margin: 0; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; }
 .agent-usage-message { margin: 0; font-size: 12px; line-height: 1.7; color: var(--au-text-secondary); }
 .agent-usage-group { display: grid; gap: 12px; }
 .agent-usage-group > strong { font-size: 12px; font-weight: 500; }
-.agent-usage-window { display: grid; gap: 4px; }
-.agent-usage-window .au-meter-heading { font-size: 12px; }
+.agent-usage-window { display: grid; gap: 6px; }
+.agent-usage-window-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+.agent-usage-window-detail { display: inline-flex; align-items: baseline; gap: 6px; }
+.agent-usage-window-value { justify-self: end; color: var(--au-text); font-variant-numeric: tabular-nums; }
+.agent-usage-window .au-meter-heading { display: none; }
 .agent-usage-window .au-meter-track { height: 4px; }
+.agent-balance-amounts { display: grid; grid-template-columns: 1fr auto; gap: 12px; margin: 0; font-size: 13px; }
+.agent-balance-amounts dt { color: var(--au-text-secondary); }
+.agent-balance-amounts dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--au-text); }
 @media (max-width: 767px) {
   .agent-status-bar { height: 44px; }
   .agent-status-item.au-button { height: 100%; min-height: 0; }
