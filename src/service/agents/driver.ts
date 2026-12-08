@@ -52,7 +52,7 @@ export abstract class Driver {
     this.item(requested)
     return requestId
   }
-  answer(input: PermissionAnswer): void {
+  answer(input: PermissionAnswer): void | Promise<void> {
     const request = this.permissions.get(input.requestId)
     if (!request) throw new Error('请求已过期或已处理')
     request.answer(input)

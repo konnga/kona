@@ -118,7 +118,8 @@ test('navigation merges native/local identities by project, Agent and profile, p
   source.sessions = [session('local', 'linked'), session('hidden', 'archived', true), { ...session('another-profile', 'unlinked'), profileId: 'other' }]
   const groups = navigationGroups(source, state, false, '')
   const codex = groups[0]!.agents.find(group => group.id === 'codex')!
-  assert.equal(codex.rows.length, 3); assert.equal(codex.rows.filter(row => row.thread?.id === 'linked').length, 0)
+  assert.equal(codex.rows.length, 3); assert.equal(codex.rows.filter(row => row.thread?.id === 'linked').length, 1)
+  assert.equal(codex.rows.find(row => row.thread?.id === 'linked')?.session?.id, 'local')
   assert.equal(codex.rows.filter(row => row.thread?.id === 'archived').length, 0)
   assert.equal(codex.rows.filter(row => row.thread?.id === 'unlinked').length, 1)
   assert.equal(groups[0]!.agents.find(group => group.id === 'dsh')!.rows.length, 3)

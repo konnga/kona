@@ -1,0 +1,81 @@
+import type { SessionMetrics, SessionUsage, SessionUsageUpdate } from '../shared/session-metrics'
+import type { Store } from './store'
+import type { AgentProfiles } from './agent-profiles'
+import type { NativeHistoryService } from './native-history-service'
+import type { CodexHistory } from './agents/codex-history'
+import type { DshHistory } from './agents/dsh-history'
+import { emptySessionUsage, mergeUsage } from './session-usage'
+
+interface MetricsHost {
+  store: Pick<Store, 'session' | 'sessionRuns' | 'sessionTiming' | 'setting' | 'setSetting'>
+  profiles: Pick<AgentProfiles, 'bound'>
+  history: Pick<NativeHistoryService, 'use'>
+  running(id: string): boolean
+}
+interface NativeUsageRead { at: number; revision: string; error: string | null; pending?: Promise<void> }
+
+/** Session usage persistence and native backfill have one owner, independent of run execution. */
+export class SessionMetricsService {
+  private reads = new Map<string, NativeUsageRead>()
+  private stopped = false
+  constructor(private host: MetricsHost) {}
+  usage(id: string): SessionUsage {
+    const session = this.host.store.session(id)
+    try {
+      const saved = JSON.parse(this.host.store.setting(`session.${id}.usage`) ?? 'null')
+      if (!saved || saved.nativeId !== session.nativeId) return emptySessionUsage()
+      return mergeUsage(emptySessionUsage(), saved, typeof saved.updatedAt === 'number' ? saved.updatedAt : Date.now())
+    } catch { return emptySessionUsage() }
+  }
+  record(id: string, update: SessionUsageUpdate, observedAt = Date.now()): void {
+    const previous = this.usage(id), next = mergeUsage(previous, update, observedAt)
+    if (next === previous) return
+    this.host.store.setSetting(`session.${id}.usage`, JSON.stringify({ ...next, nativeId: this.host.store.session(id).nativeId }))
+  }
+  async read(id: string, refresh = false): Promise<SessionMetrics> {
+    if (this.stopped) throw new Error('后台正在退出')
+    const session = this.host.store.session(id)
+    let usageError: string | null = null
+    if (['dsh', 'codex'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
+      const latest = this.host.store.sessionRuns(id)[0]
+      const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}`
+      let entry = this.reads.get(id)
+      const expired = !entry || Date.now() - entry.at > (entry.error ? 15000 : 60000)
+      if (!entry?.pending && (refresh || expired || entry?.revision !== revision)) {
+        if (this.reads.size >= 100) {
+          for (const [key, value] of this.reads) {
+            if (!value.pending) { this.reads.delete(key); break }
+          }
+        }
+        entry = { at: Date.now(), revision, error: null }
+        const current = entry
+        current.pending = this.host.history.use({ projectId: session.projectId, agentId: session.agentId,
+          cwd: session.cwd, profileId: this.host.profiles.bound(id), priority: false,
+        }, async reader => {
+          const snapshot = session.agentId === 'codex' ? await (reader as CodexHistory).metrics(session.nativeId!) : null
+          const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
+          const latestNow = this.host.store.sessionRuns(id)[0]
+          if (this.stopped || this.host.running(id) || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
+            || this.host.store.session(id).nativeId !== session.nativeId) return
+          if (snapshot && snapshot.observedAt >= (this.usage(id).updatedAt ?? 0)) this.record(id, snapshot.usage, snapshot.observedAt)
+          else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
+        }).catch(() => {
+          current.error = `${session.agentId === 'codex' ? 'Codex' : 'DSH'} 原生 token 统计暂时无法读取。`
+        }).finally(() => {
+          current.at = Date.now()
+          delete current.pending
+        })
+        this.reads.set(id, current)
+      }
+      await entry?.pending
+      usageError = entry?.error ?? null
+    }
+    return { sessionId: id, usage: this.usage(id), timing: this.host.store.sessionTiming(id), sampledAt: Date.now(), usageError }
+  }
+  stop(): void { this.stopped = true }
+  async close(): Promise<void> {
+    this.stop()
+    await Promise.allSettled([...this.reads.values()].flatMap(entry => entry.pending ? [entry.pending] : []))
+    this.reads.clear()
+  }
+}

@@ -54,7 +54,7 @@ export function pendingWork(
     return { title: task?.title ?? session.title, projectId: session.projectId, sessionId: session.id, taskId: task?.id ?? null }
   }
   for (const session of activeSessions.values()) {
-    if (session.state !== 'awaiting') continue
+    if (session.state !== 'awaiting' && !(session.state === 'running' && requests?.get(session.id)?.length)) continue
     if (!requests) {
       results.push({ ...context(session), key: `session:${session.id}`, kind: 'approval', request: null })
       continue

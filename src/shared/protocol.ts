@@ -36,14 +36,25 @@ export interface Session {
   historyMode: HistoryMode
 }
 export interface Question { id: string; text: string; options: string[]; secret?: boolean }
+export interface ChatImage { index: number; name: string }
 export interface ChatItem {
   id: string; sessionId: string; runId: string; kind: ItemKind; title: string; text: string
   state: ItemState; createdAt: number; requestId?: string; questions?: Question[]
   turnId?: string
   nativeItemId?: string
-  turn?: { status: 'completed' | 'failed' | 'cancelled' | 'unknown'; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
-  presentation?: 'context' | 'unsupported' | 'turn-end'
-  tool?: { id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }
+  nativeType?: string
+  messagePhase?: 'commentary' | 'final_answer'
+  timing?: import('./conversation-details').ConversationTiming
+  details?: import('./conversation-details').ConversationDetails
+  memoryCitations?: { path: string; lineStart: number; lineEnd: number; note: string }[]
+  historicalQuestions?: { title: string; options: string[] }[]
+  questionSet?: import('./conversation-questions').ConversationQuestionSet
+  questionReplies?: import('./conversation-questions').ConversationQuestionReply[]
+  nonBlocking?: boolean
+  turn?: { partial?: boolean; status: 'completed' | 'failed' | 'cancelled' | 'unknown'; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
+  presentation?: 'context' | 'unsupported' | 'turn-end' | 'image'
+  images?: ChatImage[]
+  tool?: { summary?: string; category?: 'command' | 'file' | 'search' | 'web' | 'mcp' | 'function' | 'wait'; durationMs?: number; cwd?: string; outputDeferred?: boolean; links?: import('./conversation-details').ConversationLink[]; diffs?: import('./conversation-details').ConversationDiff[]; id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }
   approval?: { duration: 'turn'; permissions: string[] }
   form?: import('./input-form').InputForm
   attachments?: Attachment[]
@@ -70,6 +81,8 @@ import type { SessionMetricsBridge } from './session-metrics'
 export interface RuntimeBridge extends SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
+  nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>
+  nativeImage(input: import('./native-history').NativeImageInput): Promise<import('./files').FilePreview>
   linkNativeSession(input: Omit<NativeReadInput, 'cursor'>): Promise<Session>
   snapshot(): Promise<Snapshot>
   refreshAgents(): Promise<AgentInfo[]>
