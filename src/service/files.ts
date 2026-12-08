@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, relative } from 'node:path'
-import type { DirectoryListing, FileEntry, FilePreview } from '../shared/files'
+import type { DirectoryListing, FileEntry, FilePreview, FileSearch } from '../shared/files'
 
 async function resolvePath(cwd: string, path: string, directory = false) {
   if (path.length > 4096 || path.includes('\0') || isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.split('/').some(part => part === '..' || part === '.' || part.toLowerCase() === '.git' || (part === '' && path !== '')) || (process.platform === 'win32' && path.includes('\\')) || (!directory && !path)) throw new Error('文件路径无效。')
@@ -33,6 +33,25 @@ export async function listFiles(cwd: string, path: string, hidden: boolean): Pro
   if (before.full !== after.full || before.meta.ino !== after.meta.ino || before.meta.dev !== after.meta.dev || before.meta.mtimeMs !== after.meta.mtimeMs) throw new Error('目录已变化，请刷新后重试。')
   entries.sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') || a.name.localeCompare(b.name))
   return { path, entries, truncated }
+}
+// Bounded filename search; every directory uses the same containment/symlink checks as the explorer.
+export async function searchFiles(cwd: string, query: string): Promise<FileSearch> {
+  const needle = query.trim().toLocaleLowerCase()
+  if (!needle || needle.length > 256 || needle.includes('\0')) throw new Error('请输入 1–256 字符的文件名。')
+  const queue = [''], paths: string[] = [], deadline = Date.now() + 1500
+  let scanned = 0, directories = 0, truncated = false
+  while (queue.length && paths.length < 80 && scanned < 10000 && directories < 400 && Date.now() < deadline) {
+    const path = queue.shift()!; directories++
+    let listing: DirectoryListing
+    try { listing = await listFiles(cwd, path, false) } catch (error) { if (!path) throw error; truncated = true; continue }
+    truncated ||= listing.truncated
+    for (const entry of listing.entries) {
+      if (++scanned > 10000 || paths.length >= 80) { truncated = true; break }
+      if (entry.kind === 'file' && entry.path.toLocaleLowerCase().includes(needle)) paths.push(entry.path)
+      if (entry.kind === 'directory' && !['node_modules', 'vendor', 'dist', 'out', 'build'].includes(entry.name)) queue.push(entry.path)
+    }
+  }
+  return { paths: paths.sort((a, b) => a.length - b.length || a.localeCompare(b)), truncated: truncated || queue.length > 0 }
 }
 function imageMime(bytes: Buffer): string | null {
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png'

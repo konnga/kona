@@ -75,6 +75,7 @@ export function zcodeHistoryItems(source: NativeThread, value: unknown): ChatIte
     else if (part.type === 'tool') {
       const state = record(part.state)
       item.kind = 'tool'; item.title = String(part.tool ?? '工具调用'); item.text = typeof state.output === 'string' ? state.output : JSON.stringify(state.error ?? state.input ?? {}, null, 2); item.state = state.status === 'error' ? 'error' : 'done'
+      item.tool = { phase: 'complete', ...(state.input !== undefined ? { input: JSON.stringify(state.input, null, 2) } : {}), ...(state.output !== undefined || state.error !== undefined ? { output: typeof state.output === 'string' ? state.output : JSON.stringify(state.error ?? state.output, null, 2) } : {}) }
     } else if (part.type === 'file') { item.kind = 'notice'; item.title = String(part.filename ?? '原生附件'); item.text = String(part.mime ?? '文件') }
     else continue
     result.push(item)

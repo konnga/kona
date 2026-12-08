@@ -11,6 +11,16 @@ export interface RunArtifact {
   before: FileVersion | null; after: FileVersion | null; snapshot: boolean
   source: 'observed' | 'agent'; current: 'same' | 'changed' | 'missing' | 'unchecked'
 }
+export interface RunFileChangeSummary {
+  total: number; added: number; modified: number; deleted: number; reported: number
+  files: { path: string; change: RunArtifact['change'] }[]
+}
+export function runFileChangeSummary(artifacts: readonly Pick<RunArtifact, 'path' | 'change'>[]): RunFileChangeSummary | undefined {
+  if (!artifacts.length) return undefined
+  const counts = { added: 0, modified: 0, deleted: 0, reported: 0 }
+  for (const artifact of artifacts) counts[artifact.change]++
+  return { total: artifacts.length, ...counts, files: artifacts.slice(0, 20).map(({ path, change }) => ({ path, change })) }
+}
 /** Durable execution facts. Native command text and output remain in the original history. */
 export interface RunEvidence {
   key: string; kind: 'command' | 'file' | 'tool'; tool: string
@@ -26,6 +36,8 @@ export interface RunReport {
   artifacts: RunArtifact[]; nativeTurnId: string | null; notices: string[]
   replies: { hash: string; itemId: string }[]
   task: { id: string; title: string; goal: string; plan: string; revision: number } | null
+  turnSummary?: NonNullable<ChatItem['turn']>
+  turnEndItemId?: string
   privateInteraction?: boolean
 }
 export interface TaskResultReceipt {

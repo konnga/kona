@@ -1,0 +1,26 @@
+<script setup lang="ts">
+import { BDisclosureGroup } from '@buddy-ui/vue'
+import { computed } from 'vue'
+import type { ConversationEntry, ConversationUnit } from '../conversation-presentation'
+import { useConversationDisclosure } from '../conversation-disclosure'
+import ConversationProcess from './ConversationProcess.vue'
+import ConversationTool from './ConversationTool.vue'
+import ConversationItem from './ConversationItem.vue'
+import type { PermissionAnswer } from '../../../shared/protocol'
+const props = defineProps<{ entry: Extract<ConversationEntry, { turn: unknown }> }>()
+const emit = defineEmits<{ answer: [value: PermissionAnswer]; reference: [text: string] }>()
+const expanded = useConversationDisclosure(() => props.entry.id)
+// One work disclosure, without nesting the adjacent-run summary inside it.
+const flat = (units: ConversationUnit[]) => units.flatMap(unit => 'process' in unit ? unit.process : [unit])
+const failures = computed(() => flat(props.entry.work).filter(row => row.item.kind === 'tool' && row.item.state === 'error').length)
+const processLabel = computed(() => [props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程', failures.value ? `${failures.value} 次工具失败` : ''].filter(Boolean).join(' · '))
+</script>
+<template>
+  <div class="conversation-turn" :data-conversation-row="entry.id">
+    <BDisclosureGroup v-model:open="expanded" variant="plain" :label="processLabel" class="conversation-process">
+      <div class="process-items"><template v-for="row in flat(entry.work)" :key="row.id"><ConversationTool v-if="row.item.kind === 'tool'" :row="row" /><ConversationItem v-else :item="row.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template></div>
+    </BDisclosureGroup>
+    <template v-for="unit in entry.visible" :key="unit.id"><ConversationProcess v-if="'process' in unit" :entry="unit" /><ConversationTool v-else-if="unit.item.kind === 'tool'" :row="unit" /><ConversationItem v-else :item="unit.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template>
+    <ConversationItem :item="entry.turn" />
+  </div>
+</template>

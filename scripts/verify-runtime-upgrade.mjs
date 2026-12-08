@@ -38,6 +38,8 @@ try {
   app = await _electron.launch({ executablePath: process.env.KONA_EXECUTABLE || require('electron'), args: process.env.KONA_EXECUTABLE ? [] : [root], env })
   const page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message))
   await page.locator('.runtime-banner').filter({ hasText: '上一版本' }).waitFor()
+  await expect(page.getByRole('contentinfo', { name: 'Agent 状态栏' })).toContainText('等待更新')
+  await expect(page.getByRole('contentinfo', { name: 'Agent 状态栏' })).not.toContainText('读取失败')
   assert.equal(descriptor().pid, first.pid)
   assert.equal(await page.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true)
   await page.getByRole('button', { name: /^升级时保留此任务/ }).click()

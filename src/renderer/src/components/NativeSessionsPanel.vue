@@ -1,30 +1,32 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
-import ConversationItem from './ConversationItem.vue'
+import ConversationTimeline from './ConversationTimeline.vue'
 import type { AgentId, AgentInfo, ChatItem, Project, Session } from '../../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS, type NativeThread } from '../../../shared/native-history'
 
-const props = defineProps<{ projects: Project[]; agents: AgentInfo[]; target: Session | null; projectId?: string }>()
+const props = defineProps<{ projects: Project[]; agents: AgentInfo[]; target: Session | null; projectId?: string; preferredAgent?: AgentId }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ select: [session: Session] }>()
 const project = ref(''), query = ref(''), threads = ref<NativeThread[]>([]), selected = ref<NativeThread | null>(null)
 const items = ref<ChatItem[]>([]), listCursor = ref<string | null>(null), historyCursor = ref<string | null>(null)
 const busy = ref(false), error = ref(''), linking = ref(false)
+const records = ref(false)
 const visitedList = new Set<string>(), visitedHistory = new Set<string>()
 const agentId = ref<AgentId>('codex'), listedQuery = ref('')
 const historyAgents = computed(() => NATIVE_HISTORY_AGENTS.flatMap(id => props.agents.filter(agent => agent.id === id && agent.installed)))
 const available = computed(() => historyAgents.value.some(agent => agent.id === agentId.value))
 const agentName = computed(() => props.agents.find(agent => agent.id === agentId.value)?.name ?? 'Agent')
+const scopedProject = computed(() => props.projects.find(project => project.id === props.projectId))
 let generation = 0
 function api() { if (!window.desktop) throw new Error('请在桌面应用中读取原生会话。'); return window.desktop }
 function message(value: unknown): string { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '读取原生会话失败' }
-watch(open, value => {
+watch([open, () => props.projectId, () => props.target?.id], ([value]) => {
   generation++; busy.value = false; linking.value = false; error.value = ''; selected.value = null; threads.value = []; items.value = []; query.value = ''
   listCursor.value = null; historyCursor.value = null; visitedList.clear(); visitedHistory.clear()
   if (!value) return
   project.value = props.target?.projectId ?? props.projects.find(project => project.id === props.projectId)?.id ?? props.projects[0]?.id ?? ''
-  agentId.value = props.target?.agentId ?? historyAgents.value[0]?.id ?? 'codex'
+  agentId.value = props.target?.agentId ?? historyAgents.value.find(agent => agent.id === props.preferredAgent)?.id ?? historyAgents.value[0]?.id ?? 'codex'
   if (props.target && NATIVE_HISTORY_AGENTS.includes(props.target.agentId) && props.target.nativeId) void read(props.target.nativeId)
   else if (project.value && available.value) void list()
 })
@@ -74,11 +76,11 @@ async function link(): Promise<void> {
 </script>
 
 <template>
-  <BSheet v-model:open="open" :title="selected?.title ?? '原生会话'" description="" side="right" class="native-sessions-panel">
+  <BSheet v-model:open="open" :title="selected?.title ?? (scopedProject ? `${scopedProject.name} 的原生会话` : '原生会话')" description="" side="right" class="native-sessions-panel">
     <div class="native-sessions-content">
       <template v-if="!selected">
         <BSelectButton v-model="agentId" label="原生会话 Agent" :options="historyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy || linking" @update:model-value="list()" />
-        <BSelectButton v-model="project" label="原生会话项目" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
+        <BSelectButton v-if="!scopedProject" v-model="project" label="原生会话项目" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
         <form class="native-search" @submit.prevent="list()"><BSearchField v-model="query" label="搜索原生会话" placeholder="搜索会话" :disabled="busy" /><BButton type="submit" :disabled="busy || !project || !available">查询</BButton></form>
         <p v-if="!available" class="muted">先在 Agent 设置中配置支持原生历史的 Agent。</p>
         <p v-else-if="!project" class="muted">先添加项目，再查看对应目录的原生会话。</p>
@@ -87,8 +89,8 @@ async function link(): Promise<void> {
         <BButton v-if="listCursor" :disabled="busy" @click="list(true)">更多会话</BButton>
       </template>
       <template v-else>
-        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton size="sm" :disabled="busy || linking" @click="read(selected.id)">刷新历史</BButton></div>
-        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationItem v-for="item in items" :key="item.id" :item="item" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
+        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton size="sm" :disabled="busy || linking" @click="read(selected.id)">刷新历史</BButton><BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton></div>
+        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationTimeline :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
         <p v-if="selected.active" class="muted">原生会话仍在运行，请先在原客户端结束任务。</p>
         <p v-else class="muted">继续前请结束其他客户端中的同一任务。旧历史由 {{ agentName }} 保管。</p>
       </template>

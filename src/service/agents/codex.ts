@@ -1,14 +1,20 @@
-import { Driver, type DriverEvent, type Launch } from './driver'
+import { readCodexRolloutUsage } from './codex-rollout-usage'
+import { codexUsage, tokenDifference, tokens } from '../session-usage'
+import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
 import { record, type Frame } from './json-process'
 import { modelCatalog } from './model-catalog'
+import type { SessionTokens } from '../../shared/session-metrics'
 import type { AgentModel } from '../../shared/agent-models'
 import { codexExtraPermissions } from './codex-permissions'
 import { parseMcpForm, mcpFormAnswers } from './mcp-form'
 import { codexQuestions, codexQuestionAnswers } from './codex-questions'
 import { evidencePaths } from './evidence'
+import { codexToolDetails, toolItemState } from './tool-presentation'
 
 export class CodexDriver extends Driver {
   private thread = ''
+  private totalTokens: SessionTokens | null = null
+  private turnBaseline: SessionTokens | null = null
   private turn = ''
   private texts = new Map<string, string>()
   private sequence = 0
@@ -28,7 +34,14 @@ export class CodexDriver extends Driver {
     this.thread = String(record(result.thread).id ?? '')
     if (!this.thread) throw new Error('Codex 未返回 thread ID')
     if (this.launch.nativeId && this.thread !== this.launch.nativeId) throw new Error('Codex 返回了不同的原生会话，已停止恢复，未发送新消息。')
+    if (!this.launch.nativeId) this.totalTokens = tokens(0, 0, 0, 0)
     this.emit({ type: 'native', id: this.thread })
+    if (this.launch.nativeId) {
+      try {
+        const saved = await readCodexRolloutUsage(record(result.thread).path, this.thread, this.cwd, this.launch.env)
+        if (saved?.usage.tokens) { this.totalTokens = saved.usage.tokens; this.emit({ type: 'usage', usage: saved.usage }) }
+      } catch { /* Optional local statistics must not prevent a native thread from resuming. */ }
+    }
   }
   async capabilityInventory() {
     const safe = (value: unknown) => String(value ?? '').replace(/[\x00-\x1f\x7f]/g, '').slice(0, 200)
@@ -66,6 +79,7 @@ export class CodexDriver extends Driver {
     if (this.closing) return Promise.reject(new Error('Codex 会话正在关闭'))
     if (this.waiting) return Promise.reject(new Error('Codex 正在处理另一条消息'))
     this.expire(); this.requests.clear(); this.resolvedRequests.clear()
+    this.turnBaseline = this.totalTokens
     this.texts.clear(); this.turn = ''; this.starting = true; this.stopping = false; this.interrupting = null
     this.buffered = []; this.bufferedBytes = 0
     const sequence = ++this.sequence
@@ -100,6 +114,7 @@ export class CodexDriver extends Driver {
     this.starting = false; this.buffered = []; this.bufferedBytes = 0
     this.expire(); super.finish(error)
   }
+  protected override item(item: DriverItem): void { super.item({ ...item, ...(this.turn ? { turnId: this.turn, nativeItemId: item.key } : {}) }) }
   private refused(frame: Frame): Frame {
     if (frame.method === 'mcpServer/elicitation/request') return { jsonrpc: '2.0', id: frame.id, result: { action: 'cancel', content: null, _meta: null } }
     return { jsonrpc: '2.0', id: frame.id, result: frame.method === 'item/tool/requestUserInput' ? { answers: {} } : frame.method === 'item/permissions/requestApproval' ? { permissions: {}, scope: 'turn' } : { decision: 'cancel' } }
@@ -107,7 +122,7 @@ export class CodexDriver extends Driver {
   protected frame(frame: Frame): void {
     const p = record(frame.params), method = String(frame.method ?? '')
     const supportedRequest = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/tool/requestUserInput', 'item/permissions/requestApproval', 'mcpServer/elicitation/request'].includes(method)
-    const notification = ['turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'error', 'serverRequest/resolved'].includes(method)
+    const notification = ['thread/tokenUsage/updated', 'turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'item/commandExecution/outputDelta', 'error', 'serverRequest/resolved'].includes(method)
     // A turn may publish events before its start response. Keep them bounded,
     // then accept only the thread/turn named by the actual response, never by
     // an unsolicited (or delayed previous-turn) notification.
@@ -180,15 +195,31 @@ export class CodexDriver extends Driver {
     if (!notification || !this.waiting || p.threadId !== this.thread || !this.turn) return
     const turnId = method.startsWith('turn/') ? record(p.turn).id : p.turnId
     if (turnId !== this.turn) return
+    if (method === 'thread/tokenUsage/updated') {
+      const usage = codexUsage(p.tokenUsage)
+      this.emit({ type: 'usage', usage })
+      if (usage.tokens) {
+        this.totalTokens = usage.tokens
+        const value = this.turnBaseline && tokenDifference(usage.tokens, this.turnBaseline)
+        this.emit({ type: 'turn-usage', tokens: value, scope: 'all' })
+      }
+    }
     if (method === 'item/agentMessage/delta') {
       const key = String(p.itemId), text = (this.texts.get(key) ?? '') + String(p.delta ?? '')
       this.texts.set(key, text); this.item({ key, kind: 'assistant', title: '', text, state: 'running' })
     }
+    if (method === 'item/commandExecution/outputDelta') {
+      const key = String(p.itemId), previous = this.previousItem(key)
+      const output = (previous?.tool?.output ?? '') + String(p.delta ?? '')
+      this.item({ key, kind: 'tool', title: previous?.title ?? '执行命令', text: output, state: 'running', tool: { ...previous?.tool, id: key, phase: 'complete', output, status: 'running' } })
+    }
     if (method === 'item/started' || method === 'item/completed') {
       const item = record(p.item), key = String(item.id), state = method === 'item/started' ? 'running' : 'done'
       if (item.type === 'agentMessage') this.item({ key, kind: 'assistant', title: '', text: String(item.text ?? this.texts.get(key) ?? ''), state })
-      else if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall') {
-        this.item({ key, kind: 'tool', title: String(item.command ?? item.tool ?? (item.type === 'fileChange' ? '文件改动' : '工具调用')), text: String(item.aggregatedOutput ?? JSON.stringify(item.changes ?? item.arguments ?? {}, null, 2)), state: item.status === 'failed' ? 'error' : state })
+      else if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall'].includes(item.type)) {
+        const previous = this.previousItem(key), tool = codexToolDetails(item, previous?.tool)
+        if (method === 'item/completed' && (tool.status === 'running' || tool.status === undefined)) tool.status = 'done'
+        this.item({ key, kind: 'tool', title: String(item.command ?? item.tool ?? previous?.title ?? (item.type === 'fileChange' ? '文件改动' : '工具调用')), text: tool.output ?? tool.input ?? '', state: toolItemState(tool, state), tool })
         this.evidence({ key, kind: item.type === 'commandExecution' ? 'command' : item.type === 'fileChange' ? 'file' : 'tool',
           tool: item.type === 'commandExecution' ? 'command' : item.type === 'fileChange' ? 'file_change' : String(item.tool ?? 'mcp'),
           state: ['failed', 'declined'].includes(item.status) ? 'failed' : state === 'done' ? 'completed' : 'running',

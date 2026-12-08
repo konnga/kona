@@ -1,0 +1,112 @@
+// Real Electron, preload and scoped filesystem; seeded transcript, no model response claimed.
+import { _electron, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import assert from 'node:assert/strict'
+import { Store } from '../src/service/store.ts'
+import { importAttachment } from '../src/service/attachments.ts'
+const root = process.cwd(), require = createRequire(import.meta.url), home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-reading-'))), project = join(home, 'project'), data = join(home, 'data')
+mkdirSync(join(project, 'src'), { recursive: true }); mkdirSync('.verification', { recursive: true })
+const source = Array.from({ length: 120 }, (_, i) => `export const value${i + 1} = ${i + 1}`).join('\n')
+writeFileSync(join(project, 'src/example.ts'), source)
+const git = args => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: project, stdio: 'pipe' }).toString().trim()
+git(['init', '-qb', 'main']); git(['add', '.']); git(['commit', '-qm', 'baseline']); const baseCommit = git(['rev-parse', 'HEAD'])
+writeFileSync(join(project, 'src/example.ts'), source.replace('value42 = 42', 'value42 = 43'))
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+writeFileSync(join(project, 'preview.png'), Buffer.from(png, 'base64'))
+const store = new Store(data), p = store.addProject(project), session = store.createSession(p.id, 'codex', '', { cwd: project, baseCommit, worktree: false })
+store.rename(session.id, '会话阅读验证')
+const attachment = await importAttachment(store, { name: 'brief.txt', data: Buffer.from('ATTACHMENT_REAL_CONTENT\n<script>inert</script>').toString('base64') })
+const run = store.startRun(session.id, '查看文件', [attachment]); const time = Date.now() + 1000
+for (let i = 0; i < 240; i++) store.put({ id: `history-${i}`, sessionId: session.id, runId: run, kind: i % 2 ? 'assistant' : 'user', title: '', text: `SEARCH_MARKER ${String(i).padStart(3, '0')}\n历史消息正文`, state: 'done', createdAt: time + i })
+store.put({ id: 'files', sessionId: session.id, runId: run, kind: 'tool', title: '文件改动', text: 'VENDOR_CHANGE_RECORD', state: 'done', createdAt: time + 241, tool: { phase: 'complete', output: 'VENDOR_CHANGE_RECORD', files: [{ path: join(project, 'src/example.ts'), change: 'update' }] } })
+const code = Array.from({ length: 48 }, (_, i) => `const row${i} = "line ${i}";`).join('\n')
+const text = `已完成文件调整。\n\n[查看第 42 行](<${join(project, 'src/example.ts')}:42>)\n\n[相对路径](src/example.ts)\n\n[不可读取](../../outside.txt)\n\n![项目预览](preview.png) ![远程图片](https://example.invalid/tracker.png)\n\n\`\`\`typescript\n${code}\n\`\`\`\n\n| 类型 | 状态 |\n| --- | --- |\n| 文件 | 已更新 |`
+store.put({ id: 'rich', sessionId: session.id, runId: run, kind: 'assistant', title: '', text, state: 'done', createdAt: time + 242, attachments: [attachment] })
+store.endRun(run, 'completed'); store.state(session.id, 'idle'); store.close()
+const env = { ...process.env, KONA_HOME: data, KONA_TEST_MODE: '1' }; delete env.ELECTRON_RUN_AS_NODE
+let app, page, pid; const errors = [], requests = []
+const report = { date: new Date().toISOString(), passed: false, evidence: 'real Electron and filesystem; seeded transcript, no model response', checks: [] }
+async function shot(name) { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await page.screenshot({ path: `.verification/conversation-reading-${name}.png`, animations: 'disabled', scale: 'css' }) }
+async function menu(name) { await page.getByRole('button', { name: '会话操作', exact: true }).click(); await page.getByRole('menuitem', { name, exact: true }).click() }
+try {
+ app = await _electron.launch({ executablePath: require('electron'), args: [root], env }); page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message)); page.on('request', request => requests.push(request.url()))
+ await page.setViewportSize({ width: 1440, height: 960 }); await page.emulateMedia({ colorScheme: 'light' })
+ await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).sessions.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
+ pid = JSON.parse(readFileSync(join(data, 'service.json'), 'utf8')).pid
+ await page.getByRole('button', { name: '会话阅读验证', exact: true }).click()
+ if (await page.getByRole('button', { name: '关闭工作区', exact: true }).count()) await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
+ const transcript = page.locator('.transcript'), viewport = page.locator('.conversation-scroll > .au-scroll-area-viewport')
+ await expect(transcript.locator('.conversation-row')).toHaveCount(80)
+ await expect(transcript.getByText('SEARCH_MARKER 000', { exact: false })).toHaveCount(0)
+ await expect(transcript.locator('.tok-keyword')).toHaveCount(16)
+ assert(await transcript.locator('.tok-keyword').first().evaluate(el => getComputedStyle(el).color !== getComputedStyle(el.parentElement).color), 'syntax color must be visible, not just token spans')
+ await expect(transcript.locator('.markdown-code pre')).not.toContainText('row47')
+ await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.show(); win.focus() })
+ await transcript.getByRole('button', { name: '复制代码', exact: true }).click()
+ await expect(transcript.getByRole('status')).toContainText('代码已复制')
+ await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(code)
+ await transcript.getByRole('button', { name: '展开完整代码（48 行）', exact: true }).click()
+ await expect(transcript.locator('.markdown-code pre')).toContainText('row47')
+ await transcript.getByRole('button', { name: '收起代码', exact: true }).click()
+ await transcript.getByRole('button', { name: '预览图片 项目预览', exact: true }).click()
+ await expect(transcript.locator('img[alt="项目预览"]')).toBeVisible()
+ await expect.poll(() => transcript.locator('img[alt="项目预览"]').evaluate(img => img.naturalWidth)).toBe(1)
+ assert(!requests.some(url => url.includes('example.invalid')))
+ await transcript.getByRole('button', { name: '预览附件 brief.txt', exact: true }).click()
+ await expect(transcript).toContainText('ATTACHMENT_REAL_CONTENT')
+ assert.equal(await transcript.locator('script').count(), 0)
+ await transcript.getByRole('button', { name: '查看第 42 行', exact: true }).click()
+ const files = page.locator('.file-panel:visible')
+ await expect(files.locator('.cm-content')).toContainText('value42 = 43')
+ await expect.poll(() => files.locator('.cm-scroller').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+ await expect(page.getByRole('tablist', { name: '工作区视图' }).getByRole('tab', { name: 'example.ts', exact: true })).toBeVisible()
+ await transcript.getByRole('button', { name: '查看当前差异 src/example.ts', exact: true }).click()
+ await expect(page.locator('.review-panel:visible .diff-content')).toContainText('value42 = 43')
+ await expect(page.locator('.review-panel:visible .diff-content')).toContainText('value42 = 42')
+ await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
+ await transcript.getByRole('button', { name: /显示更早消息/ }).scrollIntoViewIfNeeded()
+ const row = transcript.locator('.conversation-row').first(), beforeId = await row.getAttribute('data-entry-id'), beforeTop = (await row.boundingBox()).y
+ await transcript.getByRole('button', { name: /显示更早消息/ }).click()
+ await expect(transcript.locator('.conversation-row')).toHaveCount(160)
+ assert(Math.abs((await transcript.locator(`[data-entry-id="${beforeId}"]`).boundingBox()).y - beforeTop) < 3)
+ await menu('搜索已加载消息'); await page.getByRole('searchbox', { name: '搜索已加载消息', exact: true }).fill('SEARCH_MARKER')
+ await expect(transcript.locator('[data-search-current]')).toContainText('SEARCH_MARKER 000')
+ assert(await transcript.locator('.conversation-row').count() <= 80)
+ await page.getByRole('button', { name: '下一个匹配', exact: true }).click()
+ await expect(transcript.locator('[data-search-current]')).toContainText('SEARCH_MARKER 001')
+ await page.getByRole('button', { name: '上一个匹配', exact: true }).click(); await page.getByRole('button', { name: '上一个匹配', exact: true }).click()
+ await expect(transcript.locator('[data-search-current]')).toContainText('SEARCH_MARKER 239')
+ assert(await transcript.locator('.conversation-row').count() <= 80)
+ await page.getByRole('button', { name: '关闭消息搜索', exact: true }).click()
+ await expect(transcript.locator('.conversation-row')).toHaveCount(160)
+ await viewport.evaluate(el => { el.scrollTop = el.scrollHeight })
+ await transcript.getByRole('button', { name: '查看第 42 行', exact: true }).scrollIntoViewIfNeeded()
+ await shot('light')
+ for (const [name, width, scheme] of [['dark', 1180, 'dark'], ['narrow', 390, 'dark']]) { await page.setViewportSize({ width, height: 960 }); await page.emulateMedia({ colorScheme: scheme }); await transcript.locator('.markdown-code').scrollIntoViewIfNeeded(); await shot(name) }
+ await page.setViewportSize({ width: 1440, height: 960 })
+ const dsh = join(home, 'dsh-history')
+ copyFileSync(join(root, 'tests/fixtures/dsh-history-agent.mjs'), dsh); chmodSync(dsh, 0o755)
+ const events = Array.from({ length: 130 }, (_, i) => ({ seq: i, time: i + 1, type: i % 2 ? 'assistant/message' : 'user/message', data: i % 2 ? { message: { content: [{ type: 'text', text: `Native page ${i}` }] } } : { source: { kind: 'user' }, content: [{ type: 'text', text: `Native page ${i}` }] } }))
+ writeFileSync(join(project, '.dsh-history-fixture.json'), JSON.stringify({ sessions: [{ header: { id: 'paged', cwd: project, createdAt: 1 }, title: '原生分页验证', persisted: true, live: false, sizeBytes: 20000 }], events: { paged: events } }))
+ await page.evaluate(async ({ projectId, command }) => { await window.desktop.configureAgent('dsh', command); const linked = await window.desktop.linkNativeSession({ projectId, agentId: 'dsh', nativeId: 'paged' }); await window.desktop.rename(linked.id, '原生分页验证') }, { projectId: p.id, command: dsh })
+ await page.getByRole('button', { name: '原生分页验证', exact: true }).click()
+ await expect(transcript.getByText('Native page 129', { exact: true })).toBeVisible()
+ const firstPageCount = await transcript.locator('.conversation-row').count()
+ assert(firstPageCount < 130)
+ await viewport.evaluate(el => { el.scrollTop = 0 })
+ const anchor = transcript.locator('.conversation-row').first(), anchorId = await anchor.getAttribute('data-entry-id'), anchorTop = (await anchor.boundingBox()).y
+ await page.getByRole('button', { name: '加载更早记录', exact: true }).click()
+ await expect.poll(() => transcript.locator('.conversation-row').count()).toBeGreaterThan(firstPageCount)
+ assert(Math.abs((await transcript.locator(`[data-entry-id="${anchorId}"]`).boundingBox()).y - anchorTop) < 3)
+ while (await page.getByRole('button', { name: '加载更早记录', exact: true }).count()) { await page.getByRole('button', { name: '加载更早记录', exact: true }).click(); await expect(page.getByRole('button', { name: '刷新历史', exact: true })).toBeEnabled() }
+ await expect(transcript.getByText('Native page 0', { exact: true })).toHaveCount(1)
+ await expect(transcript.getByText('Native page 129', { exact: true })).toHaveCount(1)
+ assert.deepEqual(errors, []); assert(!requests.some(url => url.includes('example.invalid')))
+ report.passed = true; report.checks = ['80 initial rows out of 243 records', 'syntax colors, bounded folding and exact full copy', 'real scoped file link and line 42', 'real current Git diff', 'explicit local image and owned attachment preview; no remote image request', 'older-message scroll anchor', 'DSH protocol history pagination preserves anchor and all 130 records', 'all loaded messages searched with 80-row search window and wraparound navigation', 'search close restores expanded message window', 'desktop/narrow/dark without overflow']
+ console.log('PASS: conversation reading, real files/diff/attachments and bounded rendering.')
+} catch (error) { report.error = String(error); if (page) await shot('failure').catch(() => {}); throw error }
+finally { writeFileSync('.verification/conversation-reading.json', JSON.stringify(report, null, 2)); if (app) await app.close(); if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }; rmSync(home, { recursive: true, force: true }) }

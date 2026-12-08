@@ -20,6 +20,10 @@ await writeFile(join(stage, 'package.json'), JSON.stringify({
   name: manifest.name, version: manifest.version, productName: 'Kona', type: 'module', main: manifest.main,
   description: 'A desktop workspace for your agents', author: 'Kona', private: true,
 }, null, 2))
+const signed = process.env.KONA_SIGN_RELEASE === '1'
+if (signed && process.platform === 'darwin' && !process.env.CSC_NAME) throw new Error('Signed release requires CSC_NAME for a Developer ID Application identity')
+const notarize = signed && process.platform === 'darwin'
+if (notarize && !(process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER || process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID)) throw new Error('Notarized release requires configured Apple notarization credentials')
 const result = await build({
   projectDir: stage,
   publish: 'never',
@@ -27,7 +31,7 @@ const result = await build({
     appId: 'app.kona.desktop', productName: 'Kona', electronVersion: installedVersion, electronDist,
     directories: { output: join(root, 'release') },
     files: ['out/**/*', 'licenses/**/*', 'package.json', '!node_modules/**/*'], asar: true, asarUnpack: ['out/main/native/node-pty/**/*'], npmRebuild: false,
-    mac: { target: ['dir', 'zip'], category: 'public.app-category.developer-tools', identity: null, icon: join(root, 'resources/icon.icns') },
+    mac: { target: ['dir', 'zip'], category: 'public.app-category.developer-tools', identity: signed ? process.env.CSC_NAME : null, hardenedRuntime: signed, notarize, icon: join(root, 'resources/icon.icns') },
     win: { target: ['portable'], icon: join(root, 'resources/icon.png') }, linux: { target: ['AppImage'], category: 'Development', icon: join(root, 'resources/icon.png') },
     artifactName: 'Kona-${version}-${os}-${arch}.${ext}',
   },

@@ -65,6 +65,12 @@ importers:
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
+      '@lobehub/icons-static-svg':
+        specifier: 1.107.0
+        version: 1.107.0
+      '@lucide/vue':
+        specifier: 1.88.0
+        version: 1.88.0(vue@3.5.46(typescript@5.9.3))
       '@skillbuddy/core':
         specifier: link:../../konnga/skill-buddy/packages/core
         version: link:../../konnga/skill-buddy/packages/core
@@ -568,6 +574,14 @@ packages:
 
   '@lezer/yaml@1.0.4':
     resolution: {integrity: sha512-2lrrHqxalACEbxIbsjhqGpSW8kWpUKuY6RHgnSAFZa6qK62wvnPxA8hGOwOoDbwHcOFs5M4o27mjGu+P7TvBmw==}
+
+  '@lobehub/icons-static-svg@1.107.0':
+    resolution: {integrity: sha512-eCcev8PGmtOMm67S/bzLHM/XH9XOMbdv5PW8h2gfpT7O81DbD+dz+91+I5P9YPS1HdLXViXFsHZH/jUBBvJNcA==}
+
+  '@lucide/vue@1.88.0':
+    resolution: {integrity: sha512-+wtuGkpUt7XrEzVWRt7Licm5rZRuNatdHtyBjKfqNipEnqGy4I8a6nC42u3+MLNvhU90i6TQ2AqZzZHTgt2UUQ==}
+    peerDependencies:
+      vue: '>=3.0.1'
 
   '@malept/cross-spawn-promise@2.0.0':
     resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
@@ -3117,6 +3131,12 @@ snapshots:
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
+
+  '@lobehub/icons-static-svg@1.107.0': {}
+
+  '@lucide/vue@1.88.0(vue@3.5.46(typescript@5.9.3))':
+    dependencies:
+      vue: 3.5.46(typescript@5.9.3)
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:

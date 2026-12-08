@@ -7,7 +7,7 @@ import { MODEL_CATALOG_AGENTS, type AgentModel } from '../../../shared/agent-mod
 const props = defineProps<{ agent: AgentInfo | undefined; projectId: string; disabled: boolean }>()
 const model = defineModel<string>({ required: true })
 const catalog = defineModel<{ context: string; models: AgentModel[] } | null>('catalog', { required: true })
-const context = computed(() => [props.agent?.id, props.agent?.command, props.agent?.version, props.projectId].join('\0'))
+const context = computed(() => [props.agent?.id, props.agent?.command, props.agent?.version, props.agent?.accountRevision, props.agent?.accountConnected, props.projectId].join('\0'))
 const choices = computed(() => catalog.value?.context === context.value ? catalog.value.models : [])
 const loaded = computed(() => catalog.value?.context === context.value)
 const busy = ref(false), error = ref(''), manual = ref(false)

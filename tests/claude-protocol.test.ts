@@ -57,7 +57,7 @@ test('Claude duplicate permissions are shown once, withdrawn/completed requests 
     const request = items.find(item => item.state === 'pending')!
     assert.throws(() => driver.answer({ sessionId: '', requestId: request.requestId!, allowed: true }), /过期/)
     assert.equal(existsSync(join(cwd, 'decisions.jsonl')), false)
-    assert(items.some(item => item.title === '正在重试模型请求' && item.text.includes('未收到 HTTP 响应')))
+    await until(() => items.some(item => item.title === '正在重试模型请求' && item.text.includes('未收到 HTTP 响应')))
     driver.dispose(); await driver.process.closed; await waiting
     items.length = 0
     driver = new ClaudeDriver({ command, cwd, nativeId: null, model: '' }, event => { if (event.type === 'item') items.push(event.item) })

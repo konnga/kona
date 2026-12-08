@@ -2,6 +2,10 @@
 
 多 Agent 桌面工作台。使用 Electron + Vue 3 + Buddy UI，独立后台管理本机 Agent、持久会话、审批与工作目录。
 
+桌面默认三栏：左侧项目与会话、中间对话、右侧文件与工作区。侧栏可收起，分隔线可拖动或用键盘调整并记住宽度；窄屏切换查看对话与工作区，保留草稿和桌面布局偏好。
+
+顶部地球按钮或「工作区 → 浏览器」可打开网页和 localhost 预览，支持多标签、前进后退、刷新、停止与链接引用。消息和终端链接进入内置浏览器，网页与本地 Agent 权限隔离；当前为手动浏览，未接入 Agent 自动操控。见[浏览器说明](docs/browser.md)。
+
 侧栏按项目显示会话和执行 Agent。「总览」集中查看需要处理、正在执行和等待执行的工作，显示当前工具活动和待处理请求，可直接定位审批、单独停止、移交或检查结果。「工作区 → 结果」连接文件核对、任务验收和继续修改；新任务可只填写目标并直接开始执行。见[工作总览](docs/work-overview.md)。
 
 macOS 窗口按钮融入侧栏顶部，会话、总览和任务的页眉可拖动窗口。窄屏导航与侧边弹窗为窗口按钮预留空间。
@@ -14,7 +18,7 @@ macOS 窗口按钮融入侧栏顶部，会话、总览和任务的页眉可拖�
 
 任务详情和远程面板的 Pull Request 入口支持 GitHub 创建预览、显式创建草稿／正式 PR 和关联已有 PR；沿用本机 gh 登录，创建结果不确定时保留待核对记录，不自动重发。详情及线上账号验收边界见 [PR 说明](docs/pull-requests.md)。
 
-任务详情中的「分派子任务」可从父任务固定提交创建独立 worktree，选择 Agent 后分别执行、审批和验收；验收后的摘要与文件引用可回传父任务，再检查并加入父会话草稿。父子关系和结果跨重启保留，详见[子任务分派](docs/delegations.md)。
+任务详情中的「分派子任务」可从父任务固定提交创建独立 worktree，选择 Agent 后分别执行、审批和验收；验收后的摘要与文件引用可回传父任务，再检查并加入父会话草稿。父会话的协作卡可直接查看子任务进展、处理请求和检查回传结果，往返恢复消息草稿与阅读位置。父子关系和结果跨重启保留，详见[子任务分派](docs/delegations.md)。
 
 父任务还可设置同级子任务依赖并安排执行队列：确认后按验收／回传结果自动调度，并发上限 1–4，支持暂停、取消和单项停止；失败不自动重试，后台重启后暂停。详见[任务队列](docs/task-queue.md)。
 
@@ -39,6 +43,8 @@ WorkBuddy 原有开放平台入口在「Agent → WorkBuddy → 配置与连接�
 会话「··· → Skills 与 MCP」可查看本机 Skills、MCP 配置和扫描来源，搜索、刷新、取消及按需阅读 Skill 原文。基于 SkillBuddy main 的规则，明确显示 Pi／WorkBuddy 的启动限制；配置发现不代表已加载或连接，支持可写用户／项目来源的 MCP 新增、编辑、移除和启停，以及 Skills 新建、目录导入、编辑、启停和移除；变更均有预览、版本检查及恢复记录。角色可固定所需能力名称，已有 Codex 进程可核验原生 Skills／MCP 状态和工具列表。插件、系统和原生只读来源保持只读。详见 [Skills 与 MCP](docs/agent-capabilities.md)。
 
 每轮执行可检查文件版本、结束快照、命令依据和原生回复；人工验收另存审阅时的文件版本，支持重启后读取和保存副本。范围与存储限制见[每轮结果与验收记录](docs/run-results.md)。
+
+选择 Agent 后可就近补齐程序与登录，返回原草稿或任务目标；模型验证按需进行。已支持独立 CLI 安装、加密 API 服务和固定会话账号，见[账号与安装](docs/agent-profiles.md)。见[Agent 接入流程](docs/agent-setup.md)。
 
 ## 本地开发
 
@@ -65,7 +71,7 @@ pnpm dev
 
 `@buddy-ui/core`、`tokens`、`vue`、`agent` 在 package.json 中使用 `link:../apple-ui/packages/...`。pnpm 在 node_modules 中创建真实软链接，不发布 npm、不复制组件源码，也不添加全局 link。
 
-开发时，Vite 将 JS/SFC 与样式入口指向软链接包的源码，组件修改可热更新；Vue runtime 通过 dedupe 统一。组件库增删第三方依赖后，在 apple-ui 运行 pnpm install，必要时重启 Kona。
+开发时，Vite 将 JS/SFC 与样式入口指向软链接包的源码，组件修改可热更新；Vue runtime 通过 dedupe 统一。`pnpm dev` 同时监视 main／preload 的模块变化：后台或原生接口改动后重新构建并重启 Electron／重载 preload，避免新界面继续调用旧接口。组件库增删第三方依赖后，在 apple-ui 运行 pnpm install，必要时重启 Kona。
 
 `pnpm build` 先构建 Buddy UI 及 SkillBuddy core，再从实际 exports 构建 Kona；开发源码别名不会进入生产构建。构建输出为 `out/`。`pnpm package` 将已打包依赖与界面放入独立产物；安装版无需相邻的 Buddy UI 或 SkillBuddy 源码。当前只实测 macOS Apple Silicon，发布签名、公证和其他系统验收尚未完成。
 
@@ -113,6 +119,8 @@ pnpm dev
 | `pnpm verify:codex-mcp-form` | 真实 Codex、测试 MCP 服务与本地模型替身验证表单提交／拒绝和数据类型，不调用云端模型 |
 | `pnpm verify:upgrade` | 真实 Electron 界面验证旧后台忙时保留、停止后自动升级及历史恢复，Agent 使用协议替身 |
 | `pnpm verify:workspace` | 真实 Electron 验证统一工作区、计划和代码草稿、复审批注及重启恢复、键盘标签与桌面／窄屏／深色，Agent 输出使用协议替身 |
+| `pnpm verify:three-column` | 真实 Electron 验证默认三栏、拖动／键盘调宽、侧栏收起、布局记忆与桌面／平板／窄屏切换，Agent 输出使用协议替身 |
+| `pnpm verify:browser` | 真实 Electron WebContentsView＋HTTP 页面验证内置浏览、导航、隔离、链接草稿、弹窗与桌面／深色／窄屏 |
 | `pnpm verify:tasks` | 真实 Electron 中验证任务创建、计划、审批入口、人工验收、继续修改和重启恢复；Agent 为协议替身 |
 | `pnpm verify:tasks-live` | 真实 Codex 模型在独立 worktree 验证任务执行、原生历史与人工验收状态，不复制原生正文 |
 | `pnpm verify:terminal-upgrade` | 真实 PTY 保留旧后台，显式结束后升级，不自动重放命令 |

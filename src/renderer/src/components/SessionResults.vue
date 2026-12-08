@@ -20,7 +20,7 @@ const hasEarlier = ref(false), historyLoading = ref(false), runPlanOpen = ref(fa
 const receipt = shallowRef<TaskResultReceipt | null>(null), receiptPreview = ref(false), actionBusy = ref(false)
 const files = ref<FileEntry[]>([]), error = ref(''), loading = ref(false), answerLoading = ref(false)
 const originalFilesOpen = ref(false)
-const filesOpen = ref(false), answerOpen = ref(false), evidenceOpen = ref(true), fileLimit = ref(50)
+const filesOpen = ref(false), answerOpen = ref(false), evidenceOpen = ref(false), fileLimit = ref(50)
 const answers = ref<ChatItem[]>([]), snapshotPath = ref(''), snapshotOpen = ref(false)
 const expanded = reactive(new Set<string>()), source = reactive(new Map<string, RunEvidence>()), sourceErrors = reactive(new Map<string, string>())
 const report = computed(() => result.value?.report)
@@ -28,11 +28,12 @@ const latest = computed(() => props.snapshot.latestRuns?.find(run => run.session
 const currentTask = computed(() => props.task?.currentSessionId === props.session.id && props.task.latestRun?.id === selectedRun.value ? props.task : null)
 const artifacts = computed(() => (receipt.value?.files ?? report.value?.artifacts ?? []).slice(0, fileLimit.value))
 const completed = computed(() => !!result.value && result.value.run.status !== 'running')
+const failedEvidence = computed(() => result.value?.evidence.filter(item => item.exitCode !== null && item.exitCode !== 0 || item.state === 'failed').length ?? 0)
 const states = { running: '正在执行', completed: '本轮执行已结束', cancelled: '本轮已停止', failed: '本轮执行失败' }
 const changes = { added: '新增', modified: '修改', deleted: '删除', reported: '文件记录' }
 const runLabel = (run: TaskRun) => {
-  const text = `${new Date(run.startedAt).toLocaleString('zh-CN')} · ${states[run.status]}`
-  return runs.value.filter(other => `${new Date(other.startedAt).toLocaleString('zh-CN')} · ${states[other.status]}` === text).length > 1 ? `${text} · ${run.id.slice(0, 6)}` : text
+  const text = new Date(run.startedAt).toLocaleString('zh-CN')
+  return runs.value.filter(other => new Date(other.startedAt).toLocaleString('zh-CN') === text).length > 1 ? `${text} · ${run.id.slice(0, 6)}` : text
 }
 const evidenceLabel = (item: RunEvidence) => `${item.command?.slice(0, 110) || (item.kind === 'command' ? '执行命令' : item.kind === 'file' ? '文件操作' : item.tool === 'tool' ? '工具调用' : item.tool)} · ${item.exitCode !== null ? '退出 ' + item.exitCode : { running: '运行中', completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '未确认结束' }[item.state]}`
 let generation = 0, listGeneration = 0
@@ -79,7 +80,7 @@ async function earlier() {
   finally { historyLoading.value = false }
 }
 watch(selectedRun, runId => {
-  snapshotOpen.value = false
+  snapshotOpen.value = false; evidenceOpen.value = false
   if (runs.value.some(run => run.id === runId && run.sessionId === props.session.id)) { try { localStorage.setItem('kona.resultRun.' + props.session.id, runId) } catch {} }
   if (props.open) void load(runId)
 })
@@ -116,11 +117,12 @@ onUnmounted(() => { generation++; listGeneration++ })
 <template>
   <section class="session-results" :class="{ 'has-task': currentTask }" aria-label="执行结果" tabindex="-1">
     <div class="result-context">
+      <h2 class="result-heading">{{ report?.task?.title ?? session.title }}</h2>
       <div class="result-run-picker"><BSelectButton v-if="runs.length" v-model="selectedRun" :disabled="actionBusy" label="执行记录" :options="runs.map(run => ({ value: run.id, label: runLabel(run) }))" /><BButton v-if="hasEarlier" size="sm" variant="ghost" :disabled="historyLoading" @click="earlier">更早的执行</BButton><BButton size="sm" variant="ghost" :disabled="loading || actionBusy" @click="refresh">刷新结果</BButton></div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
       <BSpinner v-if="loading" label="读取执行结果" />
       <template v-else-if="result">
-        <p role="status">{{ states[result.run.status] }}<time v-if="result.run.endedAt"> · {{ new Date(result.run.endedAt).toLocaleString('zh-CN') }}</time></p>
+        <p class="result-run-state" :data-state="result.run.status" role="status">{{ states[result.run.status] }}<time v-if="result.run.endedAt">{{ new Date(result.run.endedAt).toLocaleString('zh-CN') }}</time></p>
         <p v-if="report?.state === 'interrupted'" class="inspection-error">后台曾中断，未取得执行结束版本。</p>
         <p v-else-if="!report || report.state === 'unavailable'" class="muted">此运行没有可用的文件采集记录。</p>
         <p v-for="notice in report?.notices" :key="notice" class="muted">{{ notice }}</p>
@@ -137,8 +139,10 @@ onUnmounted(() => { generation++; listGeneration++ })
         <BDisclosureGroup v-if="receipt && report?.artifacts.length" v-model:open="originalFilesOpen" variant="plain" label="本轮原文件记录"><BButton v-for="file in report.artifacts" :key="file.path" :disabled="!file.snapshot" variant="ghost" size="sm" @click="openOriginal(file.path)">{{ file.path }}</BButton></BDisclosureGroup>
         <p v-for="notice in receipt?.notices" :key="notice" class="muted">{{ notice }}</p>
         <div class="result-actions"><BButton size="sm" @click="emit('files')">查看文件</BButton><BButton size="sm" variant="ghost" @click="emit('changes')">查看改动</BButton></div>
-        <BDisclosureGroup v-model:open="filesOpen" variant="plain" label="工作目录文件"><div class="result-files"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></div></BDisclosureGroup>
-        <BDisclosureGroup v-if="result.evidence.length" v-model:open="evidenceOpen" variant="plain" label="执行依据">
+        <BDisclosureGroup v-if="report?.replies.length || report?.nativeTurnId" :open="answerOpen" variant="plain" label="本轮回复" @update:open="readAnswer">
+          <BSpinner v-if="answerLoading" label="读取本轮回复" /><div v-else class="result-answer"><MarkdownMessage v-for="item in answers" :key="item.id" :text="item.text" /><p v-if="!answers.length" class="muted">当前缓存和原生历史中没有匹配的正文。</p></div>
+        </BDisclosureGroup>
+        <BDisclosureGroup v-if="result.evidence.length" v-model:open="evidenceOpen" variant="plain" class="result-evidence" :data-failed="failedEvidence || undefined" :label="failedEvidence ? `执行依据 · ${failedEvidence} 项失败` : '执行依据'">
           <div v-for="item in result.evidence" :key="item.key" class="run-evidence" :data-failed="item.exitCode !== null && item.exitCode !== 0 || item.state === 'failed' || undefined">
             <BDisclosureGroup :open="expanded.has(item.key)" variant="plain" :label="evidenceLabel(item)" @update:open="readEvidence(item, $event)">
               <p v-if="sourceErrors.get(item.key)" role="alert" class="inspection-error">{{ sourceErrors.get(item.key) }}</p>
@@ -149,9 +153,7 @@ onUnmounted(() => { generation++; listGeneration++ })
           </div>
           <p class="result-scope">退出码和工具状态来自 Agent 协议；不等同于目标已验收。</p>
         </BDisclosureGroup>
-        <BDisclosureGroup v-if="report?.replies.length || report?.nativeTurnId" :open="answerOpen" variant="plain" label="本轮回复" @update:open="readAnswer">
-          <BSpinner v-if="answerLoading" label="读取本轮回复" /><div v-else class="result-answer"><MarkdownMessage v-for="item in answers" :key="item.id" :text="item.text" /><p v-if="!answers.length" class="muted">当前缓存和原生历史中没有匹配的正文。</p></div>
-        </BDisclosureGroup>
+        <BDisclosureGroup v-model:open="filesOpen" variant="plain" label="工作目录文件"><div class="result-files"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></div></BDisclosureGroup>
         <section v-if="report?.task && (!currentTask || currentTask.goal !== report.task.goal)" class="result-run-goal"><h3>执行时的目标</h3><p>{{ report.task.goal }}</p></section>
         <BDisclosureGroup v-if="report?.task?.plan" v-model:open="runPlanOpen" variant="plain" label="执行时的计划"><p class="task-copy">{{ report.task.plan }}</p></BDisclosureGroup>
       </template>
@@ -164,26 +166,36 @@ onUnmounted(() => { generation++; listGeneration++ })
   </section>
 </template>
 <style>
-.session-results { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.result-context { flex: none; max-height: 48%; overflow-y: auto; padding: 16px; border-bottom: 1px solid var(--au-line); }
-.session-results:not(.has-task) > .result-context { flex: 1; max-height: 100%; }
+.session-results { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow-y: auto; scroll-padding-block: 16px 90px; }
+.result-context { flex: none; min-width: 0; padding: 20px; }
+.result-heading { margin: 0 0 16px; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
 .result-context > p { margin: 12px 0; font-size: 12px; color: var(--au-text-secondary); overflow-wrap: anywhere; }
+.result-context > .inspection-error { color: var(--au-danger); }
+.result-context > .result-run-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--au-text); }
+.result-run-state time { color: var(--au-text-secondary); }
+.result-context > .result-run-state[data-state='failed'] { color: var(--au-danger); }
 .result-run-picker, .result-actions, .result-files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .result-run-picker { margin-bottom: 12px; }
 .result-run-picker .au-select-button { min-width: 0; max-width: 100%; }
 .result-context .au-disclosure { margin-top: 8px; }
 .result-files { max-height: 150px; overflow: auto; }
 .result-files button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
-.result-task-details { flex: 1; min-height: 0; }
-.result-task-details > .panel-frame { height: 100%; }
-.result-answer { max-height: 260px; overflow: auto; }
+.result-task-details, .result-task-details > .panel-frame-inline { display: contents; }
+.result-task-details .panel-frame-content { flex: none; padding: 20px; border-top: 1px solid var(--au-line); }
+.result-task-details .panel-frame-footer { position: sticky; bottom: 0; z-index: 1; margin-top: auto; background: var(--au-surface); }
+.result-answer { padding: 6px 0 12px; font-size: 14px; }
 .result-artifacts h3, .result-run-goal h3 { margin: 12px 0 8px; font-size: 13px; }
-.result-artifact-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; color: var(--au-text-secondary); }
+.result-artifact-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 4px; font-size: 12px; color: var(--au-text-secondary); border-bottom: 1px solid var(--au-line); }
+.result-artifact-row > .au-button { flex: 1; }
 .result-artifact-row .au-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; justify-content: flex-start; }
 .artifact-stale { color: var(--au-warning); }
-.result-scope { margin: 8px 0 12px; color: var(--au-text-secondary); font-size: 11px; line-height: 1.6; }
+.result-scope { margin: 8px 0 12px; color: var(--au-text-secondary); font-size: 12px; line-height: 1.6; }
 .run-evidence .au-disclosure-trigger { overflow-wrap: anywhere; }
 .run-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--au-font-mono); font-size: 12px; }
 .run-evidence[data-failed] > .au-disclosure { color: var(--au-warning); }
+.result-evidence[data-failed] > .au-disclosure-trigger { color: var(--au-danger); }
 .result-run-goal p { white-space: pre-wrap; font-size: 13px; line-height: 1.7; }
+@media (max-width: 767px) {
+  .result-context, .result-task-details .panel-frame-content { padding: 16px; }
+}
 </style>

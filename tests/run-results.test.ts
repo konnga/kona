@@ -8,6 +8,43 @@ import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
 import { sampleWorkspace, resultArtifacts } from '../src/service/run-results.ts'
 import type { WorkspaceSample } from '../src/shared/run-results.ts'
+import { runFileChangeSummary } from '../src/shared/run-results.ts'
+
+test('turn file summary caps displayed paths while preserving all category totals', () => {
+  const files = Array.from({ length: 24 }, (_, index) => ({ path: String(index), change: ['added', 'modified', 'deleted', 'reported'][index % 4] as 'added' | 'modified' | 'deleted' | 'reported' }))
+  const summary = runFileChangeSummary(files)!
+  assert.equal(summary.total, 24); assert.equal(summary.files.length, 20)
+  for (const kind of ['added', 'modified', 'deleted', 'reported'] as const) assert.equal(summary[kind], 6)
+  assert.equal(runFileChangeSummary([]), undefined)
+})
+
+test('DSH native completion restores only its uniquely associated Kona file summary', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-dsh-result-')), cwd = join(home, 'project'), command = join(home, 'dsh')
+  mkdirSync(cwd); copyFileSync(new URL('./fixtures/dsh-history-agent.mjs', import.meta.url), command); chmodSync(command, 0o755)
+  const metadata = { header: { id: 'native-dsh', cwd, createdAt: 1 }, title: 'DSH result', persisted: true, live: false, sizeBytes: 100 }
+  writeFileSync(join(cwd, '.dsh-history-fixture.json'), JSON.stringify({ sessions: [metadata], events: { 'native-dsh': [
+    { seq: 0, time: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, time: 2, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'DSH reply' }] } } },
+    { seq: 2, time: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 3, time: 4, type: 'workspace/changes', data: { turn: 1 } },
+  ] } }))
+  const store = new Store(join(home, 'data')), manager = new Manager(store, () => {})
+  try {
+    await manager.configureAgent('dsh', command)
+    const project = await manager.addProject(cwd), session = await manager.linkNativeSession({ projectId: project.id, agentId: 'dsh', nativeId: 'native-dsh' })
+    const runId = store.startRun(session.id, 'local run'), fileChanges = runFileChangeSummary([{ path: 'one.txt', change: 'added' }])!
+    store.runResults.nativeTurn(runId, 'native:turn:0')
+    store.runResults.turnSummary(runId, { status: 'completed', fileChanges })
+    store.endRun(runId, 'completed'); store.state(session.id, 'idle')
+    const page = await manager.nativeHistory({ projectId: project.id, agentId: 'dsh', nativeId: 'native-dsh' }), end = page.items.at(-1)!
+    assert.deepEqual(end.turn?.fileChanges, fileChanges); assert.equal(end.turn?.fileChangesUnavailable, false)
+    assert.equal(end.turn?.status, 'completed'); assert.equal(end.turn?.endedAt, 3)
+    const duplicate = store.startRun(session.id, 'ambiguous mapping')
+    store.runResults.nativeTurn(duplicate, 'native:turn:0'); store.runResults.turnSummary(duplicate, { status: 'completed', fileChanges }); store.endRun(duplicate, 'completed'); store.state(session.id, 'idle')
+    const ambiguous = await manager.nativeHistory({ projectId: project.id, agentId: 'dsh', nativeId: 'native-dsh' })
+    assert.equal(ambiguous.items.at(-1)?.turn?.fileChanges, undefined); assert.equal(ambiguous.items.at(-1)?.turn?.fileChangesUnavailable, true)
+  } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }
+})
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 async function settled(manager: Manager, id: string) {
@@ -29,6 +66,10 @@ test('run reports preserve exact files, real command exit facts, native body ref
     assert.equal(result.report?.state, 'captured'); assert.equal(result.report?.artifacts.length, 1)
     assert.equal(result.report?.artifacts[0]?.path, 'report.md'); assert.equal(result.report?.artifacts[0]?.change, 'added')
     assert.equal(result.report?.task?.goal, 'Inspect the first report')
+    assert.equal(result.report?.turnSummary?.fileChanges?.files[0]?.path, 'report.md')
+    assert.equal(result.report?.turnSummary?.fileChanges?.added, 1)
+    const nativePage = await manager.nativeHistory({ projectId: p.id, agentId: 'codex', nativeId: manager.detail(id).session.nativeId! })
+    assert.equal(nativePage.items.find(item => item.presentation === 'turn-end')?.turn?.fileChanges?.total, 1)
     const evidence = result.evidence.find(item => item.key === 'check')!
     assert.equal(evidence.exitCode, 0); assert.equal(evidence.state, 'completed')
     assert((await manager.runEvidence(id, first.id, evidence.key)).output?.includes('VERIFIED'))

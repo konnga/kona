@@ -1,0 +1,27 @@
+import type { AgentInfo, Session } from '../../shared/protocol'
+import type { AgentUsage, AgentUsageWindow } from '../../shared/agent-usage'
+
+export function agentUsageContext(agent: AgentInfo, session: Session | null) {
+  const current = session?.agentId === agent.id ? session : null
+  return JSON.stringify([agent.id, agent.command, agent.version, agent.accountRevision, current ? current.profileId ?? '' : agent.selectedProfile?.id ?? '', agent.nativeAccount?.state])
+}
+export function usageHeadline(windows: AgentUsageWindow[]) {
+  const first = windows.find(window => window.durationMinutes === 300) ?? windows[0]
+  if (!first) return []
+  const group = windows.filter(window => window.group === first.group)
+  const headline = group.filter(window => window.durationMinutes === 300 || window.durationMinutes === 10080)
+  return (headline.length ? headline : group).slice(0, 2).sort((a, b) => (a.durationMinutes ?? Infinity) - (b.durationMinutes ?? Infinity))
+}
+export function usageStateLabel(usage: AgentUsage | undefined, loading: boolean) {
+  if (loading && !usage) return '读取中'
+  if (!usage || usage.state === 'idle') return '未读取'
+  if (usage.state === 'expired') return '待更新'
+  if (usage.state === 'not-installed') return '未安装'
+  if (usage.state === 'signed-out') return '需登录'
+  if (usage.state === 'unsupported') return usage.detail.includes('API 配置') ? 'API' : '未提供额度'
+  if (usage.state === 'stale') return '上次额度'
+  if (usage.state === 'unavailable') return '读取失败'
+  if (usage.state === 'update-required') return '需重启'
+  return ''
+}
+export { usageRequestFailure } from '../../shared/agent-usage'

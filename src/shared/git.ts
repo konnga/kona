@@ -1,5 +1,6 @@
 export type GitSide = 'unstaged' | 'staged'
-export interface GitFile { path: string; index: string; worktree: string; untracked: boolean; conflict: boolean; submodule: boolean }
+export interface GitLineStats { additions: number; deletions: number; binary: boolean }
+export interface GitFile { path: string; index: string; worktree: string; untracked: boolean; conflict: boolean; submodule: boolean; stats?: Partial<Record<GitSide, GitLineStats>> }
 export interface GitState {
   isGit: boolean; root: string; branch: string; head: string | null; revision: string
   files: GitFile[]; operation: string | null; blocked: string | null

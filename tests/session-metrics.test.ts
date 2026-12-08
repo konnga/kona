@@ -1,0 +1,106 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, chmodSync, copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '../src/service/session-usage.ts'
+import { parseSessionGit, SessionGitReader } from '../src/service/session-git.ts'
+import { CodexDriver } from '../src/service/agents/codex.ts'
+import { AcpDriver } from '../src/service/agents/acp.ts'
+import type { SessionUsageUpdate } from '../src/shared/session-metrics.ts'
+import { Store } from '../src/service/store.ts'
+
+test('native token accounting distinguishes disjoint cache counts and cumulative totals, without double counting reasoning', () => {
+  assert.deepEqual(tokens(100, 20, 40, 10), { input: 100, output: 20, total: 120, cacheRead: 40, cacheWrite: 10 })
+  assert.equal(claudeTokens({ input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 40, cache_creation_input_tokens: 10 })?.total, 170)
+  const cumulative = claudeModelTokens({ a: { inputTokens: 100, outputTokens: 20, cacheReadInputTokens: 40, cacheCreationInputTokens: 10, thinkingTokens: 8 }, b: { inputTokens: 50, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } })!
+  assert.equal(cumulative.total, 230)
+  let usage = mergeUsage(emptySessionUsage(), { tokens: cumulative, scope: 'session' }, 1)
+  usage = mergeUsage(usage, { tokens: cumulative, scope: 'session' }, 2)
+  assert.equal(usage.tokens?.total, 230, 'repeated cumulative snapshots replace, never add')
+  const codex = codexUsage({ total: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 40, cacheWriteInputTokens: 10, reasoningOutputTokens: 10 }, last: { totalTokens: 60 }, modelContextWindow: 1000 })
+  assert.equal(codex.tokens?.total, 120); assert.deepEqual(codex.context, { used: 60, limit: 1000, basis: 'agent' })
+  assert.equal(piTokens({ input: 100, output: 20, cacheRead: 40, cacheWrite: 10, totalTokens: 170 })?.total, 170)
+})
+test('missing and malformed usage never becomes zero or a fabricated context percentage', () => {
+  for (const value of [undefined, null, -1, NaN, Infinity, '100', 1.5, Number.MAX_SAFE_INTEGER + 1]) assert.equal(tokens(value, 20), null)
+  assert.equal(tokens(20, 10, 50), null); assert.equal(tokens(20, 10, undefined, undefined, false, 99), null)
+  assert.equal(tokens(Number.MAX_SAFE_INTEGER, 1), null)
+  assert.equal(claudeModelTokens({}), null); assert.deepEqual(codexUsage({}), {})
+  assert.deepEqual(context(20, 0, 'agent'), { used: 20, limit: null, basis: 'agent' })
+  assert.deepEqual(mergeUsage(emptySessionUsage(), {}), emptySessionUsage())
+  assert.equal(tokens(0, 0)?.total, 0, 'explicit zero is a valid native fact')
+})
+test('Git summary uses real read-only status, distinguishes staged/unstaged/untracked and does not modify the index', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'kona-hud-git-'))
+  try {
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' })
+    git('init', '-qb', 'main'); writeFileSync(join(cwd, 'a.txt'), 'one\n'); git('add', '.'); git('commit', '-qm', 'initial')
+    writeFileSync(join(cwd, 'a.txt'), 'two\n'); git('add', '.'); writeFileSync(join(cwd, 'a.txt'), 'three\n'); writeFileSync(join(cwd, 'new.txt'), 'new')
+    const index = readFileSync(join(cwd, '.git/index')), reader = new SessionGitReader()
+    const [a, b] = await Promise.all([reader.read(cwd), reader.read(cwd)])
+    assert.equal(a, b); assert.equal(a.branch, 'main'); assert.equal(a.changed, 2); assert.equal(a.staged, 1); assert.equal(a.unstaged, 1); assert.equal(a.untracked, 1); assert.equal(a.counts?.modified, 1); assert.equal(a.counts?.untracked, 1)
+    assert.deepEqual(readFileSync(join(cwd, '.git/index')), index)
+    const plain = join(cwd, 'plain'); mkdirSync(plain)
+    assert.equal((await reader.read(tmpdir())).state, 'not-git')
+    const renamed = parseSessionGit(Buffer.from('# branch.head main\0# branch.ab +2 -1\x002 R. N... 100644 100644 100644 a b R100 new\0? old-name\0'))
+    assert.equal(renamed.changed, 1); assert.equal(renamed.untracked, 0); assert.equal(renamed.counts?.renamed, 1); assert.equal(renamed.ahead, 2); assert.equal(renamed.behind, 1)
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
+})
+test('execution timing includes running/finished turns, excludes idle gaps and survives backend restart', () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-hud-timing-')); let store = new Store(home)
+  try {
+    const project = store.addProject(home), session = store.createSession(project.id, 'claude', '', { cwd: home, baseCommit: null, worktree: false }, 'local')
+    assert.deepEqual(store.sessionTiming(session.id), { startedAt: null, executionMs: 0, runs: 0, activeStartedAt: null, latest: null })
+    const run = store.startRun(session.id, 'test'); assert.equal(store.sessionTiming(session.id).runs, 1); assert(store.sessionTiming(session.id).activeStartedAt)
+    store.endRun(run, 'completed'); assert.equal(store.sessionTiming(session.id).activeStartedAt, null)
+    const before = store.sessionTiming(session.id); store.close(); store = new Store(home)
+    assert.deepEqual(store.sessionTiming(session.id), before)
+  } finally { store.close(); rmSync(home, { recursive: true, force: true }) }
+})
+
+test('Codex and ACP accept usage only for the active native session and turn, including buffered start events', async () => {
+  for (const Driver of [CodexDriver, AcpDriver]) {
+    const cwd = mkdtempSync(join(tmpdir(), 'kona-usage-scope-')), command = join(cwd, 'agent.mjs'), values: SessionUsageUpdate[] = []
+    copyFileSync('tests/fixtures/session-metrics-agent.mjs', command); chmodSync(command, 0o755)
+    const driver = new Driver({ command, cwd, model: '', nativeId: null }, event => { if (event.type === 'usage') values.push(event.usage) })
+    try {
+      await driver.ready(); await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(values.length, 0)
+      await driver.prompt('scope'); await new Promise(resolve => setTimeout(resolve, 30))
+      assert.equal(values.length, 1); assert.equal(values[0]?.context?.used, 100)
+      if (Driver === CodexDriver) assert.equal(values[0]?.tokens?.total, 110)
+    } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
+  }
+})
+
+test('Git change categories count each path once with index precedence, conflicts and paired rename/copy names', () => {
+  const records = [
+    '# branch.head topic',
+    '1 MM N... 100644 100644 100644 a b modified.txt',
+    '1 AM N... 000000 100644 100644 a b added then edited.txt',
+    '1 .D N... 100644 100644 000000 a b deleted.txt',
+    '2 RM N... 100644 100644 100644 a b R100 renamed.txt', '? old-name-looking-like-status',
+    '2 C. N... 100644 100644 100644 a b C100 copied.txt', '1 M. misleading-old-name',
+    '1 .T N... 100644 100644 120000 a b changed-type',
+    '? folder/',
+    'u UU N... 100644 100644 100644 100644 a b c conflict.txt',
+    '! ignored.txt',
+  ]
+  const value = parseSessionGit(Buffer.from(records.join('\0') + '\0'))
+  assert.deepEqual(value.counts, { modified: 1, added: 1, deleted: 1, renamed: 1, copied: 1, typeChanged: 1, untracked: 1, conflicted: 1 })
+  assert.equal(value.changed, 8); assert.equal(value.staged, 5); assert.equal(value.unstaged, 6)
+  assert.equal(Object.values(value.counts!).reduce((a, b) => a + b, 0), value.changed)
+  const clean = parseSessionGit(Buffer.from('# branch.head main\0'))
+  assert.equal(clean.changed, 0); assert(Object.values(clean.counts!).every(value => value === 0))
+})
+
+test('per-turn token deltas never reuse cumulative totals after resets, and sums do not duplicate cache subsets', () => {
+  const before = tokens(100, 20, 40, 10)!, after = tokens(160, 30, 60, 10)!
+  assert.deepEqual(tokenDifference(after, before), tokens(60, 10, 20, 0))
+  assert.equal(tokenDifference(before, after), null)
+  assert.deepEqual(sumTokens([before, before]), tokens(200, 40, 80, 20))
+  assert.equal(sumTokens([]), null)
+  assert.equal(sumTokens([tokens(Number.MAX_SAFE_INTEGER, 0)!, tokens(1, 0)!]), null)
+  assert.equal(tokenDifference(tokens(100, 20)!, before)?.cacheRead, null)
+})

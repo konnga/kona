@@ -4,6 +4,7 @@ import { JsonProcess, record, textOf } from './json-process'
 import { historyPage, type NativeHistoryReader } from './native-history'
 import type { ChatItem } from '../../shared/protocol'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '../../shared/native-history'
+import { acpToolDetails } from './tool-presentation'
 
 const sessionSchema = z.object({ sessionId: z.string().min(1), cwd: z.string(), title: z.string().nullable().optional(), updatedAt: z.string().nullable().optional() })
 const listSchema = z.object({ sessions: z.array(sessionSchema).max(10000), nextCursor: z.string().max(10000).nullable().optional() })
@@ -100,7 +101,8 @@ export class AcpReplay {
       const key = `tool:${update.toolCallId}`, previous = this.values.get(key)
       const contents = Array.isArray(update.content) ? update.content.map((value: unknown) => record(value).content ?? value) : []
       const text = update.rawOutput !== undefined ? JSON.stringify(update.rawOutput, null, 2) : update.rawInput !== undefined ? JSON.stringify(update.rawInput, null, 2) : textOf(contents) || previous?.text || ''
-      this.values.set(key, { ...base, id: `native:${key}`, kind: 'tool', title: String(update.title ?? previous?.title ?? '工具调用'), text, state: update.status === undefined ? previous?.state ?? 'done' : ['failed', 'cancelled'].includes(update.status) ? 'error' : 'done' })
+      const tool = acpToolDetails(update, previous?.tool)
+      this.values.set(key, { ...base, id: `native:${key}`, kind: 'tool', title: String(update.title ?? previous?.title ?? '工具调用'), text, tool, state: update.status === undefined ? previous?.state ?? 'pending' : ['failed', 'cancelled'].includes(update.status) ? 'error' : update.status === 'completed' ? 'done' : 'pending' })
     }
   }
   items(createdAt: number): ChatItem[] { return [...this.values.values()].map(item => ({ ...item, createdAt })) }

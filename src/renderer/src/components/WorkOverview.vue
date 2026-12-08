@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Menu } from '@lucide/vue'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
@@ -67,7 +68,7 @@ function summary(entry: WorkEntry) {
 <template>
   <section ref="root" class="work-overview" aria-label="工作总览" tabindex="-1" @click.capture="remember">
     <header class="overview-heading">
-      <BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')">☰</BButton>
+      <BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton>
       <h1>总览</h1>
       <BButton @click="emit('create', project === 'all' ? '' : project)">新会话</BButton>
     </header>

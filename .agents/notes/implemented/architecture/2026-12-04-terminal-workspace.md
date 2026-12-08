@@ -16,6 +16,8 @@ Status: implemented
 
 node-pty 原生模块和匹配平台的 spawn-helper 以受控构建产物打包，ASAR 中该目录展开。修复预构建 helper 缺少执行位的安装情况；原生库不进入渲染进程，生产包不依赖开发 node_modules。[界面](../../../../src/renderer/src/components/TerminalPanel.vue)沿用 Buddy 控件；文件分屏采用 Buddy SplitView，保留路径偏好与窄屏功能。
 
+会话顶部终端入口优先返回已有[内容标签](2026-12-07-workspace-content-tabs.md)，没有标签时读取当前会话实例并连接最近的运行 Shell，没有运行实例时自动创建并聚焦输入区。自动创建在后台就绪后只尝试一次，已卸载面板不因迟到的列表响应继续新建；创建失败显示实际错误，不自动重试。旧后台仍允许读取和结束已有终端，版本切换不会替原实例自动重建 Shell。隐藏与窗口重开继续使用后台原实例，不重复启动；窗口恢复的多个运行实例分别显示为标签。新标签页的终端入口明确创建独立 Shell；隐藏标签暂停输出读取和尺寸同步，显式关闭标签按[终端标签生命周期](2026-12-07-terminal-tab-lifecycle.md)结束对应实例，替代原先保留后台实例的选择。全部实例退出并关闭原标签后再次打开会创建新 Shell，原命令和环境不会重放；已有准入与请求去重保持不变。
+
 ## Alternatives considered
 
 **使用 child_process 管道模拟终端。** 没有真实 TTY、作业控制和终端尺寸，采用 PTY。

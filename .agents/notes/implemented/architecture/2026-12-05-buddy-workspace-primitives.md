@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[会话工作区](../../../../src/renderer/src/components/SessionWorkspace.vue)改用本地软链接包中的 BTabView，开启 keepMounted 按访问保留面板；关闭按钮使用 actions 插槽，位于 tablist 外。手动键盘激活、隐藏面板的可访问语义和局部状态保留由组件实现，业务读取继续由 Kona 的 open/view 控制。
+固定功能标签阶段通过本地软链接包中的 BTabView keepMounted 保留面板，关闭按钮使用 actions 插槽。用户随后明确要求可新增、关闭、承载多种内容的标签，工作区宿主现由[通用内容标签决定](2026-12-07-workspace-content-tabs.md)替代。Buddy UI 的公共 keepMounted API 仍保持兼容；Kona 的展开行继续使用以下公共组件。
 
 对话过程、已处理审批和任务详情改用 BDisclosureGroup 的 plain 外观，移除应用中对应的库内部样式覆盖。Buddy UI 的 keepMounted 默认 false，标签与展开行的默认 boxed 外观保持兼容；库不增加 Kona 会话、权限或数据库依赖。详情见[组件库决定](../../../../../apple-ui/.agents/notes/implemented/feature/2026-12-05-persistent-workspace-primitives.md)。
 
@@ -22,4 +22,4 @@ Status: implemented
 
 ## Consequences
 
-Kona 使用同源组件的标签与展开行，通用键盘及样式改进可通过本地软链接复用。缓存只在组件生命周期内有效，后台请求、草稿持久化和许可仍由应用管理，不将隐藏组件自动视为暂停的 Agent。
+Kona 继续通过本地软链接使用同源组件与展开行；通用内容标签的资源生命周期改由应用宿主管理。缓存只在组件生命周期内有效，后台请求、草稿持久化和许可仍由应用管理，不将隐藏组件自动视为暂停的 Agent。

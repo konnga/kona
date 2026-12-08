@@ -56,7 +56,18 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (scenario === 'old-second') { setTimeout(start, 180); setTimeout(() => { begun(); delta(id, 'second'); end(id) }, 220); continue }
     if (scenario === 'bad-identity') { reply({ turn: {} }); continue }
     start(); begun()
-    if (scenario.startsWith('mcp-')) {
+    if (scenario === 'tool-details' || scenario === 'tool-hold') {
+      const sendItem = (method, item) => note(method, { threadId, turnId: id, item })
+      sendItem('item/started', { id: 'cmd', type: 'commandExecution', command: 'node check.mjs', status: 'inProgress' })
+      note('item/commandExecution/outputDelta', { threadId, turnId: id, itemId: 'cmd', delta: 'first\n' })
+      if (scenario === 'tool-hold') continue
+      note('item/commandExecution/outputDelta', { threadId, turnId: id, itemId: 'cmd', delta: 'second\n' })
+      sendItem('item/completed', { id: 'cmd', type: 'commandExecution', status: 'completed', exitCode: 7 })
+      sendItem('item/started', { id: 'mcp', type: 'mcpToolCall', tool: 'inspect', arguments: { path: 'src/entry.ts' }, status: 'inProgress' })
+      sendItem('item/completed', { id: 'mcp', type: 'mcpToolCall', status: 'completed', result: { content: [{ type: 'text', text: 'MCP_OUTPUT' }] } })
+      sendItem('item/completed', { id: 'empty', type: 'commandExecution', command: 'true', aggregatedOutput: '', status: 'completed', exitCode: 0 })
+      delta(id, 'DONE'); end(id)
+    } else if (scenario.startsWith('mcp-')) {
       const form = { jsonrpc: '2.0', id: 'mcp-form', method: 'mcpServer/elicitation/request', params: { threadId, turnId: scenario === 'mcp-unscoped' ? null : id, serverName: 'test-server', environmentId: null, mode: scenario === 'mcp-url' ? 'url' : 'form', message: '请补充任务信息', requestedSchema: scenario === 'mcp-unsupported' ? { type: 'object', properties: { secret: { type: 'string', writeOnly: true } } } : mcpFormSchema, _meta: null } }
       send({ ...form, id: 'foreign-mcp', params: { ...form.params, threadId: 'foreign' } })
       send(form); if (scenario === 'mcp-form') send(form)

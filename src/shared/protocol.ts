@@ -16,12 +16,19 @@ export interface AgentInfo {
   modelCheck?: AgentModelCheck | null
   modelCheckRunning?: boolean
   accountConnected?: boolean
+  nativeAccount?: import('./agent-setup').NativeAccountStatus | undefined
+  accountRevision?: string | undefined
+  selectedProfile?: import('./agent-profiles').AgentProfile | undefined
+  installation?: import('./agent-install').AgentInstallStatus | undefined
   transport: 'claude' | 'codex' | 'pi' | 'acp' | 'zcode' | 'application'
 }
 export interface AgentProbe { status: 'connected' | 'failed'; checkedAt: number; detail: string }
 export interface AgentModelCheck { status: 'passed' | 'failed' | 'cancelled'; checkedAt: number; detail: string }
 export interface Project { id: string; path: string; name: string; createdAt: number }
 export interface Session {
+  profileId?: string
+  profileName?: string
+
   id: string; projectId: string; agentId: AgentId; title: string; model: string
   state: SessionState; nativeId: string | null; archived: boolean; createdAt: number; updatedAt: number
   cwd: string; baseCommit: string | null; worktree: boolean; handoffFrom: string | null
@@ -32,6 +39,11 @@ export interface Question { id: string; text: string; options: string[]; secret?
 export interface ChatItem {
   id: string; sessionId: string; runId: string; kind: ItemKind; title: string; text: string
   state: ItemState; createdAt: number; requestId?: string; questions?: Question[]
+  turnId?: string
+  nativeItemId?: string
+  turn?: { status: 'completed' | 'failed' | 'cancelled' | 'unknown'; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
+  presentation?: 'context' | 'unsupported' | 'turn-end'
+  tool?: { id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }
   approval?: { duration: 'turn'; permissions: string[] }
   form?: import('./input-form').InputForm
   attachments?: Attachment[]
@@ -54,7 +66,8 @@ export interface ServiceDescriptor { port: number; token: string; pid: number; v
 
 import type { CapabilityManagementBridge } from './capability-management'
 import type { RunResultsBridge } from './run-results'
-export interface RuntimeBridge extends RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+import type { SessionMetricsBridge } from './session-metrics'
+export interface RuntimeBridge extends SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   linkNativeSession(input: Omit<NativeReadInput, 'cursor'>): Promise<Session>
@@ -72,6 +85,7 @@ export interface RuntimeBridge extends RunResultsBridge, CapabilityManagementBri
   codeReviews(id: string, before?: number): Promise<CodeReviewPage>
   codeReview(id: string, reviewId: string): Promise<CodeReview | null>
   resolveCodeReview(id: string, reviewId: string, resolved: boolean): Promise<void>
+  readAttachment(sessionId: string, attachmentId: string): Promise<import('./files').FilePreview>
   importAttachment(input: AttachmentInput): Promise<Attachment>
   stop(id: string): Promise<void>
   answer(input: PermissionAnswer): Promise<void>

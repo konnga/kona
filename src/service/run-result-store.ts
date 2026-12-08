@@ -1,3 +1,4 @@
+import { tokens } from './session-usage'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RunArtifact, RunEvidence, RunReport, TaskResultReceipt, WorkspaceSample } from '../shared/run-results'
@@ -45,6 +46,28 @@ export class RunResultStore {
   nativeTurn(runId: string, id: string) {
     const report = this.report(runId)
     if (report?.state === 'preparing' && id && id.length <= 500 && !/[\p{Cc}\p{Cf}]/u.test(id)) this.save({ ...report, nativeTurnId: id })
+  }
+  turnSummary(runId: string, summary: NonNullable<RunReport['turnSummary']>, endItemId?: string) {
+    const report = this.report(runId)
+    if (!report) return
+    const usage = summary.tokens && tokens(summary.tokens.input, summary.tokens.output, summary.tokens.cacheRead, summary.tokens.cacheWrite, false, summary.tokens.total)
+    this.save({ ...report, ...(endItemId ? { turnEndItemId: endItemId } : {}), turnSummary: { status: summary.status,
+      ...(Number.isFinite(summary.durationMs) && summary.durationMs! >= 0 ? { durationMs: summary.durationMs! } : {}),
+      ...(Number.isFinite(summary.endedAt) ? { endedAt: summary.endedAt! } : {}),
+      ...(usage ? { tokens: usage, tokenScope: summary.tokenScope === 'main' ? 'main' as const : 'all' as const } : {}),
+      ...(summary.fileChanges ? { fileChanges: summary.fileChanges } : {}),
+    } })
+  }
+  nativeTurnSummaries(sessionId: string, turnIds: readonly string[]) {
+    const found = new Map<string, { runId: string; endItemId?: string; summary: NonNullable<RunReport['turnSummary']> }>()
+    for (const turnId of new Set(turnIds.slice(0, 100))) {
+      const rows = this.db.prepare(`SELECT p.data FROM run_reports p JOIN runs r ON r.id=p.run_id
+        WHERE r.session_id=? AND json_extract(p.data,'$.nativeTurnId')=? AND r.ended_at IS NOT NULL LIMIT 2`).all(sessionId, turnId)
+      if (rows.length !== 1) continue
+      const report = JSON.parse(String(rows[0]!.data)) as RunReport
+      if (report.turnSummary && (report.turnEndItemId || report.turnSummary.fileChanges)) found.set(turnId, { runId: report.runId, ...(report.turnEndItemId ? { endItemId: report.turnEndItemId } : {}), summary: report.turnSummary })
+    }
+    return found
   }
   evidence(runId: string): RunEvidence[] {
     return this.db.prepare('SELECT data FROM run_evidence WHERE run_id=? ORDER BY rowid').all(runId).map(row => { const value = JSON.parse(String(row.data)) as RunEvidence; return { ...value, contentHash: value.contentHash ?? null } })

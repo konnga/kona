@@ -10,7 +10,7 @@ import type { Store } from '../store'
 const exec = promisify(execFile)
 export const catalog: Array<Pick<AgentInfo, 'id' | 'name' | 'transport' | 'supported'> & { commands: string[] }> = [
   { id: 'claude', name: 'Claude Code', transport: 'claude', supported: true, commands: ['claude'] },
-  { id: 'codex', name: 'Codex CLI', transport: 'codex', supported: true, commands: ['codex'] },
+  { id: 'codex', name: 'Codex', transport: 'codex', supported: true, commands: ['codex'] },
   { id: 'pi', name: 'Pi', transport: 'pi', supported: true, commands: ['pi'] },
   { id: 'dsh', name: 'DeepSeek Harness', transport: 'acp', supported: true, commands: ['dsh', ...(process.platform === 'darwin' ? ['/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh', join(homedir(), 'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')] : [])] },
   { id: 'zcode', name: 'ZCode', transport: 'zcode', supported: true, commands: ['zcode', 'zcode-app-cli'] },

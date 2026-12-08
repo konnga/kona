@@ -11,9 +11,21 @@ export interface NativeHistoryReader {
   error(error: unknown): Error
 }
 
+/** Stable display boundaries before paging; these are view IDs, not native resume/run IDs. */
+export function historyTurns(items: ChatItem[]): ChatItem[] {
+  let turn = ''
+  return items.map(item => {
+    if (item.kind === 'user') turn = item.id
+    const value = item.turnId || item.runId || turn
+    if (item.presentation === 'turn-end') turn = ''
+    return value && !item.turnId ? { ...item, turnId: value } : item
+  })
+}
+
 // Vendors without an item cursor replay a bounded snapshot. Tie local pagination
 // to the exact transcript so a concurrent edit cannot silently skip messages.
 export function historyPage(thread: NativeThread, items: ChatItem[], cursor?: string): NativeHistoryPage {
+  items = historyTurns(items)
   const revision = createHash('sha256').update(JSON.stringify(items.map(({ createdAt: _time, ...item }) => item))).digest('hex').slice(0, 24)
   let end = items.length
   if (cursor) {

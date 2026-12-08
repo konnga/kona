@@ -234,3 +234,21 @@ test('Codex MCP forms expire on resolution or stop, and changed repeated schemas
   const f = await setup()
   try { await assert.rejects(() => f.driver.prompt('mcp-changed'), /参数已改变/); assert(f.items.some(item => item.state === 'expired')) } finally { await f.close() }
 })
+
+test('Codex tool input survives streamed output and partial completions; tool errors and empty output retain native identity', async () => {
+  const f = await setup()
+  try {
+    await f.driver.prompt('tool-details')
+    const command = f.items.filter(item => item.key === 'cmd')
+    assert.equal(command[0]?.tool?.input, 'node check.mjs'); assert.equal(command[0]?.tool?.output, undefined)
+    assert.deepEqual(command.at(-1)?.tool, { id: 'cmd', phase: 'complete', input: 'node check.mjs', output: 'first\nsecond\n', exitCode: 7, status: 'error' })
+    assert.equal(command.at(-1)?.state, 'error'); assert.equal(command.at(-1)?.turnId, 'turn-1'); assert.equal(command.at(-1)?.nativeItemId, 'cmd')
+    const mcp = f.items.filter(item => item.key === 'mcp').at(-1)!
+    assert.equal(mcp.tool?.input, '{\n  "path": "src/entry.ts"\n}'); assert.equal(mcp.tool?.output, 'MCP_OUTPUT'); assert.equal(mcp.state, 'done')
+    assert.equal(f.items.find(item => item.key === 'empty')?.tool?.output, '')
+    const run = f.driver.prompt('tool-hold'); await until(() => f.items.some(item => item.key === 'cmd' && item.turnId === 'turn-2'))
+    await f.driver.stop(); await run
+    const newCall = f.items.filter(item => item.key === 'cmd' && item.turnId === 'turn-2')[0]!
+    assert.equal(newCall.tool?.output, undefined, 'new run cannot inherit old output')
+  } finally { await f.close() }
+})

@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BScrollArea, BSpinner, BTextArea } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BPopover, BScrollArea, BSpinner, BTextArea } from '@buddy-ui/vue'
+import { ChevronDown, ChevronRight, ChevronUp, File, GitBranch, RefreshCw } from '@lucide/vue'
 import PanelFrame from './PanelFrame.vue'
 import CodeReviews from './CodeReviews.vue'
 import type { Session, WorkspaceChanges } from '../../../shared/protocol'
 import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedbackBatch, reviewLocation, reviewReferenceRows, type DiffAnchor, type DiffRow, type DiffSide, type DiffSelection, type ReviewDraftReference, type ReviewFeedback } from '../diff-review'
 import { reviewDrafts } from '../review-drafts'
 
-const props = defineProps<{ open: boolean; session: Session | null; embedded?: boolean; reference: ReviewDraftReference | null; available: boolean; sentReviewTarget: { id: string } | null }>()
-const emit = defineEmits<{ 'update:open': [open: boolean]; feedback: [value: ReviewFeedback]; clearReference: []; returnToDraft: []; openFile: [path: string] }>()
+const props = defineProps<{ open: boolean; session: Session | null; embedded?: boolean; fileTarget?: { path: string } | null; reference: ReviewDraftReference | null; available: boolean; sentReviewTarget: { id: string } | null }>()
+const emit = defineEmits<{ 'update:open': [open: boolean]; feedback: [value: ReviewFeedback]; clearReference: []; returnToDraft: []; openFile: [path: string]; view: [value: 'commit' | 'history'] }>()
 const inspector = ref<HTMLElement>()
 const changes = ref<WorkspaceChanges | null>(null), selected = ref(''), patch = ref(''), error = ref('')
 const loading = ref(false), loadingDiff = ref(false)
+const scopeOpen = ref(false)
+const selectedIndex = computed(() => changes.value?.files.findIndex(file => file.path === selected.value) ?? -1)
+const diffStats = computed(() => ({ additions: lines.value.filter(row => row.kind === 'add').length, deletions: lines.value.filter(row => row.kind === 'remove').length }))
+function filename(path: string) { return path.split('/').at(-1) ?? path }
+function directory(path: string) { return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '' }
+function adjacent(offset: number) { const file = changes.value?.files[selectedIndex.value + offset]; if (file) selectFile(file.path) }
+function changeScope(view: 'commit' | 'history') { scopeOpen.value = false; emit('view', view) }
 const comment = ref(''), anchor = ref<DiffAnchor | null>(null), selection = ref<DiffSelection | null>(null), extending = ref(false)
 const drafts = reviewDrafts
 const notes = computed(() => props.session ? drafts.value[props.session.id] ?? [] : [])
@@ -37,7 +45,7 @@ function clearDiff(): void { diffRevision++; loadingDiff.value = false; patch.va
 async function refresh(): Promise<void> {
   const id = props.session?.id, current = ++revision
   if (!id || !window.desktop) return
-  const path = referenceNote.value?.path ?? selected.value
+  const path = referenceNote.value?.path ?? props.fileTarget?.path ?? selected.value
   error.value = ''; loading.value = true; clearDiff()
   try {
     const result = await window.desktop.changes(id)
@@ -45,7 +53,7 @@ async function refresh(): Promise<void> {
     changes.value = result
     if (drafts.value[id]) drafts.value[id] = drafts.value[id]!.map(note => ({ ...note, stale: note.stale || !result.files.some(file => file.path === note.path) }))
     if (path && result.files.some(file => file.path === path)) await select(path)
-    else { selected.value = ''; patch.value = '' }
+    else { selected.value = ''; patch.value = ''; if (props.fileTarget?.path) error.value = `当前比较范围内没有 ${props.fileTarget.path} 的差异。` }
   } catch (cause) { if (current === revision) error.value = cause instanceof Error ? cause.message : String(cause) }
   finally { if (current === revision) loading.value = false }
 }
@@ -68,9 +76,11 @@ watch([() => props.open, () => props.session?.id, () => props.reference], ([open
     if (open) void refresh()
   } else if (open && reference) void refresh()
 }, { immediate: true })
+watch(() => props.fileTarget, target => { if (props.open && target) void refresh() })
 onUnmounted(() => { revision++; diffRevision++ })
 function selectFile(path: string) {
   emit('clearReference')
+  if (path === selected.value) { selected.value = ''; clearDiff(); return }
   void select(path)
 }
 function pick(row: DiffRow, side: DiffSide, event: MouseEvent): void {
@@ -105,20 +115,19 @@ function feedback(): void {
 </script>
 
 <template>
-  <PanelFrame :embedded="embedded" :open="open" title="工作目录" description="" side="right" @update:open="emit('update:open', $event)">
+  <PanelFrame :embedded="embedded" :inline="embedded" :open="open" title="工作目录" description="" side="right" class="review-panel" @update:open="emit('update:open', $event)">
     <div ref="inspector" class="workspace-inspector">
-      <div class="workspace-location"><code>{{ session?.cwd }}</code><span v-if="changes?.branch" class="muted">{{ changes.branch }}</span></div>
-      <div class="inline-actions"><BButton size="sm" :disabled="loading" @click="refresh">刷新改动</BButton></div>
+      <div class="review-toolbar"><span class="review-branch" :title="session?.cwd"><GitBranch aria-hidden="true" />{{ changes?.branch || session?.cwd.split('/').at(-1) || '工作目录' }}</span><BPopover v-model:open="scopeOpen" label="改动比较范围" :width="300" align="end"><template #trigger><BButton size="sm" variant="ghost" class="review-scope" aria-label="改动比较范围">会话改动<ChevronDown aria-hidden="true" /></BButton></template><p class="muted">{{ changes?.note || '读取当前会话工作目录的改动。' }}</p><div v-if="embedded" class="review-scope-actions"><BButton variant="ghost" size="sm" @click="changeScope('commit')">未暂存与已暂存</BButton><BButton variant="ghost" size="sm" @click="changeScope('history')">分支与提交比较</BButton></div></BPopover><BButton size="sm" variant="ghost" icon-only aria-label="刷新改动" title="刷新改动" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" /></BButton></div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
       <BSpinner v-if="loading" label="读取工作目录" />
       <template v-else-if="changes">
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
         <p v-else-if="!changes.files.length" class="muted">没有文件改动。</p>
         <template v-else>
-          <div class="changed-file-list"><BButton v-for="file in changes.files" :key="file.path" variant="ghost" class="changed-file" :disabled="loading" :data-selected="selected === file.path || undefined" @click="selectFile(file.path)"><span>{{ file.path }}</span><span class="muted">{{ file.status }}</span></BButton></div>
-          <p class="muted">{{ changes.note }}</p>
+          <BScrollArea label="会话改动文件" class="review-file-scroll"><div class="changed-file-list"><BButton v-for="file in changes.files" :key="file.path" :aria-label="file.path" :title="file.path" :aria-expanded="selected === file.path" variant="ghost" class="changed-file" :disabled="loading" :data-selected="selected === file.path || undefined" @click="selectFile(file.path)"><component :is="selected === file.path ? ChevronDown : ChevronRight" aria-hidden="true" /><File aria-hidden="true" /><span class="changed-file-name">{{ filename(file.path) }}</span><span v-if="directory(file.path)" class="changed-file-directory">{{ directory(file.path) }}</span><span class="git-status">{{ file.status }}</span></BButton></div></BScrollArea>
         </template>
       </template>
+      <div v-if="selected" class="review-file-heading"><BButton variant="ghost" size="sm" class="review-open-file" :title="selected" :aria-label="`打开文件 ${selected}`" @click="emit('openFile', selected)"><File aria-hidden="true" /><span>{{ selected }}</span></BButton><span v-if="patch" class="git-line-stats"><span class="git-additions">+{{ diffStats.additions }}</span><span class="git-deletions">−{{ diffStats.deletions }}</span></span><BButton variant="ghost" size="sm" icon-only aria-label="上一个改动文件" title="上一个文件" :disabled="selectedIndex <= 0" @click="adjacent(-1)"><ChevronUp aria-hidden="true" /></BButton><BButton variant="ghost" size="sm" icon-only aria-label="下一个改动文件" title="下一个文件" :disabled="selectedIndex < 0 || selectedIndex >= (changes?.files.length ?? 0) - 1" @click="adjacent(1)"><ChevronDown aria-hidden="true" /></BButton></div>
       <article v-if="referenceReady && referenceNote && !referenceRows.length" class="review-note review-reference" data-review-destination tabindex="-1">
         <strong>{{ referenceNote.path }} · {{ reviewLocation(referenceNote) }}</strong>
         <p role="status" class="muted">{{ error ? '无法核对当前差异。以下是批注时的片段。' : '原差异已变化或不再可见。以下是批注时的片段。' }}</p>

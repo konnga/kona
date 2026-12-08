@@ -1,6 +1,76 @@
 # Kona 验收记录
 
+## 第三栏文件与审阅交互
+
+2026-12-07 按用户指定的 Codex 桌面方向调整第三栏：紧凑文件／改动标签与视图菜单；文件名标签、路径工具栏、可收起目录和自适应文档高度；宽栏目录与文档并列。改动文件支持展开／收起、相邻文件导航、打开原文件和返回复审，范围入口链接现有暂存与历史。Git 差异区适应剩余高度，提交许可仍由原后台验证。
+
+`pnpm verify:side-workspace` 与 `KONA_VERIFY_DEV=1 pnpm verify:side-workspace` 均通过，覆盖生产产物与真实软链接源码开发环境；已查看浅色、深色、宽栏和窄屏截图。`verify:files`、`verify:editor`、`verify:workspace`、`verify:git-workspace` 和 `verify:three-column` 通过，验证真实读写、冲突保护、草稿／批注保留、文件／块暂存和本地提交、固定位置的工作区开关。旧 Git 视觉脚本的品牌图标检查更新为兼容真实打包 img 或 mask；滚动检查改为当前内嵌 Git 内容区。工作区键盘检查覆盖新增视图菜单与关闭按钮的顺序。
+
+官方参考为 https://developers.openai.com/codex/app/review 跳转后的 Code review 文档，确认 Git 范围、逐文件展开和行级反馈。工具不允许读取本机 Codex 自身窗口；文件标签和具体间距是 Kona 的设计选择，不宣称逐像素一致。
+
+
+## 工作台单层边框
+
+2026-12-07 清理工作区双侧分隔线和输入控件的叠加光晕：分隔条保留 8px 拖拽区域，视觉只画一条 1px 线；搜索框命中真实 `.au-search-frame`，聚焦保留单层描边。Kona 主题与工作区外框规则提高选择器优先级，避免开发态软链接组件 CSS 后加载时恢复默认圆角外框，叠加侧栏／底部边界。
+
+已分别检查生产构建与软链接源码开发环境的浅色、深色、390px 窄屏；验证工作区无额外外框、分隔条单线、键盘调宽与焦点可见、页面无横向溢出。证据位于 `.verification/borders-production-*.png`、`borders-development-*.png`。`pnpm verify:three-column` 通过，组件库源码未改动。
+
+
+
+## 2026-12-06 内置浏览器
+
+`pnpm check` 通过 284 项测试、类型检查、Buddy／SkillBuddy 依赖构建与 Electron 生产构建，日志为 `.verification/browser-check.log`。浏览器最后一轮停止／可见性修正后再次通过类型检查、生产构建与 `pnpm verify:browser`。`pnpm verify:three-column`、`pnpm verify:workspace` 和 `pnpm notes:check` 通过，分别记录在 `browser-three-column.log`、`browser-workspace.log` 和当前 notes 检查输出。
+
+`browser.json` 使用实际 WebContentsView 和本地 HTTP 服务（响应带 X-Frame-Options DENY／frame-ancestors none），验证页面真实加载、历史后退／前进、刷新、重定向、新窗口标签、停止、失败重试恢复、下载拒绝、链接引用、Markdown 入口、窗口边界、弹窗／任务视图隐藏、页面草稿保留和关闭标签释放 webContents。网页中的 desktop／require／process 均不可用，无 preload、Node 权限或主界面 Cookie；通知权限和危险协议拒绝。已有 Agent 协议替身仅用于生成一条 Markdown 链接，不作为新增 Agent 浏览能力。
+
+已查看桌面、深色和 390px 窄屏主界面与网页实测截图。Electron 的主窗口 capturePage 不含原生子视图，因此另存 `browser-*-page.png` 与原生 bounds，再按实测坐标拼合为 `browser-*-composite.png`；拼合图只用于查看组合布局，未合成网页内容。原始截图与坐标均保留在 `.verification/`。未进行线上账号登录、扩展兼容或 Agent 自动操作网页验收。
+
+
+## 2026-12-06 默认三栏布局
+
+桌面默认显示项目会话、对话和工作区三栏；中间标题与输入固定在对话列，右栏从顶部独立展示。导航可收起，中右分隔线支持拖动和键盘调整。新会话的右栏只展示项目提示，不创建会话；1050px 以下导航改为抽屉，767px 以下保留最近操作的一栏。窄屏工作区保留返回父任务／待处理／总览和待审批入口，切换不覆盖桌面开关偏好。
+
+`pnpm check` 279 项、类型与生产构建通过（`.verification/three-column-check.log`）。随后完成窄屏焦点与返回入口修正，再通过类型检查、生产构建、`pnpm verify:three-column`、`pnpm verify:workspace` 和 `pnpm notes:check`。子任务往返回归 `pnpm verify:session-collaboration` 也通过。三栏专项覆盖默认展开、空会话无副作用、审批保持右栏、鼠标／键盘调宽、导航收起、布局保存、草稿保留，以及桌面、深色、900px 和 390px 视口。已查看 `.verification/three-column-desktop.png`、`three-column-dark.png`、`three-column-new.png`、`three-column-narrow-chat.png`、`three-column-narrow-workspace.png` 与窄屏复审返回截图。使用真实 Electron／后台／Git，Agent 消息是明确的协议替身，不作为新增 Agent 接入证据。
+
 核查日期：2026-12-06；环境：macOS Apple Silicon。这是当前证据边界，不代表整个开发目标完成。后台与界面使用独立临时数据，模型测试只发送短任务与自行生成的测试文件。
+
+## 新建任务弹窗闪动
+
+2026-12-06 复现并修复 Buddy UI 的 BSheet 方向／动画冲突：右抽屉静态位置为右侧，动画却仍应用桌面居中平移，导致 1180×800 窗口首帧 `x=280, y=-384`，结束后跳到 `x=580, y=0`。组件库将自动布局限制为 `side=auto`，显式方向使用对应动画；Kona 不增加延时、隐藏首帧或局部动画覆盖。
+
+新增 `pnpm verify:task-sheet-motion`，以隔离数据启动真实 Electron／preload／后台，不请求 Agent 或模型。修复前脚本失败并保存 `.verification/task-sheet-motion-before.json`；修复后桌面、深色、390px 和减少动态效果四种场景全部通过，所有采样帧保持 `y=0` 和同一尺寸，正常动画仅从右侧偏移 16px 进入，编辑与 Escape 关闭正常。报告为 `.verification/task-sheet-motion.json`，已查看 `.verification/task-sheet-desktop/dark/narrow.png`。应用生产重建通过。
+
+Buddy UI 完整检查 302 项、23 项工具检查、两引擎 12 项动画／Portal 回归与 6 项设置弹层视觉比较通过，详见 [组件库记录](../../buddy-ui/docs/verification.md)。Kona 的 `pnpm check` 已执行，277 项中 269 项通过、8 项 Git 行暂存／工作区／操作校验失败，未修改这些无关实现；本次不将全量检查记为通过。初次重建还遇到并行编辑的 AgentIcon 模板语法错误，该修改完成后重新构建和弹窗实测通过。日志为 `/tmp/kona-sheet-motion-check.log`、`/tmp/kona-sheet-motion-build-final.log`、`/tmp/kona-sheet-motion-after.log`。
+
+对应三个 Git 测试文件按单并发复跑 35 项，30 项通过、5 项仍失败，涉及行暂存和操作过期校验；日志 `/tmp/kona-sheet-motion-git-retry.log`。保留失败记录，不改动 Git 实现或测试断言来通过本次弹窗验收。
+
+## 消息操作与连续结果阅读
+
+2026-12-06 将消息复制／引用移到正文外，保留键盘入口和窄屏点击区域；复制原始文本，失败后可重试，引用追加草稿而不发送。已结束步骤明确为「执行过程」。结果由原先两个独立滚动区改为一个连续阅读区，验收操作保持底部可见，历史运行仍不提供当前任务验收。执行依据默认折叠，非零退出码／失败状态在标题中直接显示；切换运行重新折叠，开始时间不再重复执行状态。
+
+最终 `pnpm check` 277 项、类型与生产构建通过，日志 `/tmp/kona-message-results-check-final.log`。`verify:workspace` 验证复制成功／拒绝后的重试、正文不含操作文字、引用保留已有草稿且不新增运行，以及编辑／批注／计划草稿、标签键盘操作。`verify:run-results` 验证单区域 PageDown 滚动及固定验收按钮、失败项折叠提示、退出码原记录、版本过期拒绝验收、历史快照导出与后台重启。两项均使用实际 Electron／后台和明确 Agent 协议替身，不代表新增模型接入。已查看 `message-actions-desktop/dark/narrow.png` 与 `run-results-desktop/dark/narrow.png`。
+
+同时修复 Buddy UI 共用输入框在阴影变量设为 `none` 后丢失描边的缺陷。库内 `pnpm check` 302 项及构建通过，Chromium／WebKit 28 项相关功能检查通过；12 项定向视觉比较中 10 项通过，2 项整页文档基线仍是旧 Apple UI 品牌及旧排版，已查看并保留。修复和完整边界见 [Buddy UI 验证记录](../../buddy-ui/docs/verification.md)。两仓库 notes／生成资产及本轮 diff 检查通过。
+
+## ChatGPT 与 Orca 参考的首轮界面调整
+
+2026-12-06 按用户指定的 UI 方向调整会话外壳：新会话欢迎语与输入框相邻；侧栏和工作区选中状态使用中性色；收紧项目会话、工作区标签和底部设置间距；浅色／深色主题统一由 `workbench-theme.css` 的 `--au-*` 变量控制。进入总览或任务后不再同时高亮旧会话。窄屏的新会话选项采用两列排列，保留全部操作与点击区域。
+
+`pnpm check` 275 项测试、类型检查、依赖链接和生产构建通过。随后仅调整 CSS 的窄屏排布、焦点描边与组合阴影变量，再次生产构建，并在最终产物上通过 `pnpm verify:titlebar` 和 `pnpm verify:workspace`。已查看桌面、深色和 390 像素截图，覆盖新会话、任务／文件分栏、可访问标签切换、计划与编辑草稿、代码批注和窄屏往返。截图为 `.verification/titlebar-light.png`、`titlebar-dark.png`、`titlebar-conversation-narrow.png` 及 `workspace-desktop.png`、`workspace-dark.png`、`workspace-narrow.png`。工作区脚本使用真实 Electron／后台与合成 Agent 协议，不作为新增模型接入证据。
+
+本机组件库目录已从 `apple-ui` 改名为 `buddy-ui`，首次检查遇到旧路径不存在；添加 `../apple-ui → buddy-ui` 兼容软链接后恢复现有包链接，未复制组件源码。`pnpm notes:check` 通过。
+
+## 父会话协作卡与返回路径
+
+2026-12-06 完成[父会话协作卡](delegations.md)：在原会话中显示子任务执行者、实时活动、依赖阻塞和结果状态，提供精确审批定位、结果检查、回传入口、单项停止与核对后加入父草稿。执行结束、待验收、待回传、已回传及当前草稿引用分别呈现，子任务变更立即使旧结果不可引用。
+
+`pnpm check` 275 项测试全部通过，链接、类型与生产构建通过；最终导航调整后类型检查再次通过。新增回归覆盖结果版本、依赖、子任务移交后的当前会话、原生历史分页的内存恢复和迟到历史响应，日志 `session-collaboration-check.log`。原生历史恢复核对会话／Agent／原生 ID 和更新时间，运行中或发生变化时拒绝旧视图，不增加正文持久化。
+
+`pnpm verify:session-collaboration` 使用真实 Electron、preload、后台、SQLite 与独立 Git worktree，Agent 为明确协议替身。验证父会话中的并行活动和依赖、原审批定位、子任务结果检查／显式接受／回传、结果追加到父草稿但不发送、不运行父任务、删除引用后草稿状态变化、单项停止、过期结果传播、重启后的父子关系与回传状态；父子往返恢复父工作区、列表滚动、焦点和独立草稿。桌面、深色、390 像素及窄屏往返、分组折叠与结果详情已检查。
+
+原有 `verify:delegations` 回归通过；最终产物的 `verify:work-activity` 和 `verify:run-results` 也通过，覆盖本轮三项交互的衔接。该切片复用已有后台能力，没有新增 Agent 协议；真实 Codex／Antigravity 分派证据沿用下方每轮结果章节所列的 `delegations-live.json`，未在本次 UI 切片重新调用模型。协议替身不作为模型接入证据。
+
+`pnpm notes:check` 37 条格式、本地链接及 Git HEAD 归档不可变性检查通过。此次三项交互改进完成，完整产品目标和其他 Agent 的真实账号验收仍按[当前验收盘点](readiness.md)跟踪。
 
 ## 总览活动与阻塞处理
 
@@ -13,6 +83,36 @@
 `pnpm verify:work-activity-live` 使用真实安装的 Codex 和配置模型，在临时目录的 ephemeral 会话实际执行一次只输出固定标记的 Node 命令。真实运行事件进入同一个摘要生成器，运行时显示命令，工具及回复结束后摘要清除。记录为 `work-activity-live.json`；这项没有启动 Electron，也不代表其他 Agent 的模型验证。
 
 Agent Notes 37 条格式与本地链接检查通过；仓库尚无 Git HEAD，归档不可变性未核验。范围与当前行为见[工作总览](work-overview.md)。
+
+## 独立安装、API 服务和多账号
+
+2026-12-06 补齐[账号与安装](agent-profiles.md)。实际 npm 注册表与发布包安装验证 `agent-install-live.json` 通过：Codex 0.174.0、Claude 2.1.337、Pi 1.8.0、CodeBuddy 2.189.0 均安装到隔离目录并通过可执行版本检查，用户原有程序没有覆盖。首次测试发现 macOS 临时路径的 `/var` 与 `/private/var` 不一致，已统一 canonical path 后重新通过，未放宽入口范围校验。
+
+`agent-profiles-native.json` 使用实际 Codex／Claude／Pi／DSH，通过本机 Responses／Messages／Chat Completions 模型替身，验证 API 配置和环境变量确实生效、两轮执行、默认配置改变后原会话仍用旧密钥，以及原生历史仍在正确 home 可读取。Pi 使用当前实际 SDK 的 `$NAME` 环境插值；DSH 使用实际目录给出的原生模型 ID。没有将这项验证称为云端模型通过。
+
+`agent-profiles-ui.json` 通过生产 Electron 主进程、系统加密、具名 preload、后台和 SQLite，验证密码输入清空、API 密钥不进入返回元数据和 SQLite、已使用配置禁止删除、旧会话固定配置、后台重启重新注入密钥。桌面／深色／390 像素窄屏已查看。`workbuddy-profiles.json` 用两个不同合成身份验证独立账号凭据加密、旧会话 token 与目录保持不变、历史可读取；既有 WorkBuddy 账号 UI 继续通过。
+
+配置单元回归另覆盖 API 地址约束、配置 home 隔离、重启没有密钥时明确拒绝、并发密钥保存不丢项，以及旧任务等待审批时切换默认配置不会替换进程或迁移审批。
+
+真实默认云端复测 `model-check-live.json`：Codex、Antigravity 通过；Claude 超时、DSH 调用未完成。主应用中新账号与有效 API 配置可以继续用于实际验收，但没有有效凭据时不自动借用别的 Agent 账号。`release-readiness.json` 明确本机缺 Developer ID 分发证书与公证配置，Windows／Linux 实机仍未验收。构建脚本的签名／公证入口会检查前提，不把开发证书或未签名测试包算作发布通过。
+
+macOS arm64 测试包已生成并通过 `KONA_EXECUTABLE=... pnpm verify:desktop` 的打包版运行、后台重启、原生历史、审批、文件和布局回归。测试包未签名、公证。新增 Linux ARM64 Docker 后台检查共 25 项通过，覆盖账号配置／状态、模型验证、任务、每轮结果与 WorkBuddy 账号／原生目录；没有将容器验证称为 Linux 桌面／系统密钥或 Windows 验收。首次容器复用了 macOS esbuild 二进制而失败，改为容器内安装 Linux 对应二进制后全部通过，宿主依赖未修改。
+
+ChatGPT 本轮直接读取官方 Workspace Agents 的 authentication 和 trigger-runs 页面，接口支持已发布 Agent 触发与 beta 运行状态，文档明确不支持读取回复。来源文本保存在 `.verification/workspace-agents-*.txt`，这不满足个人普通 Chat／Work 的完整会话接入。没有调用私有接口绕过该边界。
+
+本轮最终 `pnpm check` 282 项通过，39 条 notes 的结构、链接与归档基线检查通过。后续安装器配置隔离／错误脱敏调整完成类型检查与生产构建，四个真实包安装复验及单次安装取消验证通过。最终 macOS arm64 包内的账号加密／配置绑定 UI 通过，并且实际从“安装 Agent”按钮下载安装 Pi 1.8.0、启用程序、返回任务通过。对应报告为 `packaged-agent-profiles-ui.json`、`agent-install-desktop.json`、`agent-install-cancel.json`。未签名的 macOS 测试 ZIP 位于 `release/Kona-0.1.0-mac-arm64.zip`。
+
+## Agent 选择、登录与任务继续
+
+2026-12-06 将缺程序／缺登录的 Agent 保留在选择器，并将账号、连接检查、模型验证和程序选择整合进共用面板。新会话草稿和新建任务目标在设置期间保留，验证模型保持显式可选，账号／程序变化使旧检查与模型缓存失效。范围见[Agent 接入流程](agent-setup.md)。
+
+`agent-setup.json` 使用真实 Electron／preload／后台和合成 CLI，验证缺项仍可选、系统文件选择配置程序（对话框选择被模拟）、账号状态、登录／取消、保留草稿和目标、显式默认模型验证及创建后执行。桌面、深色、390 像素布局已检查。没有将替身账号完成视为真实供应商授权。
+
+`agent-setup-native.json` 使用实际安装的 Codex／Claude CLI：只读检查能识别本机已有账号或接口配置；隔离原生目录识别为未登录；两个 CLI 均实际返回官方登录链接，并在未提交账号授权前取消。未读取或回显账号正文，没有发送模型任务，也没有更改用户原生账号。完整浏览器授权仍由用户完成。
+
+新增单元回归检查固定状态输出不含邮箱／凭据、恶意登录 URL 拒绝、取消后不保存替身凭据、登录时拒绝执行与改程序、旧检查失效、未知或验证失败时保留已有配置尝试路径；只读检查增加可中断生命周期，避免退出等待协议超时。
+
+最终 `pnpm check` 277 项全部通过，类型检查、生产构建、桌面主流程、接入流程、WorkBuddy 账号和模型验证界面通过。全量回归曾暴露旧 Claude 测试先收到审批撤销、后收到重试提示的时序问题，已改为等待实际提示事件，保留原断言后重新全量通过。38 条 Agent Notes 的格式、链接和 Git HEAD 归档基线检查通过。
 
 ## 每轮文件、执行依据与验收记录
 
@@ -471,3 +571,89 @@ Claude 本轮原生创建与读取通过，但真实模型仍超时；无凭据�
 ## 来源
 
 竞品源码固定提交与取舍见 [开发计划](development-plan.md)。供应商协议依据本机 CLI 帮助与 Codex 生成的协议类型；DSH 依据桌面包自带 `@deepseek-ai/dsh-headless` 文档及 ACP 帮助，WorkBuddy 依据官方 [Open API](https://open.workbuddy.cn/en/docs/openapi)、[第三方应用](https://open.workbuddy.cn/en/docs/third-party-app)及本机发布包的公开入口，完整接口与授权边界见 [WorkBuddy 说明](workbuddy.md)。公开 Agent Harness 文档明确其默认 CodeBuddy 不构成 WorkBuddy 接入。没有修改供应商安装文件、账号配置或凭据。
+
+## 2026-12-07：通用工作区标签
+
+第三栏从固定功能标签改为可新增、关闭的内容标签，新标签页支持文件名／路径搜索及网页地址输入，并提供终端、文件、变更、网页入口。未实现独立侧边聊天、标签拖动或跨重启恢复内容标签。
+
+- `pnpm check`：302 项测试通过，包含新增的安全目录文件搜索与结果上限测试；Buddy 依赖构建、类型检查和 Electron 生产构建通过。后续前端焦点修正另通过类型检查、生产构建和受影响的专项。
+- `pnpm verify:workspace-tabs` 与开发态 `KONA_VERIFY_DEV=1 pnpm verify:workspace-tabs`：真实 Electron／preload／文件服务、原生 WebContentsView、本地 HTTP 服务和两个独立 PTY。覆盖新增／关闭／最后一页、同类多开、文件草稿保护、文件选中状态、网页弹出页与表单保留、终端输出、会话切换、展开／还原、键盘及桌面／深色／窄屏。没有发送 Agent 消息。
+- `verify:editor`、`verify:side-workspace`、`verify:git-workspace`：真实文件编辑与冲突、目录／文件标签、差异往返、Git 文件／块暂存及提交通过。
+- `verify:workspace`、`verify:run-results`：任务计划草稿、审阅批注、返回复审焦点、结果快照、过期验收与重启读取通过。Agent 协议替身仅用于产生既有工作流数据，不作为真实模型或新增 Agent 接入证据。
+- `verify:browser`、`verify:terminal`：原生浏览器导航／隔离／页面释放、默认 Shell 的真实文件写入、Ctrl+C、尺寸同步、隐藏运行与窗口重连通过。
+- `verify-three-column.mjs`：开关位置与键盘焦点保持一致，导航折叠、分栏尺寸、桌面／平板／窄屏偏好通过。`pnpm notes:check` 和 `git diff --check` 通过。
+
+界面证据在 `.verification/workspace-tabs-*.png` 和 `.verification/workspace-tabs-development-*.png`；结果 JSON 位于对应同名文件。检查过桌面明暗、新标签页、混合内容与窄屏文件页面，搜索框只保留一层边框。
+
+## 2026-12-07：输入框上方会话状态栏
+
+- `pnpm verify:session-metrics-native` 已通过：真实安装的 Codex、Claude、Pi、DSH 运行时，隔离配置和确定性本地模型 HTTP 服务。四种运行时都返回实际协议统计，连续两轮累计值从 15 到 30，未重复相加；上下文容量来自运行时。重开 Store／Manager 后数值与执行时间保留，原生消息正文没有因此写入 Kona。此项不代表云端计费核对。
+- `pnpm verify:session-status` 与开发态 `KONA_VERIFY_DEV=1 pnpm verify:session-status` 已通过：真实 Electron／preload／SQLite／Git，以明确的 Claude 协议替身验证输入框前位置、上下文与 token 明细、执行状态、Git 跳转和手动刷新、切换会话不串数据、后台重启恢复以及桌面／深色／窄屏。
+- `pnpm verify:dsh-retention`、`pnpm verify:three-column` 通过，DSH 原生历史持久化与三栏位置、折叠和响应式行为保持有效。
+- `tests/session-metrics.test.ts` 覆盖缓存子集不重复统计、累计快照重复到达、未知／无效字段、真实 Git 读取不改 index、重命名路径解析、执行时间恢复、Codex 启动缓存与 ACP 会话作用域；过期及外部会话事件不能更新用量。
+- `pnpm check`（含类型、测试、依赖及 Electron 生产构建）、`pnpm notes:check`、`git diff --check` 通过。界面证据为 `.verification/session-status-*.png` 与 `.verification/session-status-development-*.png`，原生证据为 `.verification/session-metrics-native.json`。
+
+各 Agent 支持字段、统计范围与刷新频率见[会话状态栏](session-status.md)。没有原生数字的字段显示未知；上下文原生估算与最近请求输入量分别说明，执行累计排除轮间空闲与导入前历史。
+
+## 2026-12-07：统一聊天第三轮
+
+- `pnpm check`：319 项测试、类型检查、依赖与 Electron 构建通过；日志见 `.verification/conversation-round3-check.log`。新增验证覆盖路径越界／恶意链接、代码原文不丢失、结构化工具文件、附件归属／软链接和分页保留待处理请求。
+- `pnpm verify:conversation-reading`：真实 Electron／preload／文件／Git／剪贴板，明确注入 243 条展示记录，验证初始 80 条、展开旧消息保持锚点、搜索全部已加载内容且限制渲染窗口、关闭搜索恢复数量、DSH 协议替身 130 条原生历史跨页锚点与内容保留、完整代码复制、文件第 42 行、当前差异及按需图片／附件；不把注入记录称为模型响应。桌面、窄屏、深色截图为 `.verification/conversation-reading-*.png`。
+- `verify:unified-chat`、`verify:conversation-runtime`：第一／二轮折叠、输入输出、失败／停止、来源切换、原生预览和滚动回归通过，仍为协议替身。
+- `verify:workspace-tabs`、`verify:editor`：现有工作区标签、真实文件编辑与草稿保护通过。
+- `verify:codex-runtime`：**真实已配置云端模型**通过拒绝写入、允许写入及即时停止，所有文件操作限于测试临时目录，证据为 `.verification/codex-runtime-live.json`。
+- `verify:antigravity-retention`：**真实已配置云端模型**通过两轮上下文、空闲时原生历史读取、相同原生 ID、后台重启后历史读取及 Kona 不持久化正文，证据为 `.verification/antigravity-retention-live.json`。
+- `verify:dsh-cloud-retention`：真实已安装 DSH 的云端调用失败，错误归类为凭据问题，未通过云端验收；没有修改用户凭据。`verify:dsh-retention` 的真实 DSH＋本地确定性模型仍通过历史读取与重启验证。两个范围分别见 `.verification/dsh-retention-cloud.json` 和 `.verification/dsh-retention-immediate.json`。
+
+新增能力以当前会话可核验路径为边界；其他 Agent 未提供的路径、原生附件和历史文件版本不补造。长会话采用渐进显示，尚未实现无限虚拟滚动或未加载历史的全文搜索。
+
+## 2026-12-07：侧栏按 Agent 自动发现原生会话
+
+- `pnpm check`：326 项测试、类型检查、依赖与 Electron 生产构建通过，日志见 `.verification/native-navigation-check.log`。新增测试验证所有项目／已安装能力组合、单队列、后台并发槽位与点击优先级／关闭回收、刷新间隔、重复游标、读取失败保留结果、配置切换／移除项目的迟到结果丢弃，以及按项目／Agent／配置／原生 ID 去重与归档保留。
+- `pnpm verify:native-navigation`：真实 Electron／preload／后台读取器，使用明确的 Codex／DSH 协议替身。覆盖自动列表、未点击前不关联／不读正文／不启动模型、点击读取历史及去重、项目边界、运行中限制、34 条 DSH 会话分页、标题搜索、外部新增后刷新、损坏列表重试、桌面与窄屏共享折叠、明暗主题。证据为 `.verification/native-navigation.json` 和同名前缀截图。
+- `node --import tsx scripts/verify-native-discovery-live.mjs`：真实安装的 Claude、Codex、DSH、Antigravity 列表读取通过；只读当前仓库项目元数据，不读消息正文、不关联会话、不调用模型。最新复验 Codex 返回 8 条，DSH 返回 1 条，Claude 与 Antigravity 返回 0 条；结果只保存计数和状态，见 `.verification/native-discovery-live.json`。没有声称未安装的 Pi、ZCode、WorkBuddy 已在本轮通过真实验收。
+
+`verify:unified-chat`、`verify:navigation-width`、`verify:git-workspace` 回归通过；快速切换会话的正文读取在后台排队后不再因扫描占用并发名额而直接报错。`pnpm notes:check` 与 `git diff --check` 通过。
+
+自动扫描当前配置的首个供应商列表页，更早会话通过分页读取；没有扩大到其他配置、其他主机或所有原生历史来源。
+
+本次补齐分页刷新与账号切换边界：刷新按此前展开的页数读取并在完整成功后替换，失败保留旧列表和游标；关联请求核对读取前后的账号配置，切换时不创建错误账号的引用。`node --import tsx --test tests/native-discovery.test.ts tests/native-history.test.ts` 11 项通过，覆盖多页原子刷新、失败重试、列表缩短、迟到分页丢弃与排队期间切换账号。类型检查和生产构建通过；未重新运行全量测试。
+
+按用户要求将 Agent／会话改为本地链接 Buddy UI 的 `BTreeView`，移除手写折叠列表与左侧竖线。保留项目操作、Agent 新建、分页、错误重试、原生运行限制及会话状态；上下左右／Home／End 使用树组件的焦点和层级语义。
+
+- `KONA_VERIFY_DEV=1 pnpm verify:native-navigation` 与最终生产包的 `pnpm verify:native-navigation` 通过。真实 Electron／preload／后台和明确协议替身覆盖树节点级别、选中、方向键、父子焦点、行内新建按钮事件隔离、34 条会话分页刷新和桌面／深色／390px；截图为 `.verification/native-navigation-*.png`，已查看。
+- Kona 类型检查、7 项发现／去重回归、生产构建、Agent Notes 及差异空白检查通过；本次没有重新执行 Kona 全量测试。
+- Buddy UI 的 `pnpm check` 通过 304 项测试、目录／资源生成检查、类型与构建。树形视图的 Chromium／WebKit 键盘和无障碍检查通过；桌面视觉基线通过，两个引擎的窄屏深色基线均存在整体 1px 截图偏移，已查看差异但没有覆盖旧基线。记录在 `/tmp/kona-tree-buddy-check.log`、`/tmp/kona-tree-buddy-visual.log` 与 `/tmp/kona-tree-buddy-browser.log`。
+
+后续为 BTreeView 增加默认关闭的 `showLines` 与 `--au-tree-*` 外观配置，并在 Kona 会话树启用。组件统一绘制祖先延续、父子分支与末子节点收尾；Kona 的紧凑切换区域和连线共用同一 token。浏览器验证覆盖公开开关不改变尺寸、不同高度节点、RTL、线宽／颜色／虚线／圆角、键盘与无障碍；单元测试覆盖折叠、搜索过滤、懒加载和虚拟切片。具体执行结果见 Buddy UI 的[连线记录](../../apple-ui/docs/verification.md#2026-12-07树形视图可配置连线)。
+
+最终 Kona 类型检查、本地链接、生产构建与 `pnpm verify:native-navigation` 通过；实际检查父子线与 Agent 切换轴对齐、末会话收尾、折叠后恢复和 34 条分页，明暗／390px 截图已查看。Buddy UI 的 308 项完整检查和 24 项两引擎浏览器／视觉检查全部通过；新增连线基线已审阅，旧 WebKit 窄屏悬停的 1px 文字偏移审阅后单独更新。此专项使用协议替身，不发模型请求。
+
+
+## 2026-12-07：每轮回复的用量、结束时间和耗时
+
+本次按变更范围执行针对性校验，未运行完整测试套件、未构建、未提交。
+
+- `pnpm typecheck` 通过。
+- `node --import tsx --test tests/session-metrics.test.ts tests/dsh-history.test.ts`：10 项通过，覆盖累计差额、计数回退、缓存子集、未知字段及 DSH 原生轮尾边界。
+- `pnpm verify:session-metrics-native`：实际安装的 Codex／Claude／Pi／DSH，隔离账号与本地模型 HTTP 服务；连续两轮分别显示 15 token，累计为 30，上一轮统计与结束时刻不被第二轮覆盖。DSH／Codex 原生历史可定位两个轮尾；运行报告中的数字统计在重启后保留，没有新增原生正文副本。这不是云端计费验收。
+- `node --import tsx scripts/verify-turn-completion.mjs`：使用当前 Vue 源码与真实 Electron、明确种入的轮次元数据，检查 `3.9M tok`、固定时间、分钟／小时耗时、缺失用量、失败详情以及桌面明暗／窄屏。截图为 `.verification/turn-completion-*.png`。没有运行产品构建命令。
+
+
+## 2026-12-07：Codex 旧会话累计 token 补读
+
+参考 codex-hud 的 token_count 原生累计来源，补齐只读旧会话用量与首次恢复轮次基准。
+
+- `node --import tsx --test tests/codex-rollout-usage.test.ts`：2 项针对性测试通过，覆盖最新累计／重置、缓存子集、仅额度事件、完整／不完整长记录、账号／会话／目录边界、软链接拒绝与原日志不变。
+- `node --import tsx scripts/verify-codex-session-usage.mjs`：真实 Codex CLI、隔离 CODEX_HOME 和本地确定性 Responses 服务。清空 Kona 用量缓存后能补回累计 50 token（输入 40，输出 10，缓存读取 16），补读不触发模型请求；重启后首次续接只计新增 25，累计为 75。证据在 `.verification/codex-session-usage-native.json`。不代表云端计费核对。
+- 类型检查通过；没有运行完整测试、产品构建或 commit。
+
+## 2026-12-07：终端标签关闭即结束进程
+
+移除终端正文的实例选择、新建、中断、结束工具栏。每个标签绑定一个 PTY，标签关闭先结束后台 Shell，失败保留标签供重试；Ctrl+C 中断当前命令。收起工作区与关闭窗口继续保留运行实例，窗口重开后把多个运行实例恢复成独立标签。
+
+- `pnpm typecheck` 通过。
+- `KONA_VERIFY_DEV=1 pnpm verify:terminal`：真实 Electron／PTY／系统默认 Shell，覆盖立即连接与焦点、真实文件写入、Ctrl+C、关闭标签后 Shell 与普通作业进程退出、隐藏继续运行、窗口重开连接原 ID、尺寸与桌面／深色／窄屏。截图为 `.verification/terminal-tabs-development-*.png`，已查看三种布局。
+- `KONA_VERIFY_DEV=1 pnpm verify:workspace-tabs`：真实 PTY 和网页／文件工作区回归，两个独立终端恢复成独立标签；关闭一个不影响另一个；注入一次关闭传输错误时标签保留，重试实际结束进程；延迟创建响应期间关闭标签最终没有残留运行 PTY。只有响应延迟／错误为测试注入，终端创建和结束仍使用真实后台。
+- `KONA_VERIFY_DEV=1 pnpm verify:terminal-upgrade`：旧后台保留运行终端，关闭标签可结束实例并允许升级，原命令不重放。
+- `pnpm notes:check`、`git diff --check` 通过。本次针对终端生命周期使用开发态 Electron 专项，没有运行全量测试或生产构建。

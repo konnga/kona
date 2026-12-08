@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { listFiles, readWorkspaceFile } from '../src/service/files.ts'
+import { listFiles, readWorkspaceFile, searchFiles } from '../src/service/files.ts'
 test('file browsing is lazy and bounded, preserves paths and contents, and distinguishes binary/raster files', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kona-files-'))
   try {
@@ -35,5 +35,20 @@ test('file reads reject traversal, git internals, symlink files and symlink ance
     const listing = await listFiles(root, '', false)
     assert.equal(listing.entries.find(entry => entry.name === 'external')?.kind, 'symlink')
     assert.equal((await readWorkspaceFile(root, 'safe.txt')).kind, 'text')
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('filename search traverses safe directories, skips links and generated folders, and reports capped results', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-search-')), root = join(home, 'repo'); mkdirSync(root)
+  try {
+    mkdirSync(join(root, 'src')); mkdirSync(join(root, 'node_modules')); mkdirSync(join(root, '.git'))
+    writeFileSync(join(root, 'src/Main.ts'), 'source'); writeFileSync(join(root, 'node_modules/Main.ts'), 'dependency')
+    writeFileSync(join(root, '.git/Main.ts'), 'private'); writeFileSync(join(home, 'outside-main.ts'), 'outside')
+    symlinkSync(home, join(root, 'linked')); symlinkSync(join(home, 'outside-main.ts'), join(root, 'linked-main.ts'))
+    assert.deepEqual(await searchFiles(root, 'MAIN'), { paths: ['src/Main.ts'], truncated: false })
+    assert.deepEqual((await searchFiles(root, 'src/main')).paths, ['src/Main.ts'])
+    await assert.rejects(() => searchFiles(root, ' ')); await assert.rejects(() => searchFiles(root, 'a'.repeat(257)))
+    for (let i = 0; i < 100; i++) writeFileSync(join(root, 'src', `match-${i}.txt`), '')
+    const result = await searchFiles(root, 'match-'); assert.equal(result.paths.length, 80); assert.equal(result.truncated, true)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })

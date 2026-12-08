@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../src/service/store.ts'
 import { prepareWorkspace, changes, diff } from '../src/service/workspace.ts'
-import { importAttachment, attachmentContext } from '../src/service/attachments.ts'
+import { importAttachment, attachmentContext, readAttachment } from '../src/service/attachments.ts'
 import { parseUnifiedDiff } from '../src/renderer/src/diff-review.ts'
 
 test('worktree isolation, tracked/staged/untracked diffs and literal filenames remain scoped', async () => {
@@ -65,10 +65,15 @@ test('attachments are stored under generated IDs and bind atomically to one conv
     const input = { name: '../../brief.txt', data: Buffer.from('真实文件内容').toString('base64') }
     const attached = await importAttachment(store, input)
     assert.equal(attached.name, 'brief.txt')
+    await assert.rejects(() => readAttachment(store, one.id, attached.id), /不属于/)
     assert.equal(readFileSync(store.attachment(attached.id).path, 'utf8'), '真实文件内容')
     const context = attachmentContext(store, one.id, [attached.id])
     assert.match(context.context, /brief.txt/)
     store.startRun(one.id, '阅读', context.attachments)
+    const preview = await readAttachment(store, one.id, attached.id)
+    assert.equal(preview.kind, 'text')
+    if (preview.kind === 'text') { assert.equal(preview.text, '真实文件内容'); assert.equal(preview.saveRevision, null) }
+    await assert.rejects(() => readAttachment(store, two.id, attached.id), /不属于/)
     assert.throws(() => attachmentContext(store, two.id, [attached.id]), /其他会话/)
     assert.throws(() => store.startRun(two.id, '阅读', context.attachments), /其他会话/)
     assert.equal(store.items(two.id).length, 0)
@@ -76,6 +81,9 @@ test('attachments are stored under generated IDs and bind atomically to one conv
     assert.throws(() => attachmentContext(store, one.id, [attached.id, attached.id]), /不重复/)
     await assert.rejects(() => importAttachment(store, { name: 'bad.txt', data: '!!!!' }), /编码无效/)
     await assert.rejects(() => importAttachment(store, { name: '..', data: '' }), /名称无效/)
+    const storedPath = store.attachment(attached.id).path
+    rmSync(storedPath); symlinkSync(join(home, 'kona.sqlite'), storedPath)
+    await assert.rejects(() => readAttachment(store, one.id, attached.id), /软链接/)
   } finally { store.close(); rmSync(home, { recursive: true, force: true }) }
 })
 

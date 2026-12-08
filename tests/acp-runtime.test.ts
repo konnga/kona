@@ -30,7 +30,7 @@ test('ACP chooses advertised config options or legacy model ids and requires an 
 
 test('ACP preserves partial tool updates and refuses to mark token limits or unexpected endings as completion', async () => {
   let fixture = await setup({ scenario: 'tool' })
-  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); const tools = fixture.events.flatMap(e => e.type === 'item' && e.item.kind === 'tool' ? [e.item] : []); assert.equal(tools.at(-1)?.text, '"file contents"'); assert.equal(tools.at(-1)?.state, 'done'); assert.equal(tools.at(-1)?.title, 'Read completed') } finally { await fixture.close() }
+  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); const tools = fixture.events.flatMap(e => e.type === 'item' && e.item.kind === 'tool' ? [e.item] : []); assert.equal(tools.at(-1)?.text, '"file contents"'); assert.equal(tools.at(-1)?.state, 'done'); assert.equal(tools.at(-1)?.title, 'Read completed'); assert.equal(tools.at(-1)?.tool?.input, JSON.stringify({ path: 'a.txt' }, null, 2)); assert.equal(tools.at(-1)?.tool?.output, '"file contents"'); assert.equal(tools[0]?.tool?.output, undefined) } finally { await fixture.close() }
   for (const stopReason of ['max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'new-status']) {
     fixture = await setup({ stopReason })
     try { await fixture.driver.ready(); await assert.rejects(() => fixture.driver.prompt('test')) } finally { await fixture.close() }
@@ -84,5 +84,14 @@ test('ACP disposal waits for advertised native session close to flush, is idempo
   try {
     await fixture.driver.ready(); const start = Date.now(); fixture.driver.dispose(); await fixture.driver.process.closed
     assert(!fixture.flushed()); assert(Date.now() - start < 6000); assert.equal(fixture.driver.process.alive, false)
+  } finally { await fixture.close() }
+})
+
+test('ACP message identity separates progress and answer while appending chunks of one message', async () => {
+  const fixture = await setup({ scenario: 'message-boundaries' })
+  try {
+    await fixture.driver.ready(); await fixture.driver.prompt('test')
+    const messages = new Map(fixture.events.flatMap(event => event.type === 'item' && event.item.kind === 'assistant' ? [[event.item.key, event.item.text] as const] : []))
+    assert.deepEqual([...messages.values()], ['Progress', 'Final answer'])
   } finally { await fixture.close() }
 })

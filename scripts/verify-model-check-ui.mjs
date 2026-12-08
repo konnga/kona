@@ -15,18 +15,18 @@ let app, page, pid
 const errors = [], prefix = process.env.KONA_EXECUTABLE ? 'packaged-model-check' : 'model-check'
 const report = { date: new Date().toISOString(), packaged: Boolean(process.env.KONA_EXECUTABLE), evidence: 'Electron + protocol fixture; not real model evidence', passed: false }
 const mode = value => writeFileSync(join(home, 'mode'), value)
-const card = () => page.locator('.agent-setting').filter({ has: page.getByText('Claude Code', { exact: true }) })
+const card = () => page.getByRole('dialog', { name: 'Claude Code 设置', exact: true })
 async function launch() {
   app = await _electron.launch({ executablePath: process.env.KONA_EXECUTABLE || require('electron'), args: process.env.KONA_EXECUTABLE ? [] : [root], env })
   page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message))
   await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
 }
-async function open() { await page.getByRole('button', { name: /^Agent/ }).click(); await page.getByRole('dialog', { name: 'Agent', exact: true }).waitFor() }
+async function open() { await page.getByRole('button', { name: /^Agent/ }).click(); await page.getByRole('dialog', { name: 'Agent', exact: true }).waitFor(); await page.locator('.agent-setting').filter({ has: page.getByText('Claude Code', { exact: true }) }).getByRole('button', { name: '连接与账号', exact: true }).click() }
 async function result(status) { await expect.poll(() => page.evaluate(async () => { const a = (await window.desktop.snapshot()).agents.find(a => a.id === 'claude'); return !a.modelCheckRunning && a.modelCheck?.status }), { timeout: 10000 }).toBe(status) }
 try {
   await launch(); await page.evaluate(command => window.desktop.configureAgent('claude', command), command); await open()
-  await card().getByText('发送一条测试消息，可能消耗模型额度。', { exact: true }).waitFor()
+  await card().getByText('验证会发送一条测试消息，可能消耗模型额度。也可直接返回开始任务。', { exact: true }).waitFor()
   mode('success'); await card().getByRole('button', { name: '验证默认模型', exact: true }).click(); await result('passed')
   await card().getByRole('status').filter({ hasText: '默认模型已完成一次测试回复' }).waitFor()
   await page.setViewportSize({ width: 1180, height: 800 }); await page.emulateMedia({ colorScheme: 'light' })

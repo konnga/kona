@@ -59,6 +59,16 @@
 
 本日额外默认模型检测见 `.verification/current-extra-models.json`：Claude 超时，DeepSeek Harness 调用未完成；默认执行路径检测未找到 Pi 和 ZCode，不代表其他路径未安装。WorkBuddy 国内／国际账号和豆包在默认 Kona 配置目录没有已保存凭据文件（仅检查存在性）；真实账号联调仍待相应配置。配置入口与本地替身验证不算真实接入完成。
 
+Codex／Claude 已增加原生账号状态与登录／取消入口，WorkBuddy 登录已整合到共用设置；选择 Agent 后保留任务上下文。实际 CLI 的状态、链接和取消已验证，完整新账号授权不由替身测试推定。详见[Agent 接入流程](agent-setup.md)。
+
+## 账号、安装与发布条件补充
+
+已完成[独立安装、API 服务配置与多账号绑定](agent-profiles.md)。实际 npm 安装 Codex、Claude、Pi、CodeBuddy 成功；真实 Codex／Claude／Pi／DSH 运行时通过本机模型服务验证了配置生效、切换默认后原会话仍使用旧凭据及原生历史。两套 WorkBuddy 账号隔离通过合成供应商协议验证，不能代替用户真实授权。
+
+2026-12-06 再次调用原生云端默认模型：Codex、Antigravity 通过；Claude 超时、DSH 未完成调用。有效接口现在可以在 Kona 配置，外部账号／额度／网络条件仍需具备。
+
+macOS arm64 分发预检查：没有 Developer ID Application 证书，也没有已配置的公证凭据。构建脚本已支持显式签名与公证并在缺项时拒绝正式构建；Apple Development 开发证书不能作为正式分发已完成的依据。Linux ARM64 Docker 已通过 25 项账号／任务／结果／WorkBuddy 后台回归；Linux 图形桌面、系统密钥服务、PTY 与 Windows 实机仍未验收。容器后端通过不代表全部跨平台通过。ChatGPT 官方 Workspace Agents 文档现提供已发布 workspace agent 的触发与 beta 状态轮询，要求管理员启用令牌；明确暂不能通过 API 读取 Agent 回复。它不等于个人普通 Chat／Work 的历史与双向任务控制，因此仍不能完成原目标。源码和接口证据不能由 Codex 或另一套 API 对话替代。
+
 ## 下一步按依赖推进
 
 1. 持续完善可独立开发的协议交互与恢复边界，新增能力必须通过对应真实运行时验证；不能用对话列表或启动快捷方式替代任务控制。

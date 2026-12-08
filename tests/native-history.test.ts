@@ -8,6 +8,7 @@ import { Manager } from '../src/service/manager.ts'
 import { Store } from '../src/service/store.ts'
 import { codexHistoryItem } from '../src/service/agents/codex-history.ts'
 import { CodexDriver } from '../src/service/agents/codex.ts'
+import { randomUUID } from 'node:crypto'
 
 test('native browsing is scoped, paginated and read-only; linking stores references, duplicate links reuse the session and continuation resumes native ID', async () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-native-history-')), projectPath = join(home, 'project'), outside = join(home, 'outside')
@@ -27,6 +28,8 @@ test('native browsing is scoped, paginated and read-only; linking stores referen
     const input = { projectId: project.id, agentId: 'codex' as const }
     const list = await manager.nativeSessions(input)
     assert.deepEqual(list.threads.map(t => t.id), ['source', 'busy'])
+    const concurrent = await Promise.all(Array.from({ length: 6 }, () => manager.nativeSessions(input)))
+    assert(concurrent.every(page => page.threads.some(thread => thread.id === 'source')), 'rapid navigation queues native readers instead of rejecting valid reads')
     const latest = await manager.nativeHistory({ ...input, nativeId: 'source' })
     assert.equal(latest.items[0]?.text, 'Original answer remains native')
     assert.equal(latest.nextCursor, '1')
@@ -67,6 +70,31 @@ test('native history is inert text, never a live permission request', () => {
   assert.equal(item.text, '<script>history</script>\n[localImage] /tmp/photo.png')
   const permission = codexHistoryItem('thread', 'turn', { id: 'old-permission', type: 'requestApproval', requestId: 'old' }, 1)
   assert.equal(permission.kind, 'notice'); assert.equal(permission.state, 'done'); assert.equal(permission.requestId, undefined)
+})
+
+test('switching the selected account while a native link is queued cannot bind old history to the new account', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-native-link-profile-')), projectPath = join(home, 'project'), command = join(home, 'codex-fixture')
+  mkdirSync(projectPath); copyFileSync(join(process.cwd(), 'tests/fixtures/codex-history-agent.mjs'), command); chmodSync(command, 0o755)
+  writeFileSync(join(projectPath, '.native-history-fixture.json'), JSON.stringify({ threads: [{ id: 'source', cwd: projectPath, name: 'Existing native session', preview: '', createdAt: 100, updatedAt: 200, status: { type: 'notLoaded' } }], items: {} }))
+  const manager = new Manager(new Store(join(home, 'kona')), () => {}), releases: (() => void)[] = []
+  try {
+    await manager.configureAgent('codex', command); const project = await manager.addProject(projectPath)
+    const first = await manager.addAgentProfile({ id: randomUUID(), agentId: 'codex', name: 'First', kind: 'native', endpoint: '', model: '', createdAt: 1 })
+    const second = await manager.addAgentProfile({ id: randomUUID(), agentId: 'codex', name: 'Second', kind: 'native', endpoint: '', model: '', createdAt: 2 })
+    await manager.selectAgentProfile('codex', first.id)
+    for (let i = 0; i < 3; i++) releases.push(await manager['historyReadQueue'].acquire())
+    const input = { projectId: project.id, agentId: 'codex' as const, nativeId: 'source' }
+    const linking = manager.linkNativeSession(input)
+    await manager.selectAgentProfile('codex', second.id)
+    for (const release of releases.splice(0)) release()
+    await assert.rejects(linking, /账号.*变化/)
+    assert.equal(manager.snapshot().sessions.length, 0, 'a stale link must not create a reference under the wrong account')
+    const linked = await manager.linkNativeSession(input)
+    assert.equal(linked.profileId, second.id); assert.equal(manager.snapshot().sessions.length, 1)
+    assert.equal(manager.detail(linked.id).items.length, 0)
+    const calls = readFileSync(join(projectPath, '.native-history-calls.jsonl'), 'utf8')
+    assert(!/thread\/(?:start|resume)|turn\/start|thread\/items\/list/.test(calls), 'linking only checks native metadata')
+  } finally { for (const release of releases) release(); await manager.close(); rmSync(home, { recursive: true, force: true }) }
 })
 
 test('native resume refuses a different returned thread ID before sending user input', async () => {

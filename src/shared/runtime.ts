@@ -1,6 +1,14 @@
 declare const __KONA_RUNTIME_BUILD__: string | undefined
 
 export const RUNTIME_BUILD = typeof __KONA_RUNTIME_BUILD__ === 'string' ? __KONA_RUNTIME_BUILD__ : 'source-development'
+// Expected upgrade deferral crosses IPC as data, rather than an Electron handler exception.
+export class RuntimeUpdateRequiredError extends Error {
+  constructor(message: string) { super(message); this.name = 'RuntimeUpdateRequiredError' }
+}
+export function runtimeUpdateRequired(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'RuntimeUpdateRequiredError' || error.message.startsWith('[KONA_RUNTIME_UPDATE] '))
+}
+export interface RuntimeCallDeferred { konaRuntimeDeferred: true; message: string }
 export interface ServiceHealth {
   version: 1
   pid: number

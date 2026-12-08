@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { WebSocket } from 'ws'
 import type { ServiceDescriptor, ServiceNotice } from '../shared/protocol'
-import { readServiceHealth, RUNTIME_BUILD, type RuntimeStatus, type ServiceHealth } from '../shared/runtime'
+import { readServiceHealth, RUNTIME_BUILD, RuntimeUpdateRequiredError, type RuntimeStatus, type ServiceHealth } from '../shared/runtime'
 
-const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.close'])
+const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.write', 'terminal.resize', 'terminal.close'])
+// These stable v1 read requests can be attempted against older builds. An absent interface defers only that read.
+const OLD_SERVICE_READS = new Set(['native.list', 'native.read', 'sessions.metrics', 'sessions.gitSummary', 'git.state'])
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 export interface ServiceClientOptions { servicePath?: string; executablePath?: string; buildId?: string }
 
@@ -46,7 +48,7 @@ export class ServiceClient {
     this.healthInfo = health
     if (health.buildId === this.buildId) this.setStatus({ state: 'connected', detail: '', canRestart: false })
     else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: '旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。', canRestart: false })
-    else this.setStatus({ state: 'update-pending', detail: '正在使用上一版本的后台。任务和终端结束后会自动切换，新任务暂时等待。', canRestart: health.activeRuns === 0 && health.activeOperations === 0 })
+    else this.setStatus({ state: 'update-pending', detail: '正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。', canRestart: health.activeRuns === 0 && health.activeOperations === 0 })
   }
   private async retire(descriptor: ServiceDescriptor, health: ServiceHealth): Promise<boolean> {
     if (!health.buildId || !health.shutdownIfIdle) return false
@@ -165,7 +167,8 @@ export class ServiceClient {
   async call(body: unknown): Promise<unknown> {
     const descriptor = await this.ensure()
     const method = body && typeof body === 'object' ? String((body as { method?: string }).method ?? '') : ''
-    if (this.healthInfo?.buildId !== this.buildId && !OLD_SERVICE_METHODS.has(method)) throw new Error(this.statusValue.detail)
+    const older = this.healthInfo?.buildId !== this.buildId
+    if (older && !OLD_SERVICE_METHODS.has(method) && !OLD_SERVICE_READS.has(method)) throw new RuntimeUpdateRequiredError(this.statusValue.detail)
     let response: Response
     try {
       response = await fetch(`http://127.0.0.1:${descriptor.port}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.token}`, 'Content-Type': 'application/json', 'X-Kona-Client-Capabilities': 'private-input-v1' }, body: JSON.stringify(body), signal: AbortSignal.timeout(['pr.prepare', 'pr.apply'].includes(method) ? 600000 : ['git.push-prepare', 'git.push-apply'].includes(method) ? 180000 : 60000) })
@@ -175,6 +178,7 @@ export class ServiceClient {
       throw new Error('与后台连接中断。请求结果可能尚未确认，请先查看会话状态，避免重复发送。')
     }
     const payload = await response.json() as { error?: string; result?: unknown }
+    if (older && OLD_SERVICE_READS.has(method) && payload.error && /^(请求参数无效|未知方法|Unknown method|Method not found)$/i.test(payload.error)) throw new RuntimeUpdateRequiredError(method.startsWith('native.') ? '旧后台暂不支持此历史接口，更新后会自动读取。' : '旧后台暂不支持此状态接口，更新后会自动读取。')
     if (!response.ok || payload.error) throw new Error(payload.error ?? '后台请求失败')
     return payload.result
   }

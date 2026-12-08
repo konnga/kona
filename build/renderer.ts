@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
@@ -30,6 +30,7 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
 
   return {
     root: resolve(projectRoot, 'src/renderer'),
+    define: { __KONA_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8')).version) },
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: aliases,

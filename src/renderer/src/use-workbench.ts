@@ -1,6 +1,7 @@
+import { agentCanStart } from '../../shared/agent-setup'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type { AgentId, Attachment, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
-import type { RuntimeStatus } from '../../shared/runtime'
+import { runtimeUpdateRequired, type RuntimeStatus } from '../../shared/runtime'
 import { NativeTranscript, emptyNativeTranscript } from './native-transcript'
 import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
 import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
@@ -19,10 +20,13 @@ export function useWorkbench() {
   const runtime = ref<RuntimeStatus>({ state: 'disconnected', detail: '', canRestart: false })
   const transcript = reactive(emptyNativeTranscript())
   const native = new NativeTranscript(transcript, { nativeHistory: input => api().nativeHistory(input) })
+  watch([() => runtime.value.state, () => transcript.waitingForRuntime], ([state, waiting]) => { if (state === 'connected' && waiting) native.runtimeReady() })
   const drafts = reactive<Record<string, string>>({})
   const referencesBySession = reactive<Record<string, DraftReference[]>>({})
-  const isolated = ref(false), attaching = ref(false)
-  const historyMode = ref<HistoryMode>('native')
+  const isolated = ref(localStorage.getItem('kona.defaults.isolated') === 'true'), attaching = ref(false)
+  const historyMode = ref<HistoryMode>(localStorage.getItem('kona.defaults.historyMode') === 'local' ? 'local' : 'native')
+  watch(isolated, value => savePreference('kona.defaults.isolated', String(value)))
+  watch(historyMode, value => savePreference('kona.defaults.historyMode', value))
   const nativeHistoryAvailable = computed(() => NATIVE_HISTORY_AGENTS.includes(agentId.value))
   const probing = reactive<Record<string, boolean>>({})
   const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
@@ -42,7 +46,7 @@ export function useWorkbench() {
   }
   const session = computed(() => detail.value?.session ?? null)
   const running = computed(() => session.value ? ['starting', 'running', 'awaiting', 'stopping'].includes(session.value.state) : false)
-  const readyAgents = computed(() => snapshot.value.agents.filter(agent => agent.supported && agent.installed && agent.accountConnected !== false))
+  const readyAgents = computed(() => snapshot.value.agents.filter(agentCanStart))
   let unsubscribe: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false, again = false
   let refreshJob: Promise<void> | undefined
@@ -61,7 +65,10 @@ export function useWorkbench() {
   function api() { if (!window.desktop) throw new Error('请使用桌面应用连接本机 Agent。'); return window.desktop }
   async function attempt<T>(action: () => Promise<T>, clearError = true): Promise<T | undefined> {
     if (clearError) error.value = ''
-    try { return await action() } catch (cause) { error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause) }
+    try { return await action() } catch (cause) {
+      if (runtimeUpdateRequired(cause)) { runtime.value = await api().runtimeStatus(); return }
+      error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause)
+    }
   }
   function refresh(): Promise<void> {
     if (refreshJob) { again = true; return refreshJob }
@@ -83,12 +90,12 @@ export function useWorkbench() {
         } else {
           const savedProject = preference('kona.lastProject'), savedAgent = preference('kona.lastAgent')
           projectId.value = snapshot.value.projects.find(project => project.id === savedProject)?.id ?? ''
-          if (readyAgents.value.some(agent => agent.id === savedAgent)) agentId.value = savedAgent as AgentId
+          if (snapshot.value.agents.some(agent => agent.supported && agent.id === savedAgent)) agentId.value = savedAgent as AgentId
           savePreference('kona.lastSession', '')
         }
       }
       if (!snapshot.value.projects.some(project => project.id === projectId.value)) projectId.value = snapshot.value.projects[0]?.id ?? ''
-      if (!readyAgents.value.some(a => a.id === agentId.value) && readyAgents.value[0]) agentId.value = readyAgents.value[0].id
+      if (!snapshot.value.agents.some(a => a.supported && a.id === agentId.value) && readyAgents.value[0]) agentId.value = readyAgents.value[0].id
       const id = activeId.value
       if (id) {
         const result = await api().session(id)
@@ -223,5 +230,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
+  return { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
 }

@@ -12,6 +12,7 @@ import type { ServiceDescriptor, ServiceNotice } from '../shared/protocol'
 import { RUNTIME_BUILD } from '../shared/runtime'
 import { ServiceLifecycle } from './lifecycle'
 import { sessionForClient, supportsPrivateInput } from './client-capabilities'
+import { profileSchema } from './agent-profiles'
 import { workbuddyCredentialSchema } from './agents/workbuddy'
 
 const home = process.env.KONA_HOME
@@ -70,6 +71,12 @@ const codeReview = z.object({
   offset: z.number().int().nonnegative().max(200000),
 }).strict().refine(note => note.end >= note.start && note.end - note.start < 200)
 const requestSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('internal.profile-add'), profile: profileSchema }),
+  z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
+  z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
+  z.object({ method: z.literal('agents.install'), id: short, planId: z.string().uuid() }),
+  z.object({ method: z.enum(['agents.profile-select', 'agents.profile-remove']), id: short, profileId: z.string().max(100) }),
+  z.object({ method: z.enum(['agents.account-status', 'agents.account-signin', 'agents.account-cancel']), id: z.enum(['codex', 'claude']) }),
   z.object({ method: z.literal('capabilities.edit'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['skill','mcp']), itemId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('capabilities.change-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), mutation: capabilityMutationSchema }),
   z.object({ method: z.enum(['capabilities.change-apply','capabilities.change-discard']), id: short, planId: z.string().uuid() }),
@@ -85,13 +92,14 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('presets.role-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), instructions: z.string().min(1).max(12000), capabilities: z.object({ skills: z.array(z.string().min(1).max(128)).max(30), mcp: z.array(z.string().min(1).max(128)).max(30) }).optional() }).strict() }),
   z.object({ method: z.literal('presets.template-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), title: z.string().min(1).max(200), goal: z.string().min(1).max(20000), plan: z.string().max(20000), isolated: z.boolean(), roleId: z.string().uuid().nullable() }).strict() }),
   z.object({ method: z.literal('presets.archive'), kind: z.enum(['role', 'template']), id: z.string().uuid(), revision: z.number().int().positive(), archived: z.boolean() }),
-  z.object({ method: z.literal('internal.workbuddy-auth'), id: z.enum(['workbuddy', 'workbuddy-ai']), credential: workbuddyCredentialSchema.nullable() }),
+  z.object({ method: z.literal('internal.workbuddy-auth'), id: z.enum(['workbuddy', 'workbuddy-ai']), credential: workbuddyCredentialSchema.nullable(), profileId: z.string().uuid().optional() }),
   z.object({ method: z.literal('native.list'), projectId: short, agentId: short, cursor: z.string().min(1).max(10000).optional(), search: z.string().max(200).optional() }),
   z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), cursor: z.string().min(1).max(10000).optional() }),
   z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('snapshot') }), z.object({ method: z.literal('agents.refresh') }),
   z.object({ method: z.literal('agents.configure'), id: short, command: z.string().max(2000) }),
   z.object({ method: z.literal('agents.probe'), id: short }),
+  z.object({ method: z.literal('agents.usage'), id: short, sessionId: short.optional(), refresh: z.boolean().optional(), mode: z.enum(['cached', 'activation', 'poll']).optional() }),
   z.object({ method: z.enum(['agents.check-model', 'agents.cancel-model-check']), id: short }),
   z.object({ method: z.literal('agents.models'), projectId: short, agentId: short }),
   z.object({ method: z.literal('projects.add'), path: short }),
@@ -122,6 +130,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('tasks.edit'), id: short, revision: z.number().int().positive(), content: z.object({ title: z.string().trim().min(1).max(200), goal: z.string().trim().min(1).max(20000), plan: z.string().max(20000) }) }),
   z.object({ method: z.literal('tasks.link'), id: short, revision: z.number().int().positive(), sessionId: short }),
   z.object({ method: z.literal('tasks.transition'), id: short, revision: z.number().int().positive(), action: z.enum(['review', 'accept', 'reopen']), note: z.string().max(4000).optional() }),
+  z.object({ method: z.literal('attachments.read'), id: short, attachmentId: short }),
   z.object({ method: z.literal('attachments.import'), name: z.string().min(1).max(255), data: z.string().max(13981016) }),
   z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional() }),
   z.object({ method: z.literal('reviews.list'), id: short, before: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }),
@@ -131,7 +140,10 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('sessions.rename'), id: short, title: z.string().trim().min(1).max(200) }),
   z.object({ method: z.literal('sessions.archive'), id: short, archived: z.boolean() }),
   z.object({ method: z.literal('sessions.changes'), id: short }),
+  z.object({ method: z.literal('sessions.metrics'), id: short, refresh: z.boolean().optional() }),
+  z.object({ method: z.literal('sessions.gitSummary'), id: short, refresh: z.boolean().optional() }),
   z.object({ method: z.literal('files.list'), id: short, path: z.string().max(4096), hidden: z.boolean() }),
+  z.object({ method: z.literal('files.search'), id: short, query: z.string().trim().min(1).max(256) }),
   z.object({ method: z.literal('files.read'), id: short, path: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1048576) }),
   z.object({ method: z.literal('terminal.list'), id: short }),
@@ -198,14 +210,26 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'presets.role-save': return manager.saveAgentRole(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
     case 'presets.template-save': return manager.saveTaskTemplate(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
     case 'presets.archive': return manager.archiveTaskPreset(p.kind, p.id, p.revision, p.archived)
-    case 'internal.workbuddy-auth': return manager.setWorkbuddyCredential(p.id, p.credential)
+    case 'internal.workbuddy-auth': return manager.setWorkbuddyCredential(p.id, p.credential, p.profileId)
     case 'native.list': return manager.nativeSessions({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.cursor ? { cursor: p.cursor } : {}), ...(p.search ? { search: p.search } : {}) })
     case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.cursor ? { cursor: p.cursor } : {}) })
     case 'native.link': return manager.linkNativeSession({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId })
+    case 'agents.account-status': return manager.nativeAccountStatus(p.id)
+    case 'agents.account-signin': return manager.signInNativeAccount(p.id)
+    case 'agents.account-cancel': return manager.cancelNativeAccountSignIn(p.id)
+    case 'internal.profile-add': return manager.addAgentProfile(p.profile)
+    case 'internal.profile-secrets': for (const profile of manager.profiles.all()) if (profile.kind === 'api' && p.secrets[profile.id]) manager.profiles.secret(profile.id, p.secrets[profile.id]!); return
+    case 'agents.profiles': return manager.profiles.list(agentId(p.id))
+    case 'agents.profile-select': return manager.selectAgentProfile(agentId(p.id), p.profileId)
+    case 'agents.profile-remove': return manager.removeAgentProfile(agentId(p.id), p.profileId)
+    case 'agents.install-prepare': return manager.installer.prepare(agentId(p.id))
+    case 'agents.install': return manager.startAgentInstall(agentId(p.id), p.planId)
+    case 'agents.install-cancel': return manager.installer.cancel(p.id)
     case 'snapshot': return manager.snapshot()
     case 'agents.refresh': return manager.refreshAgents()
     case 'agents.configure': return manager.configureAgent(p.id, p.command)
     case 'agents.probe': return manager.probeAgent(p.id)
+    case 'agents.usage': return manager.agentUsage(agentId(p.id), p.sessionId, p.refresh, p.mode)
     case 'agents.check-model': return manager.checkAgentModel(p.id)
     case 'agents.cancel-model-check': return manager.cancelAgentModelCheck(p.id)
     case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId))
@@ -235,10 +259,13 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'reviews.list': return manager.codeReviews(p.id, p.before)
     case 'reviews.get': return manager.codeReview(p.id, p.reviewId)
     case 'reviews.resolve': return manager.resolveCodeReview(p.id, p.reviewId, p.resolved)
+    case 'attachments.read': return manager.readAttachment(p.id, p.attachmentId)
     case 'attachments.import': return manager.importAttachment({ name: p.name, data: p.data })
     case 'sessions.stop': return manager.stop(p.id)
     case 'sessions.rename': return manager.rename(p.id, p.title)
     case 'sessions.archive': return manager.archive(p.id, p.archived)
+    case 'sessions.metrics': return manager.sessionMetrics(p.id, p.refresh)
+    case 'sessions.gitSummary': return manager.sessionGit(p.id, p.refresh)
     case 'sessions.changes': return manager.changes(p.id)
     case 'runs.list': return manager.sessionRuns(p.id, p.before)
     case 'runs.get': return manager.runResults(p.id, p.runId)
@@ -250,6 +277,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'tasks.artifact-data': return manager.taskArtifactData(p.id, p.receiptId, p.path)
     case 'runs.evidence': return manager.runEvidence(p.id, p.runId, p.key)
     case 'files.list': return manager.listFiles(p.id, p.path, p.hidden)
+    case 'files.search': return manager.searchFiles(p.id, p.query)
     case 'files.read': return manager.readWorkspaceFile(p.id, p.path)
     case 'files.save': return manager.saveWorkspaceFile(p.id, p.path, p.revision, p.text)
     case 'terminal.list': return manager.terminals(p.id)

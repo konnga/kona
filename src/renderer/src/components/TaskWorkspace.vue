@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Menu } from '@lucide/vue'
 import type { PlanFeedback } from '../plan-feedback'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { BButton, BCheckbox, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BTextArea, BTextField } from '@buddy-ui/vue'
@@ -8,7 +9,10 @@ import { pendingWork, sessionActive, TASK_LABELS, TASK_STATUSES } from '../../..
 import { reviewLocation } from '../../../shared/code-reviews'
 import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
 import ModelPicker from './ModelPicker.vue'
+import AgentSetupPanel from './AgentSetupPanel.vue'
+import { agentCanStart, agentSetupStep } from '../../../shared/agent-setup'
 import TaskDetails from './TaskDetails.vue'
+import AgentIcon from './AgentIcon.vue'
 import TaskPresetPicker from './TaskPresetPicker.vue'
 import TaskPresetLibrary from './TaskPresetLibrary.vue'
 import type { PresetSelection, ExecutionDefaults, TaskTemplate } from '../../../shared/task-presets'
@@ -20,7 +24,7 @@ const tasks = computed(() => props.snapshot.tasks ?? [])
 const query = ref(props.pendingPosition?.query ?? '')
 const project = ref(props.pendingPosition?.project ?? 'all')
 const pendingType = ref(props.pendingPosition?.type ?? 'all')
-const view = ref('list'), pendingOnly = ref(!!props.pendingPosition)
+const view = ref('board'), pendingOnly = ref(!!props.pendingPosition)
 const taskScroll = ref<InstanceType<typeof BScrollArea>>()
 const pendingButton = ref<InstanceType<typeof BButton>>()
 const matchingPending = computed(() => {
@@ -42,8 +46,9 @@ watch(pendingType, () => taskScroll.value?.scrollTo({ top: 0 }))
 const filtered = computed(() => tasks.value.filter(task => (project.value === 'all' || task.projectId === project.value) && `${task.title}\n${task.goal}`.toLowerCase().includes(query.value.toLowerCase())))
 const presets = ref<PresetSelection>({ role: null, template: null }), libraryOpen = ref(false)
 const createOpen = ref(false), title = ref(''), goal = ref(''), plan = ref(''), createProject = ref(''), agentId = ref<AgentId>('codex'), model = ref(''), isolated = ref(false), historyMode = ref<HistoryMode>('native')
-const readyAgents = computed(() => props.snapshot.agents.filter(agent => agent.supported && agent.installed && agent.accountConnected !== false))
-const selectedAgent = computed(() => readyAgents.value.find(agent => agent.id === agentId.value))
+const setupOpen = ref(false)
+const readyAgents = computed(() => props.snapshot.agents.filter(agentCanStart))
+const selectedAgent = computed(() => props.snapshot.agents.find(agent => agent.id === agentId.value))
 const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null), executionSettings = ref(false)
 const selectedId = ref(''), error = ref(''), busy = ref(false)
 const selected = computed(() => tasks.value.find(task => task.id === selectedId.value) ?? null)
@@ -135,6 +140,7 @@ function openPending(item: PendingWork, event: MouseEvent) {
 function api() { if (!window.desktop) throw new Error('请在桌面应用中操作任务。'); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '任务操作失败。' }
 function projectName(id: string) { return props.snapshot.projects.find(project => project.id === id)?.name ?? '' }
+function taskAgent(task: Task) { return props.snapshot.sessions.find(session => session.id === task.currentSessionId)?.agentId ?? 'codex' }
 function activity(task: Task) {
   const sessions = props.snapshot.sessions.filter(session => task.sessionIds.includes(session.id))
   return sessions.some(session => session.state === 'awaiting') ? '等待确认' : sessions.some(session => sessionActive(session.state)) ? '正在执行' : task.latestRun?.status === 'failed' ? '运行失败' : task.latestRun?.status === 'cancelled' ? '已停止' : null
@@ -168,7 +174,7 @@ async function create(execute = false) {
 </script>
 <template>
   <section class="task-workspace" aria-label="任务工作区">
-    <header class="task-heading"><BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')">☰</BButton><h1>任务</h1><BButton :disabled="!available" @click="libraryOpen = true">角色与模板</BButton><BButton variant="primary" :disabled="!available || !snapshot.projects.length || !readyAgents.length" @click="beginCreate">新建任务</BButton></header>
+    <header class="task-heading"><BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton><h1>任务</h1><BButton :disabled="!available" @click="libraryOpen = true">角色与模板</BButton><BButton variant="primary" :disabled="!available || !snapshot.projects.length" @click="beginCreate">新建任务</BButton></header>
     <p v-if="connectionError" class="inspection-error" role="alert">{{ connectionError }}</p>
     <div class="task-toolbar">
       <BSelectButton v-model="project" label="任务项目" :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
@@ -180,7 +186,7 @@ async function create(execute = false) {
         <BButton ref="pendingButton" size="sm" :aria-pressed="pendingOnly" @click="pendingOnly = true">待处理 {{ pendingOnly ? pending.length : matchingPending.length }}</BButton>
       </div>
     </div>
-    <BScrollArea ref="taskScroll" label="任务列表" class="task-scroll">
+    <BScrollArea ref="taskScroll" :orientation="!pendingOnly && view === 'board' ? 'horizontal' : 'vertical'" :label="!pendingOnly && view === 'board' ? '任务泳道' : '任务列表'" class="task-scroll">
       <div v-if="pendingOnly" class="task-list">
         <div v-if="!pending.length" class="task-empty pending-empty">
           <p class="muted">{{ hasPendingFilters ? '没有符合筛选条件的待处理事项。' : '没有待处理事项。' }}</p>
@@ -193,7 +199,7 @@ async function create(execute = false) {
         </BButton>
       </div>
       <div v-else-if="view === 'board'" class="task-board">
-        <section v-for="status in TASK_STATUSES" :key="status" class="task-column" :aria-label="TASK_LABELS[status]"><h2>{{ TASK_LABELS[status] }} <span>{{ filtered.filter(task => task.status === status).length }}</span></h2><BButton v-for="task in filtered.filter(task => task.status === status)" :key="task.id" variant="ghost" class="task-card" @click="open(task)"><strong>{{ task.title }}</strong><small>{{ projectName(task.projectId) }}</small><span v-if="activity(task)">{{ activity(task) }}</span></BButton></section>
+        <section v-for="status in TASK_STATUSES" :key="status" class="task-column" :data-status="status" :aria-label="TASK_LABELS[status]"><h2 class="task-column-title"><span>{{ TASK_LABELS[status] }}</span><span class="task-column-count">{{ filtered.filter(task => task.status === status).length }}</span></h2><BButton v-for="task in filtered.filter(task => task.status === status)" :key="task.id" variant="ghost" class="task-card" @click="open(task)"><strong>{{ task.title }}</strong><span v-if="activity(task)" class="task-card-activity">{{ activity(task) }}</span><span class="task-card-meta"><AgentIcon :agent="taskAgent(task)" /><small>{{ projectName(task.projectId) }}</small></span></BButton><p v-if="!filtered.some(task => task.status === status)" class="task-lane-empty">没有任务</p></section>
       </div>
       <div v-else class="task-list">
         <p v-if="!filtered.length" class="muted task-empty">{{ query ? '没有匹配的任务。' : '创建任务，关联执行会话与验收结果。' }}</p>
@@ -207,12 +213,13 @@ async function create(execute = false) {
         <BTextField v-model="title" label="任务名称" :placeholder="suggestedTitle" :maxlength="200" :disabled="busy" />
         <BTextArea v-model="plan" label="计划" placeholder="可选，按步骤说明如何完成" :rows="3" :maxlength="20000" :disabled="busy" />
         <BSelectButton v-model="createProject" label="任务所属项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="busy" />
-        <BSelectButton v-model="agentId" label="执行 Agent" :options="readyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy" />
-        <p v-if="!selectedAgent" role="status" class="muted">所选 Agent 尚未就绪，请完成配置或选择其他 Agent。</p>
+        <BSelectButton v-model="agentId" label="执行 Agent" :options="snapshot.agents.filter(agent => agent.supported).map(agent => ({ value: agent.id, label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : '') }))" :disabled="busy" />
+        <div v-if="selectedAgent" class="agent-setup-prompt"><span v-if="!agentCanStart(selectedAgent)">{{ agentSetupStep(selectedAgent).label }}</span><BButton size="sm" :disabled="busy" @click="setupOpen = true">{{ agentCanStart(selectedAgent) ? '连接与账号' : agentSetupStep(selectedAgent).action }}</BButton></div>
         <BDisclosureGroup label="执行设置" v-model:open="executionSettings"><div class="task-form"><ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="selectedAgent" :project-id="createProject" :disabled="busy" /><BSelectButton v-if="NATIVE_HISTORY_AGENTS.includes(agentId)" v-model="historyMode" label="历史保存" :disabled="busy" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" /><BCheckbox v-model="isolated" label="使用独立工作副本" hint="从 Git 当前提交创建；不包含未提交改动。" :disabled="busy" /></div></BDisclosureGroup>
       </div>
-      <template #footer><BButton :disabled="!available || busy || !goal.trim() || !createProject || !selectedAgent" @click="create()">创建任务</BButton><BButton variant="primary" :disabled="!available || busy || !goal.trim() || !createProject || !selectedAgent" @click="create(true)">开始执行</BButton></template>
+      <template #footer><BButton :disabled="!available || busy || !goal.trim() || !createProject || !agentCanStart(selectedAgent)" @click="create()">创建任务</BButton><BButton variant="primary" :disabled="!available || busy || !goal.trim() || !createProject || !agentCanStart(selectedAgent)" @click="create(true)">开始执行</BButton></template>
     </BSheet>
+    <AgentSetupPanel v-model:open="setupOpen" :agent="selectedAgent" :available="available" />
     <TaskPresetLibrary v-model:open="libraryOpen" :snapshot="snapshot" :project-id="project !== 'all' ? project : snapshot.projects[0]?.id || ''" :available="available" />
     <TaskDetails @task-feedback="emit('taskFeedback', $event)" @plan-feedback="emit('planFeedback', $event)" v-if="selected" :task="selected" :snapshot="snapshot" :available="available" @update:open="value => { if (!value) selectedId = '' }" @open-session="id => { selectedId = ''; emit('openSession', id) }" @execute="task => { selectedId = ''; emit('execute', task) }" @review-files="id => { selectedId = ''; emit('reviewFiles', id) }" />
   </section>

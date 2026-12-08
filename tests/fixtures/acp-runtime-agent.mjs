@@ -45,6 +45,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         { sessionUpdate: 'tool_call_update', toolCallId: 't1', title: 'Read completed' },
       ]) send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } })
       reply({ stopReason: 'end_turn' })
+    } else if (config.scenario === 'message-boundaries') {
+      for (const update of [
+        { sessionUpdate: 'agent_message_chunk', messageId: 'one', content: { type: 'text', text: 'Progress' } },
+        { sessionUpdate: 'agent_message_chunk', messageId: 'two', content: { type: 'text', text: 'Final ' } },
+        { sessionUpdate: 'agent_message_chunk', messageId: 'two', content: { type: 'text', text: 'answer' } },
+      ]) send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } })
+      reply({ stopReason: 'end_turn' })
     } else if (config.scenario === 'activity') {
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: {
         sessionUpdate: 'tool_call', toolCallId: 'overview-tool', title: '读取 src/navigation.ts',

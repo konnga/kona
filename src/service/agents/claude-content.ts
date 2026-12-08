@@ -26,7 +26,7 @@ export class ClaudeContent {
   }
   private publish(block: Block, complete: boolean): void {
     if (block.kind === 'assistant' && block.text) this.sawText = true
-    this.emit({ key: block.key, kind: block.kind, title: block.title, text: block.text, state: complete && block.kind !== 'tool' ? 'done' : 'running' })
+    this.emit({ key: block.key, kind: block.kind, title: block.title, text: block.text, state: complete && block.kind !== 'tool' ? 'done' : 'running', ...(block.kind === 'tool' ? { tool: { id: block.key.slice(5), phase: 'complete' as const, input: block.text, status: 'running' as const } } : {}) })
   }
   stream(frame: Frame): void {
     const event = record(frame.event), scope = this.scope(frame)

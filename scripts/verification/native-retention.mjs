@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { Manager } from '../../src/service/manager.ts'
 import { Store } from '../../src/service/store.ts'
 
-export async function verifyNativeRetention({ command, cwd, home, agentId, model, env, turns, timeoutMs = 30000 }) {
+export async function verifyNativeRetention({ command, cwd, home, agentId, model, env, turns, timeoutMs = 30000, onFailure }) {
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
   Object.assign(process.env, env)
   let manager
@@ -16,7 +16,7 @@ export async function verifyNativeRetention({ command, cwd, home, agentId, model
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       const detail = manager.detail(id)
-      if (detail.session.state === 'error') throw new Error(`${agentId} execution failed before history verification`)
+      if (detail.session.state === 'error') { onFailure?.(detail); throw new Error(`${agentId} execution failed before history verification`) }
       if (detail.session.state === 'idle') return detail
       await new Promise(resolve => setTimeout(resolve, 10))
     }

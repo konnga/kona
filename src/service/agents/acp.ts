@@ -1,8 +1,10 @@
+import { context } from '../session-usage'
 import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
 import { record, textOf, type Frame } from './json-process'
 import { acpModels } from './model-catalog'
 import { approvalPath, fileToolTarget } from './approval-target'
 import type { AgentModel } from '../../shared/agent-models'
+import { acpToolDetails, toolItemState } from './tool-presentation'
 
 export function acpModelChoice(opened: Frame, requested: string): { method: string; params: Frame } {
   const configs: Frame[] = Array.isArray(opened.configOptions) ? opened.configOptions : []
@@ -127,9 +129,11 @@ export class AcpDriver extends Driver {
     if (frame.method !== 'session/update' || !this.waiting) return
     if (this.sessionId && params.sessionId !== this.sessionId) return
     const update = record(params.update)
+    if (update.sessionUpdate === 'usage_update') { const value = context(update.used, update.size, 'agent'); if (value) this.emit({ type: 'usage', usage: { context: value } }); return }
     if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') {
       const kind = update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'thinking'
-      if (this.messageKind !== kind) { this.message++; this.messageKind = kind; this.content = '' }
+      const messageKind = `${kind}:${typeof update.messageId === 'string' ? update.messageId : ''}`
+      if (this.messageKind !== messageKind) { this.message++; this.messageKind = messageKind; this.content = '' }
       this.content += textOf(record(update.content).text)
       this.item({ key: `message:${this.message}`, kind, title: '', text: this.content, state: 'running' })
     }
@@ -139,7 +143,8 @@ export class AcpDriver extends Driver {
       const key = `tool:${update.toolCallId}`, old = this.tools.get(key)
       const state = update.status === undefined ? old?.state ?? 'running' : ['failed', 'cancelled'].includes(update.status) ? 'error' : update.status === 'completed' ? 'done' : 'running'
       const text = update.rawOutput !== undefined ? JSON.stringify(update.rawOutput, null, 2) : update.rawInput !== undefined ? JSON.stringify(update.rawInput, null, 2) : Array.isArray(update.content) ? textOf(update.content.map((c: Frame) => c.content ?? c)) : old?.text ?? ''
-      const item: DriverItem = { key, kind: 'tool', title: String(update.title ?? old?.title ?? '工具调用'), text, state }
+      const tool = acpToolDetails(update, old?.tool)
+      const item: DriverItem = { key, kind: 'tool', title: String(update.title ?? old?.title ?? '工具调用'), text, state: toolItemState(tool, state), tool }
       this.tools.set(key, item); this.item(item)
     }
   }

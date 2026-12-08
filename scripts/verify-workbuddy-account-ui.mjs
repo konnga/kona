@@ -13,7 +13,7 @@ const env={...process.env,KONA_HOME:join(home,'kona'),KONA_TEST_MODE:'1',WORKBUD
 let app,page,pid;const errors=[];const report={date:new Date().toISOString(),evidence:'actual production main/preload/service/renderer with synthetic login HTTP and CLI protocol fixture; not real account/model',passed:false}
 const agentCard=id=>page.locator('.agent-setting').filter({has:page.getByText(id==='workbuddy'?'WorkBuddy':'WorkBuddy AI',{exact:true})})
 async function settings(){await page.getByRole('button',{name:/^Agent/}).click();await page.getByRole('dialog',{name:'Agent',exact:true}).waitFor()}
-async function panel(id){await settings();await agentCard(id).getByRole('button',{name:'账号登录',exact:true}).click();await page.getByRole('dialog',{name:id==='workbuddy'?'WorkBuddy 账号':'WorkBuddy AI 账号',exact:true}).waitFor()}
+async function panel(id){await settings();await agentCard(id).getByRole('button',{name:/登录账号|连接与账号/}).click();await page.getByRole('dialog',{name:id==='workbuddy'?'WorkBuddy 设置':'WorkBuddy AI 设置',exact:true}).waitFor()}
 try{
  app=await _electron.launch({executablePath:require('electron'),args:[join(root,'tests/fixtures/workbuddy-account-desktop.mjs')],env});page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message))
  await expect.poll(()=>page.evaluate(async()=>{try{return(await window.desktop.snapshot()).agents.length}catch{return 0}}),{timeout:30000}).toBeGreaterThan(0)

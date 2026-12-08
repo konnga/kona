@@ -3,15 +3,17 @@ import type { ChatItem, PermissionAnswer } from '../../shared/protocol'
 import { JsonProcess, type Frame } from './json-process'
 import type { AgentModel } from '../../shared/agent-models'
 import type { RunEvidence } from '../../shared/run-results'
+import type { SessionTokens, SessionUsageUpdate } from '../../shared/session-metrics'
 
 export type DriverItem = Omit<ChatItem, 'id' | 'sessionId' | 'runId' | 'createdAt'> & { key: string; approvalTarget?: string }
-export type DriverEvent = { type: 'item'; item: DriverItem } | { type: 'native'; id: string }
+export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string }
   | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
 export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean }
 export abstract class Driver {
   readonly process: JsonProcess
   protected waiting: { resolve: () => void; reject: (error: Error) => void } | null = null
   private permissions = new Map<string, { key: string; item: DriverItem; answer: (input: PermissionAnswer) => void }>()
+  private emittedItems = new Map<string, DriverItem>()
   constructor(command: string, args: string[], protected readonly cwd: string, protected emit: (event: DriverEvent) => void, env: NodeJS.ProcessEnv = {}) {
     this.process = new JsonProcess(command, args, cwd, env)
     this.process.on('frame', frame => { try { this.frame(frame) } catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); this.dispose() } })
@@ -25,6 +27,7 @@ export abstract class Driver {
   protected abstract frame(frame: Frame): void
   protected begin(send: () => void): Promise<void> {
     if (this.waiting) return Promise.reject(new Error('Agent 正在处理另一条消息'))
+    this.emittedItems.clear()
     return new Promise((resolve, reject) => {
       this.waiting = { resolve, reject }
       try { send() } catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))) }
@@ -34,7 +37,13 @@ export abstract class Driver {
     const waiting = this.waiting; this.waiting = null
     if (error) waiting?.reject(error); else waiting?.resolve()
   }
-  protected item(item: DriverItem): void { this.emit({ type: 'item', item }) }
+  protected previousItem(key: string): DriverItem | undefined { return this.emittedItems.get(key) }
+  protected item(item: DriverItem): void {
+    const previous = this.emittedItems.get(item.key)
+    const merged = previous?.tool || item.tool ? { ...item, tool: { ...previous?.tool, ...item.tool, phase: item.tool?.phase ?? previous!.tool!.phase } } : item
+    this.emittedItems.set(item.key, merged)
+    this.emit({ type: 'item', item: merged })
+  }
   protected evidence(evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'>): void { this.emit({ type: 'evidence', evidence }) }
   protected ask(item: DriverItem, answer: (input: PermissionAnswer) => void): string {
     const requestId = randomUUID()

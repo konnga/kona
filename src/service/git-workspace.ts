@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readFile, readlink, realpath, rename, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { GitCommitResult, GitFile, GitHunk, GitPreview, GitSide, GitState } from '../shared/git'
+import type { GitCommitResult, GitFile, GitHunk, GitLineStats, GitPreview, GitSide, GitState } from '../shared/git'
 import { changeLines, selectedContent } from './git-line-selection'
 
 const MAX_FILE = 32 * 1024 * 1024, MAX_TOTAL = 128 * 1024 * 1024
@@ -43,20 +43,26 @@ function parseStatus(bytes: Buffer): GitFile[] {
   if (files.length > 1000) throw new Error('改动文件超过 1000 个，请在 Git 工具中分批处理。')
   return files
 }
-async function workingDigest(root: string, path: string): Promise<{ hash: string; size: number; directory: boolean }> {
+function addedLines(bytes: Buffer): GitLineStats {
+  const binary = bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)
+  let additions = 0
+  if (!binary) { for (const byte of bytes) if (byte === 10) additions++; if (bytes.length && bytes[bytes.length - 1] !== 10) additions++ }
+  return { additions, deletions: 0, binary }
+}
+async function workingDigest(root: string, path: string, countLines = false): Promise<{ hash: string; size: number; directory: boolean; stats?: GitLineStats }> {
   const full = join(root, path)
   let meta
   try { meta = await lstat(full) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { hash: 'deleted', size: 0, directory: false }; throw error }
   const parent = await realpath(dirname(full)), rel = relative(root, parent)
   if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('改动文件的父目录位于工作副本之外，无法操作。')
-  if (meta.isSymbolicLink()) return { hash: digest(`link:${await readlink(full)}`), size: 0, directory: false }
+  if (meta.isSymbolicLink()) { const target = await readlink(full); return { hash: digest(`link:${target}`), size: 0, directory: false, ...(countLines ? { stats: addedLines(Buffer.from(target)) } : {}) } }
   if (meta.isDirectory()) return { hash: `directory:${meta.mtimeMs}`, size: 0, directory: true }
   if (!meta.isFile() || meta.size > MAX_FILE) throw new Error('改动文件不是普通文件或超过 32 MB，请在 Git 工具中操作。')
   const file = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
     const bytes = await boundedRead(file, MAX_FILE), after = await file.stat()
     if (bytes.length > MAX_FILE || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino) throw new Error('文件正在变化，请刷新改动。')
-    return { hash: digest(Buffer.concat([Buffer.from(`${meta.mode & 0o111}:`), bytes])), size: bytes.length, directory: false }
+    return { hash: digest(Buffer.concat([Buffer.from(`${meta.mode & 0o111}:`), bytes])), size: bytes.length, directory: false, ...(countLines ? { stats: addedLines(bytes) } : {}) }
   } finally { await file.close() }
 }
 async function boundedRead(file: Awaited<ReturnType<typeof open>>, max: number): Promise<Buffer> {
@@ -64,19 +70,46 @@ async function boundedRead(file: Awaited<ReturnType<typeof open>>, max: number):
   for (;;) { const buffer = Buffer.alloc(Math.min(65536, max + 1 - size)), result = await file.read(buffer); if (!result.bytesRead) break; size += result.bytesRead; if (size > max) throw new Error('文件超过读取上限，请在原 Git 工具中处理。'); chunks.push(buffer.subarray(0, result.bytesRead)) }
   return Buffer.concat(chunks)
 }
-async function snapshot(ctx: Context): Promise<GitState> {
+async function lineStats(root: string, side: GitSide): Promise<Map<string, GitLineStats>> {
+  // `git diff` can refresh index stat data even on a read; keep the reviewed index bytes intact.
+  const output = await git(root, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-relative', '--ignore-submodules=none', ...(side === 'staged' ? ['--cached'] : [])])
+  const result = new Map<string, GitLineStats>()
+  // NUL records preserve tabs, newlines, Unicode and literal pathspec characters in filenames.
+  for (const record of output.toString('utf8').split('\0').filter(Boolean)) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(record)
+    if (!match) throw new Error('Git 行数统计格式不兼容。')
+    const binary = match[1] === '-' || match[2] === '-'
+    result.set(match[3]!, { additions: binary ? 0 : Number(match[1]), deletions: binary ? 0 : Number(match[2]), binary })
+  }
+  return result
+}
+async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
   const [before, tip, symbolic, op] = await Promise.all([indexBytes(ctx.index), head(ctx.root), git(ctx.root, ['symbolic-ref', '-q', 'HEAD']).then(b => b.toString().trim()).catch(() => ''), operation(ctx)])
   const status = await git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none'])
   const files = parseStatus(status), hashes: string[] = []; let total = 0
   for (const file of files) {
-    const value = await workingDigest(ctx.root, file.path); total += value.size
+    const value = await workingDigest(ctx.root, file.path, includeStats && file.untracked); total += value.size
     if (total > MAX_TOTAL) throw new Error('改动总量超过 128 MB，请在 Git 工具中分批处理。')
     file.submodule = value.directory; hashes.push(value.hash)
+    if (value.stats) file.stats = { unstaged: value.stats }
   }
   // Deleted/clean submodules are also identified by their index mode.
   const entries = (await git(ctx.root, ['ls-files', '--stage', '-z'])).toString().split('\0')
   const submodules = new Set(entries.filter(entry => entry.startsWith('160000 ')).map(entry => entry.slice(entry.indexOf('\t') + 1)))
-  for (const file of files) file.submodule ||= submodules.has(file.path)
+  for (const file of files) { file.submodule ||= submodules.has(file.path); if (file.submodule) delete file.stats }
+  if (includeStats && files.length) {
+    const [staged, unstaged] = await Promise.all([lineStats(ctx.root, 'staged'), lineStats(ctx.root, 'unstaged')])
+    for (const [index, file] of files.entries()) {
+      // Statistics are display-only, but must describe the same files as this revision.
+      if ((await workingDigest(ctx.root, file.path)).hash !== hashes[index]) throw new Error('文件正在变化，请刷新改动。')
+      if (file.conflict || file.submodule || file.untracked) continue
+      file.stats = {}
+      const left = staged.get(file.path), right = unstaged.get(file.path)
+      if (left && file.index !== ' ') file.stats.staged = left
+      if (right && file.worktree !== ' ') file.stats.unstaged = right
+    }
+    if (!(await git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none'])).equals(status)) throw new Error('仓库正在变化，请刷新改动。')
+  }
   const after = await indexBytes(ctx.index)
   if (digest(before ?? '') !== digest(after ?? '') || await head(ctx.root) !== tip || await operation(ctx) !== op) throw new Error('仓库正在变化，请刷新改动。')
   let blocked: string | null = op ? `仓库正在${op}，请在原 Git 工具中完成或中止后再操作。` : files.some(file => file.conflict) ? '仓库存在未解决冲突，请先解决冲突。' : null
@@ -85,7 +118,7 @@ async function snapshot(ctx: Context): Promise<GitState> {
 }
 export async function gitState(cwd: string): Promise<GitState> {
   const ctx = await context(cwd)
-  return ctx ? snapshot(ctx) : { isGit: false, root: cwd, branch: '', head: null, revision: '', files: [], operation: null, blocked: null }
+  return ctx ? snapshot(ctx, true) : { isGit: false, root: cwd, branch: '', head: null, revision: '', files: [], operation: null, blocked: null }
 }
 function changed(state: GitState, revision: string) { if (state.revision !== revision) throw new Error('工作目录、暂存区或 HEAD 已变化，请刷新并重新检查。') }
 // Keep reviewed boundaries and patch paths independent of user diff configuration.

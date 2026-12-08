@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { computed, onUnmounted, reactive, watch } from 'vue'
+import { RefreshCw } from '@lucide/vue'
+import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
+import AgentIcon from './AgentIcon.vue'
+import type { AgentId, AgentInfo, Session } from '../../../shared/protocol'
+import type { RuntimeStatus } from '../../../shared/runtime'
+import { usageRemaining, type AgentUsage } from '../../../shared/agent-usage'
+import { agentUsageContext, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
+
+const props = defineProps<{ agents: AgentInfo[]; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const entries = computed(() => {
+  const agents = props.agents.filter(agent => agent.supported && (agent.installed || agent.id === props.activeAgentId))
+  return agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
+})
+const states = reactive<Record<string, { context: string; usage?: AgentUsage; loading: boolean }>>({})
+const opened = reactive<Record<string, boolean>>({})
+const connectionLabel = computed(() => props.runtime.state === 'update-pending' ? '等待更新' : props.runtime.state === 'updating' ? '更新中' : props.runtime.state === 'legacy' ? '需重启' : '离线')
+const runtimeLabel = computed(() => !props.available ? connectionLabel.value : entries.value.some(agent => usage(agent)?.state === 'update-required') ? '需重启' : '本机')
+let disposed = false, subscriptionId = ''
+let subscriptionContexts = new Map<string, string>()
+function state(agent: AgentInfo) { const value = states[agent.id]; return value?.context === agentUsageContext(agent, props.session) ? value : undefined }
+function usage(agent: AgentInfo) { return state(agent)?.usage }
+function loading(agent: AgentInfo) { return !!state(agent)?.loading }
+function running(agent: AgentInfo) { return props.sessions.some(session => session.agentId === agent.id && ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)) }
+function headline(agent: AgentInfo) { return usageHeadline(usage(agent)?.windows ?? []) }
+function groups(agent: AgentInfo) {
+  const windows = usage(agent)?.windows ?? []
+  return [...new Set(windows.map(window => window.group))].map(name => ({ name, windows: windows.filter(window => window.group === name).sort((a, b) => (a.durationMinutes ?? Infinity) - (b.durationMinutes ?? Infinity)) }))
+}
+function label(agent: AgentInfo) { return props.available ? usageStateLabel(usage(agent), loading(agent)) : connectionLabel.value }
+function accountName(agent: AgentInfo) { return props.session?.agentId === agent.id ? props.session.profileName : agent.selectedProfile?.name }
+function accountId(agent: AgentInfo) { return props.session?.agentId === agent.id ? props.session.profileId ?? '' : agent.selectedProfile?.id ?? '' }
+function buttonLabel(agent: AgentInfo) {
+  const value = usage(agent), windows = headline(agent)
+  return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}剩余额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${usageRemaining(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
+}
+function time(value: number) { return new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
+function reset(value: number | null) { return value === null ? '未提供重置时间' : value <= Date.now() ? '已到重置时间，请刷新' : `${time(value)} 重置` }
+async function refresh(agent: AgentInfo, force = false) {
+  if (!props.available || disposed || loading(agent)) return
+  const context = agentUsageContext(agent, props.session)
+  const previous = state(agent)?.usage
+  const profileId = props.session?.agentId === agent.id ? props.session.profileId ?? '' : agent.selectedProfile?.id ?? ''
+  if (typeof window.desktop?.agentUsage !== 'function') { states[agent.id] = { context, loading: false, usage: usageRequestFailure(agent.id, profileId, null, false) }; return }
+  states[agent.id] = { context, loading: true, ...(previous ? { usage: previous } : {}) }
+  try {
+    const sessionId = props.session?.agentId === agent.id ? props.session.id : undefined
+    const value = await window.desktop!.agentUsage(agent.id, sessionId, force)
+    if (!disposed && props.available && states[agent.id]?.context === context && agentUsageContext(agent, props.session) === context && value.profileId === accountId(agent)) states[agent.id] = { context, usage: value, loading: false }
+  } catch (error) {
+    if (!disposed && props.available && states[agent.id]?.context === context) states[agent.id] = { context, loading: false, usage: usageRequestFailure(agent.id, profileId, error) }
+  } finally { if (states[agent.id]?.context === context) states[agent.id]!.loading = false }
+}
+const unsubscribe = window.desktop?.onAgentUsage?.(update => {
+  if (disposed || !props.available || update.subscriptionId !== subscriptionId) return
+  const agent = entries.value.find(agent => agent.id === update.agentId)
+  const context = subscriptionContexts.get(update.agentId)
+  if (!agent || !context || context !== agentUsageContext(agent, props.session)) return
+  if (update.usage && update.usage.profileId !== accountId(agent) && !['unavailable', 'update-required'].includes(update.usage.state)) return
+  states[agent.id] = { context, loading: update.loading, ...(update.usage ? { usage: update.usage } : state(agent)?.usage ? { usage: state(agent)!.usage! } : {}) }
+})
+watch(() => JSON.stringify([props.available, entries.value.map(agent => agentUsageContext(agent, props.session))]), () => {
+  const previous = subscriptionId
+  subscriptionId = ''
+  for (const agent of entries.value) if (states[agent.id]?.context !== agentUsageContext(agent, props.session)) { delete states[agent.id]; opened[agent.id] = false }
+  if (!props.available) {
+    for (const id of Object.keys(states)) delete states[id]
+    if (previous) void window.desktop?.unwatchAgentUsage?.(previous).catch(() => {})
+    return
+  }
+  const bridge = window.desktop
+  if (!bridge?.watchAgentUsage || !bridge.onAgentUsage || !bridge.agentUsage) {
+    for (const agent of entries.value) states[agent.id] = { context: agentUsageContext(agent, props.session), loading: false, usage: usageRequestFailure(agent.id, '', null, false) }
+    return
+  }
+  const id = subscriptionId = crypto.randomUUID()
+  subscriptionContexts = new Map(entries.value.map(agent => [agent.id, agentUsageContext(agent, props.session)]))
+  void bridge.watchAgentUsage({ id, targets: entries.value.map(agent => ({ agentId: agent.id, ...(props.session?.agentId === agent.id ? { sessionId: props.session.id } : {}) })) }).catch(error => {
+    if (disposed || subscriptionId !== id) return
+    for (const agent of entries.value) states[agent.id] = { context: agentUsageContext(agent, props.session), loading: false, usage: usageRequestFailure(agent.id, '', error, false) }
+  })
+}, { immediate: true })
+onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void window.desktop?.unwatchAgentUsage?.(subscriptionId).catch(() => {}) })
+</script>
+
+<template>
+  <footer class="agent-status-bar" aria-label="Agent 状态栏">
+    <BScrollArea class="agent-status-scroll" orientation="horizontal" label="本机 Agent 额度">
+      <div class="agent-status-items">
+        <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :title="agent.name" side="top" align="start" :width="320" class="agent-usage-popover">
+          <template #trigger>
+            <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)" :title="buttonLabel(agent)">
+              <AgentIcon :agent="agent.id" /><span class="agent-status-name">{{ agent.name }}</span><span v-if="accountName(agent)" class="agent-status-account">{{ accountName(agent) }}</span>
+              <span v-if="running(agent)" class="agent-status-running" aria-hidden="true" />
+              <template v-if="headline(agent).length">
+                <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ usageRemaining(window) }}%</span></span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+                <span v-if="groups(agent).length > 1" class="agent-status-state">+{{ groups(agent).length - 1 }}</span>
+              </template>
+              <span v-else class="agent-status-state">{{ props.available ? label(agent) : connectionLabel }}</span>
+            </BButton>
+          </template>
+          <div class="agent-usage-content">
+            <p class="agent-usage-updated">剩余额度<span v-if="accountName(agent)"> · {{ accountName(agent) }}</span><span v-if="usage(agent)?.updatedAt"> · {{ time(usage(agent)!.updatedAt!) }} 更新</span></p>
+            <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || '后台离线，连接后可读取额度。' }}</p>
+            <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? '正在读取原生账号额度…' : usage(agent)?.detail ?? '尚未读取额度。' }}<span v-if="usage(agent)?.state === 'stale'"> 当前显示上次成功读取的额度。</span></p>
+            <div v-for="group in groups(agent)" :key="group.name" class="agent-usage-group">
+              <strong v-if="agent.id === 'antigravity' || groups(agent).length > 1">{{ group.name }}</strong>
+              <div v-for="window in group.windows" :key="window.id" class="agent-usage-window">
+                <BMeter :value="100 - window.usedPercent" :label="window.label" :low="20" :high="50" :optimum="100" />
+                <span class="agent-usage-reset">{{ reset(window.resetsAt) }}</span>
+              </div>
+            </div>
+          </div>
+          <template #footer><BButton variant="ghost" size="sm" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" />{{ loading(agent) ? '读取中…' : '刷新额度' }}</BButton></template>
+        </BPopover>
+        <span v-if="!entries.length" class="agent-status-empty">{{ props.available ? '暂无本机 Agent' : '正在连接后台…' }}</span>
+      </div>
+    </BScrollArea>
+    <span class="agent-status-runtime" :data-offline="!props.available || runtimeLabel === '需重启' || undefined"><span aria-hidden="true" />{{ runtimeLabel }}</span>
+  </footer>
+</template>
+
+<style>
+.agent-status-bar { grid-column: 1 / -1; grid-row: 2; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
+.agent-status-scroll { flex: 1; height: 100%; min-width: 0; }
+.agent-status-scroll > .au-scroll-area-viewport { height: 100%; }
+.agent-status-scroll > .au-scroll-area-viewport > .au-scroll-area-content { height: 100%; }
+.agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
+.agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-item[data-current] { color: var(--au-text); background: var(--au-selection-surface); }
+.agent-status-name { color: var(--au-text); }
+.agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.agent-status-quota { display: inline-flex; gap: 4px; font-variant-numeric: tabular-nums; }
+.agent-status-quota > :last-child { color: var(--au-text); }
+.agent-status-quota[data-low] > :last-child { color: var(--au-danger); }
+.agent-status-item[data-stale] .agent-status-quota { opacity: .65; }
+.agent-status-state, .agent-status-empty { color: var(--au-text-tertiary); font-size: 12px; }
+.agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
+.agent-status-runtime { display: flex; align-items: center; flex: none; gap: 6px; padding-inline: 12px; font-size: 12px; }
+.agent-status-runtime > span { width: 5px; height: 5px; border-radius: 50%; background: var(--au-success); }
+.agent-status-runtime[data-offline] > span { background: var(--au-text-tertiary); }
+.agent-usage-popover.au-popover { animation: none; }
+.agent-usage-content { display: grid; gap: 16px; max-height: min(460px, 65dvh); overflow: auto; }
+.agent-usage-updated, .agent-usage-reset { margin: 0; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; }
+.agent-usage-message { margin: 0; font-size: 12px; line-height: 1.7; color: var(--au-text-secondary); }
+.agent-usage-group { display: grid; gap: 12px; }
+.agent-usage-group > strong { font-size: 12px; font-weight: 500; }
+.agent-usage-window { display: grid; gap: 4px; }
+.agent-usage-window .au-meter-heading { font-size: 12px; }
+.agent-usage-window .au-meter-track { height: 4px; }
+@media (max-width: 767px) {
+  .agent-status-bar { height: 44px; }
+  .agent-status-item.au-button { height: 100%; min-height: 0; }
+  .agent-status-runtime { padding-inline: 8px; }
+}
+</style>

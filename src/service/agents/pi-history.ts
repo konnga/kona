@@ -51,13 +51,13 @@ export function piHistoryItems(source: NativeThread, raw: unknown): ChatItem[] {
     return []
   }
   if (message.role === 'system') return []
-  if (message.role === 'toolResult') return [{ ...base, id: key, kind: 'tool', title: String(message.toolName ?? '工具结果'), text: textOf(message.content), state: message.isError ? 'error' : 'done' }]
+  if (message.role === 'toolResult') return [{ ...base, id: key, kind: 'tool', title: String(message.toolName ?? '工具结果'), text: textOf(message.content), state: message.isError ? 'error' : 'done', tool: { phase: 'result', ...(typeof message.toolCallId === 'string' && message.toolCallId ? { id: message.toolCallId } : {}) } }]
   const blocks = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : Array.isArray(message.content) ? message.content : []
   return blocks.map((raw, index) => {
     const block = record(raw), item: ChatItem = { ...base, id: `${key}:${index}`, kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'assistant' : 'notice', title: '', text: '' }
     if (block.type === 'text') item.text = String(block.text ?? '')
     else if (block.type === 'thinking') { item.kind = 'thinking'; item.text = String(block.thinking ?? '') }
-    else if (block.type === 'toolCall') { item.kind = 'tool'; item.title = String(block.name ?? '工具调用'); item.text = JSON.stringify(block.arguments ?? {}, null, 2) }
+    else if (block.type === 'toolCall') { item.kind = 'tool'; item.title = String(block.name ?? '工具调用'); item.text = JSON.stringify(block.arguments ?? {}, null, 2); item.state = 'pending'; item.tool = { phase: 'call', ...(typeof block.id === 'string' && block.id ? { id: block.id } : {}) } }
     else { item.kind = 'notice'; item.title = String(block.type ?? '原生内容'); item.text = '此类型的原生内容暂未提供专用展示。' }
     return item
   })

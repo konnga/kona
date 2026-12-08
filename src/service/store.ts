@@ -1,3 +1,4 @@
+import type { SessionTiming } from '../shared/session-metrics'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { join, basename } from 'node:path'
@@ -13,6 +14,28 @@ import { TASK_PRESET_SCHEMA, TaskPresetsStore } from './task-presets'
 import { CODE_REVIEW_SCHEMA, CodeReviewStore } from './code-review-store'
 import type { CodeReview } from '../shared/code-reviews'
 import { RUN_RESULT_SCHEMA, RunResultStore } from './run-result-store'
+
+type SessionRow = Omit<Session, 'archived' | 'worktree' | 'nativeLinked' | 'profileId' | 'profileName'> & {
+  archived: number
+  worktree: number
+  nativeLinked: number
+  profileId: string
+}
+const sessionSelect = `SELECT s.id,s.project_id AS projectId,s.agent_id AS agentId,s.title,s.model,s.state,
+  s.native_id AS nativeId,s.archived,s.created_at AS createdAt,s.updated_at AS updatedAt,s.cwd,
+  s.base_commit AS baseCommit,s.worktree,s.handoff_from AS handoffFrom,
+  s.native_linked AS nativeLinked,s.history_mode AS historyMode,COALESCE(profile.value,'') AS profileId
+  FROM sessions s LEFT JOIN settings profile ON profile.key='session.' || s.id || '.profile'`
+
+function sessionFromRow(row: SessionRow, profileNames: ReadonlyMap<string, string>): Session {
+  return {
+    ...row,
+    archived: Boolean(row.archived),
+    worktree: Boolean(row.worktree),
+    nativeLinked: Boolean(row.nativeLinked),
+    profileName: profileNames.get(row.profileId) ?? '',
+  }
+}
 
 export class Store {
   private db: DatabaseSync
@@ -71,6 +94,13 @@ export class Store {
     if (!found) throw new Error('项目不存在')
     return found
   }
+  sessionTiming(sessionId: string): SessionTiming {
+    this.session(sessionId)
+    const summary = this.db.prepare(`SELECT MIN(started_at) AS startedAt, COUNT(*) AS runs,
+      COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-started_at) ELSE 0 END),0) AS executionMs,
+      MAX(CASE WHEN ended_at IS NULL THEN started_at END) AS activeStartedAt FROM runs WHERE session_id=?`).get(sessionId)!
+    return { startedAt: summary.startedAt === null ? null : Number(summary.startedAt), runs: Number(summary.runs), executionMs: Number(summary.executionMs), activeStartedAt: summary.activeStartedAt === null ? null : Number(summary.activeStartedAt), latest: this.sessionRuns(sessionId)[0] ?? null }
+  }
   sessionRuns(sessionId: string, beforeRunId?: string): TaskRun[] {
     this.session(sessionId)
     if (beforeRunId) {
@@ -92,18 +122,26 @@ export class Store {
     this.db.prepare('INSERT INTO projects VALUES (?,?,?,?)').run(project.id, path, project.name, project.createdAt)
     return project
   }
+  private profileNames(): Map<string, string> {
+    const profiles = JSON.parse(this.setting('agent-profiles') ?? '[]') as { id: string; name: string }[]
+    return new Map(profiles.map(profile => [profile.id, profile.name]))
+  }
   sessions(): Session[] {
-    return this.db.prepare(`SELECT id,project_id AS projectId,agent_id AS agentId,title,model,state,native_id AS nativeId,archived,created_at AS createdAt,updated_at AS updatedAt,cwd,base_commit AS baseCommit,worktree,handoff_from AS handoffFrom,native_linked AS nativeLinked,history_mode AS historyMode FROM sessions ORDER BY updated_at DESC`).all().map(row => ({ ...row, archived: Boolean(row.archived), worktree: Boolean(row.worktree), nativeLinked: Boolean(row.nativeLinked) })) as unknown as Session[]
+    const rows = this.db.prepare(`${sessionSelect} ORDER BY s.updated_at DESC`).all() as unknown as SessionRow[]
+    const names = this.profileNames()
+    return rows.map(row => sessionFromRow(row, names))
   }
   session(id: string): Session {
-    const session = this.sessions().find(s => s.id === id)
-    if (!session) throw new Error('会话不存在')
-    return session
+    const row = this.db.prepare(`${sessionSelect} WHERE s.id=?`).get(id) as SessionRow | undefined
+    if (!row) throw new Error('会话不存在')
+    return sessionFromRow(row, this.profileNames())
   }
   createSession(projectId: string, agentId: AgentId, model = '', workspace?: { cwd: string; baseCommit: string | null; worktree: boolean; handoffFrom?: string }, historyMode: HistoryMode = 'local'): Session {
     const project = this.project(projectId)
     const id = randomUUID(), now = Date.now()
+    if (!model) { const profile = JSON.parse(this.setting('agent-profiles') ?? '[]').find((p: { id: string }) => p.id === this.setting(`agent.${agentId}.profile`)); if (profile?.kind === 'api') model = agentId === 'pi' ? `kona/${profile.model}` : profile.model }
     this.db.prepare('INSERT INTO sessions (id,project_id,agent_id,title,model,state,native_id,archived,created_at,updated_at,cwd,base_commit,worktree,handoff_from,history_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, projectId, agentId, '新会话', model, 'idle', null, 0, now, now, workspace?.cwd ?? project.path, workspace?.baseCommit ?? null, workspace?.worktree ? 1 : 0, workspace?.handoffFrom ?? null, historyMode)
+    this.setSetting(`session.${id}.profile`, this.setting(`agent.${agentId}.profile`) ?? '')
     return this.session(id)
   }
   state(id: string, state: SessionState): void {
@@ -127,7 +165,7 @@ export class Store {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
   linkNative(projectId: string, agentId: AgentId, nativeId: string, title: string): Session {
-    const existing = this.sessions().find(session => session.agentId === agentId && session.nativeId === nativeId)
+    const existing = this.sessions().find(session => session.agentId === agentId && session.nativeId === nativeId && (session.profileId ?? '') === (this.setting(`agent.${agentId}.profile`) ?? ''))
     if (existing) {
       if (existing.projectId !== projectId) throw new Error('此原生会话已关联到另一个 Kona 项目，请从原关联打开。')
       return existing
@@ -149,7 +187,8 @@ export class Store {
       if (cached) return [...cached.values()]
       const last = this.db.prepare('SELECT id,status,ended_at FROM runs WHERE session_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(sessionId)
       if (!last) return []
-      return [{ id: `runtime-summary:${last.id}`, sessionId, runId: String(last.id), kind: 'notice', title: last.status === 'completed' ? '临时运行记录已释放' : last.status === 'cancelled' ? '已停止' : '运行已中断', text: '此会话未在 Kona 保存消息正文。历史请从 Agent 读取，旧的审批请求不可继续使用。', state: last.status === 'failed' ? 'error' : 'done', createdAt: Number(last.ended_at ?? session.updatedAt) }]
+      const summary = this.runResults.report(String(last.id))?.turnSummary
+      return [{ ...(summary ? { presentation: 'turn-end' as const, turn: summary } : {}), id: `runtime-summary:${last.id}`, sessionId, runId: String(last.id), kind: 'notice', title: last.status === 'completed' ? '临时运行记录已释放' : last.status === 'cancelled' ? '已停止' : '运行已中断', text: '此会话未在 Kona 保存消息正文。历史请从 Agent 读取，旧的审批请求不可继续使用。', state: last.status === 'failed' ? 'error' : 'done', createdAt: Number(last.ended_at ?? session.updatedAt) }]
     }
     return this.db.prepare('SELECT data FROM items WHERE session_id=? ORDER BY created_at,rowid').all(sessionId).map(row => JSON.parse(String(row.data)) as ChatItem)
   }
@@ -198,10 +237,10 @@ export class Store {
     if (session.historyMode === 'native') { this.transient.delete(sessionId); this.put(user) }
     return id
   }
-  endRun(id: string, status: 'completed' | 'cancelled' | 'failed', error = ''): void {
+  endRun(id: string, status: 'completed' | 'cancelled' | 'failed', error = '', endedAt = Date.now()): void {
     const run = this.db.prepare('SELECT session_id FROM runs WHERE id=?').get(id)
     const savedError = run && this.session(String(run.session_id)).historyMode === 'native' && error ? 'Agent 运行失败；此会话未保存错误正文。' : error
-    const result = this.db.prepare('UPDATE runs SET status=?,ended_at=?,error=? WHERE id=? AND status=?').run(status, Date.now(), savedError || null, id, 'running')
+    const result = this.db.prepare('UPDATE runs SET status=?,ended_at=?,error=? WHERE id=? AND status=?').run(status, endedAt, savedError || null, id, 'running')
     if (result.changes && run) this.tasks.runEnded(String(run.session_id), status)
     this.trimTransient()
   }

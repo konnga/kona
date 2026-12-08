@@ -14,7 +14,7 @@ Status: implemented
 
 Claude 使用 no-session-persistence，Codex 使用 ephemeral thread，Pi 使用 no-session，ZCode 使用 deferred session；ACP 的标准模型目录依赖 session/new，会初始化空原生会话，供应商可能保留其元数据。随后优先 session/close 刷新关闭，不调用 prompt。加载原生配置或插件也不等于第三方进程完全无副作用，因此仅在用户点击“读取模型／刷新模型”时查询，不在启动或打开设置时自动运行。
 
-[ModelPicker](../../../../src/renderer/src/components/ModelPicker.vue)使用 Buddy UI 选择器，提供默认模型、原生候选和手动填写；未接入目录的 Agent 保留文本框。模型 ID 原样存入新会话并交给适配器，不解码 ACP value、不把标签当 ID。当前目录只缓存于界面内存，按 Agent、执行路径、版本和项目隔离；关闭再打开设置可复用，切换 Agent／项目清除旧选择，迟到结果丢弃。列表失败不发任务、不自动改选模型。原生配置变化由用户刷新目录，真实任务仍由 Agent 最终校验可用性。
+[ModelPicker](../../../../src/renderer/src/components/ModelPicker.vue)使用 Buddy UI 选择器，提供默认模型、原生候选和手动填写；未接入目录的 Agent 保留文本框。模型 ID 原样存入新会话并交给适配器，不解码 ACP value、不把标签当 ID。当前目录只缓存于界面内存，按 Agent、执行路径、版本、Kona 已知的账号上下文和项目隔离；关闭再打开设置可复用，切换 Agent／项目清除旧选择，迟到结果丢弃。列表失败不发任务、不自动改选模型。原生配置变化由用户刷新目录，真实任务仍由 Agent 最终校验可用性。
 
 ZCode 选择模型先读取原生候选，再用 session/setModel 发送 providerId/modelId 及推理等级。保持同一当前模型时沿用它当前有效等级，否则使用候选声明的默认等级；没有有效默认值明确失败，不猜测等级。设置后读取当前状态确认才允许发送 prompt。首次真实选择因缺少 reasoningLevel 失败，修复后真实运行时确认生效；云端推理仍未验证。
 

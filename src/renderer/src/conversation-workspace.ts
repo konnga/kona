@@ -1,0 +1,27 @@
+import type { InjectionKey, Ref } from 'vue'
+
+export interface ConversationFile { path: string; line?: number }
+export interface ConversationWorkspace {
+  sessionId: string
+  cwd: string
+  openFile: (file: ConversationFile) => void
+  openChanges: (path: string) => void
+}
+export const conversationWorkspaceKey: InjectionKey<Ref<ConversationWorkspace | undefined>> = Symbol('conversation-workspace')
+
+/** Explicit vendor paths/Markdown links only. The backend still verifies containment and file identity. */
+export function conversationFile(value: string, cwd: string): ConversationFile | null {
+  let path: string
+  try { path = decodeURIComponent(value) } catch { return null }
+  if (!path || path.length > 4096 || /[\x00-\x1f\x7f\\?]/.test(path) || path.startsWith('//')) return null
+  if (path.startsWith('file:///')) path = path.slice(7)
+  const location = path.match(/(?:#L([1-9]\d*)(?:-L?\d+)?|:([1-9]\d*)(?::\d+)?)$/)
+  const line = location ? Number(location[1] ?? location[2]) : undefined
+  if (location) path = path.slice(0, location.index)
+  if (path.includes('#') || /^[a-z][a-z\d+.-]*:/i.test(path)) return null
+  const root = cwd.replace(/\/+$/, '')
+  if (path.startsWith('/')) { if (!root || !path.startsWith(`${root}/`)) return null; path = path.slice(root.length + 1) }
+  if (path.startsWith('./')) path = path.slice(2)
+  if (!path || path.split('/').some(part => !part || part === '..' || part === '.' || part.toLowerCase() === '.git')) return null
+  return { path, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) }
+}

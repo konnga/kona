@@ -65,8 +65,8 @@ export function claudeHistoryItems(thread: NativeThread, input: { type: 'user' |
     const block = record(raw), item: ChatItem = { ...base, id: `native:${input.uuid}:${index}`, kind: role, title: '', text: '' }
     if (block.type === 'text') item.text = String(block.text ?? '')
     else if (block.type === 'thinking') { item.kind = 'thinking'; item.text = String(block.thinking ?? '') }
-    else if (block.type === 'tool_use') { item.kind = 'tool'; item.title = String(block.name ?? '工具调用'); item.text = JSON.stringify(block.input ?? {}, null, 2) }
-    else if (block.type === 'tool_result') { item.kind = 'tool'; item.title = '工具结果'; item.text = textOf(block.content); item.state = block.is_error ? 'error' : 'done' }
+    else if (block.type === 'tool_use') { item.kind = 'tool'; item.title = String(block.name ?? '工具调用'); item.text = JSON.stringify(block.input ?? {}, null, 2); item.state = 'pending'; item.tool = { phase: 'call', ...(typeof block.id === 'string' && block.id ? { id: block.id } : {}) } }
+    else if (block.type === 'tool_result') { item.kind = 'tool'; item.title = '工具结果'; item.text = textOf(block.content); item.state = block.is_error ? 'error' : 'done'; item.tool = { phase: 'result', ...(typeof block.tool_use_id === 'string' && block.tool_use_id ? { id: block.tool_use_id } : {}) } }
     else { item.kind = 'notice'; item.title = String(block.type ?? '原生内容'); item.text = '此类型的原生内容暂未提供专用展示。' }
     return item
   })

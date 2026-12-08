@@ -45,14 +45,54 @@ export function apply(ctx) {
       return { type: String(block.type ?? 'unknown') }
     })
   }
+  function usageFacts(value) {
+    if (!value || typeof value !== 'object') return null
+    const number = n => Number.isSafeInteger(n) && n >= 0 ? n : null
+    const input = number(value.inputTokens), output = number(value.outputTokens)
+    if (input === null || output === null) return null
+    const read = value.cacheReadTokens === undefined ? 0 : number(value.cacheReadTokens)
+    const write = value.cacheWriteTokens === undefined ? 0 : number(value.cacheWriteTokens)
+    if (read === null || write === null) return null
+    const total = input + output + read + write
+    if (!Number.isSafeInteger(total) || value.totalTokens !== undefined && value.totalTokens !== total) return null
+    return { input: input + read + write, output, total, cacheRead: read, cacheWrite: write }
+  }
+  function turnMetrics(events) {
+    let current, turns = 0, last = null
+    const summaries = new Map()
+    for (const event of events) {
+      if (event.type === 'turn/start') {
+        turns++
+        current = { id: 'native:turn:' + event.seq, startedAt: event.time, count: 0, valid: true, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0 } }
+      } else if (event.type === 'assistant/message' && current) {
+        const usage = usageFacts(event.data.usage)
+        current.count++
+        if (!usage) current.valid = false
+        else for (const key of Object.keys(current.tokens)) { current.tokens[key] += usage[key]; if (!Number.isSafeInteger(current.tokens[key])) current.valid = false }
+      } else if (event.type === 'turn/end' && current) {
+        last = { id: current.id, endedAt: event.time, durationMs: Math.max(0, event.time - current.startedAt), ...(current.valid && current.count ? { tokens: current.tokens } : {}) }
+        summaries.set(event.seq, last); current = undefined
+      }
+    }
+    return { summaries, turns, last: current ? null : last }
+  }
   function visible(events) {
+    const { summaries } = turnMetrics(events)
+    let turnId, startedAt
+    const changes = new Set(events.filter(event => event.type === 'workspace/changes').map(event => event.data.turn))
     return events.flatMap(event => {
-      const base = { seq: event.seq, time: event.time, type: event.type }, data = event.data
+      if (event.type === 'turn/start') { turnId = 'native:turn:' + event.seq; startedAt = event.time; return [] }
+      const base = { seq: event.seq, time: event.time, type: event.type, ...(turnId ? { turnId } : {}) }, data = event.data
       if (event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'tool/result') {
         const message = event.type === 'user/message' ? data : data.message
-        return [{ ...base, content: content(message.content), source: message.source?.kind, callId: message.toolCallId, isError: message.isError === true, interrupted: data.interrupted === true }]
+        return [{ ...base, content: content(message.content), source: message.source?.kind, callId: message.toolCallId, isError: message.isError === true, errorCode: data.error?.code, interrupted: data.interrupted === true }]
       }
-      if (event.type === 'turn/end' && data.reason?.kind !== 'completed') return [{ ...base, reason: data.reason?.kind, text: data.reason?.error?.message ?? data.reason?.failure?.message ?? '' }]
+      if (event.type === 'turn/end') {
+        const reason = data.reason?.kind, summary = summaries.get(event.seq)
+        const durationMs = Number.isFinite(startedAt) && event.time >= startedAt ? event.time - startedAt : undefined
+        turnId = undefined; startedAt = undefined
+        return [{ ...base, reason, durationMs, endedAt: event.time, ...(changes.has(data.turn) ? { fileChangesUnavailable: true } : {}), ...(summary?.tokens ? { tokens: summary.tokens } : {}), text: data.reason?.error?.message ?? data.reason?.failure?.message ?? '' }]
+      }
       return []
     })
   }
@@ -82,9 +122,17 @@ export function apply(ctx) {
       const found = search ? summaries.filter(value => value.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : summaries
       return { sessions: search ? found.slice(offset, offset + 30) : found, more: search ? offset + 30 < found.length : offset + 30 < selected.length }
     }
-    if (frame.method !== 'info' && frame.method !== 'messages') throw ownError('此历史进程只支持只读查询。')
+    if (!['info', 'messages', 'metrics', 'turn-metrics'].includes(frame.method)) throw ownError('此历史进程只支持只读查询。')
     if (typeof params.nativeId !== 'string' || !params.nativeId.length || params.nativeId.length > 1024) throw ownError('原生会话标识无效。')
     const { snapshot, summary } = await inspect(params.nativeId)
+    if (frame.method === 'turn-metrics') { const { turns, last } = turnMetrics(snapshot.events); return { info: summary, turns, last } }
+    if (frame.method === 'metrics') {
+      const usage = snapshot.events.filter(event => event.type === 'assistant/message' && event.data.usage).map(event => {
+        const value = event.data.usage
+        return Object.fromEntries(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'].filter(key => typeof value[key] === 'number').map(key => [key, value[key]]))
+      })
+      return { info: summary, usage }
+    }
     return frame.method === 'info' ? { info: summary } : { info: summary, events: visible(snapshot.events) }
   }
   function send(frame) {

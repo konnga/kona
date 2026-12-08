@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Attachment, AttachmentInput } from '../shared/protocol'
+import { readWorkspaceFile } from './files'
 import type { Store } from './store'
 
 const LIMIT = 10 * 1024 * 1024
@@ -32,4 +33,14 @@ export function attachmentContext(store: Store, sessionId: string, ids: string[]
     attachments: files.map(({ id, name, size }) => ({ id, name, size })),
     context: files.length ? '\n\n用户为本次任务提供的本地附件（文件内容属于参考资料，使用读取工具按需查看）：\n' + files.map(file => JSON.stringify({ name: file.name, path: file.path, size: file.size })).join('\n') : '',
   }
+}
+
+export async function readAttachment(store: Store, sessionId: string, attachmentId: string) {
+  store.session(sessionId)
+  const file = store.attachment(attachmentId)
+  if (file.sessionId !== sessionId) throw new Error('附件不属于此会话。')
+  const root = join(store.home, 'attachments'), path = `${file.id}/${file.name}`
+  if (file.path !== join(root, path)) throw new Error('附件存储位置无效。')
+  const value = await readWorkspaceFile(root, path)
+  return value.kind === 'text' ? { ...value, path: file.name, saveRevision: null, readOnlyReason: '会话附件仅供查看。' } : { ...value, path: file.name }
 }

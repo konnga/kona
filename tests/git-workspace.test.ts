@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { gitState, gitPreview, gitStage, gitCommit, gitApplyHunk, gitApplyLines } from '../src/service/git-workspace.ts'
 import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
+import { gitChangeSummary, gitFileStatus, gitGroupStats } from '../src/renderer/src/git-changes.ts'
 function setup(initial = true) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-git-workspace-'))), root = join(home, 'repo'); mkdirSync(root)
   const git = (args: string[], cwd = root) => execFileSync('git', ['--literal-pathspecs', ...args], { cwd, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } })
@@ -15,6 +16,60 @@ function setup(initial = true) {
   return { home, root, git, clean: () => rmSync(home, { recursive: true, force: true }) }
 }
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 20)) }; assert.fail('Git test timed out') }
+
+test('Git change counts and line statistics preserve partial staging, literal paths, binary and untracked files', async () => {
+  const f = setup()
+  try {
+    const special = ':(glob)*\t名字\nfile.txt'
+    writeFileSync(join(f.root, special), 'before\n')
+    writeFileSync(join(f.root, 'binary.dat'), Buffer.from([1, 0, 2]))
+    f.git(['add', '.']); f.git(['commit', '-qm', 'statistics baseline'])
+    f.git(['config', 'diff.external', 'false'])
+    f.git(['config', 'diff.relative', 'true'])
+    writeFileSync(join(f.root, 'a.txt'), 'stage one\nstage two\n'); f.git(['add', 'a.txt'])
+    writeFileSync(join(f.root, 'a.txt'), 'stage one\nworking two\nworking three\n')
+    rmSync(join(f.root, 'b.txt'))
+    writeFileSync(join(f.root, special), 'after\nsecond\n')
+    writeFileSync(join(f.root, 'binary.dat'), Buffer.from([1, 0, 3]))
+    writeFileSync(join(f.root, 'added.txt'), 'added\n'); f.git(['add', 'added.txt'])
+    writeFileSync(join(f.root, 'new.txt'), 'first\r\nlast')
+    writeFileSync(join(f.root, 'empty.txt'), '')
+    writeFileSync(join(f.root, 'new-binary.dat'), Buffer.from([0, 4]))
+    const indexBefore = readFileSync(join(f.root, '.git/index'))
+    const state = await gitState(f.root), files = new Map(state.files.map(file => [file.path, file]))
+    assert(indexBefore.equals(readFileSync(join(f.root, '.git/index'))), 'statistics must not refresh the real index')
+    assert.equal(state.files.length, 8)
+    assert.deepEqual(files.get('a.txt')?.stats, { staged: { additions: 2, deletions: 1, binary: false }, unstaged: { additions: 2, deletions: 1, binary: false } })
+    assert.deepEqual(files.get(special)?.stats?.unstaged, { additions: 2, deletions: 1, binary: false })
+    assert.deepEqual(files.get('b.txt')?.stats?.unstaged, { additions: 0, deletions: 1, binary: false })
+    assert.deepEqual(files.get('new.txt')?.stats?.unstaged, { additions: 2, deletions: 0, binary: false })
+    assert.deepEqual(files.get('empty.txt')?.stats?.unstaged, { additions: 0, deletions: 0, binary: false })
+    for (const name of ['binary.dat', 'new-binary.dat']) assert.deepEqual(files.get(name)?.stats?.unstaged, { additions: 0, deletions: 0, binary: true })
+    assert.deepEqual(gitChangeSummary(state.files).map(({ code, count }) => [code, count]), [['M', 3], ['A', 1], ['D', 1], ['?', 3]])
+    assert.deepEqual(gitGroupStats(state.files, 'staged'), { additions: 3, deletions: 1 })
+    assert.deepEqual(gitGroupStats(state.files, 'unstaged'), { additions: 6, deletions: 3 })
+    assert.equal(gitFileStatus(files.get('added.txt')!, 'staged'), 'A')
+    assert.equal(gitFileStatus({ ...files.get('a.txt')!, conflict: true }), 'U')
+    // Display statistics never alter revision handles used by the write/previews API.
+    assert.equal((await gitPreview(f.root, 'a.txt', 'staged', state.revision)).revision, state.revision)
+    await gitStage(f.root, 'new.txt', state.revision)
+    const staged = (await gitState(f.root)).files.find(file => file.path === 'new.txt')!
+    assert.equal(gitFileStatus(staged), 'A')
+    assert.deepEqual(staged.stats?.staged, { additions: 2, deletions: 0, binary: false })
+  } finally { f.clean() }
+})
+
+test('Git statistics work before the first commit and on a clean repository', async () => {
+  const f = setup(false)
+  try {
+    assert.deepEqual((await gitState(f.root)).files, [])
+    writeFileSync(join(f.root, 'first.txt'), 'one\ntwo\n'); f.git(['add', 'first.txt'])
+    const state = await gitState(f.root)
+    assert.equal(state.head, null)
+    assert.deepEqual(state.files[0]?.stats?.staged, { additions: 2, deletions: 0, binary: false })
+    assert.deepEqual(gitChangeSummary(state.files).map(({ code, count }) => [code, count]), [['A', 1]])
+  } finally { f.clean() }
+})
 
 test('Git previews distinguish partial index/worktree, commit stages only, unstage preserves files and original task baseline', async () => {
   const f = setup()

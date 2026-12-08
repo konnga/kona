@@ -16,16 +16,16 @@ export function workbuddyItems(id: string, rows: Frame[], fallback: number): Cha
     const time = typeof row.timestamp === 'number' ? row.timestamp : Date.parse(String(row.timestamp ?? ''))
     const item: ChatItem = { id: `native:${id}:${index}`, sessionId: id, runId: '', kind: 'notice', title: '', text: '', state: 'done', createdAt: Number.isFinite(time) ? time : fallback }
     if (row.type === 'message' && ['user', 'assistant'].includes(row.role)) {
-      if (row.role === 'user' && record(row.providerData).isMeta === true) return []
       item.kind = row.role; item.text = blocks(row.content, row.role === 'user' ? 'input_text' : 'output_text')
-      if (row.role === 'user') {
+      if (row.role === 'user' && record(row.providerData).isMeta === true) { item.kind = 'notice'; item.presentation = 'context'; item.title = '原生上下文' }
+      if (row.role === 'user' && item.presentation !== 'context') {
         const queries = [...item.text.matchAll(/<user_query>([\s\S]*?)<\/user_query>/g)]
         if (queries.length) item.text = queries.map(match => match[1]!.trim()).join('\n\n')
       }
       if (!item.text) item.text = '[原生非文本消息，请在 WorkBuddy 中查看]'
     } else if (row.type === 'reasoning') { item.kind = 'thinking'; item.title = '思考过程'; item.text = blocks(row.rawContent ?? row.content, 'reasoning_text') || blocks(row.content, 'text') }
-    else if (row.type === 'function_call') { item.kind = 'tool'; item.title = String(row.name ?? '工具调用'); item.text = typeof row.arguments === 'string' ? row.arguments : JSON.stringify(row.arguments ?? {}) }
-    else if (row.type === 'function_call_result') { item.kind = 'tool'; item.title = '工具结果'; item.text = typeof row.output === 'string' ? row.output : typeof record(row.output).text === 'string' ? record(row.output).text : JSON.stringify(row.output ?? {}); if (record(record(row.providerData).toolResult).error || ['error', 'failed'].includes(row.status)) item.state = 'error' }
+    else if (row.type === 'function_call') { item.kind = 'tool'; item.title = String(row.name ?? '工具调用'); item.text = typeof row.arguments === 'string' ? row.arguments : JSON.stringify(row.arguments ?? {}); item.state = 'pending'; item.tool = { phase: 'call', ...(typeof row.callId === 'string' && row.callId ? { id: row.callId } : typeof row.call_id === 'string' && row.call_id ? { id: row.call_id } : {}) } }
+    else if (row.type === 'function_call_result') { item.kind = 'tool'; item.title = '工具结果'; item.text = typeof row.output === 'string' ? row.output : typeof record(row.output).text === 'string' ? record(row.output).text : JSON.stringify(row.output ?? {}); if (record(record(row.providerData).toolResult).error || ['error', 'failed'].includes(row.status)) item.state = 'error'; item.tool = { phase: 'result', ...(typeof row.callId === 'string' && row.callId ? { id: row.callId } : typeof row.call_id === 'string' && row.call_id ? { id: row.call_id } : {}) } }
     else return []
     return [item]
   })

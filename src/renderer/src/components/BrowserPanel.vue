@@ -1,0 +1,93 @@
+<script lang="ts">
+// All mounts in this renderer share an ordered viewport stream, including HMR/remounts.
+let viewportSequence = 0
+</script>
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { BButton, BTextField } from '@buddy-ui/vue'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Globe, Link, RotateCw, X } from '@lucide/vue'
+import type { BrowserAction, BrowserState } from '../../../shared/browser'
+
+const props = defineProps<{ active: boolean; tabId: string | null }>()
+const emit = defineEmits<{ reference: [text: string] }>()
+const state = ref<BrowserState>({ tabs: [], activeId: null, revision: -1 })
+const tab = computed(() => state.value.tabs.find(tab => tab.id === props.tabId))
+const address = ref(''), error = ref(''), working = ref(false)
+const field = ref<InstanceType<typeof BTextField>>(), host = ref<HTMLElement>()
+let stop: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
+function api() { if (!window.desktop) throw new Error('请在桌面应用中使用浏览器。'); return window.desktop }
+function accept(next: BrowserState) { if (!disposed && next.revision >= state.value.revision) state.value = next }
+watch(() => [tab.value?.id, tab.value?.url], () => { address.value = tab.value?.url ?? '' })
+async function run(action: () => Promise<BrowserState>) {
+  error.value = ''; working.value = true
+  try { accept(await action()) }
+  catch (cause) { error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '浏览器操作失败。' }
+  finally { working.value = false }
+}
+async function navigate() {
+  if (!address.value.trim()) return
+  const url = address.value
+  await run(() => tab.value ? api().browserNavigate(tab.value.id, url) : api().browserOpen(url))
+}
+function action(value: BrowserAction) { if (tab.value) void run(() => api().browserAction(tab.value!.id, value)) }
+function reference() { if (tab.value?.url) emit('reference', `关于网页：${tab.value.title}\n${tab.value.url}\n`) }
+async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = '无法打开系统浏览器。' } }
+function frame(forceHide = false) {
+  if (!window.desktop) return
+  const element = host.value, bounds = element?.getBoundingClientRect()
+  const modal = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-state="open"][data-reka-popper-content-wrapper]')].some(node => node.getClientRects().length)
+  const visible = !forceHide && props.active && !document.hidden && !!element && !!bounds && element.getClientRects().length > 0 && !!tab.value?.url && !tab.value.error && !modal
+  const left = Math.max(0, bounds?.left ?? 0), top = Math.max(0, bounds?.top ?? 0)
+  const right = Math.min(innerWidth, bounds?.right ?? 0), bottom = Math.min(innerHeight, bounds?.bottom ?? 0)
+  const value = { tabId: props.tabId, bounds: visible && right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null }
+  const key = JSON.stringify(value), now = performance.now()
+  if (key === lastSent && now - sentAt < 500) return
+  lastSent = key; sentAt = now
+  void window.desktop.browserViewport({ ...value, sequence: ++viewportSequence }).catch(() => {})
+}
+function tick() { frame(); if (!disposed) animation = requestAnimationFrame(tick) }
+watch(() => [props.active, props.tabId] as const, async ([active]) => {
+  if (!active) frame(true)
+  else { if (props.tabId) await run(() => api().browserSelect(props.tabId!)); await nextTick(); frame(); if (!tab.value?.url) field.value?.focus() }
+})
+function visibility() { if (document.hidden) frame(true) }
+function unload() { frame(true) }
+onMounted(async () => {
+  try { stop = api().onBrowserChange(accept); accept(await api().browserState()) } catch (cause) { error.value = String(cause) }
+  if (disposed) { stop?.(); return }
+  animation = requestAnimationFrame(tick)
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('beforeunload', unload)
+})
+onUnmounted(() => { frame(true); disposed = true; stop?.(); cancelAnimationFrame(animation); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
+</script>
+<template>
+  <aside class="browser-panel" aria-label="内置浏览器">
+    <form class="browser-toolbar" @submit.prevent="navigate">
+      <BButton variant="ghost" size="sm" icon-only aria-label="网页后退" title="后退" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></BButton>
+      <BButton variant="ghost" size="sm" icon-only aria-label="网页前进" title="前进" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></BButton>
+      <BButton variant="ghost" size="sm" icon-only :aria-label="tab?.loading ? '停止加载网页' : '刷新网页'" :title="tab?.loading ? '停止' : '刷新'" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></BButton>
+      <BTextField ref="field" v-model="address" label="网址" hidden-label placeholder="输入网址或 localhost:端口" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
+      <BButton variant="ghost" size="sm" icon-only type="submit" aria-label="打开网址" title="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></BButton>
+      <BButton variant="ghost" size="sm" icon-only aria-label="引用网页链接" title="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></BButton>
+      <BButton variant="ghost" size="sm" icon-only aria-label="在系统浏览器打开" title="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></BButton>
+    </form>
+    <p v-if="error" role="alert" class="browser-error">{{ error }}</p>
+    <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || '网页内容'">
+      <div v-if="tab?.error" class="browser-empty" role="alert"><Globe aria-hidden="true" /><p>{{ tab.error }}</p><BButton size="sm" @click="action('reload')">重新加载</BButton></div>
+      <div v-else-if="!tab?.url" class="browser-empty"><Globe aria-hidden="true" /><p>打开网页或预览本地项目</p></div>
+    </div>
+  </aside>
+</template>
+<style>
+.browser-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.browser-toolbar { display: flex; align-items: center; gap: 2px; padding: 8px; flex-shrink: 0; border-bottom: 1px solid var(--au-line); }
+.browser-toolbar > .au-field { flex: 1; min-width: 0; }
+.browser-toolbar .au-field-input { font-size: 12px; }
+.browser-toolbar > button { padding: 5px; min-width: 28px; }
+.browser-surface { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.browser-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; color: var(--au-text-secondary); text-align: center; }
+.browser-empty > .lucide { width: 32px; height: 32px; stroke-width: 1.25; }
+.browser-empty p { margin: 0; font-size: 13px; line-height: 1.6; }
+.browser-error { color: var(--au-danger); font-size: 12px; margin: 0; padding: 8px 12px; overflow-wrap: anywhere; }
+</style>
