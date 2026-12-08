@@ -8,11 +8,11 @@ Status: implemented
 
 ## Decision
 
-[会话状态栏](../../../../src/renderer/src/components/SessionStatusBar.vue)位于输入框前，随当前会话切换。详情解释范围，Git 可跳转既有提交／改动面板。数据通过[独立具名接口](../../../../src/shared/session-metrics.ts)由后台提供；不在 renderer 读取文件、启动 Agent 或查询供应商余额。
+[会话状态栏](../../../../src/renderer/src/components/SessionStatusBar.vue)位于输入框前，随当前会话切换。用量详情展示读数与更新时间，Git 可跳转既有提交／改动面板。数据通过[独立具名接口](../../../../src/shared/session-metrics.ts)由后台提供；不在 renderer 读取文件、启动 Agent 或查询供应商余额。
 
 [用量规范化](../../../../src/service/session-usage.ts)将输入统一为包含缓存的总输入，缓存为输入子集；推理为输出子集。Codex total 与 Claude modelUsage 是累计快照，直接替换。Pi 从原生 session stats 读取累计值。ACP usage_update 只代表上下文，不当作累计消费。DSH 已安装运行时会发该上下文事件，累计 usage 则在空闲时复用[原生只读历史插件](2026-12-03-native-session-references.md)查询并汇总已提交的模型调用。
 
-上下文与消费保持独立：Codex／ACP 采用 Agent 的占用读数，Claude／Pi 采用最后一次请求的输入并标记该口径。数据缺失、无上限或字段不合法时保留未知，不用默认模型容量或字数推导。统计不影响审批或执行结果，Pi 的可选读数超时也不会使任务失败。
+上下文与消费保持独立：Codex／ACP 采用 Agent 的占用读数，Claude／Pi 采用最后一次请求的输入，后台保留口径标记。数据缺失、无上限或字段不合法时保留未知，不用默认模型容量或字数推导。统计不影响审批或执行结果，Pi 的可选读数超时也不会使任务失败。
 
 [Manager](../../../../src/service/manager.ts)将经过校验的数字快照、更新时间与 nativeId 按会话保存为元数据，不复制原生正文、不改变[原生历史保存边界](2026-12-03-native-history-retention.md)。切换会话清理显示，迟到结果按代次丢弃；原生 ID 不同的旧统计不可复用。
 
@@ -29,6 +29,8 @@ Status: implemented
 [Codex 原生累计补读](../../../../src/service/agents/codex-rollout-usage.ts)参考用户的 codex-hud：取 token_count.info.total_token_usage，而非仅等待下一次实时事件。路径由当前账号 app-server 的 thread/read／thread/resume 返回，必须位于对应 CODEX_HOME 的 sessions／archived_sessions，并核对日志头部的会话 ID 与 canonical cwd。普通文件、软链接、读前后身份／修改时间检查与 8 MB 尾部读取上限保持在服务端；不扫描最近日志猜测会话，不向 renderer 传原生正文或任意路径读取能力。
 
 空闲补读与 DSH 共用有界缓存／后台读取队列，更新时再次确认会话及最新运行没有变化；日志观察时间早于实时缓存时不覆盖。驱动恢复的原生基准仅用于该实际线程的后续差额，读取失败不阻止恢复任务。读取中途变动、格式不兼容或超限返回未提供／保留旧值，不用其他会话补齐。
+
+[SessionMetricsService](../../../../src/service/session-metrics.ts)统一拥有数值持久化、实时合并、并发补读和缓存；读取通过[NativeHistoryService](../../../../src/service/native-history-service.ts)排队并绑定账号。Manager 只提供运行状态、事件和全局关闭顺序。后台停止后仍等待在途读取结束，但不提交迟到的补读值。
 
 ## Alternatives considered
 

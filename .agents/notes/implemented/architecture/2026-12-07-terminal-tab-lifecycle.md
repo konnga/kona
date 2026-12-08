@@ -10,9 +10,13 @@ Status: implemented
 
 此决定替代[工作区内容标签](2026-12-07-workspace-content-tabs.md)和[终端工作区](2026-12-04-terminal-workspace.md)中「关闭终端标签保留后台实例」的选择。一个终端标签绑定一个 PTY ID，关闭标签先通过现有具名接口结束对应 Shell 和普通作业组，后台确认后才移除标签；失败保留标签并提示重试。新建与切换终端通过通用标签栏完成；中断前台命令使用 Ctrl+C，移除正文工具栏。
 
-[工作区](../../../../src/renderer/src/components/SessionWorkspace.vue)统一持有标签的连接任务和终端标识，每个会话串行初始化，避免两个新标签接管同一 Shell。关闭发生在创建前则取消后续创建；已经向后台发送创建时等待返回 ID，再结束该实例。关闭期间不接受输入，重复关闭复用同一处理。后台仍持有 PTY 与进程监督，渲染进程只调用已有具名 preload 方法。
+[WorkspaceTerminals](../../../../src/renderer/src/workspace-terminals.ts)统一持有标签的连接任务、请求标识与终端标识，每个会话串行初始化，避免两个新标签接管同一 Shell。控制器只依赖具名 TerminalBridge、当前会话能否新建的判断及恢复标签回调；[工作区](../../../../src/renderer/src/components/SessionWorkspace.vue)负责标签展示、选中、焦点和文件关闭保护。终端状态使用 idle／opening／ready／closing／error 联合类型，ready 必须携带 terminalId，关闭失败保留原标识；[内容标签类型](../../../../src/renderer/src/workspace-tabs.ts)按文件／网页／终端区分字段，原生运行状态不混入其他标签。
+
+关闭发生在创建前则取消后续创建；已经向后台发送创建时等待返回 ID，再结束该实例。关闭期间不接受输入，重复关闭复用同一处理。创建请求失败后的显式重试复用原 requestId，不改为接管另一个无关 Shell；去重保证仍以后台当前有界窗口为准。关闭失败只有在成功读取确认原 ID 已不存在时才移除标签，离线不推断终端已经消失。后台仍持有 PTY 与进程监督，渲染进程只调用已有具名 preload 方法。
 
 收起工作区、切换标签／会话和关闭应用窗口保留后台运行。窗口重开后，现有运行实例恢复为独立终端标签，沿用原 PTY 和内存输出，不重放命令；没有运行实例才创建新 Shell。终端已自行退出时保留退出码与输出，关闭其标签不会影响其他终端。
+
+控制器 dispose 释放前端绑定与显示状态，不发关闭 PTY 请求；已发出的显式关闭继续完成。迟到列表不会创建新标签或 Shell。关闭期间切到其他会话时，只更新原会话标签；失败信息保留到返回原标签时查看，不抢选中项或焦点。
 
 ## Alternatives considered
 
@@ -23,3 +27,5 @@ Status: implemented
 ## Consequences
 
 显式关闭标签会停止该终端内正在运行的普通命令。关闭其他标签或隐藏工作区不会中断它；后台崩溃、版本更新与刻意脱离进程树的守护进程仍遵循既有边界。当前行为见[终端说明](../../../../docs/terminal.md)，验证覆盖真实 PTY、Ctrl+C、普通子进程退出、独立标签、创建中关闭与失败重试。
+
+[控制器测试](../../../../tests/workspace-terminals.test.ts)覆盖创建／接管／关闭的时序与失败，[真实 PTY 测试](../../../../tests/workspace-terminals-native.test.ts)确认卸载保留、重开接管与按 ID 关闭；Electron 工作区专项增加关闭完成／失败期间跨会话切换的检查。本次为[职责优化](2026-12-08-runtime-and-workspace-responsibilities.md)的第二批，验证事实见[验证记录](../../../../docs/verification.md)。

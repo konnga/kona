@@ -31,7 +31,7 @@ try {
   app = await _electron.launch({ executablePath: require('electron'), args: [root], env }); page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message))
   await page.setViewportSize({ width: 1440, height: 960 }); await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setContentSize(1440, 960); window.show() })
-  await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }).catch(() => 0), { timeout: 30000 }).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
   // Browsing is available before a session; choosing content must not create an Agent session.
   await expect(page.getByRole('textbox', { name: '搜索文件或输入 URL', exact: true })).toBeVisible()
@@ -74,7 +74,25 @@ try {
   await list.getByRole('tab', { name: 'main.ts', exact: true }).click(); await expect.poll(visible).toBe(0)
   await list.getByRole('tab', { name: 'Local preview', exact: true }).click(); await expect.poll(visible).toBe(1); assert.equal(await native("document.getElementById('draft').value"), 'kept')
   await native("document.getElementById('popup').click()"); await expect(list.getByRole('tab', { name: 'Second page', exact: true })).toHaveAttribute('aria-selected', 'true'); await expect.poll(visible).toBe(1)
+  // A failed native close retains its tab; a lost successful response is confirmed by browserState.
+  await app.evaluate(({ ipcMain }) => {
+    const original = ipcMain._invokeHandlers.get('browser:close')
+    let calls = 0
+    ipcMain.removeHandler('browser:close')
+    ipcMain.handle('browser:close', async (event, id) => {
+      calls++
+      if (calls === 1) throw new Error('BROWSER_CLOSE_RETRY')
+      const result = await original(event, id)
+      if (calls === 2) throw new Error('BROWSER_CLOSE_RESPONSE_LOST')
+      return result
+    })
+  })
+  await page.getByRole('button', { name: '关闭标签 Second page', exact: true }).click()
+  await expect(page.locator('.workspace-tab-error')).toContainText('BROWSER_CLOSE_RETRY')
+  await expect(list.getByRole('tab', { name: 'Second page', exact: true })).toHaveAttribute('aria-selected', 'true')
+  assert.equal((await page.evaluate(() => window.desktop.browserState())).tabs.length, 2)
   await page.getByRole('button', { name: '关闭标签 Second page', exact: true }).click(); await expect.poll(async () => (await page.evaluate(() => window.desktop.browserState())).tabs.length).toBe(1)
+  await expect(list.getByRole('tab', { name: 'Second page', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '关闭工作区', exact: true }).click(); await expect.poll(visible).toBe(0)
   await page.getByRole('button', { name: '工作区', exact: true }).click(); await expect.poll(visible).toBe(1)
   await add(); await page.locator('.workspace-launcher-actions').getByRole('button', { name: '终端', exact: true }).click()
@@ -92,8 +110,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 }); await expect(search).toBeVisible(); await overflow(); await shot('launcher-narrow'); for (const label of choiceLabels) await expect(choices.getByRole('button', { name: label, exact: true })).toBeInViewport()
   await list.getByRole('tab', { name: 'main.ts', exact: true }).click(); await expect(file.getByRole('region', { name: '文件预览', exact: true })).toContainText('answer = 43'); await overflow(); await shot('file-narrow')
   await page.setViewportSize({ width: 1440, height: 960 }); await page.emulateMedia({ colorScheme: 'light' })
-  // Close only the tab: the shell persists until the explicit End action.
-  // Reopening the window must expose every retained PTY as a tab after removing the old selector.
+  // Reloading the renderer retains shells and restores each PTY as a separate tab.
   await page.reload()
   await page.getByRole('button', { name: '标签页验证', exact: true }).click()
   await page.locator('.conversation-header').getByRole('button', { name: '终端', exact: true }).click()
@@ -108,9 +125,15 @@ try {
   // Inject transport failure/delay only; creation and shutdown still use the real native PTY backend.
   await app.evaluate(({ ipcMain }) => {
     const original = ipcMain._invokeHandlers.get('runtime:call')
-    globalThis.terminalTest = { failClose: false, delayOpen: false }
+    globalThis.terminalTest = { failClose: false, delayOpen: false, delayClose: false, closing: false, closeCalls: 0 }
     ipcMain.removeHandler('runtime:call')
     ipcMain.handle('runtime:call', async (event, request) => {
+      if (request.method === 'terminal.close') globalThis.terminalTest.closeCalls++
+      if (request.method === 'terminal.close' && globalThis.terminalTest.delayClose) {
+        globalThis.terminalTest.delayClose = false; globalThis.terminalTest.closing = true
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        globalThis.terminalTest.closing = false
+      }
       if (request.method === 'terminal.close' && globalThis.terminalTest.failClose) { globalThis.terminalTest.failClose = false; throw new Error('TERMINAL_CLOSE_RETRY') }
       const result = await original(event, request)
       if (request.method === 'terminal.open' && globalThis.terminalTest.delayOpen) { globalThis.terminalTest.delayOpen = false; await new Promise(resolve => setTimeout(resolve, 1000)) }
@@ -139,7 +162,30 @@ try {
   await page.getByRole('button', { name: '第二个会话', exact: true }).click(); await expect(list.getByRole('tab')).toHaveCount(1)
   await list.getByRole('tab', { name: '新标签页', exact: true }).press('Delete'); await expect(list.getByRole('tab')).toHaveCount(1); await expect(list.getByRole('tab', { name: '新标签页', exact: true })).toBeFocused()
   await page.getByRole('button', { name: '标签页验证', exact: true }).click(); await expect(list.getByRole('tab')).toHaveCount(preserved)
-  assert.deepEqual(errors, []); report.passed = true; report.checks = ['generic add/close tabs and launcher', 'real bounded filename search', 'independent file tabs and dirty close protection', 'keyboard and maximize/restore', 'native webpage retention, popup and resource cleanup', 'two independent real PTYs with output retained and restored as separate tabs', 'closing a tab ends only its bound PTY', 'failed close preserves tab for retry', 'closing during delayed creation leaves no running PTY', 'desktop/dark/narrow without horizontal overflow', 'no Agent message or source file write']
+  // A close finishing after navigation must never select or focus a tab in the other session.
+  for (const failClose of [false, true]) {
+    await page.locator('.conversation-header').getByRole('button', { name: '终端', exact: true }).click()
+    await expect(page.locator('.terminal-screen:visible .xterm-helper-textarea')).toBeFocused()
+    await app.evaluate((_electron, failClose) => { globalThis.terminalTest.delayClose = true; globalThis.terminalTest.failClose = failClose }, failClose)
+    await page.getByRole('button', { name: '关闭标签 终端', exact: true }).click()
+    await expect.poll(() => app.evaluate(() => globalThis.terminalTest.closing)).toBe(true)
+    await page.getByRole('button', { name: '第二个会话', exact: true }).click()
+    await expect(list.getByRole('tab', { name: '新标签页', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => app.evaluate(() => globalThis.terminalTest.closing)).toBe(false)
+    await expect(list.getByRole('tab')).toHaveCount(1)
+    await expect(list.getByRole('tab', { name: '新标签页', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.workspace-tab-error')).toHaveCount(0)
+    await page.getByRole('button', { name: '标签页验证', exact: true }).click()
+    if (failClose) {
+      await expect(list.getByRole('tab', { name: '终端', exact: true })).toHaveCount(1)
+      await expect(page.locator('.workspace-tab-error')).toContainText('TERMINAL_CLOSE_RETRY')
+      const closeCalls = await app.evaluate(() => globalThis.terminalTest.closeCalls)
+      await page.getByRole('button', { name: '关闭标签 终端', exact: true }).click()
+      await expect.poll(() => app.evaluate(() => globalThis.terminalTest.closeCalls)).toBe(closeCalls + 1)
+    }
+    await expect(list.getByRole('tab', { name: '终端', exact: true })).toHaveCount(0)
+  }
+  assert.deepEqual(errors, []); report.passed = true; report.checks = ['generic add/close tabs and launcher', 'real bounded filename search', 'independent file tabs and dirty close protection', 'keyboard and maximize/restore', 'native webpage retention, popup and resource cleanup', 'browser close failure retains the original tab; lost close response is confirmed by native state', 'two independent real PTYs with output retained and restored as separate tabs', 'closing a tab ends only its bound PTY', 'failed close preserves tab for retry', 'closing during delayed creation leaves no running PTY', 'close completion and failure after session switch preserve the active session and retain scoped errors', 'desktop/dark/narrow without horizontal overflow', 'no Agent message or source file write']
 } catch (cause) { report.error = String(cause); console.error(errors); if (page) await shot('failure').catch(() => {}); throw cause }
 finally { if (app) { await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1 }).catch(() => {}); await app.close() }; if (vite) await vite.close(); if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }; await new Promise(resolve => server.close(resolve)); writeFileSync(join(root, `.verification/${prefix}.json`), JSON.stringify(report, null, 2)); rmSync(home, { recursive: true, force: true }) }
 console.log('PASS: generic workspace tabs, file search, native webpages and terminals, drafts and responsive layouts')

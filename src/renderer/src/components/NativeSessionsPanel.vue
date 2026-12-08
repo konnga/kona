@@ -90,13 +90,13 @@ async function link(): Promise<void> {
       </template>
       <template v-else>
         <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton size="sm" :disabled="busy || linking" @click="read(selected.id)">刷新历史</BButton><BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton></div>
-        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationTimeline :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
-        <p v-if="selected.active" class="muted">原生会话仍在运行，请先在原客户端结束任务。</p>
+        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationTimeline :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
+        <p v-if="selected.active" class="muted">原生会话正在运行，可以查看；发送新任务需等待当前运行结束。</p>
         <p v-else class="muted">继续前请结束其他客户端中的同一任务。旧历史由 {{ agentName }} 保管。</p>
       </template>
       <BSpinner v-if="busy" label="正在读取原生历史" size="sm" />
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
     </div>
-    <template v-if="selected" #footer><BButton variant="primary" :disabled="busy || linking || selected.active" @click="link">{{ linking ? '正在关联…' : '在 Kona 中继续' }}</BButton></template>
+    <template v-if="selected" #footer><BButton variant="primary" :disabled="busy || linking" @click="link">{{ linking ? '正在打开…' : '在 Kona 中打开' }}</BButton></template>
   </BSheet>
 </template>

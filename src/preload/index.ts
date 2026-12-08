@@ -17,6 +17,20 @@ window.addEventListener('DOMContentLoaded', () => {
 })
 
 const desktop: DesktopBridge = {
+  currencyState: refresh => ipcRenderer.invoke('currency:read', refresh),
+  setCurrency: currency => ipcRenderer.invoke('currency:set', currency),
+  onCurrencyChange: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
+    ipcRenderer.on('currency:changed', handler)
+    return () => ipcRenderer.removeListener('currency:changed', handler)
+  },
+  windowVisible: () => ipcRenderer.invoke('window:visible'),
+  onWindowVisibility: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, visible: boolean) => listener(visible)
+    ipcRenderer.on('window:visibility', handler)
+    return () => ipcRenderer.removeListener('window:visibility', handler)
+  },
+  usageDashboard: (query, refresh) => runtimeCall({ method: 'usage.dashboard', query, refresh }),
   sessionMetrics: (id, refresh) => runtimeCall({ method: 'sessions.metrics', id, refresh }),
   sessionGit: (id, refresh) => runtimeCall({ method: 'sessions.gitSummary', id, refresh }),
   agentUsage: (id, sessionId, refresh) => ipcRenderer.invoke('agent-usage:read', { id, sessionId, refresh }),
@@ -152,6 +166,8 @@ const desktop: DesktopBridge = {
   },
   nativeSessions: input => runtimeCall({ method: 'native.list', ...input }),
   nativeHistory: input => runtimeCall({ method: 'native.read', ...input }),
+  nativeItem: input => runtimeCall({ method: 'native.item', ...input }),
+  nativeImage: input => runtimeCall({ method: 'native.image', ...input }),
   linkNativeSession: input => runtimeCall({ method: 'native.link', ...input }),
   workbuddyStatus: () => ipcRenderer.invoke('workbuddy:status'),
   configureWorkbuddy: input => ipcRenderer.invoke('workbuddy:configure', input),

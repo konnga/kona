@@ -4,11 +4,14 @@ import { Folder, FolderOpen } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
 import AgentIcon from "./AgentIcon.vue";
 import type { NavigationTreeNode } from "../session-navigation";
+import type { NativeTurnActivity } from '../../../shared/native-history';
 const props = defineProps<{
   node: NavigationTreeNode;
   opening: string;
   selected: boolean;
   expanded: boolean;
+  now: number;
+  observedActivity?: NativeTurnActivity | undefined;
 }>();
 const row = computed(() => props.node.row);
 const states = {
@@ -19,17 +22,22 @@ const states = {
   stopping: "正在停止",
   error: "运行失败",
 };
-const activity = computed(() =>
-  row.value?.session
-    ? states[row.value.session.state]
-    : row.value?.thread?.active
-      ? "原生会话运行中"
-      : "",
-);
+const externalActive = computed(() => {
+  const thread = row.value?.thread;
+  const observed = props.observedActivity;
+  const latest = observed && (!thread?.activity || observed.observedAt >= thread.activity.observedAt) ? observed : thread?.activity;
+  return latest
+    ? latest.state === 'running' && props.now - latest.updatedAt < 120000
+    : !!thread?.active;
+});
+const activity = computed(() => {
+  const local = row.value?.session?.state;
+  return local && local !== 'idle' ? states[local] : externalActive.value ? '原生会话运行中' : '';
+});
 const active = computed(() =>
   props.opening === props.node.id ||
     ['starting', 'running', 'stopping'].includes(row.value?.session?.state ?? '') ||
-    !!row.value?.thread?.active,
+    ((!row.value?.session || row.value.session.state === 'idle') && externalActive.value),
 );
 const spinnerLabel = computed(() =>
   props.opening === props.node.id ? '正在打开会话' : activity.value,
@@ -66,8 +74,8 @@ const spinnerLabel = computed(() =>
     :data-agent-id="node.agent?.id"
     :data-native-id="row?.thread?.id ?? row?.session?.nativeId ?? undefined"
     :title="
-      row?.thread?.active
-        ? '原生会话仍在运行，请先在原客户端结束任务'
+      row?.thread?.active && !row?.session
+        ? '原生会话运行中，点击查看'
         : row?.cwd
     "
   >

@@ -41,7 +41,7 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
       <span v-else>{{ item.title }}</span>
     </div>
     <div v-if="item.turn?.status !== 'unknown'" class="turn-completion-metrics">
-      <BPopover v-model:open="usageOpen" title="本轮用量" side="top" align="start" :width="280">
+      <BPopover v-if="usage || item.nativeType !== 'turnEnd'" v-model:open="usageOpen" title="本轮用量" side="top" align="start" :width="280">
         <template #trigger><BButton variant="ghost" size="sm" class="turn-usage" :aria-label="`本轮用量 ${usage ? `${exact(usage.total)} token` : '未提供'}`"><Database aria-hidden="true" /><span>用量 {{ tokenLabel }} tok</span></BButton></template>
         <div class="turn-usage-details"><dl><dt>输入</dt><dd>{{ exact(usage?.input) }}</dd><dt>输出</dt><dd>{{ exact(usage?.output) }}</dd><dt>缓存读取</dt><dd>{{ exact(usage?.cacheRead) }}</dd><dt>缓存写入</dt><dd>{{ exact(usage?.cacheWrite) }}</dd><dt>本轮合计</dt><dd>{{ exact(usage?.total) }}</dd></dl><p>{{ usage ? item.turn?.tokenScope === 'main' ? '本轮主 Agent 模型调用的原生用量；不含独立子 Agent。缓存属于输入，不重复计入。' : '本轮执行期间原生累计用量的增量；缓存属于输入，不重复计入。' : '原生记录未提供可确认的本轮用量。' }}</p></div>
       </BPopover>

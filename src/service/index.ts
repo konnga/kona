@@ -71,6 +71,13 @@ const codeReview = z.object({
   offset: z.number().int().nonnegative().max(200000),
 }).strict().refine(note => note.end >= note.start && note.end - note.start < 200)
 const requestSchema = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('usage.dashboard'), query: z.object({
+    days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90), z.literal(365)]),
+    timeZone: z.string().min(1).max(100).refine(value => { try { new Intl.DateTimeFormat('en', { timeZone: value }); return true } catch { return false } }),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value).optional(),
+    agents: z.array(z.string().max(100)).max(50).optional(),
+    agent: z.string().max(100).optional(), project: z.string().max(500).optional(), scope: z.enum(['all', 'kona']).optional(),
+  }).strict(), refresh: z.boolean().optional() }).strict(),
   z.object({ method: z.literal('internal.profile-add'), profile: profileSchema }),
   z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
   z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
@@ -94,7 +101,9 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('presets.archive'), kind: z.enum(['role', 'template']), id: z.string().uuid(), revision: z.number().int().positive(), archived: z.boolean() }),
   z.object({ method: z.literal('internal.workbuddy-auth'), id: z.enum(['workbuddy', 'workbuddy-ai']), credential: workbuddyCredentialSchema.nullable(), profileId: z.string().uuid().optional() }),
   z.object({ method: z.literal('native.list'), projectId: short, agentId: short, cursor: z.string().min(1).max(10000).optional(), search: z.string().max(200).optional() }),
-  z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), cursor: z.string().min(1).max(10000).optional() }),
+  z.object({ method: z.literal('native.item'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short }).strict(),
+  z.object({ method: z.literal('native.image'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short, index: z.number().int().min(0).max(19) }).strict(),
+  z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), sessionId: short.optional(), cursor: z.string().min(1).max(10000).optional() }),
   z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('snapshot') }), z.object({ method: z.literal('agents.refresh') }),
   z.object({ method: z.literal('agents.configure'), id: short, command: z.string().max(2000) }),
@@ -212,7 +221,9 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'presets.archive': return manager.archiveTaskPreset(p.kind, p.id, p.revision, p.archived)
     case 'internal.workbuddy-auth': return manager.setWorkbuddyCredential(p.id, p.credential, p.profileId)
     case 'native.list': return manager.nativeSessions({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.cursor ? { cursor: p.cursor } : {}), ...(p.search ? { search: p.search } : {}) })
-    case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.cursor ? { cursor: p.cursor } : {}) })
+    case 'native.item': return manager.nativeItem({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, turnId: p.turnId, itemId: p.itemId, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
+    case 'native.image': return manager.nativeImage({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, turnId: p.turnId, itemId: p.itemId, index: p.index, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
+    case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.sessionId ? { sessionId: p.sessionId } : {}), ...(p.cursor ? { cursor: p.cursor } : {}) })
     case 'native.link': return manager.linkNativeSession({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId })
     case 'agents.account-status': return manager.nativeAccountStatus(p.id)
     case 'agents.account-signin': return manager.signInNativeAccount(p.id)
@@ -264,6 +275,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'sessions.stop': return manager.stop(p.id)
     case 'sessions.rename': return manager.rename(p.id, p.title)
     case 'sessions.archive': return manager.archive(p.id, p.archived)
+    case 'usage.dashboard': return manager.usageDashboard(p.query, p.refresh)
     case 'sessions.metrics': return manager.sessionMetrics(p.id, p.refresh)
     case 'sessions.gitSummary': return manager.sessionGit(p.id, p.refresh)
     case 'sessions.changes': return manager.changes(p.id)

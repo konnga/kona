@@ -73,6 +73,7 @@ try {
  await transcript.getByRole('button', { name: /显示更早消息/ }).click()
  await expect(transcript.locator('.conversation-row')).toHaveCount(160)
  assert(Math.abs((await transcript.locator(`[data-entry-id="${beforeId}"]`).boundingBox()).y - beforeTop) < 3)
+ const searchTop = await viewport.evaluate(el => el.scrollTop)
  await menu('搜索已加载消息'); await page.getByRole('searchbox', { name: '搜索已加载消息', exact: true }).fill('SEARCH_MARKER')
  await expect(transcript.locator('[data-search-current]')).toContainText('SEARCH_MARKER 000')
  assert(await transcript.locator('.conversation-row').count() <= 80)
@@ -83,6 +84,7 @@ try {
  assert(await transcript.locator('.conversation-row').count() <= 80)
  await page.getByRole('button', { name: '关闭消息搜索', exact: true }).click()
  await expect(transcript.locator('.conversation-row')).toHaveCount(160)
+ await expect.poll(async () => Math.abs(await viewport.evaluate(el => el.scrollTop) - searchTop)).toBeLessThan(3)
  await viewport.evaluate(el => { el.scrollTop = el.scrollHeight })
  await transcript.getByRole('button', { name: '查看第 42 行', exact: true }).scrollIntoViewIfNeeded()
  await shot('light')
@@ -105,8 +107,14 @@ try {
  while (await page.getByRole('button', { name: '加载更早记录', exact: true }).count()) { await page.getByRole('button', { name: '加载更早记录', exact: true }).click(); await expect(page.getByRole('button', { name: '刷新历史', exact: true })).toBeEnabled() }
  await expect(transcript.getByText('Native page 0', { exact: true })).toHaveCount(1)
  await expect(transcript.getByText('Native page 129', { exact: true })).toHaveCount(1)
+ await viewport.evaluate(el => { el.scrollTop = 300; el.dispatchEvent(new Event('scroll')) })
+ await menu('搜索已加载消息'); await page.getByRole('searchbox', { name: '搜索已加载消息', exact: true }).fill('Native page 10')
+ await expect(transcript.locator('[data-search-current]')).toContainText('Native page 10')
+ await page.locator('.navigation').getByRole('button', { name: '会话阅读验证', exact: true }).click()
+ await expect(page.getByRole('searchbox', { name: '搜索已加载消息', exact: true })).toHaveCount(0)
+ await expect.poll(() => viewport.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(3)
  assert.deepEqual(errors, []); assert(!requests.some(url => url.includes('example.invalid')))
- report.passed = true; report.checks = ['80 initial rows out of 243 records', 'syntax colors, bounded folding and exact full copy', 'real scoped file link and line 42', 'real current Git diff', 'explicit local image and owned attachment preview; no remote image request', 'older-message scroll anchor', 'DSH protocol history pagination preserves anchor and all 130 records', 'all loaded messages searched with 80-row search window and wraparound navigation', 'search close restores expanded message window', 'desktop/narrow/dark without overflow']
+ report.passed = true; report.checks = ['80 initial rows out of 243 records', 'syntax colors, bounded folding and exact full copy', 'real scoped file link and line 42', 'real current Git diff', 'explicit local image and owned attachment preview; no remote image request', 'older-message scroll anchor', 'DSH protocol history pagination preserves anchor and all 130 records', 'all loaded messages searched with 80-row search window and wraparound navigation', 'search close restores expanded message window and scroll position', 'session selection during search resets search and follows the new conversation', 'desktop/narrow/dark without overflow']
  console.log('PASS: conversation reading, real files/diff/attachments and bounded rendering.')
 } catch (error) { report.error = String(error); if (page) await shot('failure').catch(() => {}); throw error }
 finally { writeFileSync('.verification/conversation-reading.json', JSON.stringify(report, null, 2)); if (app) await app.close(); if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }; rmSync(home, { recursive: true, force: true }) }

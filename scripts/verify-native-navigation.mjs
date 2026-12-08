@@ -353,11 +353,13 @@ try {
   await expect(tree.getByRole("treeitem").last()).toBeFocused();
   await page.keyboard.press("Home");
   await expect(projectNode).toBeFocused();
-  await nav
-    .getByRole("searchbox", { name: "搜索会话", exact: true })
-    .fill("Codex 项目原生");
+  await nav.getByRole("button", { name: "搜索项目与会话", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "搜索会话", exact: true });
+  await expect(search).toBeFocused();
+  await search.fill("Codex 项目原生");
   await expect(cg.locator(".session-link")).toHaveCount(1);
-  await nav.getByRole("searchbox", { name: "搜索会话", exact: true }).fill("");
+  await search.fill("");
+  await search.press("Escape");
   await tree
     .getByRole("treeitem", { name: "更多 DeepSeek Harness 会话", exact: true })
     .click();

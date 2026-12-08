@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Plus } from "@lucide/vue";
-import { computed } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { BButton, BTreeView } from "@buddy-ui/vue";
 import SessionNavigationLabel from "./SessionNavigationLabel.vue";
 import type { AgentId, Snapshot } from "../../../shared/protocol";
-import type { NativeThread } from "../../../shared/native-history";
+import type { NativeThread, NativeTurnActivity } from "../../../shared/native-history";
 import type { NativeDiscoveryState } from "../native-discovery";
 import {
   navigationGroups,
@@ -21,6 +21,7 @@ const props = defineProps<{
   opening: string;
   openError: { key: string; message: string } | null;
   available: boolean;
+  observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null;
 }>();
 const emit = defineEmits<{
   select: [id: string];
@@ -31,6 +32,9 @@ const emit = defineEmits<{
   toggle: [key: string];
 }>();
 const expanded = (key: string) => !!props.query.trim() || !props.collapsed[key];
+const now = ref(Date.now());
+const clock = setInterval(() => { now.value = Date.now(); }, 1000);
+onUnmounted(() => clearInterval(clock));
 const groups = computed(() =>
   navigationGroups(
     props.snapshot,
@@ -54,7 +58,6 @@ const groups = computed(() =>
           disabled:
             !row.session &&
             (!props.available ||
-              !!row.thread?.active ||
               props.opening === row.key),
         }),
       );
@@ -179,6 +182,8 @@ const projectName = (id: string) =>
         :opening="opening"
         :selected="selected"
         :expanded="expanded"
+        :now="now"
+        :observed-activity="observedActivity && observedActivity.sessionId === tree.nodes.get(item.id)?.row?.session?.id && observedActivity.nativeId === tree.nodes.get(item.id)?.row?.session?.nativeId ? observedActivity.activity : undefined"
     /></template>
     <template #actions="{ item }">
       <BButton
@@ -338,6 +343,14 @@ const projectName = (id: string) =>
   min-width: 0;
   gap: 2px;
   flex: 1;
+}
+.session-tree .navigation-session-spinner {
+  flex: none;
+  margin-left: auto;
+  margin-right: 4px;
+  color: var(--au-text-secondary);
+  width: 12px;
+  height: 12px;
 }
 .session-link-copy small {
   font-size: 12px;

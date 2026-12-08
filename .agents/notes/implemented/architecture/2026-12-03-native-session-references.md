@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-在[统一运行后台](2026-12-03-runtime-workspaces.md)之外新增按能力逐个实现的原生历史读取器。[CodexHistory](../../../../src/service/agents/codex-history.ts)：通过官方 app-server 的 thread/list、thread/read、thread/items/list 按项目发现和分页读取原生历史。Codex 浏览只执行读取请求，不启动、恢复或发送任务。
+在[统一运行后台](2026-12-03-runtime-workspaces.md)之外新增按能力逐个实现的原生历史读取器。[CodexHistory](../../../../src/service/agents/codex-history.ts)：通过官方 app-server 的 thread/list、thread/read、thread/items/list 按项目发现和分页读取原生历史。Codex 浏览只执行读取请求，不启动、恢复或发送任务。当前可见的 Codex 主会话每两秒检查已写入的原生更新，隐藏或切换来源时暂停；按条目 ID 合并与补页保留旧阅读位置。图片通过 thread/items/read 核对原条目后读取，详见[图片与更新修正](../bug-fix/2026-12-08-codex-native-images-and-updates.md)。
 
 [ClaudeHistory](../../../../src/service/agents/claude-history.ts) 使用官方 SDK 的三个历史读取接口；SDK 固定版本，在独立 [worker](../../../../src/service/agents/claude-history-worker.ts)中执行，不调用 query/startup、不安装可选 CLI 二进制。执行继续使用用户安装的 CLI。
 
@@ -23,6 +23,8 @@ Status: implemented
 读取前后核对 canonical cwd。普通浏览限制在用户选中的项目目录，已有 Kona 工作副本则通过保存的会话关联使用其实际 cwd。分页游标不作为文件路径；UI 防止重复游标和重复项，切换页面后丢弃迟到结果。历史按普通文本展示，历史权限事件不恢复成可点击授权。
 
 [关联操作](../../../../src/service/store.ts) 只存原生 ID、Agent、项目／cwd、标题和本地状态，schema v4 增加 native_linked。关联时不创建 runs／items、不把旧消息写入 SQLite；重复关联返回原本地会话。用户发送下一条消息才通过既有 Driver 恢复该 native ID。各 Agent 内部上下文继续由其原生会话持有，不把历史文本回灌成新会话。
+
+运行中的原生会话同样允许打开查看。侧栏与原生会话面板不因 active 禁用打开，后台关联也不拒绝 active；打开仍只关联引用并读取历史。当前页保留原生 active，加载旧页不覆盖它，发送框在外部运行时禁用。Codex 真正创建恢复连接前再次读取绑定账号／cwd 的原生状态，确认外部运行中则拒绝新执行，绝不因为允许打开而调用 thread/resume。该核验不是跨客户端原子锁，仍受原生状态可见性限制。
 
 [侧栏](../../../../src/renderer/src/components/SessionNavigation.vue)按项目 → Agent → 会话组织，项目本身作为 BTreeView 根节点，以较大字号和文件夹图标显示；刷新、历史及新建操作同排放在根节点。连线由项目延伸到 Agent 与会话；树统一负责缩进、展开、选中和上下左右／Home／End 键盘导航。Agent 品牌与名称位于可折叠节点，不在每条会话上重复。label/actions 插槽保留会话状态和就近新建、重试操作，操作不会选择或折叠父节点，详见[组件库决定](../../../../../apple-ui/.agents/notes/implemented/feature/2026-12-07-tree-node-content-actions.md)。单一窗口内的[发现队列](../../../../src/renderer/src/native-discovery.ts)为所有已添加项目和已安装、具有历史读取能力的 Agent 读取当前配置的首个列表页；桌面／窄屏共用队列与结果。启动、添加项目、路径／Agent／配置变化触发扫描，窗口重新获得焦点时刷新超过 60 秒的列表，也提供手动刷新和更多分页。无会话且成功读完的 Agent 不显示空分组；失败明确提示，保留上次列表并允许重试，不伪装为空历史。
 

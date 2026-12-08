@@ -1,4 +1,8 @@
-import { AgentProfileCredentials, callWithProfileCredentials } from './agent-profile-credentials'
+import { attachWindowVisibility, registerWindowVisibilityIPC } from './window-visibility'
+import { registerCurrencyIPC } from './currency-ipc'
+import type { CurrencyPreferences } from './currency'
+import { AgentProfileCredentials } from './agent-profile-credentials'
+import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
 import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -17,18 +21,23 @@ import { z } from 'zod'
 import { WorkbuddyAccount } from './workbuddy-account'
 import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
 import type { WorkbuddyAgent } from '../shared/workbuddy-account'
-import type { AgentInfo, Snapshot, SessionDetail } from '../shared/protocol'
+import type { AgentInfo, Snapshot } from '../shared/protocol'
 
 app.setName('Kona')
 if (process.env.KONA_HOME) app.setPath('userData', process.env.KONA_HOME)
 const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
 let usageMonitor: AgentUsageMonitor | undefined
+let currencyPreferences: CurrencyPreferences | undefined
 const service = new ServiceClient(app.getPath('userData'), notice => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('runtime:changed', notice)
   if (notice.reason === 'connected' || notice.reason === 'disconnected' || notice.reason === 'runtime-status') usageMonitor?.reconnect()
 })
-usageMonitor = createAgentUsageMonitor(service)
+usageMonitor = createAgentUsageMonitor(service, async target => {
+  const profiles = await service.call({ method: 'agents.profiles', id: 'dsh' }) as import('../shared/agent-profiles').AgentProfileView
+  const selected = target.sessionId ? ((await service.call({ method: 'sessions.get', id: target.sessionId })) as import('../shared/protocol').SessionDetail).session.profileId ?? '' : profiles.selectedId
+  if (profiles.profiles.some(profile => profile.id === selected && profile.kind === 'api')) await service.call({ method: 'internal.profile-secrets', secrets: await profileCredentials.all() })
+})
 let workbuddy: WorkBuddyConnection | undefined
 let doubao: DoubaoConnection | undefined
 const profileCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'agent-profiles.credentials'), '模型服务'))
@@ -65,7 +74,7 @@ function createWindow(): void {
   const devRendererUrl = rendererUrl ? new URL(rendererUrl).href : undefined
   const window = new BrowserWindow({
     title: 'Kona',
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 28 } } : {}),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 20 } } : {}),
     width: 1180,
     height: 800,
     minWidth: 380,
@@ -81,6 +90,7 @@ function createWindow(): void {
   })
   window.setMenuBarVisibility(false)
   attachBrowser(window)
+  attachWindowVisibility(window)
   attachAgentUsage(window, usageMonitor!)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => {
@@ -102,6 +112,8 @@ function createWindow(): void {
 void app.whenReady().then(() => {
   if (!singleInstance) return
   registerBrowserIPC()
+  registerWindowVisibilityIPC()
+  currencyPreferences = registerCurrencyIPC()
   registerAgentUsageIPC(usageMonitor!)
   for (const id of ['workbuddy', 'workbuddy-ai'] as const) {
     workbuddyAccounts.set(id, new WorkbuddyAccount(id, new EncryptedCredentialStore(join(app.getPath('userData'), `${id}-account.credentials`), id), url => shell.openExternal(url), () => {
@@ -178,12 +190,7 @@ void app.whenReady().then(() => {
     const value = z.object({ method: z.string() }).passthrough().parse(request)
     if (value.method.startsWith('internal.')) throw new Error('Invalid renderer method')
     try {
-      let target: unknown, boundProfile: string | undefined
-      if (['agents.probe', 'agents.check-model'].includes(value.method)) target = value.id
-      if (['agents.models', 'sessions.create', 'sessions.handoff', 'tasks.create'].includes(value.method)) target = value.agentId
-      if (value.method === 'sessions.send') { const session = ((await service.call({ method: 'sessions.get', id: value.id })) as SessionDetail).session; target = session.agentId; boundProfile = session.profileId ?? '' }
-      if (isWorkbuddyAgent(target)) await attachWorkbuddyAccount(target, boundProfile)
-      const result = await callWithProfileCredentials(service, profileCredentials, value)
+      const result = await callRuntimeRequest(value, { service, credentials: profileCredentials, attachWorkbuddy: attachWorkbuddyAccount })
       if (value.method === 'snapshot') { const snapshot = result as Snapshot; return { ...snapshot, agents: await withAccountStatus(snapshot.agents) } }
       if (['agents.refresh', 'agents.configure'].includes(value.method)) return withAccountStatus(result as AgentInfo[])
       return result
@@ -247,7 +254,7 @@ void app.whenReady().then(() => {
 })
 
 app.on('second-instance', () => { const window = BrowserWindow.getAllWindows()[0]; if (window) { window.show(); window.focus() } })
-app.on('will-quit', () => { usageMonitor?.close(); service.disconnect(); workbuddy?.close(); doubao?.close(); for (const account of workbuddyAccounts.values()) account.close() })
+app.on('will-quit', () => { currencyPreferences?.close(); usageMonitor?.close(); service.disconnect(); workbuddy?.close(); doubao?.close(); for (const account of workbuddyAccounts.values()) account.close() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -20,6 +20,11 @@ export function useWorkbench() {
   const runtime = ref<RuntimeStatus>({ state: 'disconnected', detail: '', canRestart: false })
   const transcript = reactive(emptyNativeTranscript())
   const native = new NativeTranscript(transcript, { nativeHistory: input => api().nativeHistory(input) })
+  const nativeWatching = ref(true), windowVisible = ref(true)
+  const updateNativeWatching = () => native.setWatching(nativeWatching.value && connected.value && runtime.value.state === 'connected' && windowVisible.value)
+  watch([nativeWatching, connected, windowVisible, () => runtime.value.state], updateNativeWatching)
+  let stopWindowVisibility: (() => void) | undefined, visibilityRevision = 0
+  const catchUpNative = () => { updateNativeWatching(); native.catchUp() }
   watch([() => runtime.value.state, () => transcript.waitingForRuntime], ([state, waiting]) => { if (state === 'connected' && waiting) native.runtimeReady() })
   const drafts = reactive<Record<string, string>>({})
   const referencesBySession = reactive<Record<string, DraftReference[]>>({})
@@ -45,6 +50,7 @@ export function useWorkbench() {
     else if (remaining.length !== entries.length) referencesBySession[id] = remaining
   }
   const session = computed(() => detail.value?.session ?? null)
+  const externalRunning = computed(() => transcript.source === 'native' && (transcript.nativeActive || transcript.activity?.state === 'running'))
   const running = computed(() => session.value ? ['starting', 'running', 'awaiting', 'stopping'].includes(session.value.state) : false)
   const readyAgents = computed(() => snapshot.value.agents.filter(agentCanStart))
   let unsubscribe: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined
@@ -122,7 +128,7 @@ export function useWorkbench() {
     await attempt(async () => { const path = await api().chooseProject(); if (!path) return; const project = await api().addProject(path); projectId.value = project.id; await refresh() })
   }
   async function send(text: string): Promise<void> {
-    if ((!text.trim() && !attachments.value.length) || sending.value || attaching.value || running.value) return
+    if ((!text.trim() && !attachments.value.length) || sending.value || attaching.value || running.value || externalRunning.value) return
     sending.value = true
     let draftKey = activeId.value || 'new'
     let submittedDraft = drafts[draftKey] ?? ''
@@ -222,6 +228,20 @@ export function useWorkbench() {
   async function detect(): Promise<void> { await attempt(async () => { await api().refreshAgents(); await refresh() }) }
   async function reconnect(): Promise<void> { await attempt(async () => { await api().reconnectRuntime(); runtime.value = await api().runtimeStatus(); await refresh() }) }
   onMounted(() => {
+    window.addEventListener('focus', catchUpNative)
+    if (window.desktop?.onWindowVisibility) {
+      stopWindowVisibility = window.desktop.onWindowVisibility(value => {
+        visibilityRevision++
+        windowVisible.value = value
+        updateNativeWatching()
+        if (value) native.catchUp()
+      })
+      const revision = visibilityRevision
+      void window.desktop.windowVisible().then(value => {
+        if (!disposed && revision === visibilityRevision) windowVisible.value = value
+      }).catch(() => {})
+    }
+    updateNativeWatching()
     unsubscribe = window.desktop?.onChange(notice => {
       if (notice.reason === 'runtime-status') { void api().runtimeStatus().then(value => { runtime.value = value }).catch(() => {}); return }
       if (notice.reason === 'disconnected') { connected.value = false; return }
@@ -229,6 +249,6 @@ export function useWorkbench() {
     })
     void synchronize().finally(() => { loading.value = false })
   })
-  onUnmounted(() => { disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
+  onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
+  return { externalRunning, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
 }

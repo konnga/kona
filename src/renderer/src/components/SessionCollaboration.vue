@@ -56,9 +56,9 @@ function capture(): CollaborationPosition | null {
   return { taskId: props.task.id, top: scroll.value?.viewport?.scrollTop ?? 0,
     childId: button?.closest<HTMLElement>('[data-child-id]')?.dataset.childId ?? '', action: button?.dataset.collaborationAction ?? '' }
 }
-async function restore(position: CollaborationPosition | null) {
+async function restore(position: CollaborationPosition | null, isCurrent: () => boolean = () => true) {
   await refresh(); await nextTick()
-  if (!position || position.taskId !== props.task?.id || !props.active) return
+  if (!isCurrent() || !position || position.taskId !== props.task?.id || !props.active) return
   const row = [...(root.value?.querySelectorAll<HTMLElement>('[data-child-id]') ?? [])].find(row => row.dataset.childId === position.childId)
   const button = [...(row?.querySelectorAll<HTMLButtonElement>('[data-collaboration-action]') ?? [])].find(button => button.dataset.collaborationAction === position.action && !button.disabled)
     ?? row?.querySelector<HTMLElement>('.collaboration-title') ?? root.value

@@ -22,7 +22,7 @@ const report = { date: new Date().toISOString(), passed: false, evidence: 'real 
 const shot = async name => { assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await page.screenshot({ path: join(root, `.verification/${prefix}-${name}.png`), animations: 'disabled' }) }
 async function launch() {
   app = await _electron.launch({ executablePath: require('electron'), args: [root], env }); page = await app.firstWindow(); page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(error.message))
-  await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }).catch(() => 0), { timeout: 30000 }).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
 }
 try {
@@ -31,7 +31,7 @@ try {
   const ids = await page.evaluate(async ({ command, project }) => { await window.desktop.configureAgent('claude', command); const p = await window.desktop.addProject(project); const first = await window.desktop.createSession({ projectId: p.id, agentId: 'claude', historyMode: 'local' }); const second = await window.desktop.createSession({ projectId: p.id, agentId: 'claude', historyMode: 'local' }); await window.desktop.rename(first.id, '状态栏验证'); await window.desktop.rename(second.id, '空会话'); return { first: first.id, second: second.id } }, { command, project })
   await page.getByRole('button', { name: '状态栏验证', exact: true }).click()
   let bar = page.getByRole('group', { name: '会话状态栏', exact: true })
-  await expect(bar).toBeVisible(); await expect(bar).toContainText('main'); await expect(bar).toContainText('M1'); await expect(bar).toContainText('?1'); await expect(bar).toContainText('上下文 —')
+  await expect(bar).toBeVisible(); await expect(bar).toContainText('main'); await expect(bar).toContainText('M1'); await expect(bar).toContainText('?1'); await expect(bar.locator('.session-context-value')).toHaveText('—'); await expect(bar.locator('.session-context-fill')).toHaveCount(0)
   for (const label of ['M1', 'A1', 'D1', 'R1', '?1']) await expect(bar).toContainText(label)
   await expect(bar.getByRole('button', { name: '查看 Git 状态', exact: true })).toHaveAttribute('title', /修改 1.*新增 1.*删除 1.*重命名 1.*未跟踪 1/)
   writeFileSync(join(project, 'manual-refresh.txt'), 'external')
@@ -53,15 +53,20 @@ try {
   await shot('light')
   await bar.getByRole('button', { name: '查看 Git 状态', exact: true }).click(); await expect(page.getByRole('dialog', { name: '工作目录 Git', exact: true })).toContainText('A · 新增'); await shot('git-details'); await page.keyboard.press('Escape')
   await bar.getByRole('button', { name: '查看上下文与 token 用量', exact: true }).click()
-  const usage = page.getByRole('dialog', { name: 'Claude Code · 会话用量', exact: true }); await expect(usage).toContainText('60,000'); await expect(usage).toContainText('62,000'); await expect(usage).toContainText('最近一次模型请求')
-  await shot('usage-details'); await page.keyboard.press('Escape')
+  const usage = page.getByRole('dialog', { name: 'Claude Code · 会话用量', exact: true }); await expect(usage).toContainText('60,000'); await expect(usage).toContainText('62,000'); await expect(usage).not.toContainText('最近一次模型请求'); await expect(usage).not.toContainText('累计用量采用')
+  await expect(bar.locator('.session-context-fill')).toHaveAttribute('stroke-dasharray', '30 100')
+  const refreshUsage = usage.getByRole('button', { name: '刷新会话用量', exact: true }), closeUsage = usage.getByRole('button', { name: '关闭', exact: true })
+  const refreshBox = await refreshUsage.boundingBox(), closeBox = await closeUsage.boundingBox(); assert(refreshBox.x + refreshBox.width <= closeBox.x + 1); assert(Math.abs(refreshBox.y - closeBox.y) < 2)
+  await expect(refreshUsage).toHaveText(''); await refreshUsage.click(); await expect(refreshUsage).toBeEnabled(); await expect(usage).toContainText('62,000')
+  await shot('usage-details'); await closeUsage.click(); await expect(usage).toHaveCount(0); await expect(bar.getByRole('button', { name: '查看上下文与 token 用量', exact: true })).toBeFocused()
   await bar.getByRole('button', { name: '查看执行时长', exact: true }).click(); await expect(page.getByRole('dialog', { name: '执行时长', exact: true })).toContainText('排除轮次之间的空闲'); await page.keyboard.press('Escape')
   await bar.getByRole('button', { name: '查看 Git 状态', exact: true }).click(); await page.getByRole('dialog', { name: '工作目录 Git', exact: true }).getByRole('button', { name: '查看改动', exact: true }).click(); await expect(page.getByRole('tabpanel', { name: '提交', exact: true })).toBeVisible()
   assert.deepEqual(readFileSync(join(project, '.git/index')), before)
-  await page.getByRole('button', { name: '空会话', exact: true }).click(); await expect(bar).toContainText('上下文 —'); await expect(bar).toContainText('— tok'); await expect(bar).not.toContainText('62.0k')
+  await page.getByRole('button', { name: '空会话', exact: true }).click(); await expect(bar.locator('.session-context-value')).toHaveText('—'); await expect(bar.locator('.session-context-fill')).toHaveCount(0); await expect(bar).toContainText('— tok'); await expect(bar).not.toContainText('62.0k')
   await page.getByRole('button', { name: '状态栏验证', exact: true }).click(); await expect(bar).toContainText('62.0k tok')
   const metrics = await page.evaluate(id => window.desktop.sessionMetrics(id), ids.first); assert.equal(metrics.usage.tokens.total, 62000)
   await page.emulateMedia({ colorScheme: 'dark' }); await shot('dark')
+  await bar.getByRole('button', { name: '查看上下文与 token 用量', exact: true }).click(); await expect(usage).toBeVisible(); await shot('usage-details-dark'); await page.keyboard.press('Escape')
   await page.getByRole('textbox', { name: '消息', exact: true }).focus(); await page.setViewportSize({ width: 390, height: 844 }); await expect(bar).toBeVisible(); await shot('narrow')
   await bar.getByRole('button', { name: '查看上下文与 token 用量', exact: true }).click(); await expect(page.getByRole('dialog', { name: 'Claude Code · 会话用量', exact: true })).toBeVisible(); await shot('narrow-details'); await page.keyboard.press('Escape')
   await app.close(); app = undefined
@@ -70,7 +75,7 @@ try {
   assert.equal(pid, undefined)
   await launch(); await page.getByRole('button', { name: '状态栏验证', exact: true }).click(); bar = page.getByRole('group', { name: '会话状态栏', exact: true }); await expect(bar).toContainText('62.0k tok')
   const restored = await page.evaluate(id => window.desktop.sessionMetrics(id), ids.first); assert.equal(restored.usage.tokens.total, 62000); assert.equal(restored.timing.executionMs, metrics.timing.executionMs)
-  assert.deepEqual(errors, []); report.passed = true; report.checks = ['HUD above composer', 'real Git counts with untouched index', 'context and tokens from protocol, unknown stays unknown', 'running and finished timing', 'metric detail popovers and Git navigation', 'session switch has no cross-session metrics', 'backend restart preserves native usage metadata and timing', 'light/dark/narrow']
+  assert.deepEqual(errors, []); report.passed = true; report.checks = ['HUD above composer', 'real Git counts with untouched index', 'context and tokens from protocol, unknown stays unknown', 'context occupancy ring', 'header refresh before close with restored focus', 'concise usage details', 'running and finished timing', 'metric detail popovers and Git navigation', 'session switch has no cross-session metrics', 'backend restart preserves native usage metadata and timing', 'light/dark/narrow']
 } catch (cause) { report.error = String(cause); console.error(errors); if (page) await shot('failure').catch(() => {}); throw cause }
 finally { if (app) await app.close(); if (vite) await vite.close(); if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }; writeFileSync(join(root, `.verification/${prefix}.json`), JSON.stringify(report, null, 2)); rmSync(home, { recursive: true, force: true }) }
 console.log('PASS: composer status bar, native usage presentation, Git, timing, scope and restart')

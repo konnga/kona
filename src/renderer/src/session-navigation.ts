@@ -71,7 +71,11 @@ export function navigationGroups(
                   (session.profileId ?? "") === scan.profileId &&
                   session.nativeId === thread.id,
               );
-              if (linked) continue;
+              if (linked) {
+                const row = rows.find(row => row.session?.id === linked.id);
+                if (row) row.thread = thread;
+                continue;
+              }
               rows.push({
                 key: `native:${scan.profileId}:${id}:${thread.id}`,
                 title: thread.title,

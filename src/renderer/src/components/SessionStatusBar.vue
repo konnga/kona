@@ -1,21 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover } from '@buddy-ui/vue'
-import { CircleGauge, Clock3, Coins, GitBranch } from '@lucide/vue'
+import { Clock3, Coins, GitBranch, RefreshCw, X } from '@lucide/vue'
 import type { AgentInfo, Session } from '../../../shared/protocol'
 import type { SessionGit, SessionGitCounts, SessionMetrics } from '../../../shared/session-metrics'
 import { readSessionGit } from '../session-status-read'
 import { runtimeUpdateRequired, type RuntimeStatus } from '../../../shared/runtime'
+import type { NativeTurnActivity } from '../../../shared/native-history'
 import type { TaskRun } from '../../../shared/tasks'
-const props = defineProps<{ session: Session; agent: AgentInfo | undefined; available: boolean; runtime: RuntimeStatus; active: boolean; latestRun: TaskRun | undefined }>()
+const props = defineProps<{ nativeActivity?: NativeTurnActivity | null; session: Session; agent: AgentInfo | undefined; available: boolean; runtime: RuntimeStatus; active: boolean; latestRun: TaskRun | undefined }>()
 const emit = defineEmits<{ changes: [] }>()
 const metrics = ref<SessionMetrics | null>(null), git = ref<SessionGit | null>(null), now = ref(Date.now()), metricError = ref('')
 const metricsWaiting = ref(false), gitWaiting = ref(false), gitCompatibility = ref(false)
+const metricsBusy = ref(false)
 const usageOpen = ref(false), timeOpen = ref(false), gitOpen = ref(false)
 const running = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
+const external = computed(() => !running.value ? props.nativeActivity ?? null : null)
+const externalConfirmed = computed(() => external.value?.state === 'running' && now.value - external.value.updatedAt < 120000)
+const externalMs = computed(() => external.value ? Math.max(0, (external.value.endedAt ?? (externalConfirmed.value ? now.value : external.value.updatedAt)) - external.value.startedAt) : 0)
 const usage = computed(() => metrics.value?.usage)
 const context = computed(() => usage.value?.context)
 const percentage = computed(() => context.value?.limit ? Math.round(context.value.used / context.value.limit * 100) : null)
+const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math.max(0, context.value.used / context.value.limit * 100)) : null)
+const usageTitle = computed(() => `${props.agent?.name ?? props.session.agentId} · 会话用量`)
 const tokenCount = (value: number | null | undefined) => value == null ? '—' : value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : String(value)
 const exact = (value: number | null | undefined) => value == null ? '未提供' : value.toLocaleString('zh-CN')
 function duration(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s` }
@@ -32,18 +39,18 @@ const gitKinds: { key: keyof SessionGitCounts; mark: string; label: string }[] =
 const gitChanges = computed(() => gitKinds.map(kind => ({ ...kind, count: git.value?.counts?.[kind.key] ?? 0 })).filter(kind => kind.count > 0))
 const gitSummary = computed(() => git.value?.state !== 'ready' ? gitLabel.value : `${git.value.branch} · ${git.value.changed ? gitChanges.value.length ? gitChanges.value.map(kind => `${kind.label} ${kind.count}`).join('，') : `${git.value.changed} 项改动` : '工作目录干净'}`)
 const stale = computed(() => !props.available || !!metricError.value || !!metrics.value?.usageError)
-let generation = 0, disposed = false, metricsBusy = false, gitBusy = false, metricsAt = 0, gitAt = 0, receivedAt = Date.now()
+let generation = 0, disposed = false, gitBusy = false, metricsAt = 0, gitAt = 0, receivedAt = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
 function visible() { return props.active && props.available && !document.hidden && !disposed }
 async function loadMetrics(force = false) {
-  if (!visible() || metricsBusy || metricsWaiting.value && !force) return
-  const seq = generation, id = props.session.id; metricsBusy = true; metricsAt = Date.now()
+  if (!visible() || metricsBusy.value || metricsWaiting.value && !force) return
+  const seq = generation, id = props.session.id; metricsBusy.value = true; metricsAt = Date.now()
   try {
     if (!window.desktop?.sessionMetrics) { metricsWaiting.value = true; metricError.value = '当前应用尚未提供统计接口，更新后自动读取。'; return }
     const value = await window.desktop.sessionMetrics(id, force)
     if (seq === generation && value.sessionId === props.session.id) { metrics.value = value; metricsWaiting.value = false; metricError.value = ''; receivedAt = Date.now(); now.value = Date.now() }
   } catch (error) { if (seq === generation) { metricsWaiting.value = runtimeUpdateRequired(error); metricError.value = metricsWaiting.value ? '旧后台尚不支持此统计接口，更新后自动读取。' : '会话状态暂时无法读取，请稍后刷新。' } }
-  finally { if (seq === generation) metricsBusy = false }
+  finally { if (seq === generation) metricsBusy.value = false }
 }
 async function loadGit(force = false) {
   if (!visible() || gitBusy || gitWaiting.value && !force) return
@@ -67,7 +74,7 @@ function tick() {
   if (now.value - gitAt >= (gitCompatibility.value ? 30000 : running.value ? 5000 : 15000)) void loadGit()
 }
 watch(() => [props.session.id, props.runtime.state] as const, ([id], previous) => {
-  generation++; metricsWaiting.value = false; gitWaiting.value = false; gitCompatibility.value = false; metricsBusy = false; gitBusy = false; metricError.value = ''; if (!previous || id !== previous[0]) { metrics.value = null; git.value = null; usageOpen.value = false; timeOpen.value = false; gitOpen.value = false }; refresh()
+  generation++; metricsWaiting.value = false; gitWaiting.value = false; gitCompatibility.value = false; metricsBusy.value = false; gitBusy = false; metricError.value = ''; if (!previous || id !== previous[0]) { metrics.value = null; git.value = null; usageOpen.value = false; timeOpen.value = false; gitOpen.value = false }; refresh()
 }, { immediate: true })
 watch(() => [props.session.state, props.latestRun?.id, props.latestRun?.endedAt, props.active, props.available], refresh)
 function activate() { if (!document.hidden) refresh() }
@@ -86,19 +93,24 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <BButton size="sm" variant="ghost" :disabled="!available || gitBusy" @click="loadGit(true)">刷新</BButton>
       </div>
     </BPopover>
-    <BPopover v-model:open="usageOpen" :title="`${agent?.name ?? session.agentId} · 会话用量`" side="top" align="center" :width="320">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" aria-label="查看上下文与 token 用量" :data-stale="stale || undefined"><span class="session-status-metric"><CircleGauge aria-hidden="true" /><span>上下文 {{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? '待更新' : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
+    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="320">
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" aria-label="查看上下文与 token 用量" :data-stale="stale || undefined"><span class="session-status-metric" title="上下文占用"><span>上下文</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? '待更新' : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
+      <header class="session-usage-header">
+        <h2>{{ usageTitle }}</h2>
+        <div class="session-usage-actions">
+          <BButton size="sm" variant="ghost" icon-only aria-label="刷新会话用量" title="刷新" :disabled="!available || metricsBusy" :aria-busy="metricsBusy" @click="loadMetrics(true)"><RefreshCw aria-hidden="true" /></BButton>
+          <BButton size="sm" variant="ghost" icon-only aria-label="关闭" title="关闭" @click="usageOpen = false"><X aria-hidden="true" /></BButton>
+        </div>
+      </header>
       <div class="session-status-details">
         <p v-if="stale" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次读数。' : '后台未连接，显示上次读数。' : metricError || metrics?.usageError }}</p>
         <dl><dt>上下文占用</dt><dd>{{ exact(context?.used) }}</dd><dt>上下文上限</dt><dd>{{ exact(context?.limit) }}</dd><dt>输入 token</dt><dd>{{ exact(usage?.tokens?.input) }}</dd><dt>输出 token</dt><dd>{{ exact(usage?.tokens?.output) }}</dd><dt>缓存读取</dt><dd>{{ exact(usage?.tokens?.cacheRead) }}</dd><dt>缓存写入</dt><dd>{{ exact(usage?.tokens?.cacheWrite) }}</dd><dt>累计 token</dt><dd>{{ exact(usage?.tokens?.total) }}</dd></dl>
-        <p class="session-status-note">{{ context?.basis === 'last-input' ? '上下文为最近一次模型请求的输入 token，尚未包含后续新增内容。' : '上下文采用 Agent 返回的占用读数，可能包含原生估算。' }}累计用量{{ usage?.scope === 'session' ? '采用原生会话统计' : '仅包含 Kona 已收到的统计' }}，缓存计入输入，不重复相加。未返回的字段显示“未提供”。</p>
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} 更新</p>
-        <BButton size="sm" variant="ghost" :disabled="!available || metricsBusy" @click="loadMetrics(true)">刷新</BButton>
       </div>
     </BPopover>
     <BPopover v-model:open="timeOpen" title="执行时长" side="top" align="end" :width="300">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看执行时长" :data-running="running || undefined"><Clock3 aria-hidden="true" /><span>{{ running ? '执行中' : '执行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
-      <div class="session-status-details"><dl><dt>累计执行</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl><p class="session-status-note">累计本会话在 Kona 发起的各轮执行时间，包含启动、工具执行与等待确认，排除轮次之间的空闲；导入前的原生历史不计入。</p></div>
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看执行时长" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? 'Codex 处理中' : external.state === 'unconfirmed' ? 'Codex 待确认' : 'Codex 本轮' }} {{ duration(externalMs) }}</span><span v-else>{{ running ? '执行中' : '执行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
+      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 Codex 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}，本轮 {{ duration(externalMs) }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><dt>{{ external ? 'Kona 累计执行' : '累计执行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl><p class="session-status-note">累计本会话在 Kona 发起的各轮执行时间，包含启动、工具执行与等待确认，排除轮次之间的空闲；导入前的原生历史不计入。</p></div>
     </BPopover>
   </div>
 </template>
@@ -115,6 +127,14 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 .session-status-change[data-kind='deleted'], .session-status-change[data-kind='conflicted'] { color: var(--au-danger); }
 .session-status-change[data-kind='renamed'], .session-status-change[data-kind='copied'] { color: var(--au-accent); }
 .session-status-metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.session-context-ring { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.session-context-track { opacity: .25; }
+.session-context-fill { stroke-linecap: round; }
+.session-context-value { font-variant-numeric: tabular-nums; }
+.session-usage-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+.session-usage-header h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--au-text); }
+.session-usage-actions { display: flex; align-items: center; flex: none; gap: 2px; }
+.session-usage-actions .au-button { color: var(--au-text-secondary); --au-icon-size: 16px; }
 .workspace .session-status-bar > .session-status-usage { gap: 14px; }
 .session-status-time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .session-status-time[data-running] .lucide { color: var(--au-accent); }

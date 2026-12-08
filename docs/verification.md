@@ -657,3 +657,133 @@ Claude 本轮原生创建与读取通过，但真实模型仍超时；无凭据�
 - `KONA_VERIFY_DEV=1 pnpm verify:workspace-tabs`：真实 PTY 和网页／文件工作区回归，两个独立终端恢复成独立标签；关闭一个不影响另一个；注入一次关闭传输错误时标签保留，重试实际结束进程；延迟创建响应期间关闭标签最终没有残留运行 PTY。只有响应延迟／错误为测试注入，终端创建和结束仍使用真实后台。
 - `KONA_VERIFY_DEV=1 pnpm verify:terminal-upgrade`：旧后台保留运行终端，关闭标签可结束实例并允许升级，原命令不重放。
 - `pnpm notes:check`、`git diff --check` 通过。本次针对终端生命周期使用开发态 Electron 专项，没有运行全量测试或生产构建。
+
+## 2026-12-08：终端标签控制器与类型边界
+
+将前端终端连接／接管／关闭从 SessionWorkspace 提取到 WorkspaceTerminals，使用显式状态与按种类区分的内容标签。后台 PTY 和具名接口未改变。补充关闭期间切会话不抢标签、失败信息留在原标签，以及创建重试复用请求标识的行为。
+
+- `tests/workspace-terminals.test.ts`：13 项通过，覆盖同会话串行创建、其他会话独立、旧实例接管与恢复上限、重复连接／关闭、创建前后关闭、关闭失败保留 ID、缺失确认、创建重试身份、旧后台只接管、卸载后的迟到列表与创建响应。
+- `tests/workspace-terminals-native.test.ts` 与 `tests/terminal.test.ts`：5 项通过，使用真实 PTY 验证显示卸载保留进程、重新打开接管原 ID、只结束选中实例、命令输入／屏幕恢复、监督清理和准入协调。
+- `pnpm typecheck` 与 `pnpm build` 通过。组件库位于本机 `../buddy-ui`，恢复 `../apple-ui → buddy-ui` 兼容软链接后继续本地包消费；生产构建先构建 Buddy UI 依赖，没有复制 registry 源码。
+- `KONA_VERIFY_DEV=1 node scripts/verify-workspace-tabs.mjs`：文件、网页与真实 PTY 回归通过，新增关闭期间跨会话切换的成功／失败路径，返回原标签可重试；首次新增用例的 Electron evaluate 回调参数错误已修正。
+- `KONA_VERIFY_DEV=1 node scripts/verify-terminal.mjs` 与 `KONA_VERIFY_DEV=1 node --import tsx scripts/verify-terminal-upgrade.mjs`：真实终端重连、Ctrl+C、尺寸、进程结束与旧后台升级通过。
+- 已查看桌面、深色与窄屏截图，证据为 `.verification/workspace-tabs-development-*.png`、`.verification/terminal-tabs-development-*.png`，对应 JSON 均 passed。开发态 Vite 在尺寸变化期间报告 `ResizeObserver loop completed with undelivered notifications`，页面错误采集为空且交互／溢出断言通过；本次没有修改组件库的尺寸观察逻辑。
+
+此次未调用云端模型、未执行全量测试或打包分发。构建仍有组件库 Vite 配置兼容性及依赖 gray-matter 的 eval 警告，均未阻止构建。
+
+## 2026-12-08：阅读状态与协作导航拆分
+
+从 App 提取 useConversationReading 与 useCollaborationNavigation。阅读状态统一管理搜索、来源位置、跟随、审批定位和分页；父子返回保存工作区、阅读快照与协作卡焦点。异步操作检查导航代次，切会话后不恢复旧位置；搜索关闭在完整消息列表渲染后恢复，父子往返保留匹配项和搜索前位置。
+
+- `tests/conversation-reading-state.test.ts` 与 `tests/collaboration-navigation.test.ts` 新增 12 项，连同 `tests/native-transcript.test.ts`、`tests/conversation-reading.test.ts` 和 `tests/task-collaboration.test.ts`，共 28 项通过。覆盖搜索恢复、请求身份定位、切会话／来源、迟到分页与离开后再次返回、子任务移交、父工作区与焦点恢复、卸载清理。
+- `pnpm exec vue-tsc --noEmit -p tsconfig.json` 通过。Buddy UI 与 SkillBuddy 依赖构建完成后，`pnpm exec electron-vite build` 通过。首次完整构建与正在运行的开发监视进程同时写入原生资源目录，出现 ENOTEMPTY；依赖构建结束后重试应用构建通过，没有停止用户的开发进程。
+- `pnpm verify:conversation-reading` 通过，新增退出搜索后恢复实际 scrollTop、搜索中选择另一会话后退出搜索并跟随新会话的断言；首轮界面检查发现搜索恢复早于列表渲染，调整为渲染后恢复再通过。
+- `pnpm verify:session-collaboration` 通过，覆盖精确审批定位、父工作区／列表滚动／焦点／草稿恢复、子任务独立草稿、结果验收回传及重启后关系。
+- `pnpm verify:conversation-runtime` 通过，验证 Codex／Antigravity／DSH 协议替身的流式阅读位置、完成／停止／失败、原生与实时来源切换。脚本补充展开原生历史自身的完成轮次，并在添加项目触发后台历史发现前完成测试 Agent 配置；修正了原脚本的折叠状态假设和配置竞争。
+- 已查看 `.verification/conversation-reading-{light,dark,narrow}.png` 与 `.verification/session-collaboration-{desktop,dark,narrow}.png`。三项 JSON 报告均 passed；`pnpm notes:check` 与 `git diff --check` 通过。
+
+证据为真实 Electron／preload／后台／SQLite／文件与 Git，Agent 内容来自明确的协议替身或预置记录，本轮没有调用云端模型。该批未执行全量测试或提交代码；安装器及其余职责收尾见下方后续记录。
+
+## 2026-12-08：实现质量与生命周期职责收尾
+
+完成原质量评估中剩余的安装阶段、后台历史／会话统计和工作区浏览器职责整理。安装版本准备计入活动数，校验可取消，启用阶段失败不再误报取消，清理失败仍释放活动槽；原生历史排队／环境准备／进程／关闭由单一服务负责，关闭失败也释放状态。会话统计单独管理并发补读和迟到校验。网页创建响应按页面 ID 绑定，关闭任务合并，失败保留原标签，丢失响应经原生状态确认后结束。
+
+- `pnpm typecheck` 通过。
+- `pnpm test` 全量 **416 项通过，0 失败、0 跳过**，日志 `.verification/quality-regression.log`。本轮修改 Manager 的活动计数与关闭责任，因其影响账号、执行、历史、Git 和任务队列而运行一次全量回归，并非日常固定收尾命令。
+- 新增 `agent-installer.test.ts`、`native-history-service.test.ts`、`session-metrics-service.test.ts`、`workspace-browsers.test.ts` 共 **20 项**，已包含于上述全量。安装验证使用隔离目录、可控注册表／安装替身，并实际启动监督子进程、运行 `--version`、取消挂起进程及核对 PID 退出；没有下载最新 npm 包或调用模型。
+- 最后将后台退出时的安装／历史取消提前至第一次等待前，并补充 Manager 在历史环境准备中退出的组合用例；随后相关 **22 项通过**，日志 `.verification/quality-shutdown-tests.log`，类型检查再次通过。该新增用例不计入之前的 416 项。
+- `KONA_VERIFY_DEV=1 pnpm verify:workspace-tabs` 通过。真实 Electron、网页 WebContentsView、PTY、文件与 Git 继续工作；新增网页关闭失败保留标签、原生已关闭但响应丢失时确认后移除。首次启动因 Vite 依赖优化触发页面重载，修正启动轮询对该上下文切换的重试后通过。
+- 已查看 `.verification/workspace-tabs-development-mixed-tabs-light.png`、`workspace-tabs-development-launcher-dark.png` 与 `workspace-tabs-development-file-narrow.png`，桌面、深色、窄屏无横向溢出。开发态仍有此前记录的 ResizeObserver 警告，交互断言及页面错误采集通过，本轮未更改组件库尺寸观察行为。
+- `pnpm notes:check` 与 `git diff --check` 通过。原分批提案已转为[已实施决定](../.agents/notes/implemented/architecture/2026-12-08-runtime-and-workspace-responsibilities.md)，入站链接与相关当前行为文档同步。
+
+本轮没有创建提交，也未重新执行生产构建。最初指出的具体质量问题已完成对应整改及回归；这不将尚未审查的新增功能或全仓代码视为无缺陷。
+
+
+## 2026-12-08：Codex 原生图片与外部回复同步
+
+修复用户截图和 imageView 退化为文本占位、外部 Codex 会话新回复不自动更新的问题。新增核对原生条目身份的图片读取接口和按可见区域加载的图片组件；当前可见 Codex 原生历史每两秒检查最新内容，按 ID 更新并补页，失败保留旧快照。
+
+- `tests/codex-images.test.ts`、`tests/native-transcript.test.ts`、`tests/native-history.test.ts`、`tests/conversation-reading-state.test.ts` 与 `tests/conversation-presentation.test.ts` 共 **35 项通过**。覆盖原生用户图片／imageView、栅格／大小／软链接／远程 URL 边界、项目／会话／轮次／条目身份、已有回复更新、连续补页、旧页保留、空快照保留、隐藏与来源切换停止轮询、迟到响应丢弃。
+- `pnpm typecheck` 与生产构建通过；依赖按现有顺序先构建 Buddy UI／SkillBuddy。后续可访问名称与空历史保护调整后重新完成应用构建及对应专项。
+- `node --import tsx scripts/verify-codex-rendering.mjs` 使用真实 Electron／preload／后台和本地图片，Codex 为明确协议替身；用户图片和 imageView 显示、已有文字追加、新回复自动出现、错误会话图片读取被拒绝均通过，调用记录没有 thread/start、thread/resume 或 turn/start。报告 `.verification/codex-rendering.json`。
+- 真实 Codex 0.172.0 对用户指定的当前原生会话进行只读核对：thread/items/list 能读到新进度文字，thread/items/read 返回实际本地图片路径；实际截图读取为 PNG、310162 字节。独立 app-server 将正在其他客户端执行的会话报为 notLoaded／interrupted，因此未用该标记控制刷新或伪造运行状态。
+- `.verification/codex-rendering-actual.json` 为实际会话的 Electron 对照：采用隔离 Kona 索引关联同一原生 ID，显示用户提供的 1522 像素宽截图，并观察本轮新进度消息无需手动刷新而出现。没有恢复会话、发送模型请求或改写原生记录。最初自动核对脚本的加载等待与定位器存在问题，修正后通过；首次失败截图中工具看图内容也已正常显示。
+- 已查看实际图片／新增回复截图及桌面、深色、窄屏专项截图，证据为 `.verification/codex-rendering-actual-*.png` 和 `.verification/codex-rendering-{desktop,dark,narrow}.png`。
+
+同步依赖 Codex 已写入原生历史的内容，不能读取尚未写出的 token；原临时图片删除、远端 fileId／URL 或不支持的格式会显示原因。旧后台或 preload 缺少新图片接口时需要载入新版本。本轮未执行全量测试或提交代码。
+
+
+## 2026-12-08：实际窗口的附件正文与同步恢复复查
+
+用户再次反馈后直接检查正在使用的开发窗口：普通用户气泡仍显示 Codex 注入的文件清单与说明；窗口切回前台后才出现后续回复。此前只验证了新启动、持续可见的测试窗口，未覆盖实际窗口失焦／遮挡后的观察状态。
+
+- 普通会话仅对图片名称与结构化引用逐一匹配的已知 Codex 附件包装提取实际请求；原文保留在原记录及逐条查看，不误删普通用户正文。独立 browser-complete 界面指令保留在逐条记录中。
+- 原生同步使用主进程提供的显示／最小化状态，移除 document.hidden 作为停止条件；失焦或仅被其他应用遮挡仍同步，主动隐藏／最小化暂停。显示／聚焦及返回会话立即补读；重复通知不推迟既有定时器。
+- 会话阅读观察内容高度变化，图片异步加载后维持底部跟随；手动上翻继续保留当前位置。修正恢复观察后、请求实际发送前切换来源的无效旧读取。
+- 用户消息呈现、阅读状态、原生阅读、展示投影和图片回归共 **37 项通过**，`pnpm typecheck` 与应用构建通过，日志 `.verification/codex-follow-tests.log`、`codex-follow-build.log`。
+- 扩展 `scripts/verify-codex-rendering.mjs` 并通过：包装文字隐藏、修改已有回复与追加新回复、模拟 Chromium hidden 时原生可见窗口仍更新、实际第二窗口抢焦点时继续同步、隐藏后显示补读、图片长高后停靠底部、原生身份拒绝与明暗／窄屏。报告 `.verification/codex-rendering.json`、日志 `codex-follow-ui.log`，图片为 `codex-rendering-{desktop,dark,narrow}.png`。
+- 通过原生 UI 工具核对用户正在使用的 Kona 窗口，截图对应的「调研 Kona 的 Token 用量追踪方案」气泡已只显示实际请求和图片；「继续审查当前代码改动」在没有点击刷新历史的情况下出现本轮新增进度内容。未发送任何测试 prompt。
+
+本轮修复展示和持续观察，不将原生历史轮询称为跨客户端逐 token 订阅；Codex 尚未写入历史的 token 仍无法由只读历史接口取得。未提交代码。
+
+
+## 2026-12-08：Codex 会话类型、轮次与执行证据对照
+
+本轮按用户要求对照同一 Codex 会话的信息。电脑操作工具拒绝读取 Codex 自身窗口，未绕过该限制；视觉依据为用户提供的截图，数据依据为 Codex chat 读取连接器、真实 Codex 0.172.0 app-server 和本机生成的协议类型。Kona 的实际开发窗口另用原生 UI 工具核对。
+
+- 首次真实样本 **411 条、8 类事件、8 个完成轮次**。其中用户 9、助手 43、命令 169、MCP 19、推理 127、文件改动 13、看图 27、网页搜索 4。新的投影全部有明确类型，8 个最终回复与 8 个准确轮次耗时被保留，169 条命令有摘要，工具 null 假输出为 0；报告 `.verification/codex-comparison-result.json`。原始会话内容仅留本地忽略的验证目录，没有写入产品 SQLite 或发送外部服务。
+- 历史补读 thread/turns/list；只在明确存在 completedAt 时结束／折叠轮次。最新外部轮次被独立 app-server 标为 interrupted 但 completedAt 为空时保持未结束显示。展开 outputDeferred 条目通过 thread/items/read 读取全文，仍检查会话／配置／轮次／条目身份。
+- 语义映射与 UI 增加公开思考 Markdown、命令动作摘要／cwd／退出码／耗时、执行时原 diff 与增删颜色、网页来源、计划步骤、协作状态、工具图片／生成图片、记忆引用和只读历史问题。未知事件保留有上限原字段；用户图片在气泡上方。完整范围和限制见 [Codex 会话信息](codex-conversation.md)。
+- `pnpm test` 全量 **442 项通过，0 失败、0 跳过**，日志 `.verification/conversation-parity-all-tests.log`。初次全量遇到旧协议替身未响应轮次补读，修复可降级超时后重新全量通过。
+- 定向回归 `.verification/conversation-parity-tests.log` **56 项通过**；实时适配的推理增量、计划更新、网页来源与 final_answer phase 也通过协议验证。新增兼容回归 `.verification/conversation-parity-compat.log` **18 项通过**：旧服务不支持或不响应轮次方法时，三秒超时后仍返回原正文，不让补充元数据阻断历史。
+- `node --import tsx scripts/verify-conversation-parity.mjs` 通过，使用真实 Electron／preload／后台／文件和明确协议替身。覆盖完成轮次折叠、未结束记录、展开延迟输出、历史 diff 与当前文件不同、网页／计划／协作详情、持续更新与展开状态，以及明暗／窄屏。没有 thread/start、thread/resume 或 turn/start 调用。截图检查发现差异滚动区初次只露一行，修正固定行高与容器高度后，新增增删行在视口内断言并通过。
+- 已查看 `.verification/conversation-parity-{collapsed,desktop,dark,narrow}.png` 与 `conversation-parity-diff-{desktop,dark,narrow}.png`。实际 Kona 窗口也已展示上一轮「用时 20 分 57 秒」，展开能读取原命令、退出码 0、真实输出和图片；本轮进度持续追加，没有点击刷新。
+- `pnpm typecheck`、Buddy UI／SkillBuddy 依赖构建和应用构建通过。首次完整构建遇到开发监视进程同时更新 out/main/native 的 ENOTEMPTY，依赖构建结束后重新执行应用构建通过。`pnpm notes:check`、`git diff --check` 通过。
+
+计划、协作、图像生成和记忆引用等未在该实际样本出现的分支采用协议类型／明确样本验证；不将这些测试称为已真实调用各项模型能力。没有宣称复制原生 MCP App 交互视图、远程媒体或跨客户端逐 token 订阅，未提交代码。
+
+
+## 2026-12-08：外部 Codex 运行状态与实际后台版本核对
+
+用户消息已同步而“正在思考”未显示的原因：之前只有原生条目轮询，没有外部轮次状态；Kona 的执行时间也只统计自己发起的 runs。新增绑定 rollout 的生命周期观察，依据 task_started／task_complete／turn_aborted 和同 turn_id 后续事件，区分处理中、未确认与结束。两分钟无新事件降为未确认，避免异常退出后长期假转圈。
+
+- `tests/codex-rollout-state.test.ts`、`tests/native-transcript.test.ts`、`tests/codex-presentation.test.ts`、`tests/native-history.test.ts` 共 **31 项通过**，覆盖无正文时开始、结束／取消、过期、外轮次隔离、路径／账号／cwd／软链接边界、不完整末行、只读不改日志、正文未变仍更新活动、分页和来源切换。
+- `node --import tsx scripts/verify-native-activity.mjs` 通过。真实 Electron／preload／后台／隔离本地日志，Codex 协议为明确替身：冷读 notLoaded／interrupted 时仍能从开始事件展示处理状态与本轮时间；无 Kona 停止按钮、发送禁用；过期转未确认、后续记录恢复、结束清除提示，明暗／窄屏均无溢出。报告 `.verification/native-activity.json`。
+- 用户实际指定会话的只读核对：连接器为 inProgress，独立 app-server 为 notLoaded 和无结束时间的 interrupted；其 rollout 中存在本轮 task_started 及后续事件。新读取器返回相同 turn_id 的 running 状态。
+- 检查用户当前后台发现仍是旧构建，native.read 不含 activity。通过正常退出重新启动当前 Kona 开发应用并安全切换后台，保留原会话；新后台返回 activity，实际界面已显示「Codex 正在处理 24 分…」，计时详情明确此轮由 Codex 客户端执行，最新正文／工具继续追加。
+- 本轮类型检查最初遇到自身缩窄类型问题及另一个会话正在修改的用量看板字段；修复自身问题后最终类型检查通过，没有覆盖并行用量改动。应用构建、差异格式与 notes 检查通过，未运行全量测试、未提交代码。
+
+没有把外部处理状态称为内部思考文本或逐 token 流；缺失／过旧日志会显示未确认，不接管原客户端停止和审批。
+
+## 2026-12-08：当前工作快照与异步问答
+
+- `pnpm typecheck` 通过；`pnpm notes:check` 通过。工作区有并行用量／余额修改，未覆盖它们。未执行全量构建或全量测试，未提交代码。
+- Codex current work、runtime、presentation、native transcript、native history、work activity、用户正文共 **56 项定向测试通过**，日志 `.verification/codex-live-tests.log`。补充当前轮次无条目／空思考摘要处理后，历史相关 **25 项通过**，日志 `.verification/codex-live-history-tests.log`。
+- 保持 Manager 原同步审批错误语义后，`tests/runtime.test.ts` **2 项通过**；任务列表支持 running 与异步待回答并存后，`tests/tasks.test.ts` **6 项通过**，并增加独立待办发现断言。
+- 真实用户指定的用量聊天只读核查：独立当前轮次扫描找回被最新 50 条挤出的提问，精确关联“同时覆盖 juejin 的全部采集来源”，resolution=answered、coverage=complete。没有向用户的外部运行聊天提交消息。
+- 当前实际 Kona 后台 `native.read` 已返回 currentWork，并在本聊天的活动轮次中给出最近公开思考摘要、coverage=complete 与 running。摘要记录 `.verification/codex-current-work-actual.json`。
+- 两次真实 Codex 临时会话实测已完成“发出异步问题 → 经 turn/steer 接受答案 → 模型复述 KONA_ASYNC_VERIFIED”。后续为了补验 clientId 回送去重而重新运行时，本机 Codex 在 60 秒内未产生模型输出，记录有失效 computer-use MCP 与模型元数据告警；关闭该测试进程的 MCP 后仍未得到模型输出，因此没有宣称最后一次真实复验通过。最新失败报告 `.verification/codex-async-native.json`，回送去重目前另由明确协议测试验证。验证脚本后续运行会保留时间戳报告，避免覆盖历史结果。
+- 独立 Electron 窗口／真实 preload／后台，使用明确协议样例构造“问题后 152 条工具记录”：初次打开只加载最新页仍显示问题，公开思考摘要出现在尾部，图片实际加载；补入原生回答包装后问题卡撤下，答案显示为正常问答气泡，后续正文继续追加。通过 CUA 检查桌面浅色、深色及系统半屏布局；未完成 390 px 手机宽度检查，不能称为手机端验收。
+- 清理独立验证窗口与测试后台，保留用户正在运行的开发服务。完整外部逐 token／原客户端阻塞请求桥接、跨后台重启的运行接管未实施，不能将上述验证概括为全量同步完成。
+
+## 2026-12-08：会话导航运行动画
+
+- 修正已关联会话只看本地 idle、丢弃原生状态的问题；Codex 列表通过验证过的近期 rollout 生命周期提供活动，窗口可见时每五秒刷新。当前会话已有较新活动直接提供给侧栏。
+- `native-discovery`、`codex-rollout-state`、`native-history` 共 16 项通过，覆盖账号归属、关联条目合并、最近轮次选择及结束记录；类型检查通过。
+- 真实只读列表同时识别「继续审查当前代码改动」和「调研 Kona 的 Token 用量追踪方案」为 running，旧会话为非运行。
+- 独立浏览器预览使用实际 SessionNavigation／Buddy UI 组件，明确构造本地与外部活动：两种来源均在标题右侧显示 12px、0.8 秒循环 spinner，完成行不显示；浅色、深色与 220px 窄侧栏实际检查通过。用户后台当时存在运行任务并等待安全更新，没有强制停止它。
+- 后台自行完成安全更新后，实际 Kona 窗口中「继续审查当前代码改动」和「调研 Kona 的 Token 用量追踪方案」右侧均显示运行转圈，包括未选中的会话；旧会话没有转圈。
+
+## 2026-12-08：运行内容优先于通用处理提示
+
+- 用户截图中的 `Refining context accessibility labels` 已在真实 Codex 历史中找到。原实现选择最后一条工具／思考事件，而最后的长命令统一缩为“执行命令”，因此覆盖了有意义的公开摘要。本次分别保留回复和轻量活动，真实运行工具优先，已完成工具不会覆盖最近摘要。
+- `pnpm typecheck` 通过；current work、Codex presentation、conversation presentation、native transcript 共 **42 项通过**，记录 `.verification/conversation-progress-tests.log`。覆盖 160 条工具之后仍保留摘要、新摘要替换旧摘要、新用户输入清除旧活动、长命令保留原文片段、当前工作中新版同 ID 回复合并且不回退，以及未完成的新回复能接替之前完成的进度。
+- 真实用户会话的只读样本保存在本地验证目录，`.verification/conversation-progress-actual.json` 记录重新读取结果；没有向外部会话发出消息或恢复任务。
+- 浏览器组件预览使用截图对应的真实正文与公开摘要，通过 UI 切换显式验证工具运行／完成／轮次结束。浅色、深色和 340px 内容宽度显示正常，无浏览器错误。预览不代表逐 token 跨客户端同步；临时源码预览入口在验证后移除。
+- 实际运行后台的只读查询已返回当前聊天的公开摘要与最新进度正文，记录 `.verification/conversation-progress-live-service.json`。最后 CUA 选中的 Electron 窗口显示后台连接异常，故本轮最终视觉验收限定为真实组件＋真实数据预览，没有声称该窗口完成最终复验。
+
+## 2026-12-08：允许打开运行中的原生会话
+
+- 侧栏与原生会话面板允许点击运行中的原生会话；后台关联仅保存引用，不再因 active 拒绝。发送执行前单独核对 Codex 原生运行状态，发现外部任务仍在运行时，在 thread/resume 前拒绝执行。
+- `pnpm typecheck`、notes 检查和差异格式检查通过；native history、native transcript、native discovery 共 **29 项通过**，日志 `.verification/native-open-running-tests.log`。明确协议样例验证 active 会话可关联并读历史，不发送 start／resume；模拟发送新任务时外部活动拦截仍生效。分页不覆盖当前 active，结束后的最新页可解除限制。
+- 实际侧栏中原先禁用的条目已恢复为可点击入口，提示为“原生会话运行中，点击查看”。最终 CUA 检查时用户在操作用量面板，未继续切换用户当前界面；因此不将这次窗口操作记为完整点击打开验收。

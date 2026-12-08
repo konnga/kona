@@ -43,6 +43,7 @@ export class RunActivity {
     if (item.runId !== this.runId || item.sessionId !== this.sessionId) return
     if (item.questions?.some(question => question.secret)) this.privateInteraction = true
     if (item.kind === 'approval' || item.kind === 'question') {
+      if (item.nonBlocking) { this.requests.delete(key); return }
       if (item.state !== 'pending' || !item.requestId) { this.requests.delete(key); return }
       const label = item.kind === 'question'
         ? this.privateInteraction ? '等待私密回答' : activityText(item.questions?.[0]?.text || item.title || '等待回答')

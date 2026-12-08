@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Plus, X, Ellipsis, PanelLeft, FolderOpen, Globe, Terminal, LayoutDashboard, ListTodo } from '@lucide/vue'
+import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Plus, X, Ellipsis, PanelLeft, FolderOpen, Globe, Terminal, LayoutDashboard, ListTodo, ChartNoAxesCombined } from '@lucide/vue'
 import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { BButton, BCheckbox, BMenu, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
 import { AgentComposer } from '@buddy-ui/agent'
+import NativeCurrentWork from './components/NativeCurrentWork.vue'
 import ConversationTimeline from './components/ConversationTimeline.vue'
-import { conversationSearchText } from './conversation-presentation'
-import { captureConversationScroll, restoreConversationScroll, type ConversationScrollPosition } from './conversation-scroll'
+import ConversationItem from './components/ConversationItem.vue'
+import { useConversationReading } from './use-conversation-reading'
+import { useCollaborationNavigation } from './use-collaboration-navigation'
 import { useWorkbench } from './use-workbench'
 import { useWorkspaceLayout } from './use-workspace-layout'
 import type { ConversationWorkspace } from './conversation-workspace'
@@ -16,14 +18,15 @@ import SessionWorkspace from './components/SessionWorkspace.vue'
 import WorkspaceToggle from './components/WorkspaceToggle.vue'
 import TaskWorkspace from './components/TaskWorkspace.vue'
 import WorkOverview from './components/WorkOverview.vue'
+import UsageDashboard from './components/UsageDashboard.vue'
 import SessionCollaboration from './components/SessionCollaboration.vue'
-import type { CollaborationPosition, CollaborationTarget } from './task-collaboration'
 import { canHandoff, handoffTargets } from './work-overview'
 import { useNativeDiscovery } from './use-native-discovery'
 import { discoveryKey } from './native-discovery'
 import type { NativeThread } from '../../shared/native-history'
 import SessionNavigation from './components/SessionNavigation.vue'
 import NavigationActions from './components/NavigationActions.vue'
+import NavigationProjectsHeader from './components/NavigationProjectsHeader.vue'
 import NavigationResize from './components/NavigationResize.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import AgentSettings from './components/AgentSettings.vue'
@@ -33,7 +36,7 @@ import SessionStatusBar from './components/SessionStatusBar.vue'
 import { sessionStatusReadable } from './session-status-read'
 import { dirtyFiles, invalidateWorkspaceFiles } from './file-drafts'
 import { pendingWork, TASK_LABELS, taskPrompt } from '../../shared/tasks'
-import type { PendingRequest, PendingWork, Task } from '../../shared/tasks'
+import type { PendingWork, Task } from '../../shared/tasks'
 import WorkBuddyPanel from './components/WorkBuddyPanel.vue'
 import DoubaoPanel from './components/DoubaoPanel.vue'
 import NativeSessionsPanel from './components/NativeSessionsPanel.vue'
@@ -75,7 +78,7 @@ const setupOpen = ref(false), setupAgentId = ref<AgentId>('codex')
 const setupAgent = computed(() => snapshot.value.agents.find(agent => agent.id === setupAgentId.value))
 function openAgentSetup(id: AgentId) { setupAgentId.value = id; settings.value = false; setupOpen.value = true }
 async function sendWithSetup(text: string) { if (!currentAgentCanStart.value) { openAgentSetup(activeAgent.value?.id ?? agentId.value); return }; await work.send(text) }
-async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !preferencesOpen.value) composer.value?.focus() }
+async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value) composer.value?.focus() }
 const settings = ref(false), sidebarOpen = ref(false), showArchived = ref(false), renameOpen = ref(false)
 const preferencesOpen = ref(false), preferencesSection = ref('general')
 let preferencesReturn: HTMLElement | null = null
@@ -84,7 +87,7 @@ async function closePreferences() {
   preferencesOpen.value = false
   await nextTick()
   if (preferencesReturn?.getClientRects().length) preferencesReturn.focus()
-  else if (!tasksOpen.value && !overviewOpen.value && (!compact.value || !workspaceOpen.value)) composer.value?.focus()
+  else if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && (!compact.value || !workspaceOpen.value)) composer.value?.focus()
   else [...document.querySelectorAll<HTMLElement>('.conversation .workspace-toggle, [aria-label="打开会话导航"]')].find(element => element.getClientRects().length)?.focus()
 }
 const workbuddyOpen = ref(false)
@@ -94,9 +97,8 @@ watch(activeId, () => { capabilitiesOpen.value = false })
 const nativeOpen = ref(false), nativeTarget = ref<Session | null>(null)
 const nativeProjectId = ref(''), nativeAgentId = ref<AgentId>('codex')
 const query = ref(''), newTitle = ref('')
-const scroll = ref<InstanceType<typeof BScrollArea>>()
 const composer = ref<InstanceType<typeof AgentComposer>>()
-const followOutput = ref(true), modelSettings = ref(false)
+const modelSettings = ref(false)
 const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
 const handoffOpen = ref(false), handoffInstruction = ref(''), handoffTarget = ref<AgentId>('codex')
 const handoffSourceId = ref(''), overview = ref<InstanceType<typeof WorkOverview>>()
@@ -108,6 +110,7 @@ const workspaceExpanded = ref(false)
 function revealConversation() { workspaceExpanded.value = false; revealConversationLayout() }
 const terminalOpen = computed(() => workspaceOpen.value && workspaceView.value === 'terminal')
 async function openBrowser(url?: string) {
+  usageOpen.value = false
   tasksOpen.value = false; overviewOpen.value = false; sidebarOpen.value = false
   workspaceOpen.value = true
   await nextTick()
@@ -146,13 +149,14 @@ function openResults(runId?: string) {
   resultTarget.value = id && selected ? { sessionId: id, runId: selected } : null
   openWorkspace('results')
 }
-const messageSearchOpen = ref(false), messageQuery = ref('')
 const recordView = ref(false)
 const tasksOpen = ref(localStorage.getItem('kona.activeView') === 'tasks'), taskTargetId = ref('')
 const overviewOpen = ref(localStorage.getItem('kona.activeView') === 'overview')
+const usageOpen = ref(localStorage.getItem('kona.activeView') === 'usage')
+function openUsage() { usageOpen.value = true; overviewOpen.value = false; tasksOpen.value = false; sidebarOpen.value = false }
 const overviewReturn = ref('')
-watch([overviewOpen, tasksOpen], ([overview, tasks]) => {
-  localStorage.setItem('kona.activeView', overview ? 'overview' : tasks ? 'tasks' : 'conversation')
+watch([overviewOpen, tasksOpen, usageOpen], ([overview, tasks, usage]) => {
+  localStorage.setItem('kona.activeView', usage ? 'usage' : overview ? 'overview' : tasks ? 'tasks' : 'conversation')
 })
 const pendingReturn = shallowRef<{ sessionId: string; position: PendingListPosition } | null>(null)
 const pendingPosition = shallowRef<PendingListPosition | null>(null)
@@ -160,14 +164,39 @@ const taskCount = computed(() => (snapshot.value.pending ?? pendingWork(snapshot
 const sessionTask = computed(() => snapshot.value.tasks?.find(task => task.sessionIds.includes(activeId.value)))
 const collaboration = ref<InstanceType<typeof SessionCollaboration>>()
 const hasCollaboration = ref(false)
-interface CollaborationReturn {
-  sessionId: string; parentId: string; childId: string; top: number; follow: boolean
-  workspace: boolean; view: string; result: typeof resultTarget.value; terminal: boolean
-  searchOpen: boolean; query: string; source: 'native' | 'runtime'; overview: string
-  position: CollaborationPosition | null
-  nativeView: ReturnType<typeof work.captureNativeView>
-}
-const collaborationReturn = shallowRef<CollaborationReturn | null>(null)
+const reading = useConversationReading({
+  activeId, detail, transcript, native: work,
+  visible: () => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value && !(compact.value && workspaceOpen.value),
+  revealConversation,
+  missingRequest: () => { error.value = '此请求已处理或过期。' },
+})
+watch(() => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value && !(compact.value && workspaceOpen.value),
+  value => { work.nativeWatching.value = value }, { immediate: true })
+const { scroll, content: conversationContent, timeline, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems,
+  moveSearch, onScroll, earlierNative, focusRequest } = reading
+const runtimeRequests = computed(() => transcript.source === 'runtime' ? displayedItems.value.filter(item => item.state === 'pending' && item.requestId && ['question', 'approval'].includes(item.kind)) : [])
+const pinnedQuestionIds = computed(() => transcript.source === 'native'
+  ? transcript.currentWork?.questions.filter(item => item.questionSet?.resolution === 'unconfirmed').map(item => item.id) ?? []
+  : runtimeRequests.value.map(item => item.id))
+const collaborationNavigation = useCollaborationNavigation({
+  activeId, session, sessionTask, tasks: () => snapshot.value.tasks ?? [],
+  active: () => !overviewOpen.value && !usageOpen.value && !tasksOpen.value && !preferencesOpen.value,
+  select, execute: executeTask, revealConversation, openWorkspace, openResults,
+  openRequest: async (item, runId) => {
+    if (item.kind === 'approval') await focusRequest(item.request)
+    else if (item.kind === 'failure') work.showRuntime()
+    else if (item.kind === 'review') openResults(runId)
+    else if (item.kind === 'code-review') {
+      reviewReference.value = null
+      sentReviewTarget.value = { id: item.review.id }
+      openWorkspace('changes')
+    }
+  },
+  workspace: { open: workspaceOpen, view: workspaceView, result: resultTarget }, overviewReturn, reading,
+  capturePosition: () => collaboration.value?.capture() ?? null,
+  restorePosition: async (position, current) => { await collaboration.value?.restore(position, current) },
+})
+const { collaborationReturn, openCollaboration, returnToParent, openRelatedSession } = collaborationNavigation
 const draftReference = ref<PlanDraftReference | null>(null)
 const reviewReference = ref<ReviewDraftReference | null>(null)
 const sentReviewTarget = ref<{ id: string } | null>(null)
@@ -195,49 +224,19 @@ watch([() => activeAgent.value?.id, () => activeAgent.value?.command, () => runt
   if (runtime.value.state !== 'connected' || !window.desktop || !agent?.installed || !nativeAccountAgent(agent.id) || agent.selectedProfile?.kind === 'api' || running.value || Date.now() - (agent.nativeAccount?.checkedAt ?? 0) < 60000) return
   try { await window.desktop.nativeAccountStatus(agent.id); await work.refresh() } catch { /* Existing native configuration can still be tried. */ }
 })
-const displayedItems = computed(() => transcript.source === 'native' ? transcript.items : [...transcript.runtimePrefix, ...(detail.value?.items ?? [])])
-const filteredItems = computed(() => !messageSearchOpen.value || !messageQuery.value.trim() ? displayedItems.value : displayedItems.value.filter(item => conversationSearchText(item).toLowerCase().includes(messageQuery.value.trim().toLowerCase())))
-const timeline = ref<InstanceType<typeof ConversationTimeline>>()
-const searchIndex = ref(0)
-const searchCurrent = computed(() => messageSearchOpen.value && messageQuery.value.trim() ? filteredItems.value[searchIndex.value]?.id ?? '' : '')
-let searchPosition: ConversationScrollPosition | undefined, searchFollow = false
-watch(messageSearchOpen, async open => {
-  if (open) { searchPosition = scroll.value?.viewport ? captureConversationScroll(scroll.value.viewport) : undefined; searchFollow = followOutput.value; followOutput.value = false }
-  else { await nextTick(); if (searchPosition && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, searchPosition); followOutput.value = searchFollow }
-})
-watch([messageQuery, activeId], () => { searchIndex.value = 0 })
-watch(() => filteredItems.value.length, length => { searchIndex.value = Math.min(searchIndex.value, Math.max(0, length - 1)) })
-watch(searchCurrent, async id => { if (id) { await nextTick(); await timeline.value?.reveal(id) } })
-function moveSearch(direction: number) { if (filteredItems.value.length) searchIndex.value = (searchIndex.value + direction + filteredItems.value.length) % filteredItems.value.length }
 watch(sessionTask, task => { if (!task && workspaceView.value === 'task') workspaceView.value = 'new' })
 const states = { idle: '就绪', starting: '启动中', running: '正在处理', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
 const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? '查看临时记录' : '查看运行记录') : '查看原生历史', disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? '返回精简会话' : '查看逐条记录' }, { id: 'search', label: '搜索已加载消息' }, { id: 'capabilities', label: 'Skills 与 MCP' }, { id: 'rename', label: '重命名' }, { id: 'handoff', label: '移交给其他 Agent', disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? '恢复会话' : '归档会话', disabled: running.value }])
-const canCompose = computed(() => connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!projectId.value && !!activeAgent.value?.supported))
-let scrollRevision = 0, scrollView = '', scrollSession = ''
-const sourceScroll = new Map<string, { position: ConversationScrollPosition; follow: boolean }>()
-watch([displayedItems, () => transcript.source], async () => {
-  const revision = ++scrollRevision, viewport = scroll.value?.viewport
-  const key = `${activeId.value}:${transcript.source}`, sameSession = scrollSession === activeId.value
-  const position = viewport && sameSession ? captureConversationScroll(viewport) : undefined
-  if (sameSession && key !== scrollView && position) sourceScroll.set(scrollView, { position, follow: followOutput.value })
-  const saved = sameSession && key !== scrollView ? sourceScroll.get(key) : undefined
-  scrollView = key; scrollSession = activeId.value
-  if (sourceScroll.size > 100) sourceScroll.delete(sourceScroll.keys().next().value!)
-  const follow = saved?.follow ?? followOutput.value
-  await nextTick()
-  if (revision !== scrollRevision || !scroll.value?.viewport) return
-  if (follow) scroll.value.scrollTo({ top: scroll.value.viewport.scrollHeight })
-  else if (saved?.position || position) restoreConversationScroll(scroll.value.viewport, saved?.position ?? position!)
-  followOutput.value = follow
-})
-function onScroll(): void { const element = scroll.value?.viewport; if (element) followOutput.value = element.scrollHeight - element.scrollTop - element.clientHeight < 120 }
+const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!projectId.value && !!activeAgent.value?.supported))
 async function select(id: string, follow = true, reload = false): Promise<void> {
+  usageOpen.value = false
   navigationRevision++; nativeOpenError.value = null
-  if (collaborationReturn.value && !snapshot.value.tasks?.find(task => task.id === collaborationReturn.value!.childId)?.sessionIds.includes(id)) collaborationReturn.value = null
+  collaborationNavigation.beforeSelect(id)
+  reading.selectSession(id, follow)
   overviewOpen.value = false; overviewReturn.value = ''
   pendingReturn.value = null
   pendingPosition.value = null
-  tasksOpen.value = false; sidebarOpen.value = false; followOutput.value = follow
+  tasksOpen.value = false; sidebarOpen.value = false
   if (!reload && id && id === activeId.value && session.value) {
     try { await work.refresh() }
     catch (cause) { connectionError.value = cause instanceof Error ? cause.message : '暂时无法读取会话。' }
@@ -245,7 +244,8 @@ async function select(id: string, follow = true, reload = false): Promise<void> 
   else await work.select(id)
 }
 function openOverview() {
-  collaborationReturn.value = null
+  usageOpen.value = false
+  collaborationNavigation.clear()
   overviewOpen.value = true; tasksOpen.value = false; sidebarOpen.value = false
   overviewReturn.value = ''; pendingReturn.value = null
   void overview.value?.restore()
@@ -289,23 +289,6 @@ async function newProjectSession(id: string, agent?: AgentId) {
   await nextTick()
   composer.value?.focus()
 }
-async function focusRequest(request?: PendingRequest | null) {
-  const id = activeId.value
-  revealConversation()
-  followOutput.value = false
-  messageSearchOpen.value = false
-  messageQuery.value = ''
-  await nextTick()
-  if (activeId.value !== id || (compact.value && workspaceOpen.value) || tasksOpen.value || overviewOpen.value) return
-  const cards = [...(scroll.value?.viewport?.querySelectorAll<HTMLElement>('[data-pending-item]') ?? [])]
-  const card = request ? cards.find(card => card.dataset.pendingItem === request.itemId && card.dataset.requestId === request.requestId) : cards[0]
-  if (!card) {
-    if (request) error.value = '此请求已处理或过期。'
-    return
-  }
-  card.scrollIntoView({ block: 'start', inline: 'nearest' })
-  card.focus({ preventScroll: true })
-}
 async function openPending(item: PendingWork, position: PendingListPosition) {
   if (item.kind === 'approval') revealConversation()
   const selection = select(item.sessionId, item.kind === 'failure', item.kind === 'approval')
@@ -321,7 +304,8 @@ async function openPending(item: PendingWork, position: PendingListPosition) {
   }
 }
 function openTasks(id = '') {
-  collaborationReturn.value = null
+  usageOpen.value = false
+  collaborationNavigation.clear()
   overviewOpen.value = false; overviewReturn.value = ''
   pendingReturn.value = null
   pendingPosition.value = null
@@ -345,63 +329,14 @@ async function executeTask(task: Task) {
   await sendWithSetup(prompt)
 }
 async function reviewTaskFiles(id: string) { await select(id); if (session.value?.id === id) openWorkspace('changes') }
-async function openCollaboration(target: CollaborationTarget) {
-  const parent = sessionTask.value, sourceId = activeId.value
-  if (!parent || !sourceId) return
-  const current = snapshot.value.tasks?.find(task => task.id === target.task.id)
-  const child = current && current.revision >= target.task.revision ? current : target.task
-  const origin: CollaborationReturn = {
-    sessionId: sourceId, parentId: parent.id, childId: child.id, top: scroll.value?.viewport?.scrollTop ?? 0, follow: followOutput.value,
-    workspace: workspaceOpen.value, view: workspaceView.value, result: resultTarget.value, terminal: terminalOpen.value,
-    searchOpen: messageSearchOpen.value, query: messageQuery.value, source: transcript.source, overview: overviewReturn.value,
-    position: collaboration.value?.capture() ?? null,
-    nativeView: work.captureNativeView(),
-  }
-  const id = target.pending?.sessionId ?? child.currentSessionId
-  revealConversation(); messageSearchOpen.value = false; messageQuery.value = ''
-  const selection = target.view === 'execute' ? executeTask(child) : select(id, target.view !== 'request', target.view === 'request')
-  collaborationReturn.value = origin
-  await selection
-  if (collaborationReturn.value !== origin || session.value?.id !== id || overviewOpen.value || tasksOpen.value) return
-  const runId = child.latestRun?.sessionId === id ? child.latestRun.id : undefined
-  if (target.view === 'results') openResults(runId)
-  else if (target.view === 'task') openWorkspace('task')
-  else if (target.view === 'request' && target.pending) {
-    const item = target.pending
-    if (item.kind === 'approval') await focusRequest(item.request)
-    else if (item.kind === 'failure') await work.showRuntime()
-    else if (item.kind === 'review') openResults(runId)
-    else if (item.kind === 'code-review') { reviewReference.value = null; sentReviewTarget.value = { id: item.review.id }; openWorkspace('changes') }
-  }
-}
-async function returnToParent(parent?: Task) {
-  const origin = collaborationReturn.value
-  if (!origin || parent && parent.id !== origin.parentId) { if (parent) await select(parent.currentSessionId, false); return }
-  await select(origin.sessionId, false)
-  if (activeId.value !== origin.sessionId || overviewOpen.value || tasksOpen.value) return
-  workspaceOpen.value = origin.workspace; workspaceView.value = origin.view; resultTarget.value = origin.result
-  messageSearchOpen.value = origin.searchOpen; messageQuery.value = origin.query; overviewReturn.value = origin.overview
-  if (origin.source === 'native') { if (!work.restoreNativeView(origin.nativeView)) await work.showNative() }
-  else work.showRuntime()
-  if (activeId.value !== origin.sessionId || overviewOpen.value || tasksOpen.value) return
-  await collaboration.value?.restore(origin.position)
-  await nextTick()
-  if (activeId.value !== origin.sessionId || overviewOpen.value || tasksOpen.value) return
-  scroll.value?.scrollTo({ top: origin.top }); followOutput.value = origin.follow
-}
 async function collaborationFeedback(value: { sessionId: string; text: string }) {
   work.appendFeedback(value.sessionId, value.text)
   await nextTick()
-  if (activeId.value === value.sessionId && !overviewOpen.value && !tasksOpen.value) composer.value?.focus()
-}
-async function openRelatedSession(id: string) {
-  const origin = collaborationReturn.value
-  if (origin && snapshot.value.tasks?.find(task => task.id === origin.parentId)?.sessionIds.includes(id)) await returnToParent()
-  else await select(id)
+  if (activeId.value === value.sessionId && !overviewOpen.value && !usageOpen.value && !tasksOpen.value) composer.value?.focus()
 }
 function toggleTheme(): void { theme.value = (theme.value === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : theme.value === 'dark') ? 'light' : 'dark' }
 async function menu(id: string): Promise<void> {
-  if (id === 'history-source') { if (transcript.source === 'native') await work.showRuntime(); else await work.showNative() }
+  if (id === 'history-source') await reading.toggleSource()
   else if (id === 'records') recordView.value = !recordView.value
   else if (id === 'capabilities') capabilitiesOpen.value = true
   else if (id === 'search') { messageSearchOpen.value = true; messageQuery.value = '' }
@@ -467,7 +402,7 @@ async function returnToDraft() {
 function referenceMessage(text: string) { if (activeId.value) work.appendFeedback(activeId.value, `关于以下消息：\n${text.split('\n').map(line => `> ${line}`).join('\n')}\n\n`) }
 watch(activeId, id => {
   resultTarget.value = null
-  messageSearchOpen.value = false; messageQuery.value = ''; draftReference.value = null; reviewReference.value = null; sentReviewTarget.value = null
+  draftReference.value = null; reviewReference.value = null; sentReviewTarget.value = null
   if (pendingReturn.value?.sessionId !== id) pendingReturn.value = null
 })
 async function rename(): Promise<void> { await work.rename(newTitle.value); if (!error.value) renameOpen.value = false }
@@ -480,24 +415,19 @@ async function selectNative(session: Session): Promise<void> {
   try { await work.refresh(); preferencesOpen.value = false; await select(session.id) }
   catch (value) { error.value = value instanceof Error ? value.message : '读取关联会话失败' }
 }
-async function earlierNative(): Promise<void> {
-  const element = scroll.value?.viewport, position = element && captureConversationScroll(element)
-  followOutput.value = false
-  await work.earlierNative(); await nextTick(); await timeline.value?.showEarlier(50)
-  if (element && position) restoreConversationScroll(element, position)
-}
 </script>
 
 <template>
   <BProvider :theme="theme" material="solid" class="workspace" :style="{ '--kona-navigation-width': `${navigationDisplayWidth}px` }" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
     <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" aria-label="会话导航">
       <header class="navigation-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><BButton class="navigation-collapse" variant="ghost" size="sm" icon-only aria-label="收起会话导航" title="收起会话导航" @click="navigationCollapsed = true"><PanelLeft aria-hidden="true" /></BButton></header>
-      <BButton variant="ghost" class="new-conversation" :aria-current="!activeId && !tasksOpen && !overviewOpen ? 'page' : undefined" @click="select('')"><Plus aria-hidden="true" /> 新会话</BButton>
+      <BButton variant="ghost" class="new-conversation" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="select('')"><Plus aria-hidden="true" /> 新会话</BButton>
       <BButton variant="ghost" class="nav-action overview-nav" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" />总览</BButton>
       <BButton variant="ghost" class="nav-action task-nav" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" />任务<span v-if="taskCount" class="nav-count">{{ taskCount }}</span></BButton>
-      <div class="session-search"><BSearchField v-model="query" label="搜索会话" hidden-label placeholder="搜索会话" /></div>
+      <BButton variant="ghost" class="nav-action usage-nav" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
+      <NavigationProjectsHeader v-model="query" :active="navigationDesktop && !navigationCollapsed && !preferencesOpen" />
       <BScrollArea label="会话列表" class="sessions-scroll">
-        <SessionNavigation :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
+        <SessionNavigation :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
       </BScrollArea>
       <footer class="navigation-footer">
         <NavigationActions :archived="showArchived" :ready-agents="readyAgents.length" @archive="showArchived = !showArchived" @agent="settings = true; sidebarOpen = false" @appearance="toggleTheme" @settings="openPreferences" />
@@ -506,10 +436,11 @@ async function earlierNative(): Promise<void> {
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
     <SettingsPage v-if="preferencesOpen" v-model:theme="theme" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="snapshot.agents" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="work.detect" @setup="openAgentSetup" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" />
+    <UsageDashboard v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="sidebarOpen = true" />
     <WorkOverview ref="overview" v-show="overviewOpen && !preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
       @navigation="sidebarOpen = true" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="openOverviewResult" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
     <TaskWorkspace v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :pending-position="pendingPosition" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="sidebarOpen = true" @open-session="select" @open-pending="openPending" @execute="executeTask" @review-files="reviewTaskFiles" />
-    <section v-show="!tasksOpen && !overviewOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :data-history-source="transcript.source" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
+    <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :data-history-source="transcript.source" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
       <BSplitView v-model="splitWidth" label="对话与工作区分屏" primary-label="对话工作区" secondary-label="任务与文件工作区" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen" class="conversation-split" :class="{ 'with-workspace': workspaceOpen }">
       <template #primary><div class="conversation-primary" :class="{ 'conversation-start': !session && !displayedItems.length && !hasCollaboration }">
       <header class="conversation-header">
@@ -535,7 +466,7 @@ async function earlierNative(): Promise<void> {
       <div v-if="error || connectionError" class="error-banner" role="alert"><span>{{ error || connectionError }}</span><BButton variant="ghost" size="sm" aria-label="关闭错误提示" @click="error = ''; connectionError = ''"><X aria-hidden="true" /></BButton></div>
       <div v-if="runtime.detail && runtime.state !== 'connected'" class="runtime-banner" role="status"><span>{{ runtime.detail }}</span><BButton v-if="runtime.state !== 'updating'" size="sm" :disabled="runtime.state === 'update-pending' && !runtime.canRestart" @click="work.reconnect">重新连接</BButton></div>
       <div v-if="sessionTask" class="task-session-bar"><BButton variant="ghost" size="sm" @click="openWorkspace('task')">目标与计划</BButton><BButton v-if="!running && sessionTask.latestRun" variant="ghost" size="sm" @click="openResults()">检查结果</BButton><span>{{ TASK_LABELS[sessionTask.status] }}</span></div>
-      <SessionCollaboration ref="collaboration" :task="sessionTask ?? null" :session-id="activeId" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :active="!overviewOpen && !tasksOpen && !preferencesOpen" :draft="draft" :has-return="!!collaborationReturn || workspaceOpen && workspaceView === 'task'"
+      <SessionCollaboration ref="collaboration" :task="sessionTask ?? null" :session-id="activeId" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :active="!overviewOpen && !usageOpen && !tasksOpen && !preferencesOpen" :draft="draft" :has-return="!!collaborationReturn || workspaceOpen && workspaceView === 'task'"
         @presence="hasCollaboration = $event" @open="openCollaboration" @parent="returnToParent" @manage="openWorkspace('task')" @feedback="collaborationFeedback" @changed="work.refresh" />
       <div v-if="messageSearchOpen" class="message-search" @keydown.enter.prevent="moveSearch($event.shiftKey ? -1 : 1)"><BSearchField v-model="messageQuery" label="搜索已加载消息" hidden-label placeholder="搜索已加载消息" /><span aria-live="polite">{{ searchCurrent ? searchIndex + 1 : 0 }} / {{ filteredItems.length }}</span><BButton variant="ghost" size="sm" icon-only aria-label="上一个匹配" :disabled="!searchCurrent" @click="moveSearch(-1)"><ChevronUp aria-hidden="true" /></BButton><BButton variant="ghost" size="sm" icon-only aria-label="下一个匹配" :disabled="!searchCurrent" @click="moveSearch(1)"><ChevronDown aria-hidden="true" /></BButton><BButton variant="ghost" size="sm" aria-label="关闭消息搜索" @click="messageSearchOpen = false"><X aria-hidden="true" /></BButton></div>
       <BScrollArea ref="scroll" label="会话内容" class="conversation-scroll" @scroll="onScroll">
@@ -552,14 +483,16 @@ async function earlierNative(): Promise<void> {
           <p v-if="!snapshot.projects.length">选择项目，与熟悉的 Agent 一起工作。</p>
           <BButton v-if="!snapshot.projects.length" :disabled="!connected" @click="work.addProject">选择项目</BButton>
         </div>
-        <div v-if="displayedItems.length" class="transcript">
+        <div v-if="displayedItems.length" ref="conversationContent" class="transcript">
           <p v-if="!filteredItems.length" class="muted">已加载消息中没有匹配结果。</p>
-          <ConversationTimeline ref="timeline" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" />
+          <ConversationTimeline ref="timeline" :pinned-questions="pinnedQuestionIds" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" />
         </div>
+        <div v-if="transcript.source === 'native' && (transcript.activity || transcript.currentWork) && !messageSearchOpen && !recordView" class="transcript"><NativeCurrentWork :work="transcript.currentWork" :activity="transcript.activity" :items="displayedItems" /></div>
+        <div v-if="runtimeRequests.length && !messageSearchOpen && !recordView" class="transcript"><section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" aria-label="待处理请求" tabindex="-1"><ConversationItem :item="item" @answer="work.answer" /></section></div>
       </BScrollArea>
       <div v-if="activeAgent && !running && (!currentAgentCanStart || session?.state === 'error' || !usesOtherProfile && (activeAgent.modelCheck?.status === 'failed' || activeAgent.probe?.status === 'failed'))" class="agent-setup-prompt" role="status"><span>{{ session?.state === 'error' && agentCanStart(activeAgent) ? '本轮执行失败' : agentSetupStep(activeAgent).label }}</span><BButton size="sm" :disabled="!connected" @click="openAgentSetup(activeAgent.id)">{{ session?.state === 'error' && agentCanStart(activeAgent) ? '检查与修复' : agentSetupStep(activeAgent).action }}</BButton></div>
       <footer class="composer-area"><div class="composer-container">
-        <SessionStatusBar v-if="session" :session="session" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
+        <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session" :session="session" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
         <div v-if="!session?.archived && planReferences.length" class="composer-plan-references" role="group" aria-label="草稿中的计划引用">
           <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">计划第 {{ reference.line + 1 }} 行 <ArrowUpRight aria-hidden="true" /></BButton>
         </div>
@@ -587,7 +520,7 @@ async function earlierNative(): Promise<void> {
           <BButton v-else-if="overviewReturn" variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" />返回总览</BButton>
           <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" @click="focusRequest()">等待确认</BButton>
         </div>
-        <SessionWorkspace @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" :open="workspaceOpen && !tasksOpen && !overviewOpen && !preferencesOpen" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="session" :task="sessionTask ?? null" :snapshot="snapshot" :items="displayedItems" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @workspace-changed="invalidateWorkspaceFiles($event, snapshot.sessions)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
+        <SessionWorkspace @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" :open="workspaceOpen && !tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="session" :task="sessionTask ?? null" :snapshot="snapshot" :items="displayedItems" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @workspace-changed="invalidateWorkspaceFiles($event, snapshot.sessions)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
       </template>
       </BSplitView>
     </section>
@@ -596,8 +529,9 @@ async function earlierNative(): Promise<void> {
       <BButton variant="ghost" class="new-conversation" @click="select('')"><Plus aria-hidden="true" /> 新会话</BButton>
       <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />总览</BButton>
       <BButton variant="ghost" class="nav-action" @click="openTasks()">任务 {{ taskCount || '' }}</BButton>
-      <div class="session-search"><BSearchField v-model="query" label="搜索会话" hidden-label placeholder="搜索会话" /></div>
-      <SessionNavigation :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
+      <BButton variant="ghost" class="nav-action" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
+      <NavigationProjectsHeader v-model="query" :active="sidebarOpen" />
+      <SessionNavigation :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
       <template #footer><NavigationActions :archived="showArchived" :ready-agents="readyAgents.length" @archive="showArchived = !showArchived" @agent="settings = true; sidebarOpen = false" @appearance="toggleTheme" @settings="openPreferences" /></template>
     </BSheet>
     <BSheet v-model:open="settings" title="Agent" description="" side="right"><AgentSettings :agents="snapshot.agents" :available="connected && runtime.state === 'connected'" @detect="work.detect" @setup="openAgentSetup" @workbuddy="settings = false; workbuddyOpen = true" @doubao="settings = false; doubaoOpen = true" /></BSheet>

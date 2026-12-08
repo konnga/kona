@@ -19,9 +19,11 @@ try {
  await page.setViewportSize({ width: 1440, height: 900 })
  await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
  pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
+ // Configure before adding projects, which starts background native-history discovery.
+ await page.evaluate(async command => { for (const id of ['codex', 'antigravity', 'dsh']) await window.desktop.configureAgent(id, command) }, command)
  for (const agentId of ['codex', 'antigravity', 'dsh']) {
   const cwd = join(home, agentId); mkdirSync(cwd)
-  const session = await page.evaluate(async ({ agentId, cwd, command }) => { await window.desktop.configureAgent(agentId, command); const p = await window.desktop.addProject(cwd); const s = await window.desktop.createSession({ projectId: p.id, agentId, historyMode: 'local' }); await window.desktop.rename(s.id, `${agentId} 实时验证`); return s }, { agentId, cwd, command })
+  const session = await page.evaluate(async ({ agentId, cwd }) => { const p = await window.desktop.addProject(cwd); const s = await window.desktop.createSession({ projectId: p.id, agentId, historyMode: 'local' }); await window.desktop.rename(s.id, `${agentId} 实时验证`); return s }, { agentId, cwd })
   await page.getByRole('button', { name: `${agentId} 实时验证`, exact: true }).click()
   if (await page.getByRole('button', { name: '关闭工作区', exact: true }).count()) await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('检查工具输入输出')
@@ -48,6 +50,8 @@ try {
   await menu('查看原生历史')
   if (agentId !== 'dsh') {
     await expect(page.locator('.conversation')).toHaveAttribute('data-history-source', 'native')
+    // Native history can now contain an enriched completion row and its own collapsed turn.
+    if (await fold.count() && await fold.getAttribute('aria-expanded') !== 'true') await fold.click()
     const nativeTool = page.locator('.transcript .tool-step').last()
     if (await nativeTool.getByRole('button').getAttribute('aria-expanded') !== 'true') await nativeTool.getByRole('button').click()
     await expect(nativeTool).toContainText('cat src/example.ts'); await expect(nativeTool).toContainText('FINAL_OUTPUT')

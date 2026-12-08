@@ -41,7 +41,7 @@ try {
   })
   assert.equal(report.window.contextIsolation, true); assert.equal(report.window.sandbox, true); assert.equal(report.window.nodeIntegration, false)
   if (process.platform === 'darwin') {
-    assert.deepEqual(report.window.controls, { x: 16, y: 28 })
+    assert.deepEqual(report.window.controls, { x: 16, y: 20 })
     assert.equal(report.window.content.y, report.window.bounds.y)
     assert.equal(report.window.content.height, report.window.bounds.height)
     assert.equal(await page.evaluate(() => document.documentElement.dataset.windowChrome), 'macos')

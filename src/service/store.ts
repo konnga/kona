@@ -14,6 +14,7 @@ import { TASK_PRESET_SCHEMA, TaskPresetsStore } from './task-presets'
 import { CODE_REVIEW_SCHEMA, CodeReviewStore } from './code-review-store'
 import type { CodeReview } from '../shared/code-reviews'
 import { RUN_RESULT_SCHEMA, RunResultStore } from './run-result-store'
+import { UsageStore } from './usage-store'
 
 type SessionRow = Omit<Session, 'archived' | 'worktree' | 'nativeLinked' | 'profileId' | 'profileName'> & {
   archived: number
@@ -47,6 +48,7 @@ export class Store {
   readonly presets: TaskPresetsStore
   readonly codeReviews: CodeReviewStore
   readonly runResults: RunResultStore
+  readonly usage: UsageStore
   constructor(readonly home: string) {
     mkdirSync(home, { recursive: true, mode: 0o700 })
     const file = join(home, 'kona.sqlite')
@@ -79,6 +81,7 @@ export class Store {
     this.presets = new TaskPresetsStore(this.db)
     this.codeReviews = new CodeReviewStore(this.db)
     this.runResults = new RunResultStore(this.db)
+    this.usage = new UsageStore(this.db)
   }
   projects(): Project[] {
     return this.db.prepare('SELECT id,path,name,created_at AS createdAt FROM projects ORDER BY created_at DESC').all() as unknown as Project[]

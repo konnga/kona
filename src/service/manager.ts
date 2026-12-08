@@ -1,43 +1,38 @@
-import type { SessionMetrics, SessionTokens, SessionUsage, SessionUsageUpdate } from '../shared/session-metrics'
+import { UsageDashboardService } from './usage-dashboard'
+import type { UsageQuery } from '../shared/usage-dashboard'
+import type { SessionTokens } from '../shared/session-metrics'
 import { runFileChangeSummary } from '../shared/run-results'
-import { emptySessionUsage, mergeUsage } from './session-usage'
+import { SessionMetricsService } from './session-metrics'
 import { SessionGitReader } from './session-git'
-import { HistoryReadQueue } from './history-read-queue'
+import { NativeHistoryService } from './native-history-service'
 import { AgentInstaller } from './agent-installer'
 import { AgentUsageReader } from './agent-usage'
 import { AgentProfiles } from './agent-profiles'
+import { AgentAccounts, type AccountSelection } from './agent-accounts'
 import type { AgentProfile } from '../shared/agent-profiles'
 import { CapabilityManagement } from './capability-management'
 import type { CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
 import { CodexDriver } from './agents/codex'
-import { NativeAccountLogin, readNativeAccount } from './agents/native-account'
-import { nativeAccountAgent, type NativeAccountAgent, type NativeAccountStatus } from '../shared/agent-setup'
+import type { NativeAccountAgent } from '../shared/agent-setup'
 import * as gitConflicts from './git-conflicts'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
-import type { AgentInfo, AgentProbe, AttachmentInput, ChatItem, CreateSession, PermissionAnswer, ServiceNotice, Session, Snapshot } from '../shared/protocol'
+import type { AgentId, AgentInfo, AgentProbe, AttachmentInput, ChatItem, CreateSession, PermissionAnswer, ServiceNotice, Session, Snapshot } from '../shared/protocol'
 import { Store } from './store'
 import { agentId, discoverAgents } from './agents/catalog'
-import { Driver, type DriverEvent, type Launch } from './agents/driver'
+import { Driver, type DriverEvent } from './agents/driver'
 import { createDriver } from './agents/factory'
 import { changes, diff, prepareWorkspace } from './workspace'
 import { attachmentContext, importAttachment, readAttachment } from './attachments'
 import { CodexHistory } from './agents/codex-history'
-import { ClaudeHistory } from './agents/claude-history'
-import { AcpHistory } from './agents/acp-history'
-import { PiHistory } from './agents/pi-history'
-import { ZcodeHistory } from './agents/zcode-history'
 import { DshHistory } from './agents/dsh-history'
-import type { NativeHistoryReader } from './agents/native-history'
 import { NATIVE_HISTORY_AGENTS } from '../shared/native-history'
-import type { NativeListInput, NativeReadInput } from '../shared/native-history'
+import type { NativeListInput, NativeReadInput, NativeImageInput, NativeItemInput } from '../shared/native-history'
 import { MODEL_CATALOG_AGENTS, type AgentModel } from '../shared/agent-models'
 import { checkDefaultModel } from './agents/model-check'
-import { isWorkbuddyAgent, type WorkbuddyRuntimeCredential } from '../shared/workbuddy-runtime'
+import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
 import type { WorkbuddyAgent } from '../shared/workbuddy-account'
-import { prepareWorkbuddyRuntime, workbuddyCredentialSchema, workbuddyEnvironment } from './agents/workbuddy'
-import { WorkbuddyHistory } from './agents/workbuddy-history'
 import * as gitWorkspace from './git-workspace'
 import * as gitHistory from './git-history'
 import * as gitRemotes from './git-remotes'
@@ -77,87 +72,43 @@ function pendingRequests(items: Iterable<RunItem>): PendingRequest[] {
   const pending: { request: PendingRequest; group: { count: number }; occurrence: number }[] = []
   for (const item of items) {
     if (!item.requestId || (item.kind !== 'approval' && item.kind !== 'question')) continue
-    const title = item.title.slice(0, 160)
+    const title = (item.title || item.questionSet?.questions[0]?.title || '').slice(0, 160)
     const target = item.approvalTarget
     const key = JSON.stringify([item.kind, title, target])
     let group = groups.get(key)
     if (!group) { group = { count: 0 }; groups.set(key, group) }
     // Count earlier decisions too, so dismissing one request cannot renumber another.
     const occurrence = ++group.count
-    if (item.state === 'pending') {
+    if (item.state === 'pending' && item.questionSet?.resolution !== 'sending') {
       pending.push({ request: { itemId: item.id, requestId: item.requestId, kind: item.kind, title, ...(target ? { target } : {}) }, group, occurrence })
     }
   }
   return pending.map(({ request, group, occurrence }) => group.count > 1 ? { ...request, occurrence } : request)
 }
 export class Manager {
+  private usageDashboardService: UsageDashboardService
+  usageDashboard(query: UsageQuery, refresh = false) { return this.usageDashboardService.read(query, refresh) }
   private usage = new AgentUsageReader()
   readonly profiles: AgentProfiles
   readonly installer: AgentInstaller
   private agents: AgentInfo[] = []
-  private nativeAccounts = new Map<NativeAccountAgent, NativeAccountStatus>()
-  private accountRevisions = new Map<string, string>()
-  private accountReads = new Map<string, Promise<NativeAccountStatus>>()
-  private accountReadAborts = new Map<string, AbortController>()
-  private accountLogins = new Map<NativeAccountAgent, NativeAccountLogin>()
+  private accounts: AgentAccounts
   private profileJobs = new Set<Promise<unknown>>()
-  private accountStarting = new Set<string>()
-  private cancelledAccountStarts = new Set<string>()
   private drivers = new Map<string, Driver>()
   private sessionGitReader = new SessionGitReader()
-  private nativeUsageReads = new Map<string, { at: number; revision: string; error: string | null; pending?: Promise<void> }>()
-  private usageFor(id: string): SessionUsage {
-    const session = this.store.session(id)
-    try {
-      const saved = JSON.parse(this.store.setting(`session.${id}.usage`) ?? 'null')
-      if (!saved || saved.nativeId !== session.nativeId) return emptySessionUsage()
-      return mergeUsage(emptySessionUsage(), saved, typeof saved.updatedAt === 'number' ? saved.updatedAt : Date.now())
-    } catch { return emptySessionUsage() }
-  }
-  private recordUsage(id: string, update: SessionUsageUpdate, observedAt = Date.now()) {
-    const previous = this.usageFor(id), next = mergeUsage(previous, update, observedAt)
-    if (next === previous) return
-    this.store.setSetting(`session.${id}.usage`, JSON.stringify({ ...next, nativeId: this.store.session(id).nativeId }))
-  }
+  private metrics: SessionMetricsService
   sessionGit(id: string, refresh = false) { return this.sessionGitReader.read(this.store.session(id).cwd, refresh) }
-  async sessionMetrics(id: string, refresh = false): Promise<SessionMetrics> {
-    const session = this.store.session(id), running = this.runs.has(id)
-    let usageError: string | null = null
-    if (['dsh', 'codex'].includes(session.agentId) && session.nativeId && !running) {
-      const latest = this.store.sessionRuns(id)[0], revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}`
-      let entry = this.nativeUsageReads.get(id)
-      if (!entry?.pending && (refresh || !entry || entry.revision !== revision || Date.now() - entry.at > (entry.error ? 15000 : 60000))) {
-        if (this.nativeUsageReads.size >= 100) for (const [key, value] of this.nativeUsageReads) if (!value.pending) { this.nativeUsageReads.delete(key); break }
-        entry = { at: Date.now(), revision, error: null }
-        const current = entry
-        current.pending = this.withHistory(session.projectId, session.agentId, async reader => {
-          const snapshot = session.agentId === 'codex' ? await (reader as CodexHistory).metrics(session.nativeId!) : null
-          const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
-          const latestNow = this.store.sessionRuns(id)[0]
-          if (!this.closing && !this.runs.has(id) && latestNow?.id === latest?.id && latestNow?.endedAt === latest?.endedAt && this.store.session(id).nativeId === session.nativeId) {
-            if (snapshot && snapshot.observedAt >= (this.usageFor(id).updatedAt ?? 0)) this.recordUsage(id, snapshot.usage, snapshot.observedAt)
-            else if (dsh) this.recordUsage(id, { tokens: dsh, scope: 'session' })
-          }
-        }, session.cwd, this.profiles.bound(id), false).catch(() => { current.error = `${session.agentId === 'codex' ? 'Codex' : 'DSH'} 原生 token 统计暂时无法读取。` }).finally(() => { current.at = Date.now(); delete current.pending })
-        this.nativeUsageReads.set(id, current)
-      }
-      await entry?.pending
-      usageError = entry?.error ?? null
-    }
-    return { sessionId: id, usage: this.usageFor(id), timing: this.store.sessionTiming(id), sampledAt: Date.now(), usageError }
-  }
+  sessionMetrics(id: string, refresh = false) { return this.metrics.read(id, refresh) }
   private runs = new Map<string, Running>()
   private activityFailures = new Map<string, WorkActivity>()
   private jobs = new Map<string, Promise<void>>()
   private closing = false
   private probes = new Map<string, Promise<AgentProbe>>()
   private probeDrivers = new Set<Driver>()
-  private historyReadQueue = new HistoryReadQueue()
-  private historyReaders = new Map<NativeHistoryReader, string>()
+  private history: NativeHistoryService
   private modelLoads = new Map<string, Promise<AgentModel[]>>()
   private modelDrivers = new Set<Driver>()
   private modelChecks = new Map<string, { abort: AbortController; job: Promise<void> }>()
-  private workbuddyAuth = new Map<string, WorkbuddyRuntimeCredential>()
   private staleDrivers = new Set<string>()
   private gitWrites = new Set<Promise<unknown>>()
   private fileWrites = new Set<Promise<unknown>>()
@@ -174,38 +125,50 @@ export class Manager {
   private runtimeInspections = new Map<string, Promise<CapabilityRuntimeReport>>()
   private capabilityManagement: CapabilityManagement
   private mcpConfiguration: McpConfiguration
-  private workbuddyKey(id: WorkbuddyAgent, profileId = this.profiles.selected(id)) { return profileId ? `${id}:${profileId}` : id }
-  async setWorkbuddyCredential(id: WorkbuddyAgent, value: unknown, profileId = ''): Promise<void> {
-    if (profileId && this.profiles.get(profileId).agentId !== id) throw new Error('账号不属于此 Agent。')
-    const authKey = this.workbuddyKey(id, profileId)
-    const auth = value === null ? null : workbuddyCredentialSchema.parse(value), previous = this.workbuddyAuth.get(authKey)
-    const identityChanged = !auth || previous && (auth.uid !== previous.uid || auth.enterpriseId !== previous.enterpriseId || auth.domain !== previous.domain)
-    if (identityChanged && ([...this.runs.keys()].some(key => this.store.session(key).agentId === id) || this.probes.has(id) || this.modelChecks.has(id) || [...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`)))) throw new Error('请先结束此 WorkBuddy 账号的任务和检查，再退出或更换账号。')
-    if (!previous || identityChanged) this.invalidateAccountChecks(id)
-    if (auth) this.workbuddyAuth.set(authKey, auth); else this.workbuddyAuth.delete(authKey)
-    if (previous?.access !== auth?.access) {
-      for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) {
-        if (this.runs.has(key)) this.staleDrivers.add(key)
-        else { driver.dispose(); await driver.process.closed; this.drivers.delete(key) }
-      }
+  setWorkbuddyCredential(id: WorkbuddyAgent, value: unknown, profileId = '') {
+    return this.accounts.setWorkbuddyCredential(id, value, profileId)
+  }
+  private async releaseAccountDrivers(id: AgentId, keepRunning: boolean) {
+    for (const [key, driver] of this.drivers) {
+      if (this.store.session(key).agentId !== id) continue
+      if (keepRunning && this.runs.has(key)) { this.staleDrivers.add(key); continue }
+      driver.dispose()
+      await driver.process.closed
+      if (this.drivers.get(key) === driver) this.drivers.delete(key)
     }
   }
-  private async launch(id: import('../shared/protocol').AgentId, command: string, cwd: string, model = '', nativeId: string | null = null, probe = false, profileId = this.profiles.selected(id)): Promise<Launch> {
-    const launch: Launch = { command, cwd, model: model || this.profiles.model(profileId), nativeId, env: await this.profiles.environment(profileId, true), ...(probe ? { probe: true } : {}) }
-    if (isWorkbuddyAgent(id)) {
-      const auth = this.workbuddyAuth.get(this.workbuddyKey(id, profileId))
-      if (!auth) throw new Error('请先登录对应版本的 WorkBuddy 账号。')
-      launch.env = workbuddyEnvironment(id, await prepareWorkbuddyRuntime(profileId ? this.profiles.home(this.profiles.get(profileId)) : this.store.home, id, profileId ? this.profiles.home(this.profiles.get(profileId)) : undefined), auth)
+  private assertWorkbuddyIdle(id: WorkbuddyAgent) {
+    if ([...this.runs.keys()].some(key => this.store.session(key).agentId === id)
+      || this.probes.has(id) || this.modelChecks.has(id) || [...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`))) {
+      throw new Error('请先结束此 WorkBuddy 账号的任务和检查，再退出或更换账号。')
     }
-    return launch
   }
   constructor(readonly store: Store, private changed: (notice: ServiceNotice) => void) {
     this.profiles = new AgentProfiles(store)
+    this.usageDashboardService = new UsageDashboardService(store, this.profiles)
+    this.accounts = new AgentAccounts(store.home, this.profiles, {
+      changed: () => this.changed({}),
+      invalidateChecks: id => this.invalidateAccountChecks(id),
+      assertWorkbuddyIdle: id => this.assertWorkbuddyIdle(id),
+      releaseDrivers: (id, keepRunning) => this.releaseAccountDrivers(id, keepRunning),
+    })
+    this.history = new NativeHistoryService({
+      store, profiles: this.profiles,
+      agent: id => this.agents.find(agent => agent.id === id),
+      guard: id => this.guardAccount(id),
+    })
+    this.metrics = new SessionMetricsService({ store, profiles: this.profiles, history: this.history, running: id => this.runs.has(id) })
     this.installer = new AgentInstaller(store.home, async (id, command) => { this.store.setSetting(`agent.${id}.command`, command); await this.refreshAgents() }, () => this.changed({}))
-    store.recover(); this.terminalManager = new Terminals(() => changed({})); this.pullRequests = new PullRequests(store); this.delegations = new Delegations(store); this.capabilities = new AgentCapabilities(store.home); this.mcpConfiguration = new McpConfiguration(store.home, this.capabilities); this.capabilityManagement = new CapabilityManagement(store.home, this.capabilities)
+    store.recover()
+    this.terminalManager = new Terminals(() => changed({}))
+    this.pullRequests = new PullRequests(store)
+    this.delegations = new Delegations(store)
+    this.capabilities = new AgentCapabilities(store.home)
+    this.mcpConfiguration = new McpConfiguration(store.home, this.capabilities)
+    this.capabilityManagement = new CapabilityManagement(store.home, this.capabilities)
     this.taskQueue = new TaskQueue(store, this.delegations, {
       agent: id => this.agents.find(agent => agent.id === id), activeRuns: () => this.runs.size,
-      busy: () => this.closing || !!this.accountLogins.size || !!this.accountStarting.size || !!this.gitWrites.size || !!this.fileWrites.size || !!this.resultJobs.size || !!this.terminalStarting,
+      busy: () => this.closing || this.accounts.signingIn() || !!this.gitWrites.size || !!this.fileWrites.size || !!this.resultJobs.size || !!this.terminalStarting,
       unavailable: id => { const session = this.store.session(id); return this.terminalManager.hasWorkspace(session.cwd) || [...this.runs.keys()].some(key => this.store.session(key).cwd === session.cwd) },
       start: (entry, inputs, text) => { this.sendCore(entry.target.sessionId, text, [], entry, inputs) },
       stop: async (id, runId) => { if (this.runs.get(id)?.id === runId) await this.stop(id) }, changed: () => this.changed({}),
@@ -213,80 +176,79 @@ export class Manager {
   }
   private assertProfileIdle(id: string) {
     this.guardAccount(id)
-    if (this.closing || this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accountReads.size || this.historyReaders.size || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting) throw new Error('请先结束正在进行的任务或检查，再修改账号配置。')
+    if (this.closing || this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting) throw new Error('请先结束正在进行的任务或检查，再修改账号配置。')
   }
-  async addAgentProfile(value: unknown) { if (this.closing) throw new Error('后台正在退出'); const job = this.profiles.add(value); this.profileJobs.add(job); try { const profile = await job; this.changed({}); return profile } finally { this.profileJobs.delete(job) } }
-  async selectAgentProfile(id: import('../shared/protocol').AgentId, profileId: string) {
-    if (profileId && this.profiles.get(profileId).agentId !== id) throw new Error('账号不属于此 Agent。')
+  async addAgentProfile(value: unknown) {
+    if (this.closing) throw new Error('后台正在退出')
+    const job = this.profiles.add(value)
+    this.profileJobs.add(job)
+    try {
+      const profile = await job
+      this.changed({})
+      return profile
+    } finally { this.profileJobs.delete(job) }
+  }
+  private assertProfileSelectable(id: AgentId) {
     this.guardAccount(id)
-    if (this.closing || this.probes.has(id) || this.modelChecks.has(id) || this.accountReads.has(id) || [...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`))) throw new Error('请等待此 Agent 的账号或模型检查完成。')
-    for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id && !this.runs.has(key)) { driver.dispose(); await driver.process.closed; if (this.drivers.get(key) === driver) this.drivers.delete(key) }
-    this.profiles.select(id, profileId); if (nativeAccountAgent(id)) this.nativeAccounts.delete(id)
-    this.invalidateAccountChecks(id); this.changed({})
+    if (this.closing || this.probes.has(id) || this.modelChecks.has(id) || this.accounts.reading(id) || [...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`))) {
+      throw new Error('请等待此 Agent 的账号或模型检查完成。')
+    }
   }
-  removeAgentProfile(id: import('../shared/protocol').AgentId, profileId: string) { this.assertProfileIdle(id); this.profiles.remove(id, profileId); this.invalidateAccountChecks(id); this.changed({}) }
+  async selectAgentProfile(id: AgentId, profileId: string) {
+    if (profileId && this.profiles.get(profileId).agentId !== id) throw new Error('账号不属于此 Agent。')
+    this.assertProfileSelectable(id)
+    const selection = this.accounts.selection(id)
+    for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id && !this.runs.has(key)) {
+      driver.dispose()
+      await driver.process.closed
+      if (this.drivers.get(key) === driver) this.drivers.delete(key)
+    }
+    this.assertProfileSelectable(id)
+    this.accounts.assertCurrent(selection)
+    this.profiles.select(id, profileId)
+    this.accounts.clearStatus(id)
+    this.accounts.invalidate(id)
+    this.changed({})
+  }
+  removeAgentProfile(id: import('../shared/protocol').AgentId, profileId: string) { this.assertProfileIdle(id); this.profiles.remove(id, profileId); this.accounts.invalidate(agentId(id)); this.changed({}) }
   startAgentInstall(id: import('../shared/protocol').AgentId, planId: string) { this.assertProfileIdle(id); this.installer.start(id, planId) }
   private invalidateAccountChecks(id: string) {
     this.usage.invalidate(id)
-    this.accountRevisions.set(id, randomUUID())
     this.store.setSetting(`agent.${id}.model-check`, 'null'); this.store.setSetting(`agent.${id}.probe`, 'null')
     this.agents = this.agents.map(agent => agent.id === id ? { ...agent, modelCheck: null, probe: null } : agent)
   }
   private guardAccount(id: string) {
     if (this.installer.status(id)?.state === 'installing') throw new Error('Agent 正在安装，请等待完成。')
-    if (this.accountLogins.has(id as NativeAccountAgent) || this.accountStarting.has(id)) throw new Error('此 Agent 正在登录，请完成或取消后继续。')
+    if (this.accounts.signingIn(id)) throw new Error('此 Agent 正在登录，请完成或取消后继续。')
   }
-  nativeAccountStatus(id: NativeAccountAgent): Promise<NativeAccountStatus> {
+  nativeAccountStatus(id: NativeAccountAgent) {
     if (this.closing) return Promise.reject(new Error('后台正在退出'))
-    if (this.accountLogins.has(id) || this.accountStarting.has(id)) return Promise.resolve(this.nativeAccounts.get(id) ?? { state: 'signing-in', detail: '正在启动登录。', checkedAt: Date.now() })
-    const pending = this.accountReads.get(id); if (pending) return pending
     const command = this.agents.find(agent => agent.id === id)?.command
     if (!command) return Promise.reject(new Error('请先选择已安装的 Agent 程序。'))
-    const revision = this.accountRevisions.get(id)
-    const abort = new AbortController(); this.accountReadAborts.set(id, abort)
-    const job = this.profiles.environment(this.profiles.selected(id)).then(env => readNativeAccount(id, command, this.store.home, env, abort.signal)).then(status => {
-      if (revision === this.accountRevisions.get(id)) {
-        const old = this.nativeAccounts.get(id)
-        if (old && old.state !== status.state) this.invalidateAccountChecks(id)
-        this.nativeAccounts.set(id, status); this.changed({})
-      }
-      return status
-    }).finally(() => { this.accountReads.delete(id); this.accountReadAborts.delete(id) })
-    this.accountReads.set(id, job); return job
+    return this.accounts.read(id, command)
   }
   async signInNativeAccount(id: NativeAccountAgent): Promise<void> {
     if (this.closing) throw new Error('后台正在退出')
     this.guardAccount(id)
-    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accountReads.size || this.historyReaders.size || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting || this.terminalManager.activeCount()) throw new Error('请先结束任务、终端和 Agent 检查，再登录账号。')
+    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting || this.terminalManager.activeCount()) {
+      throw new Error('请先结束任务、终端和 Agent 检查，再登录账号。')
+    }
     const command = this.agents.find(agent => agent.id === id)?.command
     if (!command) throw new Error('请先选择已安装的 Agent 程序。')
     const profileId = this.profiles.selected(id)
-    if (profileId && (this.profiles.get(profileId).kind === 'api' || this.store.sessions().some(session => this.profiles.bound(session.id) === profileId))) throw new Error('API 配置无需浏览器登录；已有会话的账号请保留，切换身份时新增账号。')
-    this.accountStarting.add(id)
-    this.invalidateAccountChecks(id)
-    this.nativeAccounts.set(id, { state: 'signing-in', detail: '等待原生登录完成。', checkedAt: Date.now() }); this.changed({})
-    try {
-      const profileEnv = await this.profiles.environment(profileId)
-      for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) { driver.dispose(); await driver.process.closed; if (this.drivers.get(key) === driver) this.drivers.delete(key) }
-      if (this.closing || this.cancelledAccountStarts.has(id)) return
-      const login = new NativeAccountLogin(id, command, this.store.home, status => { this.nativeAccounts.set(id, status); this.changed({}) }, profileEnv)
-      this.accountLogins.set(id, login)
-      void login.done.then(status => { this.nativeAccounts.set(id, status); this.invalidateAccountChecks(id) }).finally(() => { this.accountLogins.delete(id); this.changed({}) })
-    } finally { this.accountStarting.delete(id); this.cancelledAccountStarts.delete(id) }
+    if (profileId && (this.profiles.get(profileId).kind === 'api' || this.store.sessions().some(session => this.profiles.bound(session.id) === profileId))) {
+      throw new Error('API 配置无需浏览器登录；已有会话的账号请保留，切换身份时新增账号。')
+    }
+    await this.accounts.signIn(id, command)
   }
-  async cancelNativeAccountSignIn(id: NativeAccountAgent) {
-    if (this.accountStarting.has(id)) this.cancelledAccountStarts.add(id)
-    await this.accountLogins.get(id)?.cancel()
-    if (this.nativeAccounts.get(id)?.state === 'signing-in') this.nativeAccounts.set(id, { state: 'unknown', detail: '登录已取消。', checkedAt: Date.now() })
-    this.changed({})
-  }
+  cancelNativeAccountSignIn(id: NativeAccountAgent) { return this.accounts.cancel(id) }
   async refreshAgents(): Promise<AgentInfo[]> {
     const discovered = await discoverAgents(this.store)
     for (const agent of discovered) {
       const previous = this.agents.find(value => value.id === agent.id)
       if (previous && (previous.command !== agent.command || previous.version !== agent.version)) {
-        if (nativeAccountAgent(agent.id)) this.nativeAccounts.delete(agent.id)
-        this.invalidateAccountChecks(agent.id); agent.modelCheck = null; agent.probe = null
+        this.accounts.clearStatus(agent.id)
+        this.accounts.invalidate(agent.id); agent.modelCheck = null; agent.probe = null
       }
     }
     this.agents = discovered; this.changed({}); return this.snapshot().agents
@@ -308,7 +270,7 @@ export class Manager {
     return {
       projects: this.store.projects(), sessions, tasks,
       latestRuns, queueWork: this.store.taskQueue.overview(), workActivities,
-      agents: this.agents.map(agent => ({ ...agent, modelCheckRunning: this.modelChecks.has(agent.id), nativeAccount: nativeAccountAgent(agent.id) ? this.nativeAccounts.get(agent.id) : undefined, accountRevision: `${this.profiles.selected(agent.id)}:${this.accountRevisions.get(agent.id) ?? ''}`, selectedProfile: this.profiles.selected(agent.id) ? this.profiles.get(this.profiles.selected(agent.id)) : undefined, installation: this.installer.status(agent.id) })),
+      agents: this.agents.map(agent => ({ ...agent, modelCheckRunning: this.modelChecks.has(agent.id), nativeAccount: this.accounts.status(agent.id), accountRevision: `${this.profiles.selected(agent.id)}:${this.accounts.revision(agent.id)}`, selectedProfile: this.profiles.selected(agent.id) ? this.profiles.get(this.profiles.selected(agent.id)) : undefined, installation: this.installer.status(agent.id) })),
       pending: pendingWork(tasks, sessions, requests, this.store.codeReviews.pending()),
     }
   }
@@ -320,9 +282,9 @@ export class Manager {
     const session = sessionId ? this.store.session(sessionId) : null
     if (session && session.agentId !== id) throw new Error('会话与 Agent 不匹配')
     const profileId = session ? this.profiles.bound(session.id) : this.profiles.selected(id)
-    if (this.accountLogins.has(id as NativeAccountAgent) || this.accountStarting.has(id)) return { agentId: id, profileId, state: 'unavailable' as const, detail: '正在登录，请完成后刷新额度。', windows: [], checkedAt: Date.now(), updatedAt: null }
+    if (this.accounts.signingIn(id)) return { agentId: id, profileId, state: 'unavailable' as const, detail: '正在登录，请完成后刷新额度。', windows: [], checkedAt: Date.now(), updatedAt: null }
     const profile = profileId ? this.profiles.get(profileId) : null
-    return this.usage.get({ agent, profileId, ...(profile ? { profileKind: profile.kind } : {}), revision: this.accountRevisions.get(id) ?? '', cwd: this.store.home, environment: () => this.profiles.environment(profileId) }, refresh ? 'manual' : mode ?? 'activation')
+    return this.usage.get({ agent, profileId, ...(profile ? { profileKind: profile.kind } : {}), revision: this.accounts.revision(id), cwd: this.store.home, environment: async () => ({ ...await this.profiles.environment(profileId, id === 'dsh' && !!profileId), ...(id === 'dsh' && profileId ? { KONA_USAGE_PROFILE: '1' } : {}) }) }, refresh ? 'manual' : mode ?? 'activation')
   }
   sessionRuns(id: string, beforeRunId?: string) { return this.store.sessionRuns(id, beforeRunId) }
   private async checkResultFiles(cwd: string, files: RunArtifact[]) {
@@ -410,7 +372,7 @@ export class Manager {
   private async runHistoryItems(id: string, matches: (item: ChatItem) => boolean, enough: (items: ChatItem[]) => boolean) {
     const session = this.store.session(id)
     if (!session.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.agentId)) return []
-    return this.withHistory(session.projectId, session.agentId, async reader => {
+    return this.history.use({ projectId: session.projectId, agentId: session.agentId, profileId: this.profiles.bound(session.id), cwd: session.cwd }, async reader => {
       const found: ChatItem[] = [], cursors = new Set<string>(), started = Date.now()
       let cursor: string | undefined
       for (let page = 0; page < 20 && Date.now() - started < 40000; page++) {
@@ -421,7 +383,7 @@ export class Manager {
         cursor = result.nextCursor; cursors.add(cursor)
       }
       return found
-    }, session.cwd, this.profiles.bound(session.id))
+    })
   }
   async runEvidence(id: string, runId: string, key: string): Promise<RunEvidence> {
     this.store.run(id, runId)
@@ -450,7 +412,15 @@ export class Manager {
     const seen = new Set<string>()
     return refs.flatMap(ref => { const item = known.get(ref.hash); if (!item || seen.has(ref.hash)) return []; seen.add(ref.hash); return [item] })
   }
-  activeCount(): number { return this.usage.activeCount() + this.profileJobs.size + this.installer.activeCount() + this.accountStarting.size + this.accountLogins.size + this.accountReads.size + this.runs.size + this.jobs.size + this.probes.size + this.historyReaders.size + this.modelLoads.size + this.modelChecks.size + this.gitWrites.size + this.fileWrites.size + this.resultJobs.size + this.terminalStarting + this.terminalManager.activeCount() + this.taskQueue.activeCount() + this.capabilities.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount() + this.runtimeInspections.size }
+  activeCount(): number {
+    const services = Number(this.usageDashboardService.active) + this.usage.activeCount() + this.installer.activeCount()
+      + this.accounts.activeCount() + this.history.activeCount() + this.terminalManager.activeCount() + this.taskQueue.activeCount()
+      + this.capabilities.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount()
+    const execution = this.runs.size + this.jobs.size + this.probes.size + this.modelLoads.size + this.modelChecks.size
+    const workspace = this.gitWrites.size + this.fileWrites.size + this.resultJobs.size + this.terminalStarting
+    return services + execution + workspace + this.profileJobs.size + this.runtimeInspections.size
+  }
+
   capabilityEdit(id: string, revision: string, kind: 'skill' | 'mcp', itemId: string) { return this.capabilityManagement.edit(this.store.session(id), revision, kind, itemId) }
   prepareCapabilityChange(id: string, requestId: string, revision: string, mutation: CapabilityMutation) { return this.capabilityManagement.prepare(this.store.session(id), requestId, revision, mutation) }
   discardCapabilityChange(id: string, planId: string) { this.store.session(id); this.capabilityManagement.discard(id, planId) }
@@ -516,6 +486,7 @@ export class Manager {
     if (!agent?.supported || !agent.command) throw new Error('请先配置可用的 Agent 执行路径。')
     if (this.modelChecks.has(id)) throw new Error('该 Agent 的模型验证仍在运行。')
     if (this.modelChecks.size >= 2) throw new Error('请等待当前模型验证结束。')
+    const selection = this.accounts.selection(agent.id)
     this.store.setSetting(`agent.${id}.model-check`, 'null')
     this.agents = this.agents.map(value => value.id === id ? { ...value, modelCheck: null } : value)
     const abort = new AbortController()
@@ -524,10 +495,14 @@ export class Manager {
       try {
         await mkdir(join(this.store.home, 'model-checks'), { recursive: true, mode: 0o700 })
         cwd = await realpath(await mkdtemp(join(this.store.home, 'model-checks', 'check-')))
-        const result = await checkDefaultModel(agent.id, await this.launch(agent.id, agent.command!, cwd, '', null, true), abort.signal)
+        const launch = await this.accounts.launch({ agentId: agent.id, profileId: selection.profileId, command: agent.command!, cwd, probe: true })
+        this.accounts.assertCurrent(selection)
+        const result = await checkDefaultModel(agent.id, launch, abort.signal)
+        this.accounts.assertCurrent(selection)
         this.store.setSetting(`agent.${id}.model-check`, JSON.stringify({ ...result, command: agent.command, version: agent.version }))
         this.agents = this.agents.map(value => value.id === id ? { ...value, modelCheck: result } : value)
       } catch {
+        if (!this.accounts.isCurrent(selection)) return
         const result = { status: 'failed' as const, checkedAt: Date.now(), detail: '无法完成模型验证，请检查本机运行环境。' }
         this.store.setSetting(`agent.${id}.model-check`, JSON.stringify({ ...result, command: agent.command, version: agent.version }))
         this.agents = this.agents.map(value => value.id === id ? { ...value, modelCheck: result } : value)
@@ -549,74 +524,86 @@ export class Manager {
     if (this.modelLoads.size >= 3) return Promise.reject(new Error('模型目录读取尚未结束，请稍后再试。'))
     const agent = this.agents.find(agent => agent.id === id), project = this.store.project(projectId)
     if (!agent?.command || !agent.supported) return Promise.reject(new Error('请先配置可用的 Agent 执行路径。'))
+    const selection = this.accounts.selection(id)
     const job = (async () => {
-      const launch = await this.launch(id, agent.command!, project.path, '', null, true)
+      const launch = await this.accounts.launch({ agentId: id, profileId: selection.profileId, command: agent.command!, cwd: project.path, probe: true })
+      this.accounts.assertCurrent(selection)
       if (this.closing) throw new Error('后台正在退出')
       const driver = createDriver(id, launch, () => {})
       this.modelDrivers.add(driver)
       const timeout = setTimeout(() => driver.dispose(), 30000)
-      try { await driver.ready(); return await driver.models() }
+      try {
+        await driver.ready()
+        const models = await driver.models()
+        this.accounts.assertCurrent(selection)
+        return models
+      }
       finally { clearTimeout(timeout); driver.dispose(); await driver.process.closed; this.modelDrivers.delete(driver) }
     })().finally(() => this.modelLoads.delete(key))
     this.modelLoads.set(key, job)
     return job
   }
-  private async withHistory<T>(projectId: string, id: string, action: (reader: NativeHistoryReader) => Promise<T>, nativeCwd?: string, profileId = this.profiles.selected(agentId(id)), priority = true): Promise<T> {
-    const release = await this.historyReadQueue.acquire(priority)
-    try {
-      this.guardAccount(id)
-      if (this.closing) throw new Error('后台正在退出')
-      if (!NATIVE_HISTORY_AGENTS.includes(agentId(id))) throw new Error('此 Agent 的原生历史接口尚未接入')
-      const agent = this.agents.find(agent => agent.id === id)
-      if (!agent?.command) throw new Error('请先配置该 Agent 的执行路径')
-      const project = this.store.project(projectId)
-      const cwd = nativeCwd ?? project.path
-      const env = await this.profiles.environment(profileId)
-      if (this.closing) throw new Error('后台正在退出')
-      const reader: NativeHistoryReader = isWorkbuddyAgent(id) ? new WorkbuddyHistory(id, cwd, profileId ? this.profiles.home(this.profiles.get(profileId)) : undefined) : id === 'claude' ? new ClaudeHistory(cwd, env) : id === 'pi' ? new PiHistory(agent.command, cwd, env) : id === 'zcode' ? new ZcodeHistory(agent.command, cwd) : id === 'dsh' ? new DshHistory(agent.command, cwd, env) : id === 'antigravity' ? new AcpHistory(agent.command, cwd) : new CodexHistory(agent.command, cwd, env)
-      this.historyReaders.set(reader, id)
-      const timeout = setTimeout(() => { void reader.close() }, 45000); timeout.unref()
-      try { return await action(reader) }
-      catch (error) { throw reader.error(error) }
-      finally { clearTimeout(timeout); await reader.close(); this.historyReaders.delete(reader) }
-    } finally { release() }
-  }
   nativeSessions(input: NativeListInput) {
     const profileId = this.profiles.selected(input.agentId)
-    return this.withHistory(input.projectId, input.agentId, async reader => {
+    return this.history.use({ projectId: input.projectId, agentId: input.agentId, profileId, priority: false }, async reader => {
       const page = await reader.list(input.cursor, input.search)
       const local = this.store.sessions()
       return { ...page, threads: page.threads.map(thread => ({ ...thread, linkedSessionId: local.find(session => session.projectId === input.projectId && session.agentId === input.agentId && session.nativeId === thread.id && this.profiles.bound(session.id) === profileId)?.id ?? null })) }
-    }, undefined, profileId, false)
+    })
+  }
+  private nativeContext(input: NativeReadInput) {
+    const existing = input.sessionId ? this.store.session(input.sessionId) : this.store.sessions().find(session =>
+      session.projectId === input.projectId && session.agentId === input.agentId && session.nativeId === input.nativeId
+      && this.profiles.bound(session.id) === this.profiles.selected(input.agentId))
+    if (existing && (existing.projectId !== input.projectId || existing.agentId !== input.agentId || existing.nativeId !== input.nativeId)) {
+      throw new Error('原生记录不属于当前会话。')
+    }
+    return existing
+  }
+  nativeItem(input: NativeItemInput) {
+    if (input.agentId !== 'codex') throw new Error('此 Agent 暂不支持读取原生条目详情。')
+    const existing = this.nativeContext(input)
+    return this.history.use({ projectId: input.projectId, agentId: 'codex', cwd: existing?.cwd,
+      profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
+    }, reader => (reader as CodexHistory).item(input.nativeId, input.turnId, input.itemId))
+  }
+  nativeImage(input: NativeImageInput) {
+    if (input.agentId !== 'codex') throw new Error('此 Agent 暂不支持原生图片。')
+    const existing = this.nativeContext(input)
+    return this.history.use({ projectId: input.projectId, agentId: 'codex', cwd: existing?.cwd,
+      profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
+    }, reader => (reader as CodexHistory).image(input.nativeId, input.turnId, input.itemId, input.index))
   }
   nativeHistory(input: NativeReadInput) {
-    const existing = this.store.sessions().find(session => session.projectId === input.projectId && session.agentId === input.agentId && session.nativeId === input.nativeId)
-    return this.withHistory(input.projectId, input.agentId, async reader => {
+    const existing = this.nativeContext(input)
+    return this.history.use({ projectId: input.projectId, agentId: input.agentId, cwd: existing?.cwd,
+      profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
+    }, async reader => {
       const page = await reader.read(input.nativeId, input.cursor)
       if (!existing || !['codex', 'dsh'].includes(input.agentId)) return page
       const summaries = this.store.runResults.nativeTurnSummaries(existing.id, page.items.map(item => item.turnId || item.runId))
       return { ...page, items: page.items.flatMap(item => {
         const turnId = item.turnId || item.runId, saved = summaries.get(turnId)
         if (!saved) return [item]
+        if (input.agentId === 'codex' && item.nativeType === 'turnEnd') return [{ ...item, turn: { ...item.turn!, ...saved.summary } }]
         if (input.agentId === 'dsh') {
           if (item.presentation !== 'turn-end' || !item.turn || !saved.summary.fileChanges) return [item]
           return [{ ...item, turn: { ...item.turn, fileChanges: saved.summary.fileChanges, fileChangesUnavailable: false } }]
         }
-        if (!saved.endItemId || saved.endItemId !== item.nativeItemId) return [item]
+        if (page.items.some(entry => entry.turnId === turnId && entry.nativeType === 'turnEnd') || !saved.endItemId || saved.endItemId !== item.nativeItemId) return [item]
         return [item, { id: `native:completion:${saved.runId}`, sessionId: item.sessionId, runId: turnId, turnId, kind: 'notice' as const, presentation: 'turn-end' as const,
           title: saved.summary.status === 'completed' ? '本轮完成' : saved.summary.status === 'cancelled' ? '已停止' : '运行失败', text: '', state: saved.summary.status === 'failed' ? 'error' as const : 'done' as const,
           createdAt: saved.summary.endedAt ?? item.createdAt, turn: saved.summary }]
       }) }
-    }, existing?.cwd, existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId))
+    })
   }
   async linkNativeSession(input: Omit<NativeReadInput, 'cursor'>) {
     const profileId = this.profiles.selected(input.agentId)
     const existing = this.store.sessions().find(session => session.projectId === input.projectId && session.agentId === input.agentId && session.nativeId === input.nativeId && this.profiles.bound(session.id) === profileId)
     if (existing) return existing
-    const thread = await this.withHistory(input.projectId, input.agentId, reader => reader.thread(input.nativeId), undefined, profileId)
+    const thread = await this.history.use({ projectId: input.projectId, agentId: input.agentId, profileId }, reader => reader.thread(input.nativeId))
     if (this.profiles.selected(input.agentId) !== profileId) throw new Error('账号配置已变化，请重新打开原生会话。')
     if (this.closing) throw new Error('后台正在退出')
-    if (thread.active) throw new Error('此原生会话仍在运行，请先在原客户端结束任务')
     const session = this.store.linkNative(input.projectId, input.agentId, thread.id, thread.title)
     this.changed({ sessionId: session.id }); return session
   }
@@ -626,17 +613,17 @@ export class Manager {
     const project = this.store.addProject(canonical); this.changed({}); return project
   }
   async configureAgent(id: string, command: string) {
-    await this.accountReads.get(id)
+    await this.accounts.waitForRead(id)
     this.guardAccount(id)
     agentId(id)
     if (this.modelChecks.has(id)) throw new Error('请先取消该 Agent 的模型验证。')
     if (this.probes.has(id)) throw new Error('连接检查尚未结束，请稍后修改执行路径')
     if ([...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`))) throw new Error('模型目录尚未读取完成，请稍后修改执行路径')
-    if ([...this.historyReaders.values()].includes(id)) throw new Error('原生历史尚未读取完成，请稍后修改执行路径')
+    if (this.history.hasAgent(id)) throw new Error('原生历史尚未读取完成，请稍后修改执行路径')
     if ([...this.runs.keys()].some(key => this.store.session(key).agentId === id)) throw new Error('请先停止该 Agent 的运行会话')
     for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) { driver.dispose(); this.drivers.delete(key) }
-    if (nativeAccountAgent(id)) this.nativeAccounts.delete(id)
-    this.invalidateAccountChecks(id)
+    this.accounts.clearStatus(id)
+    this.accounts.invalidate(agentId(id))
     this.store.setSetting(`agent.${id}.command`, command.trim())
     return this.refreshAgents()
   }
@@ -654,13 +641,15 @@ export class Manager {
   private async checkAgent(id: string): Promise<AgentProbe> {
     const agent = this.agents.find(agent => agent.id === id)
     if (!agent?.supported || !agent.command) throw new Error('此 Agent 尚未安装或未接入')
+    const selection = this.accounts.selection(agent.id)
     await mkdir(join(this.store.home, 'connection-checks'), { recursive: true, mode: 0o700 })
     const cwd = await mkdtemp(join(this.store.home, 'connection-checks', 'probe-'))
     let driver: Driver | undefined, timer: NodeJS.Timeout | undefined
     let result: AgentProbe
     try {
       if (this.closing) throw new Error('后台正在退出')
-      const launch = await this.launch(agent.id, agent.command, cwd, '', null, true)
+      const launch = await this.accounts.launch({ agentId: agent.id, profileId: selection.profileId, command: agent.command, cwd, probe: true })
+      this.accounts.assertCurrent(selection)
       if (this.closing) throw new Error('后台正在退出')
       driver = createDriver(agent.id, launch, event => {
         if (event.type === 'item' && event.item.state === 'pending' && event.item.requestId) driver?.answer({ sessionId: '', requestId: event.item.requestId, allowed: false })
@@ -677,25 +666,39 @@ export class Manager {
       if (driver) this.probeDrivers.delete(driver)
       await rm(cwd, { recursive: true, force: true })
     }
+    this.accounts.assertCurrent(selection)
     this.store.setSetting(`agent.${id}.probe`, JSON.stringify({ ...result, command: agent.command, version: agent.version }))
     await this.refreshAgents()
     return result
   }
-  private async sessionWorkspace(input: CreateSession) {
+  private async sessionWorkspace(input: CreateSession, selection: AccountSelection) {
     if (this.closing) throw new Error('后台正在退出')
     if (this.gitWrites.size) throw new Error('Git 操作正在进行，请完成后再创建会话。')
     this.guardAccount(input.agentId)
+    this.accounts.assertCurrent(selection)
     const agent = this.agents.find(a => a.id === input.agentId)
     if (!agent?.supported || !agent.command) throw new Error('该 Agent 尚未就绪，请在 Agent 设置中检查安装路径')
-    if (isWorkbuddyAgent(agent.id) && !this.workbuddyAuth.has(this.workbuddyKey(agent.id))) throw new Error('请先登录对应版本的 WorkBuddy。')
+    if (isWorkbuddyAgent(agent.id) && !this.accounts.workbuddyCredential(agent.id, selection.profileId)) throw new Error('请先登录对应版本的 WorkBuddy。')
     if (input.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(input.agentId)) throw new Error('此 Agent 尚不能读取原生历史，请选择保留 Kona 运行记录。')
     const project = this.store.project(input.projectId)
-    if (input.historyMode === 'native') await this.withHistory(project.id, agent.id, reader => reader.list())
+    if (input.historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
+    this.accounts.assertCurrent(selection)
     if (this.gitWrites.size) throw new Error('Git 操作正在进行，请完成后再创建会话。')
-    return prepareWorkspace(project.path, this.store.home, input.isolated ?? false)
+    const workspace = await prepareWorkspace(project.path, this.store.home, input.isolated ?? false)
+    try {
+      if (this.closing) throw new Error('后台正在退出')
+      this.guardAccount(input.agentId)
+      this.accounts.assertCurrent(selection)
+    } catch (error) {
+      if (workspace.worktree) throw new Error(`创建期间账号或后台状态已变化，会话未保存。请核对已保留的工作副本 ${workspace.cwd}，再重新创建。`)
+      throw error
+    }
+    return workspace
   }
   async createSession(input: CreateSession) {
-    const workspace = await this.sessionWorkspace(input)
+    const selection = this.accounts.selection(input.agentId)
+    const workspace = await this.sessionWorkspace(input, selection)
+    this.accounts.assertCurrent(selection)
     const session = this.store.createSession(input.projectId, input.agentId, input.model, workspace, input.historyMode)
     this.changed({ sessionId: session.id }); return session
   }
@@ -703,8 +706,10 @@ export class Manager {
     const content = taskContent(input)
     this.store.presets.resolve(input.presets)
     const options = { ...input, ...content, historyMode: input.historyMode ?? (NATIVE_HISTORY_AGENTS.includes(input.agentId) ? 'native' as const : 'local' as const) }
-    const workspace = await this.sessionWorkspace(options)
+    const selection = this.accounts.selection(options.agentId)
+    const workspace = await this.sessionWorkspace(options, selection)
     try {
+      this.accounts.assertCurrent(selection)
       const task = this.store.createTask(options, workspace)
       this.changed({ sessionId: task.currentSessionId }); return task
     } catch (error) {
@@ -720,7 +725,7 @@ export class Manager {
   private delegationAgent(input: DelegateInput) {
     const agent = this.agents.find(agent => agent.id === input.agentId)
     if (!agent?.supported || !agent.command) throw new Error('执行 Agent 尚未就绪，请先检查安装路径。')
-    if (isWorkbuddyAgent(agent.id) && !this.workbuddyAuth.has(this.workbuddyKey(agent.id))) throw new Error('请先登录对应 WorkBuddy 账号。')
+    if (isWorkbuddyAgent(agent.id) && !this.accounts.workbuddyCredential(agent.id, this.profiles.selected(agent.id))) throw new Error('请先登录对应 WorkBuddy 账号。')
     if (input.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(agent.id)) throw new Error('这个 Agent 尚不支持原生历史，请选择 Kona 运行记录。')
   }
   prepareDelegation(parentId: string, revision: number, input: DelegateInput) {
@@ -856,7 +861,10 @@ export class Manager {
     if (competing) throw new Error(`这个工作目录已有会话在运行（${competing.title}）。请先停止它，或使用独立工作副本。`)
     const agent = this.agents.find(a => a.id === session.agentId)
     if (!agent?.supported || !agent.command) throw new Error('Agent 不可用，请重新检测安装')
-    if (isWorkbuddyAgent(agent.id) && (!this.workbuddyAuth.has(this.workbuddyKey(agent.id, this.profiles.bound(id))) || this.workbuddyAuth.get(this.workbuddyKey(agent.id, this.profiles.bound(id)))!.expiresAt <= Date.now())) throw new Error('WorkBuddy 账号未登录或已过期。')
+    if (isWorkbuddyAgent(agent.id)) {
+      const credential = this.accounts.workbuddyCredential(agent.id, this.profiles.bound(id))
+      if (!credential || credential.expiresAt <= Date.now()) throw new Error('WorkBuddy 账号未登录或已过期。')
+    }
     const attachment = attachmentContext(this.store, id, attachmentIds)
     if (!text.trim() && !attachment.attachments.length) throw new Error('请输入任务或添加附件')
     const task = this.store.tasks.forSession(id), inputs = task ? this.taskQueue.dependencyInputs(task.id) : []
@@ -876,7 +884,10 @@ export class Manager {
   private async dshTurnMetrics(id: string) {
     const session = this.store.session(id)
     if (session.agentId !== 'dsh' || !session.nativeId) return null
-    try { return await this.withHistory(session.projectId, 'dsh', reader => (reader as DshHistory).turnMetrics(session.nativeId!), session.cwd, this.profiles.bound(id)) }
+    try {
+      return await this.history.use({ projectId: session.projectId, agentId: 'dsh', cwd: session.cwd, profileId: this.profiles.bound(id) },
+        reader => (reader as DshHistory).turnMetrics(session.nativeId!))
+    }
     catch { return null }
   }
   private async execute(id: string, run: Running, command: string, text: string): Promise<void> {
@@ -903,7 +914,12 @@ export class Manager {
       if (driver && this.staleDrivers.delete(id)) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); driver = undefined }
       if (!driver?.process.alive) {
         const session = this.store.session(id)
-        const launch = await this.launch(session.agentId, command, session.cwd, session.model, session.nativeId, false, this.profiles.bound(session.id))
+        if (session.agentId === 'codex' && session.nativeId) {
+          const thread = await this.history.use({ projectId: session.projectId, agentId: 'codex', cwd: session.cwd, profileId: this.profiles.bound(id) }, reader => reader.thread(session.nativeId!))
+          if (thread.active) throw new Error('原生会话正在其他客户端运行，可以查看；请等待结束后再发送新任务。')
+          await checkInputs()
+        }
+        const launch = await this.accounts.launch({ agentId: session.agentId, command, cwd: session.cwd, model: session.model, nativeId: session.nativeId, profileId: this.profiles.bound(session.id) })
         if (this.closing || run.cancelled) throw new Error('运行已取消')
         const emit = (event: DriverEvent) => { if (this.drivers.get(id) === driver) this.event(id, event) }
         driver = createDriver(session.agentId, launch, emit)
@@ -961,7 +977,7 @@ export class Manager {
     const run = this.runs.get(id)
     if (!run) return
     if (event.type === 'turn-usage') { if (event.tokens) { run.turnTokens = event.tokens; run.tokenScope = event.scope } else { delete run.turnTokens; delete run.tokenScope }; return }
-    if (event.type === 'usage') { if (!run.cancelled) this.recordUsage(id, event.usage); return }
+    if (event.type === 'usage') { if (!run.cancelled) this.metrics.record(id, event.usage); return }
     if (event.type === 'turn') { this.store.runResults.nativeTurn(run.id, event.id); return }
     if (event.type === 'evidence') {
       if (!run.cancelled) run.activity.evidence(event.evidence.key, event.evidence)
@@ -985,7 +1001,7 @@ export class Manager {
         itemId: item.id, contentHash: createHash('sha256').update(item.title + '\0' + item.text).digest('hex'), nativeTurnId: oldEvidence?.nativeTurnId ?? null, nativeItemId: oldEvidence?.nativeItemId ?? null,
       })
     }
-    if (!run.cancelled) this.store.state(id, [...run.items.values()].some(item => item.state === 'pending') ? 'awaiting' : 'running')
+    if (!run.cancelled) this.store.state(id, [...run.items.values()].some(item => item.state === 'pending' && !item.nonBlocking) ? 'awaiting' : 'running')
     this.changed({ sessionId: id })
   }
   async stop(id: string): Promise<void> {
@@ -998,11 +1014,11 @@ export class Manager {
     setTimeout(() => { if (this.runs.get(id) === run) driver.dispose() }, 5000).unref()
     try { await driver.stop() } catch { driver.dispose() }
   }
-  answer(input: PermissionAnswer, privateInputSupported = false): void {
+  answer(input: PermissionAnswer, privateInputSupported = false): void | Promise<void> {
     const run = this.runs.get(input.sessionId)
     if (!run || run.cancelled || !run.driver) throw new Error('请求已过期')
     if (!privateInputSupported && [...run.items.values()].some(item => item.requestId === input.requestId && item.questions?.some(question => question.secret))) throw new Error('此窗口不支持私密输入，请使用新版 Kona 回答或停止任务。')
-    run.driver.answer(input)
+    return run.driver.answer(input)
   }
   rename(id: string, title: string): void { this.store.rename(id, title); this.changed({ sessionId: id }) }
   archive(id: string, archived: boolean): void {
@@ -1218,27 +1234,36 @@ export class Manager {
     if (source.archived) throw new Error('请先恢复归档会话')
     const agent = this.agents.find(a => a.id === target)
     if (!agent?.supported || !agent.command) throw new Error('接手的 Agent 尚未就绪')
+    this.guardAccount(agent.id)
+    const selection = this.accounts.selection(agent.id)
     if (agent.id === source.agentId) throw new Error('请选择另一个 Agent')
     if (source.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(agent.id)) throw new Error('接手 Agent 尚不支持原生历史，无法保持当前会话的历史保存方式。')
     if (source.historyMode === 'native' && !source.nativeId) throw new Error('当前 Agent 尚未提供原生会话 ID，无法移交原生历史。')
     let historyItems = this.store.items(id)
     let nativeClipped = false
     if ((source.nativeLinked || source.historyMode === 'native') && source.nativeId) {
-      const page = await this.withHistory(source.projectId, source.agentId, async reader => {
+      const page = await this.history.use({ projectId: source.projectId, agentId: source.agentId, cwd: source.cwd, profileId: this.profiles.bound(source.id) }, async reader => {
         let page = await reader.read(source.nativeId!), items = [...page.items], cursor = page.nextCursor
         const cursors = new Set<string>()
         while (cursor && items.length < 200) {
           if (cursors.has(cursor)) throw new Error('原生历史分页重复，请重试')
-          cursors.add(cursor); page = await reader.read(source.nativeId!, cursor); items = [...page.items, ...items]; cursor = page.nextCursor
+          cursors.add(cursor)
+          page = await reader.read(source.nativeId!, cursor)
+          items = [...page.items, ...items]
+          cursor = page.nextCursor
         }
         return { items, truncated: !!cursor }
-      }, source.cwd, this.profiles.bound(source.id))
-      historyItems = page.items; nativeClipped = page.truncated
+      })
+      historyItems = page.items
+      nativeClipped = page.truncated
       if (this.closing || [...this.runs.keys()].some(key => this.store.session(key).cwd === source.cwd)) throw new Error('读取历史期间会话状态已变化，请停止当前任务后再移交')
       if (this.store.session(id).archived) throw new Error('会话已归档，请恢复后再移交')
     }
     const history = (nativeClipped ? '[较早原生记录未加载]\n' : '') + historyItems.filter(item => ['user', 'assistant'].includes(item.kind)).map(item => `${item.kind === 'user' ? '用户' : source.agentId}:\n${item.text}${item.attachments?.length ? '\n附件：\n' + item.attachments.map(file => JSON.stringify({ name: file.name, path: this.store.attachment(file.id).path })).join('\n') : ''}`).join('\n\n')
     const clipped = history.length > 60000 ? '[较早记录已省略]\n' + history.slice(-60000) : history
+    if (this.closing) throw new Error('后台正在退出')
+    this.guardAccount(agent.id)
+    this.accounts.assertCurrent(selection)
     this.store.tasks.assertCanRun(id)
     const task = this.store.tasks.forSession(id)
     const session = this.store.createSession(source.projectId, agent.id, '', { cwd: source.cwd, baseCommit: source.baseCommit, worktree: source.worktree, handoffFrom: source.id }, source.historyMode)
@@ -1250,15 +1275,18 @@ export class Manager {
   }
   async close(): Promise<void> {
     this.closing = true
-    this.historyReadQueue.close()
+    // Stop admitting work before the first asynchronous drain.
+    this.history.stop()
+    this.metrics.stop()
+    const accountsStopped = this.accounts.stop()
+    const installationsStopped = this.installer.close()
+    const historyStopped = this.history.close()
+    await this.usageDashboardService.close()
     await this.usage.close()
-    await this.installer.close()
+    await installationsStopped
     await Promise.allSettled(this.profileJobs)
-    this.profiles.close()
-    this.accountStarting.clear()
-    for (const abort of this.accountReadAborts.values()) abort.abort()
-    await Promise.allSettled([...this.accountLogins.values()].map(login => login.cancel()))
-    await Promise.allSettled(this.accountReads.values())
+    await accountsStopped
+    // Finish configuration and workspace mutations before releasing execution resources.
     await this.capabilityManagement.close()
     await this.mcpConfiguration.close()
     await this.capabilities.close()
@@ -1271,6 +1299,7 @@ export class Manager {
     await this.terminalManager.dispose()
     await Promise.allSettled(this.gitWrites)
     await Promise.allSettled(this.resultJobs.keys())
+    // Drain executions and history before clearing credentials or closing SQLite.
     for (const check of this.modelChecks.values()) check.abort.abort()
     await Promise.allSettled([...this.modelChecks.values()].map(check => check.job))
     const drivers = [...this.drivers.values(), ...this.probeDrivers, ...this.modelDrivers]
@@ -1280,10 +1309,11 @@ export class Manager {
     await Promise.allSettled(this.probes.values())
     await Promise.allSettled(this.modelLoads.values())
     await Promise.allSettled(this.runtimeInspections.values())
-    await Promise.allSettled([...this.historyReaders.keys()].map(reader => reader.close()))
-    await Promise.allSettled([...this.nativeUsageReads.values()].flatMap(entry => entry.pending ? [entry.pending] : []))
+    await historyStopped
+    await this.metrics.close()
     await this.sessionGitReader.close()
+    await this.accounts.close()
+    this.profiles.close()
     this.store.close()
-    this.workbuddyAuth.clear()
   }
 }

@@ -5,7 +5,7 @@ button, input, textarea { font: inherit; }
 .workspace { height: 100dvh; display: grid; grid-template-columns: var(--kona-navigation-width, 232px) minmax(0,1fr); grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; font-family: var(--au-font); font-size: var(--au-type-body); color: var(--au-text); background: var(--au-surface); }
 .workspace[data-navigation-collapsed] { grid-template-columns: minmax(0, 1fr); }
 .workspace[data-navigation-collapsed] > .navigation { display: none; }
-.navigation { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 16px 12px 12px; background: var(--au-bg); border-right: 1px solid var(--au-line); }
+.navigation { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px 12px; background: var(--au-bg); border-right: 1px solid var(--au-line); }
 .navigation-brand { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 6px 16px; font-size: 17px; letter-spacing: -.4px; }
 .navigation-collapse { margin-left: auto; }
 .navigation-reopen { display: none; }
@@ -16,8 +16,6 @@ html[data-window-chrome='macos'] :is(button, input, textarea, select, a, [role='
 .brand-mark { display: grid; place-items: center; width: 25px; height: 25px; background: var(--au-text); color: var(--au-bg); border-radius: 8px; font-size: 15px; font-weight: 650; }
 .new-conversation { justify-content: flex-start; width: 100%; gap: 8px; color: var(--au-text); font-weight: 550; }
 .new-conversation[aria-current] { background: var(--au-selection-surface); }
-.session-search { margin: 18px 0 20px; }
-.session-search .au-search-frame { --au-field-border: transparent; box-shadow: none; }
 .sessions-scroll { flex: 1; min-height: 0; }
 .session-list { display: flex; flex-direction: column; gap: var(--au-item-gap); }
 .session-link { justify-content: space-between; width: 100%; text-align: left; padding-inline: 12px; font-weight: 400; }
