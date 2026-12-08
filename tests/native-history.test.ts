@@ -39,14 +39,22 @@ test('native browsing is scoped, paginated and read-only; linking stores referen
     const calls = () => readFileSync(join(projectPath, '.native-history-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
     assert.equal(calls().some(call => ['thread/resume', 'thread/start', 'turn/start'].includes(call.method)), false)
     assert.equal(calls().some(call => call.method === 'thread/items/list' && call.params.threadId === 'other-project'), false)
-    await assert.rejects(() => manager.linkNativeSession({ ...input, nativeId: 'busy' }), /仍在运行/)
+    const busy = await manager.linkNativeSession({ ...input, nativeId: 'busy' })
+    assert.equal(busy.nativeId, 'busy'); assert.equal(busy.state, 'idle')
+    const busyPage = await manager.nativeHistory({ ...input, nativeId: 'busy', sessionId: busy.id })
+    assert.equal(busyPage.thread.active, true)
+    assert.equal(calls().some(call => ['thread/resume', 'thread/start', 'turn/start'].includes(call.method)), false, 'opening a running chat only reads metadata and history')
     const linked = await manager.linkNativeSession({ ...input, nativeId: 'source' })
     assert.equal(linked.nativeLinked, true); assert.equal(linked.nativeId, 'source'); assert.equal(linked.cwd, project.path)
     assert.equal(manager.detail(linked.id).items.length, 0)
     const duplicate = await manager.linkNativeSession({ ...input, nativeId: 'source' }); assert.equal(duplicate.id, linked.id)
-    assert.equal(manager.snapshot().sessions.length, 1)
+    assert.equal(manager.snapshot().sessions.length, 2)
     const db = new DatabaseSync(join(home, 'kona/kona.sqlite'), { readOnly: true })
     assert.equal(db.prepare('SELECT count(*) AS n FROM items').get()?.n, 0); db.close()
+    manager.send(busy.id, 'Must not interrupt the external run')
+    for (let i = 0; i < 100; i++) { if (manager.detail(busy.id).session.state === 'error') break; await new Promise(resolve => setTimeout(resolve, 30)) }
+    assert.equal(manager.detail(busy.id).session.state, 'error')
+    assert.equal(calls().some(call => ['thread/resume', 'thread/start', 'turn/start'].includes(call.method)), false, 'an external active chat cannot be resumed by sending')
     // An existing Kona worktree keeps its own cwd even though its project points to the source checkout.
     writeFileSync(join(outside, '.native-history-fixture.json'), JSON.stringify({ threads: [thread('worktree-native', outside)], items: { 'worktree-native': [{ turnId: 'worktree-turn', item: { id: 'a', type: 'agentMessage', text: 'Worktree history' } }] } }))
     const worktreeSession = manager.store.createSession(project.id, 'codex', '', { cwd: outside, baseCommit: null, worktree: true })
@@ -67,7 +75,7 @@ test('native browsing is scoped, paginated and read-only; linking stores referen
 
 test('native history is inert text, never a live permission request', () => {
   const item = codexHistoryItem('thread', 'turn', { id: 'item', type: 'userMessage', content: [{ type: 'text', text: '<script>history</script>' }, { type: 'localImage', path: '/tmp/photo.png' }] }, 1)
-  assert.equal(item.text, '<script>history</script>\n[localImage] /tmp/photo.png')
+  assert.equal(item.text, '<script>history</script>'); assert.deepEqual(item.images, [{ index: 0, name: 'photo.png' }])
   const permission = codexHistoryItem('thread', 'turn', { id: 'old-permission', type: 'requestApproval', requestId: 'old' }, 1)
   assert.equal(permission.kind, 'notice'); assert.equal(permission.state, 'done'); assert.equal(permission.requestId, undefined)
 })
@@ -82,7 +90,7 @@ test('switching the selected account while a native link is queued cannot bind o
     const first = await manager.addAgentProfile({ id: randomUUID(), agentId: 'codex', name: 'First', kind: 'native', endpoint: '', model: '', createdAt: 1 })
     const second = await manager.addAgentProfile({ id: randomUUID(), agentId: 'codex', name: 'Second', kind: 'native', endpoint: '', model: '', createdAt: 2 })
     await manager.selectAgentProfile('codex', first.id)
-    for (let i = 0; i < 3; i++) releases.push(await manager['historyReadQueue'].acquire())
+    for (let i = 0; i < 3; i++) releases.push(await manager['history']['queue'].acquire())
     const input = { projectId: project.id, agentId: 'codex' as const, nativeId: 'source' }
     const linking = manager.linkNativeSession(input)
     await manager.selectAgentProfile('codex', second.id)

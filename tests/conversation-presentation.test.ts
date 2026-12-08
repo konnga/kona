@@ -86,7 +86,7 @@ test('DSH, Claude and Pi expose tool identity, keep context text and never recre
 
 test('Codex and ACP preserve input alongside output and search can find either without hiding failures', () => {
   const codex = codexHistoryItem('s', 'turn', { id: 'a', type: 'commandExecution', command: 'pnpm check', aggregatedOutput: 'details', exitCode: 1, status: 'completed' }, 1)
-  assert.equal(codex.state, 'error'); assert.deepEqual(codex.tool, { id: 'a', phase: 'complete', input: 'pnpm check', output: 'details', status: 'error', exitCode: 1 })
+  assert.equal(codex.state, 'error'); assert.deepEqual(codex.tool, { id: 'a', phase: 'complete', input: 'pnpm check', output: 'details', status: 'error', exitCode: 1, category: 'command', summary: 'pnpm check' })
   const replay = new AcpReplay('s')
   replay.accept({ sessionUpdate: 'tool_call', toolCallId: 'a', rawInput: { path: 'unique.ts' } })
   replay.accept({ sessionUpdate: 'tool_call_update', toolCallId: 'a', rawOutput: 'original result', status: 'failed' })
@@ -110,4 +110,12 @@ test('explicit completed turns fold work and progress while preserving final rep
   }
   assert.deepEqual(conversationEntries(values, true).map(row => row.id), values.map(row => row.id))
   assert(!conversationEntries(values.slice(0, -1)).some(entry => 'turn' in entry))
+})
+
+test('standalone Codex browser UI directives stay in record view rather than the conversation body', () => {
+  const directive: ChatItem = { id: 'directive', nativeItemId: 'native', sessionId: 'session', runId: 'turn', kind: 'assistant', title: '', text: '::browser-complete{title="Checked conversation"}', state: 'done', createdAt: 1 }
+  assert.equal(conversationEntries([directive]).length, 0)
+  assert.equal(conversationEntries([directive], true).length, 1)
+  assert.equal(conversationEntries([{ ...directive, kind: 'user' }]).length, 1)
+  assert.equal(conversationEntries([{ ...directive, text: 'Example: ' + directive.text }]).length, 1)
 })

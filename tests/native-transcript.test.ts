@@ -8,6 +8,28 @@ const item = (id: string, text = id): ChatItem => ({ id, sessionId: 'native', ru
 const detail = (id = 'local', state: SessionDetail['session']['state'] = 'idle', linked = true): SessionDetail => ({ session: { id, agentId: 'codex', nativeId: `native-${id}`, nativeLinked: linked, historyMode: 'local', projectId: 'p', cwd: '/project', createdAt: 1, updatedAt: 1, state, archived: false, title: 'Native', model: '', worktree: false, baseCommit: null, handoffFrom: null }, items: [] })
 const page = (id: string, items: ChatItem[], cursor: string | null = null): NativeHistoryPage => ({ thread: { id: `native-${id}`, agentId: 'codex', title: 'Native', cwd: '/project', createdAt: 1, updatedAt: 1, active: false, linkedSessionId: id }, items, nextCursor: cursor })
 
+test('opening external active history keeps reading available while preserving its execution guard across older pages', async () => {
+  const state = emptyNativeTranscript(); let active = true
+  const native = new NativeTranscript(state, { nativeHistory: async input => {
+    const result = page('local', [item(input.cursor ? 'old' : 'current')], input.cursor ? null : 'older')
+    result.thread.active = input.cursor ? false : active
+    return result
+  } })
+  await native.select(detail()); assert.equal(state.source, 'native'); assert.equal(state.nativeActive, true); assert.equal(state.items[0]?.text, 'current')
+  await native.earlier(); assert.equal(state.nativeActive, true)
+  active = false; await native.poll(); assert.equal(state.nativeActive, false)
+  native.showRuntime(); assert.equal(state.nativeActive, false); native.dispose()
+})
+
+test('current work is independent of earlier pages and stale snapshots cannot revive another chat questions', async () => {
+  const state = emptyNativeTranscript(), work = { turnId: 'turn', observedAt: 1, coverage: 'complete' as const, questions: [item('question')] }
+  const native = new NativeTranscript(state, { nativeHistory: async input => ({ ...page('local', [item(input.cursor ? 'older' : 'new')], input.cursor ? null : 'before'), currentWork: input.cursor ? null : work }) })
+  await native.select(detail()); assert.equal(state.currentWork, work)
+  await native.earlier(); assert.equal(state.currentWork, work)
+  native.showRuntime(); assert.equal(state.currentWork, null)
+  native.dispose()
+})
+
 test('returning from a child restores loaded parent pages and rejects another or active native identity', async () => {
   const state = emptyNativeTranscript(), pending: Array<(page: NativeHistoryPage) => void> = []
   const native = new NativeTranscript(state, { nativeHistory: () => new Promise(resolve => pending.push(resolve)) })
@@ -129,4 +151,103 @@ test('accepting a prompt from native history does not append a duplicate copy of
   const live = detail('local', 'running'); live.session.historyMode = 'native'; live.items = [{ ...item('next-user'), kind: 'user', runId: 'next-run' }]
   native.update(live)
   assert.deepEqual(state.runtimePrefix.map(item => item.id), ['native-old'])
+})
+
+test('polling preserves older pages, updates partial replies and bridges new pages without duplicates', async () => {
+  const state = emptyNativeTranscript()
+  let phase = 'initial'
+  const requests: unknown[] = []
+  const native = new NativeTranscript(state, { nativeHistory: async input => {
+    requests.push(input)
+    if (phase === 'initial') return page('local', [item('b'), item('c', 'partial')], 'old')
+    if (phase === 'older') return page('local', [item('a')], 'oldest')
+    if (phase === 'increment') return page('local', [item('c', 'partial reply complete'), item('d')], 'new-old')
+    if (!input.cursor) return page('local', [item('g'), item('h')], 'bridge')
+    assert.equal(input.cursor, 'bridge')
+    return page('local', [item('d'), item('e'), item('f')], 'more-older')
+  } })
+  await native.select(detail())
+  phase = 'older'; await native.earlier()
+  phase = 'increment'; await native.poll()
+  assert.deepEqual(state.items.map(item => item.id), ['a', 'b', 'c', 'd'])
+  assert.equal(state.items[2]!.text, 'partial reply complete'); assert.equal(state.cursor, 'oldest')
+  phase = 'bridge'; await native.poll()
+  assert.deepEqual(state.items.map(item => item.id), ['a','b','c','d','e','f','g','h'])
+  assert.equal(state.cursor, 'oldest')
+  assert(requests.every(input => (input as {sessionId: string}).sessionId === 'local'))
+  native.dispose()
+})
+
+test('watch timer pauses with hidden view, runtime source and disposal; unchanged polls preserve item identity', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let reads = 0
+  const state = emptyNativeTranscript(), native = new NativeTranscript(state, { nativeHistory: async () => { reads++; return page('local', [item('one')]) } })
+  await native.select(detail()); const saved = state.items
+  native.setWatching(true); t.mock.timers.tick(2000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 2); assert.equal(state.items, saved)
+  native.setWatching(false); t.mock.timers.tick(10000)
+  assert.equal(reads, 2)
+  native.setWatching(true); native.showRuntime(); t.mock.timers.tick(10000)
+  assert.equal(reads, 2)
+  await native.showNative(); native.dispose(); t.mock.timers.tick(10000)
+  assert.equal(reads, 3)
+})
+
+test('late poll from another chat and failed refresh cannot replace the last readable snapshot', async () => {
+  const state = emptyNativeTranscript()
+  let delayed = false, resolve!: (value: NativeHistoryPage) => void
+  const native = new NativeTranscript(state, { nativeHistory: async input => {
+    if (delayed && input.nativeId === 'native-local') return new Promise(done => { resolve = done })
+    return page('other', [item('other')])
+  } })
+  await native.select(detail('other'))
+  delayed = true
+  const initial = native.select(detail('local')); await Promise.resolve(); resolve(page('local', [item('old')])); await initial
+  const poll = native.poll(); await Promise.resolve()
+  await native.select(detail('other')); resolve(page('local', [item('wrong')]))
+  await poll; assert.deepEqual(state.items.map(item => item.id), ['other'])
+  native.dispose()
+})
+
+test('an empty external snapshot preserves previously displayed content and retries later', async () => {
+  let empty = false
+  const state = emptyNativeTranscript(), native = new NativeTranscript(state, { nativeHistory: async () => page('local', empty ? [] : [item('answer')]) })
+  await native.select(detail()); empty = true; await native.poll()
+  assert.deepEqual(state.items.map(item => item.id), ['answer'])
+  assert.match(state.error, /保留/)
+  native.dispose()
+})
+
+test('resuming observation catches up immediately and repeated visibility notifications do not postpone polling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let reads = 0
+  const state = emptyNativeTranscript(), native = new NativeTranscript(state, { nativeHistory: async () => { reads++; return page('local', [item(String(reads))]) } })
+  await native.select(detail())
+  native.setWatching(true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 2)
+  for(let i = 0; i < 3; i++) { t.mock.timers.tick(600); native.setWatching(true) }
+  t.mock.timers.tick(200)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 3)
+  native.setWatching(false); t.mock.timers.tick(10000)
+  assert.equal(reads, 3)
+  native.setWatching(true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 4)
+  native.dispose()
+})
+
+test('native activity updates even without new text, survives older pagination, and clears on source/session change', async () => {
+  const state=emptyNativeTranscript(), now=Date.now()
+  let activity = {turnId:'turn',state:'running' as const,startedAt:now,updatedAt:now,observedAt:now}
+  const native=new NativeTranscript(state,{nativeHistory:async input=>({...page('local',[item('user')],input.cursor?null:'older'),...(input.cursor?{}:{activity})})})
+  await native.select(detail());assert.equal(state.activity?.state,'running')
+  await native.earlier();assert.equal(state.activity?.state,'running')
+  activity={...activity,observedAt:now+5000}
+  const items=state.items;await native.poll();assert.equal(state.items,items);assert.equal(state.activity?.observedAt,now+5000)
+  native.showRuntime();assert.equal(state.activity,null)
+  await native.select(null);assert.equal(state.activity,null)
+  native.dispose()
 })

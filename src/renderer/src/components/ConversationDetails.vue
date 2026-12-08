@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { BDisclosureGroup } from '@buddy-ui/vue'
+import { Users, ListTodo, Info } from '@lucide/vue'
+import type { ChatItem } from '../../../shared/protocol'
+import MarkdownMessage from './MarkdownMessage.vue'
+import ConversationImages from './ConversationImages.vue'
+import { useConversationDisclosure } from '../conversation-disclosure'
+import { conversationIdentity } from '../conversation-presentation'
+const props = defineProps<{ item: ChatItem }>()
+const expanded = useConversationDisclosure(() => `details:${conversationIdentity(props.item)}`)
+const icon = computed(() => props.item.details?.type === 'collaboration' ? Users : props.item.details?.type === 'plan' ? ListTodo : Info)
+const stepLabels: Record<string, string> = { pending: '待开始', in_progress: '进行中', completed: '已完成' }
+const stateLabels: Record<string, string> = { pendingInit: '初始化中', running: '执行中', completed: '已结束', errored: '失败', shutdown: '已关闭', notFound: '未找到', started: '开始', interacted: '交互', interrupted: '已中断', unknown: '状态未提供' }
+</script>
+<template>
+  <section class="conversation-detail" :data-error="item.state === 'error' || undefined">
+    <div class="conversation-detail-heading"><component :is="icon" aria-hidden="true" /><BDisclosureGroup v-model:open="expanded" variant="plain" :label="item.title">
+      <MarkdownMessage v-if="item.text" :text="item.text" />
+      <ol v-if="item.details?.steps?.length" class="conversation-plan-steps"><li v-for="(step, index) in item.details.steps" :key="index"><span>{{ step.text }}</span><small v-if="step.status">{{ stepLabels[step.status] ?? step.status }}</small></li></ol>
+      <dl v-if="item.details?.entries?.length" class="conversation-detail-facts"><template v-for="(entry, index) in item.details.entries" :key="index"><dt>{{ entry.label }}</dt><dd>{{ entry.value }}</dd></template></dl>
+      <div v-for="agent in item.details?.agents" :key="agent.id" class="conversation-agent-record">
+        <strong>{{ agent.path || agent.id }}</strong><span>{{ stateLabels[agent.status] ?? agent.status }}</span><small v-if="agent.model">{{ agent.model }}</small><MarkdownMessage v-if="agent.message" :text="agent.message" />
+      </div>
+      <pre v-if="item.details?.type === 'unknown'" class="conversation-raw-event">{{ item.details.raw }}</pre>
+    </BDisclosureGroup></div>
+    <ConversationImages v-if="item.images?.length" :item="item" />
+  </section>
+</template>
+<style scoped>
+.conversation-detail { min-width: 0; font-size: 13px; }
+.conversation-detail-heading { display: flex; gap: 8px; align-items: flex-start; }
+.conversation-detail-heading > .lucide { width: 16px; height: 16px; margin-top: 7px; color: var(--au-text-secondary); }
+.conversation-detail-heading > .au-disclosure { flex: 1; min-width: 0; }
+.conversation-detail-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
+.conversation-detail-facts dt, .conversation-agent-record > span, .conversation-agent-record > small { color: var(--au-text-secondary); }
+.conversation-detail-facts dd { margin: 0; overflow-wrap: anywhere; }
+.conversation-agent-record { display: grid; gap: 5px; padding-block: 8px; border-bottom: 1px solid var(--au-line); overflow-wrap: anywhere; }
+.conversation-raw-event { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font-size: 12px; }
+.conversation-plan-steps { padding-left: 20px; }
+.conversation-plan-steps small { margin-left: 8px; color: var(--au-text-secondary); }
+.conversation-detail[data-error] { color: var(--au-danger); }
+</style>

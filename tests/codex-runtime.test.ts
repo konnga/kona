@@ -18,6 +18,41 @@ async function setup() {
 }
 async function until(predicate: () => boolean) { for (let i = 0; i < 100; i++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)) }; assert.fail('Codex fixture timed out') }
 
+test('Codex async questions coexist with output and deliver one answer to the exact running turn', async () => {
+  const f = await setup()
+  try {
+    const run = f.driver.prompt('async-answer')
+    await until(() => f.items.some(item => item.text.includes('Continuing')))
+    const pending = f.items.filter(item => item.questionSet?.resolution === 'pending'); assert.equal(pending.length, 1)
+    const q = pending[0]!, input = { sessionId: 's', requestId: q.requestId!, allowed: true, answers: { [q.questionSet!.questions[0]!.id]: 'All' } }
+    assert.equal(q.nonBlocking, true)
+    const response = f.driver.answer(input)
+    assert.throws(() => f.driver.answer(input), /正在提交/)
+    await response; await run
+    const calls = f.calls().filter(call => call.method === 'turn/steer')
+    assert.equal(calls.length, 1); assert.equal(calls[0].params.expectedTurnId, 'turn-1')
+    assert.equal(f.items.find(item => item.questionSet?.resolution === 'answered')?.questionSet?.questions[0]?.answer, 'All')
+    assert(f.items.some(item => item.questionReplies?.[0]?.answer === 'All'))
+    assert.equal(new Set(f.items.filter(item => item.questionReplies).map(item => item.key)).size, 1)
+    assert.equal(f.items.filter(item => item.questionReplies).at(-1)?.nativeItemId, 'echo-answer')
+    assert.throws(() => f.driver.answer(input), /过期/)
+  } finally { await f.close() }
+})
+
+test('Codex async skip sends no RPC; explicit rejection keeps the question retryable and stop expires it', async () => {
+  for (const scenario of ['async-skip', 'async-reject']) {
+    const f = await setup()
+    try {
+      const run = f.driver.prompt(scenario); await until(() => f.items.some(item => item.questionSet))
+      const q = f.items.find(item => item.questionSet)!, input = { sessionId: 's', requestId: q.requestId!, allowed: scenario !== 'async-skip', answers: { [q.questionSet!.questions[0]!.id]: 'All' } }
+      if (input.allowed) { await assert.rejects(async () => f.driver.answer(input)); assert.equal(f.items.at(-1)?.questionSet?.resolution, 'pending') }
+      else { await f.driver.answer(input); assert.equal(f.calls().filter(call => call.method === 'turn/steer').length, 0) }
+      await f.driver.stop(); await run
+      assert.throws(() => f.driver.answer(input), /过期/)
+    } finally { await f.close() }
+  }
+})
+
 test('Codex remembers a stop requested before turn/start returns and interrupts the exact accepted turn once', async () => {
   const f = await setup()
   try {
@@ -241,7 +276,7 @@ test('Codex tool input survives streamed output and partial completions; tool er
     await f.driver.prompt('tool-details')
     const command = f.items.filter(item => item.key === 'cmd')
     assert.equal(command[0]?.tool?.input, 'node check.mjs'); assert.equal(command[0]?.tool?.output, undefined)
-    assert.deepEqual(command.at(-1)?.tool, { id: 'cmd', phase: 'complete', input: 'node check.mjs', output: 'first\nsecond\n', exitCode: 7, status: 'error' })
+    assert.deepEqual(command.at(-1)?.tool, { id: 'cmd', phase: 'complete', input: 'node check.mjs', output: 'first\nsecond\n', exitCode: 7, status: 'error', category: 'command', summary: 'node check.mjs' })
     assert.equal(command.at(-1)?.state, 'error'); assert.equal(command.at(-1)?.turnId, 'turn-1'); assert.equal(command.at(-1)?.nativeItemId, 'cmd')
     const mcp = f.items.filter(item => item.key === 'mcp').at(-1)!
     assert.equal(mcp.tool?.input, '{\n  "path": "src/entry.ts"\n}'); assert.equal(mcp.tool?.output, 'MCP_OUTPUT'); assert.equal(mcp.state, 'done')
@@ -250,5 +285,20 @@ test('Codex tool input survives streamed output and partial completions; tool er
     await f.driver.stop(); await run
     const newCall = f.items.filter(item => item.key === 'cmd' && item.turnId === 'turn-2')[0]!
     assert.equal(newCall.tool?.output, undefined, 'new run cannot inherit old output')
+  } finally { await f.close() }
+})
+
+test('Codex runtime carries native reasoning, plan progress, web sources and final-answer phase', async () => {
+  const f = await setup()
+  try {
+    await f.driver.prompt('presentation')
+    assert(f.items.some(item => item.kind === 'thinking' && item.text === 'Checking original behavior' && item.state === 'running'))
+    const plan = f.items.filter(item => item.key === 'turn-plan').at(-1)!
+    assert.equal(plan.state, 'done'); assert.equal(plan.details?.steps?.[1]?.text, 'Implement')
+    const web = f.items.find(item => item.key === 'web')!
+    assert.equal(web.tool?.category, 'web'); assert.equal(web.tool?.links?.[0]?.url, 'https://vuejs.org/')
+    const answer = f.items.filter(item => item.key === 'answer')
+    assert(answer.some(item => item.state === 'running' && item.messagePhase === 'final_answer'))
+    assert.equal(answer.at(-1)?.text, 'Final answer')
   } finally { await f.close() }
 })

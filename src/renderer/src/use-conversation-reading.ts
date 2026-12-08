@@ -1,0 +1,216 @@
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import type { SessionDetail } from '../../shared/protocol'
+import type { PendingRequest } from '../../shared/tasks'
+import type { NativeTranscriptState, NativeTranscriptView } from './native-transcript'
+import { conversationSearchText } from './conversation-presentation'
+import { conversationQuestions } from './conversation-questions'
+import { mergeCurrentOutput } from '../../shared/conversation-progress'
+import { captureConversationScroll, restoreConversationScroll, type ConversationScrollPosition } from './conversation-scroll'
+
+interface ReadingPosition { position: ConversationScrollPosition; follow: boolean }
+export interface ConversationReadingSnapshot extends ReadingPosition {
+  sessionId: string
+  source: NativeTranscriptState['source']
+  search: { open: boolean; query: string; index: number; origin: ReadingPosition | null }
+  nativeView: NativeTranscriptView | null
+}
+interface ReadingOptions {
+  activeId: Readonly<Ref<string>>
+  detail: Readonly<Ref<SessionDetail | null>>
+  transcript: NativeTranscriptState
+  native: {
+    captureNativeView(): NativeTranscriptView | null
+    restoreNativeView(view: NativeTranscriptView | null): boolean
+    showNative(): Promise<void>
+    showRuntime(): void
+    earlierNative(): Promise<void>
+  }
+  visible(): boolean
+  revealConversation(): void
+  missingRequest(): void
+}
+
+/** Owns transient reading state; history loading and identity checks stay in NativeTranscript. */
+export function useConversationReading(options: ReadingOptions) {
+  const { activeId, detail, transcript, native } = options
+  const scroll = shallowRef<{ viewport?: HTMLElement; scrollTo(options: ScrollToOptions): void }>()
+  const content = shallowRef<HTMLElement>()
+  const timeline = shallowRef<{ reveal(id: string, isCurrent?: () => boolean): Promise<void>; showEarlier(count: number, isCurrent?: () => boolean): Promise<void> }>()
+  const followOutput = ref(true), messageSearchOpen = ref(false), messageQuery = ref(''), searchIndex = ref(0)
+  const displayedItems = computed(() => conversationQuestions(transcript.source === 'native' ? mergeCurrentOutput(transcript.items, transcript.currentWork) : [...transcript.runtimePrefix, ...(detail.value?.items ?? [])], transcript.source === 'native' ? transcript.currentWork : null))
+  const filteredItems = computed(() => {
+    const query = messageQuery.value.trim().toLowerCase()
+    return messageSearchOpen.value && query ? displayedItems.value.filter(item => conversationSearchText(item).toLowerCase().includes(query)) : displayedItems.value
+  })
+  const searchCurrent = computed(() => messageSearchOpen.value && messageQuery.value.trim() ? filteredItems.value[searchIndex.value]?.id ?? '' : '')
+  const sourceScroll = new Map<string, ReadingPosition>()
+  let generation = 0, scrollRevision = 0, scrollSession = activeId.value, scrollSource = transcript.source
+  let searchOrigin: ReadingPosition | null = null, restoring = false, changingSearch = false, disposed = false
+  const searchReturn = shallowRef<{ saved: ReadingPosition; revision: number } | null>(null)
+
+  function position(): ReadingPosition {
+    return { position: scroll.value?.viewport ? captureConversationScroll(scroll.value.viewport) : { top: 0 }, follow: followOutput.value }
+  }
+  function invalidate() { generation++; scrollRevision++; restoring = false }
+  function current(revision: number) { return !disposed && revision === generation }
+  function clearSearch() {
+    invalidate()
+    changingSearch = true
+    searchOrigin = null
+    messageSearchOpen.value = false
+    messageQuery.value = ''
+    searchIndex.value = 0
+    changingSearch = false
+  }
+  function selectSession(id: string, follow: boolean) {
+    // Clear before select mutates activeId, so an old search cannot restore into the next chat.
+    if (id !== activeId.value) clearSearch()
+    else invalidate()
+    followOutput.value = follow
+  }
+  watch(activeId, () => { restoring = false; clearSearch() }, { flush: 'sync' })
+  watch(messageSearchOpen, open => {
+    if (changingSearch) return
+    invalidate()
+    if (open) {
+      searchOrigin = position()
+      followOutput.value = false
+      return
+    }
+    searchReturn.value = searchOrigin ? { saved: searchOrigin, revision: generation } : null
+    searchOrigin = null
+  }, { flush: 'sync' })
+  // Capture before the search layout changes, but restore only after the full timeline returns.
+  watch(searchReturn, returning => {
+    searchReturn.value = null
+    if (messageSearchOpen.value || !returning || !current(returning.revision) || !options.visible()) return
+    if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, returning.saved.position)
+    followOutput.value = returning.saved.follow
+  }, { flush: 'post' })
+  watch(messageQuery, () => { searchIndex.value = 0 }, { flush: 'sync' })
+  watch(() => filteredItems.value.length, length => { searchIndex.value = Math.min(searchIndex.value, Math.max(0, length - 1)) })
+  watch(searchCurrent, async (id, _old, onCleanup) => {
+    if (!id || restoring) return
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    const revision = generation
+    await nextTick()
+    if (!cancelled && current(revision) && options.visible()) await timeline.value?.reveal(id, () => !cancelled && current(revision) && options.visible())
+  })
+  function moveSearch(direction: number) {
+    if (filteredItems.value.length) searchIndex.value = (searchIndex.value + direction + filteredItems.value.length) % filteredItems.value.length
+  }
+
+  watch([displayedItems, () => transcript.source], async () => {
+    const sameSession = scrollSession === activeId.value, changedSource = sameSession && scrollSource !== transcript.source
+    const previous = sameSession ? position() : undefined
+    if (changedSource && !restoring) {
+      sourceScroll.set(`${scrollSession}:${scrollSource}`, searchOrigin ?? previous!)
+      const follow = searchOrigin?.follow
+      clearSearch()
+      if (follow !== undefined) followOutput.value = follow
+    }
+    const saved = changedSource ? sourceScroll.get(`${activeId.value}:${transcript.source}`) : undefined
+    scrollSession = activeId.value
+    scrollSource = transcript.source
+    if (sourceScroll.size > 100) sourceScroll.delete(sourceScroll.keys().next().value!)
+    if (restoring) return
+    const revision = ++scrollRevision, context = generation
+    const follow = saved?.follow ?? followOutput.value
+    await nextTick()
+    const viewport = scroll.value?.viewport
+    if (!current(context) || revision !== scrollRevision || !viewport || !options.visible()) return
+    if (follow) scroll.value?.scrollTo({ top: viewport.scrollHeight })
+    else if (saved || previous) restoreConversationScroll(viewport, (saved ?? previous)!.position)
+    followOutput.value = follow
+  })
+  let contentObserver: ResizeObserver | undefined, previousHeight = 0, previousTop = 0
+  function contentResized() {
+    const viewport = scroll.value?.viewport
+    if (!viewport || !options.visible() || !followOutput.value || messageSearchOpen.value || restoring) return
+    scroll.value?.scrollTo({ top: viewport.scrollHeight })
+    previousHeight = viewport.scrollHeight
+    previousTop = viewport.scrollTop
+  }
+  watch(content, element => {
+    contentObserver?.disconnect()
+    if (!element || typeof ResizeObserver === 'undefined') return
+    contentObserver = new ResizeObserver(contentResized)
+    contentObserver.observe(element)
+  }, { flush: 'post' })
+  function onScroll() {
+    const viewport = scroll.value?.viewport
+    if (!viewport) return
+    // Image decoding can grow the document and trigger scroll anchoring without a user gesture.
+    const grew = viewport.scrollHeight > previousHeight, movedUp = viewport.scrollTop < previousTop
+    if (!previousHeight || !grew || movedUp || !followOutput.value || messageSearchOpen.value) {
+      followOutput.value = !messageSearchOpen.value && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120
+    }
+    previousHeight = viewport.scrollHeight
+    previousTop = viewport.scrollTop
+  }
+  async function toggleSource() {
+    if (transcript.source === 'native') native.showRuntime()
+    else await native.showNative()
+  }
+  async function earlierNative() {
+    const saved = position(), revision = generation, source = transcript.source
+    followOutput.value = false
+    await native.earlierNative()
+    await nextTick()
+    if (!current(revision) || transcript.source !== source || !options.visible()) return
+    await timeline.value?.showEarlier(50, () => current(revision) && options.visible())
+    if (current(revision) && options.visible() && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+  }
+  async function focusRequest(request?: PendingRequest | null) {
+    options.revealConversation()
+    clearSearch()
+    followOutput.value = false
+    const revision = generation
+    await nextTick()
+    if (!current(revision) || !options.visible()) return
+    const cards = [...(scroll.value?.viewport?.querySelectorAll<HTMLElement>('[data-pending-item]') ?? [])]
+    const card = request ? cards.find(card => card.dataset.pendingItem === request.itemId && card.dataset.requestId === request.requestId) : cards[0]
+    if (!card) { if (request) options.missingRequest(); return }
+    card.scrollIntoView({ block: 'start', inline: 'nearest' })
+    card.focus({ preventScroll: true })
+    followOutput.value = false
+  }
+  function capture(): ConversationReadingSnapshot {
+    return {
+      ...position(), sessionId: activeId.value, source: transcript.source,
+      search: { open: messageSearchOpen.value, query: messageQuery.value, index: searchIndex.value, origin: searchOrigin },
+      nativeView: native.captureNativeView(),
+    }
+  }
+  async function restore(saved: ConversationReadingSnapshot, isCurrent: () => boolean): Promise<boolean> {
+    if (saved.sessionId !== activeId.value || !isCurrent()) return false
+    clearSearch()
+    const revision = generation
+    const valid = () => current(revision) && isCurrent() && saved.sessionId === activeId.value
+    restoring = true
+    try {
+      if (saved.source === 'native') {
+        if (!native.restoreNativeView(saved.nativeView)) await native.showNative()
+      } else native.showRuntime()
+      await nextTick()
+      if (!valid()) return false
+      changingSearch = true
+      messageSearchOpen.value = saved.search.open
+      messageQuery.value = saved.search.query
+      searchIndex.value = saved.search.index
+      searchOrigin = saved.search.origin
+      changingSearch = false
+      await nextTick()
+      if (!valid()) return false
+      if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+      followOutput.value = saved.follow
+      return true
+    } finally {
+      if (current(revision)) restoring = false
+    }
+  }
+  onScopeDispose(() => { disposed = true; invalidate(); sourceScroll.clear(); contentObserver?.disconnect() })
+  return { scroll, content, timeline, followOutput, contentResized, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems,
+    moveSearch, onScroll, toggleSource, earlierNative, focusRequest, selectSession, clearSearch, capture, restore }
+}

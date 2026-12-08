@@ -52,6 +52,8 @@ function conversationUnits(items: readonly ChatItem[], ungrouped = false): Conve
     settle(); work = []
   }
   for (const item of items) {
+    // Codex UI directives are metadata; the explicit record view still exposes the original event.
+    if (item.kind === 'assistant' && item.nativeItemId && /^::browser-complete\{title="[^"\r\n]*"\}\s*$/.test(item.text)) continue
     const nextScope = JSON.stringify([item.sessionId, item.turnId || item.runId])
     if (scope !== nextScope) { flush(); scope = nextScope }
     if (item.kind === 'tool' || item.kind === 'thinking') work.push(item)
@@ -75,11 +77,14 @@ export function conversationEntries(items: readonly ChatItem[], ungrouped = fals
     if (!item.turn || !item.runId && !item.turnId) { body.push(entry); continue }
     if (item.turn.status !== 'completed') { out.push(...body, entry); body = []; continue }
     let answer = body.length
-    while (answer > 0 && 'item' in body[answer - 1]! && rowOf(body[answer - 1]!).kind === 'assistant' && rowOf(body[answer - 1]!).state === 'done') answer--
+    const explicitFinal = body.findIndex(unit => 'item' in unit && unit.item.messagePhase === 'final_answer')
+    if (explicitFinal >= 0) answer = explicitFinal
+    else while (answer > 0 && 'item' in body[answer - 1]! && rowOf(body[answer - 1]!).kind === 'assistant' && rowOf(body[answer - 1]!).state === 'done') answer--
     const work: ConversationUnit[] = [], visible: ConversationUnit[] = []
     for (const [index, unit] of body.entries()) {
       const row = rowOf(unit)
-      const foldable = index < answer && ('process' in unit || ['tool', 'thinking', 'assistant'].includes(row.kind) && (row.state === 'done' || row.kind === 'tool' && row.state === 'error') && row.tool?.phase !== 'result')
+      const nativeProcess = !!row.nativeType && (row.presentation === 'image' || !!row.details)
+      const foldable = !row.questionSet && index < answer && ('process' in unit || nativeProcess || ['tool', 'thinking', 'assistant'].includes(row.kind) && (row.state === 'done' || row.kind === 'tool' && row.state === 'error') && row.tool?.phase !== 'result')
       ;(foldable ? work : visible).push(unit)
     }
     if (work.length) out.push({ id: `turn:${item.id}`, turn: item, work, visible, calls: work.reduce((total, unit) => total + ('process' in unit ? unit.calls : unit.item.kind === 'tool' ? 1 : 0), 0) })

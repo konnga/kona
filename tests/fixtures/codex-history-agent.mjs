@@ -26,8 +26,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
     case 'thread/list': ok({ data: params.searchTerm ? fixture.threads.filter(thread => thread.name.includes(params.searchTerm)) : fixture.threads, nextCursor: null }); break
     case 'thread/read': if (thread) ok({ thread }); else send({ jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Not found' } }); break
+    case 'thread/items/read': ok({ data: (fixture.items[params.threadId] ?? []).filter(entry => entry.turnId === params.turnId && params.itemIds.includes(entry.item.id)).map(entry => ({ ...entry, item: entry.fullItem ?? entry.item, outputDeferred: false })) }); break
+    case 'thread/turns/list': ok({ data: fixture.turns?.[params.threadId] ?? [], nextCursor: null }); break
     case 'thread/items/list': {
-      const entries = (fixture.items[params.threadId] ?? []).slice().reverse(), start = Number(params.cursor ?? 0), count = fixture.pageSize ?? 50
+      let entries = (fixture.items[params.threadId] ?? []).filter(entry => !params.turnId || entry.turnId === params.turnId)
+      if (params.sortDirection !== 'asc') entries = entries.slice().reverse()
+      const start = params.cursor?.type === 'item' ? entries.findIndex(entry => entry.item.id === params.cursor.itemId) + 1 : Number(params.cursor ?? 0), count = fixture.pageSize ?? params.limit ?? 50
       ok({ data: entries.slice(start, start + count), nextCursor: start + count < entries.length ? String(start + count) : null }); break
     }
     case 'thread/resume': ok({ thread: { ...thread, id: fixture.resumedId ?? params.threadId } }); break

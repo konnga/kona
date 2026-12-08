@@ -56,6 +56,23 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (scenario === 'old-second') { setTimeout(start, 180); setTimeout(() => { begun(); delta(id, 'second'); end(id) }, 220); continue }
     if (scenario === 'bad-identity') { reply({ turn: {} }); continue }
     start(); begun()
+    if (scenario.startsWith('async-')) {
+      const item = { type: 'agentMessage', id: 'async-question', delivery: 'async', text: 'Choose scope\n- All\n- Core', questions: [{ title: 'Choose scope', options: ['All', 'Core'] }] }
+      note('item/completed', { threadId, turnId: id, item }); note('item/completed', { threadId, turnId: id, item })
+      delta(id, 'Continuing while the question stays open'); continue
+    }
+    if (scenario === 'presentation') {
+      const emitItem = (method, item) => note(method, { threadId, turnId: id, item })
+      emitItem('item/started', {type:'reasoning',id:'reason',summary:[],content:[]})
+      note('item/reasoning/summaryTextDelta', {threadId,turnId:id,itemId:'reason',delta:'Checking original behavior'})
+      emitItem('item/completed', {type:'reasoning',id:'reason',summary:['Checking original behavior'],content:[]})
+      note('turn/plan/updated', {threadId,turnId:id,explanation:'Fix display',plan:[{step:'Check',status:'completed'},{step:'Implement',status:'in_progress'}]})
+      emitItem('item/completed',{type:'webSearch',id:'web',query:'Vue docs',action:{type:'search',query:'Vue docs'},results:[{title:'Vue',url:'https://vuejs.org/'}]})
+      emitItem('item/started',{type:'agentMessage',id:'answer',text:'',phase:'final_answer'})
+      delta(id,'Final answer')
+      emitItem('item/completed',{type:'agentMessage',id:'answer',text:'Final answer',phase:'final_answer'})
+      end(id); continue
+    }
     if (scenario === 'tool-details' || scenario === 'tool-hold') {
       const sendItem = (method, item) => note(method, { threadId, turnId: id, item })
       sendItem('item/started', { id: 'cmd', type: 'commandExecution', command: 'node check.mjs', status: 'inProgress' })
@@ -99,6 +116,18 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (['interrupted', 'failed', 'unknown'].includes(scenario)) end(id, scenario)
     else if (scenario === 'retry') { note('error', { threadId, turnId: id, willRetry: true, error: { message: 'retry' } }); delta(id, 'retried'); end(id) }
     else if (scenario !== 'hold') { delta(id, 'normal'); end(id) }
+  } else if (frame.method === 'turn/steer') {
+    if (!active || params.threadId !== threadId || params.expectedTurnId !== active.id || active.scenario === 'async-reject') {
+      send({ jsonrpc: '2.0', id: frame.id, error: { code: -32602, message: 'Steer rejected' } }); continue
+    }
+    const id = active.id
+    setTimeout(() => {
+      reply({ turnId: id })
+      setTimeout(() => {
+        note('item/completed', { threadId, turnId: id, item: { type: 'userMessage', id: 'echo-answer', clientId: params.clientUserMessageId, content: params.input } })
+        delta(id, 'ANSWER_ACCEPTED'); end(id)
+      }, 30)
+    }, 30)
   } else if (frame.method === 'turn/interrupt') {
     if (!active || params.threadId !== threadId || params.turnId !== active.id) { send({ jsonrpc: '2.0', id: frame.id, error: { code: -32602, message: 'Wrong interrupt identity' } }); continue }
     reply({}); end(active.id, 'interrupted'); active = null

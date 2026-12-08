@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BDisclosureGroup } from '@buddy-ui/vue'
 import { computed } from 'vue'
+import { conversationDuration } from '../conversation-format'
 import type { ConversationEntry, ConversationUnit } from '../conversation-presentation'
 import { useConversationDisclosure } from '../conversation-disclosure'
 import ConversationProcess from './ConversationProcess.vue'
@@ -13,14 +14,16 @@ const expanded = useConversationDisclosure(() => props.entry.id)
 // One work disclosure, without nesting the adjacent-run summary inside it.
 const flat = (units: ConversationUnit[]) => units.flatMap(unit => 'process' in unit ? unit.process : [unit])
 const failures = computed(() => flat(props.entry.work).filter(row => row.item.kind === 'tool' && row.item.state === 'error').length)
-const processLabel = computed(() => [props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程', failures.value ? `${failures.value} 次工具失败` : ''].filter(Boolean).join(' · '))
+const processLabel = computed(() => props.entry.turn.nativeType === 'turnEnd' && props.entry.turn.turn?.durationMs !== undefined
+  ? `用时 ${conversationDuration(props.entry.turn.turn.durationMs)}${failures.value ? ` · ${failures.value} 次工具失败` : ''}`
+  : [props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程', failures.value ? `${failures.value} 次工具失败` : ''].filter(Boolean).join(' · '))
 </script>
 <template>
   <div class="conversation-turn" :data-conversation-row="entry.id">
     <BDisclosureGroup v-model:open="expanded" variant="plain" :label="processLabel" class="conversation-process">
-      <div class="process-items"><template v-for="row in flat(entry.work)" :key="row.id"><ConversationTool v-if="row.item.kind === 'tool'" :row="row" /><ConversationItem v-else :item="row.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template></div>
+      <div class="process-items"><p v-if="entry.turn.turn?.partial" class="muted">此轮仅显示已加载的记录，可在会话顶部加载更早内容。</p><template v-for="row in flat(entry.work)" :key="row.id"><ConversationTool v-if="row.item.kind === 'tool'" :row="row" /><ConversationItem v-else :item="row.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template></div>
     </BDisclosureGroup>
     <template v-for="unit in entry.visible" :key="unit.id"><ConversationProcess v-if="'process' in unit" :entry="unit" /><ConversationTool v-else-if="unit.item.kind === 'tool'" :row="unit" /><ConversationItem v-else :item="unit.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template>
-    <ConversationItem :item="entry.turn" />
+    <ConversationItem v-if="entry.turn.nativeType !== 'turnEnd' || entry.turn.turn?.tokens || entry.turn.turn?.fileChanges || entry.turn.state === 'error'" :item="entry.turn" />
   </div>
 </template>
