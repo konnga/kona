@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[共享准备状态](../../../../src/shared/agent-setup.ts)区分未安装、需登录、检查失败和可沿用原生配置。新会话／任务保留全部已接入 Agent，缺项从当前上下文进入[共用设置](../../../../src/renderer/src/components/AgentSetupPanel.vue)，补齐后返回原草稿／目标，不自动发送或调用模型。Agent 总表仅展示状态和主要入口，诊断在对应设置面板展开。程序选择使用具名 preload 和系统文件对话框，已补充[独立安装与账号配置](../architecture/2026-12-06-agent-profiles-and-installs.md)。
+[共享准备状态](../../../../src/shared/agent-setup.ts)区分未安装、需登录、检查失败和可沿用原生配置。新会话／任务保留全部已接入 Agent，缺项从当前上下文进入[设置面板](../../../../src/renderer/src/components/AgentSetupPanel.vue)，补齐后返回原草稿／目标，不自动发送或调用模型。[Agent 总表](../../../../src/renderer/src/components/AgentSettings.vue)按本机程序检测结果呈现，在对应行内展开安装、账号和诊断，与面板复用[设置内容](../../../../src/renderer/src/components/AgentSetupContent.vue)。重新检测导致行换组时保留该行和展开态。程序选择使用具名 preload 和系统文件对话框，已补充[独立安装与账号配置](../architecture/2026-12-06-agent-profiles-and-installs.md)。
 
 [原生账号后台](../../../../src/service/agents/native-account.ts)使用 Codex app-server 的账号接口及 Claude 原生 CLI 登录／状态命令，账号凭据留在原生存储。Kona 仅在内存保存有限状态和受限官方 HTTPS 登录链接；取消回收子进程组，Codex 完成通知绑定 loginId。请求超时、异常和原生错误只返回固定提示。WorkBuddy 复用已有独立登录，原开放平台配置保留。
 

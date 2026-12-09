@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Plus, X, Ellipsis, PanelLeft, FolderOpen, Globe, Terminal, LayoutDashboard, ListTodo, ChartNoAxesCombined } from '@lucide/vue'
 import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from 'vue'
-import { BButton, BCheckbox, BMenu, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
+import { BButton, BCheckbox, BMenu, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BTextField, BTooltip } from '@buddy-ui/vue'
 import { AgentComposer } from '@buddy-ui/agent'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
 import ConversationTimeline from './components/ConversationTimeline.vue'
@@ -29,7 +29,6 @@ import NavigationActions from './components/NavigationActions.vue'
 import NavigationProjectsHeader from './components/NavigationProjectsHeader.vue'
 import NavigationResize from './components/NavigationResize.vue'
 import SettingsPage from './components/SettingsPage.vue'
-import AgentSettings from './components/AgentSettings.vue'
 import AgentIcon from './components/AgentIcon.vue'
 import AgentStatusBar from './components/AgentStatusBar.vue'
 import SessionStatusBar from './components/SessionStatusBar.vue'
@@ -76,10 +75,10 @@ const theme = ref<'system' | 'light' | 'dark'>(savedTheme === 'dark' || savedThe
 watch(theme, value => localStorage.setItem('kona.theme', value))
 const setupOpen = ref(false), setupAgentId = ref<AgentId>('codex')
 const setupAgent = computed(() => snapshot.value.agents.find(agent => agent.id === setupAgentId.value))
-function openAgentSetup(id: AgentId) { setupAgentId.value = id; settings.value = false; setupOpen.value = true }
+function openAgentSetup(id: AgentId) { setupAgentId.value = id; setupOpen.value = true }
 async function sendWithSetup(text: string) { if (!currentAgentCanStart.value) { openAgentSetup(activeAgent.value?.id ?? agentId.value); return }; await work.send(text) }
 async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value) composer.value?.focus() }
-const settings = ref(false), sidebarOpen = ref(false), showArchived = ref(false), renameOpen = ref(false)
+const sidebarOpen = ref(false), showArchived = ref(false), renameOpen = ref(false)
 const preferencesOpen = ref(false), preferencesSection = ref('general')
 let preferencesReturn: HTMLElement | null = null
 function openPreferences() { preferencesReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null; sidebarOpen.value = false; preferencesOpen.value = true }
@@ -143,6 +142,7 @@ async function setWorkspaceOpen(open: boolean) {
   toggle?.focus()
 }
 function reopenNavigation() { navigationCollapsed.value = false; sidebarOpen.value = matchMedia('(max-width: 1050px)').matches }
+function toggleArchivedNavigation() { showArchived.value = !showArchived.value; if (navigationCollapsed.value) reopenNavigation() }
 function openResults(runId?: string) {
   const id = session.value?.id
   const selected = runId ?? snapshot.value.latestRuns?.find(run => run.sessionId === id)?.id
@@ -334,7 +334,6 @@ async function collaborationFeedback(value: { sessionId: string; text: string })
   await nextTick()
   if (activeId.value === value.sessionId && !overviewOpen.value && !usageOpen.value && !tasksOpen.value) composer.value?.focus()
 }
-function toggleTheme(): void { theme.value = (theme.value === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : theme.value === 'dark') ? 'light' : 'dark' }
 async function menu(id: string): Promise<void> {
   if (id === 'history-source') await reading.toggleSource()
   else if (id === 'records') recordView.value = !recordView.value
@@ -420,26 +419,26 @@ async function selectNative(session: Session): Promise<void> {
 <template>
   <BProvider :theme="theme" material="solid" class="workspace" :style="{ '--kona-navigation-width': `${navigationDisplayWidth}px` }" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
     <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" aria-label="会话导航">
-      <header class="navigation-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><BButton class="navigation-collapse" variant="ghost" size="sm" icon-only aria-label="收起会话导航" title="收起会话导航" @click="navigationCollapsed = true"><PanelLeft aria-hidden="true" /></BButton></header>
-      <BButton variant="ghost" class="new-conversation" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="select('')"><Plus aria-hidden="true" /> 新会话</BButton>
-      <BButton variant="ghost" class="nav-action overview-nav" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" />总览</BButton>
-      <BButton variant="ghost" class="nav-action task-nav" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" />任务<span v-if="taskCount" class="nav-count">{{ taskCount }}</span></BButton>
-      <BButton variant="ghost" class="nav-action usage-nav" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
+      <header class="navigation-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><BTooltip :text="navigationCollapsed ? '展开会话导航' : '收起会话导航'" side="right"><BButton class="navigation-collapse" variant="ghost" size="sm" icon-only :aria-label="navigationCollapsed ? '展开会话导航' : '收起会话导航'" :aria-expanded="!navigationCollapsed" @click="navigationCollapsed = !navigationCollapsed"><PanelLeft aria-hidden="true" /></BButton></BTooltip></header>
+      <BTooltip text="新会话" side="right" :disabled="!navigationCollapsed"><BButton variant="ghost" class="new-conversation" :icon-only="navigationCollapsed" aria-label="新会话" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="select('')"><Plus aria-hidden="true" /><span class="navigation-label">新会话</span></BButton></BTooltip>
+      <BTooltip text="总览" side="right" :disabled="!navigationCollapsed"><BButton variant="ghost" class="nav-action overview-nav" :icon-only="navigationCollapsed" aria-label="总览" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" /><span class="navigation-label">总览</span></BButton></BTooltip>
+      <BTooltip text="任务" side="right" :disabled="!navigationCollapsed"><BButton variant="ghost" class="nav-action task-nav" :icon-only="navigationCollapsed" aria-label="任务" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" /><span class="navigation-label">任务</span><span v-if="taskCount" class="nav-count">{{ taskCount }}</span></BButton></BTooltip>
+      <BTooltip text="用量" side="right" :disabled="!navigationCollapsed"><BButton variant="ghost" class="nav-action usage-nav" :icon-only="navigationCollapsed" aria-label="用量" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" /><span class="navigation-label">用量</span></BButton></BTooltip>
       <NavigationProjectsHeader v-model="query" :active="navigationDesktop && !navigationCollapsed && !preferencesOpen" />
       <BScrollArea label="会话列表" class="sessions-scroll">
         <SessionNavigation :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
       </BScrollArea>
       <footer class="navigation-footer">
-        <NavigationActions :archived="showArchived" :ready-agents="readyAgents.length" @archive="showArchived = !showArchived" @agent="settings = true; sidebarOpen = false" @appearance="toggleTheme" @settings="openPreferences" />
+        <NavigationActions :archived="showArchived" :compact="navigationCollapsed" @archive="toggleArchivedNavigation" @settings="openPreferences" />
         <span v-if="dirtyFiles.length" class="muted editor-draft-count">{{ dirtyFiles.length }} 个文件未保存</span>
       </footer>
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
-    <SettingsPage v-if="preferencesOpen" v-model:theme="theme" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="snapshot.agents" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="work.detect" @setup="openAgentSetup" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" />
-    <UsageDashboard v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="sidebarOpen = true" />
+    <SettingsPage v-if="preferencesOpen" v-model:theme="theme" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="snapshot.agents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="work.detect" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" />
+    <UsageDashboard v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" />
     <WorkOverview ref="overview" v-show="overviewOpen && !preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
-      @navigation="sidebarOpen = true" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="openOverviewResult" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
-    <TaskWorkspace v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :pending-position="pendingPosition" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="sidebarOpen = true" @open-session="select" @open-pending="openPending" @execute="executeTask" @review-files="reviewTaskFiles" />
+      @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="openOverviewResult" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
+    <TaskWorkspace v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :pending-position="pendingPosition" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @open-pending="openPending" @execute="executeTask" @review-files="reviewTaskFiles" />
     <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :data-history-source="transcript.source" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
       <BSplitView v-model="splitWidth" label="对话与工作区分屏" primary-label="对话工作区" secondary-label="任务与文件工作区" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen" class="conversation-split" :class="{ 'with-workspace': workspaceOpen }">
       <template #primary><div class="conversation-primary" :class="{ 'conversation-start': !session && !displayedItems.length && !hasCollaboration }">
@@ -532,9 +531,8 @@ async function selectNative(session: Session): Promise<void> {
       <BButton variant="ghost" class="nav-action" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
       <NavigationProjectsHeader v-model="query" :active="sidebarOpen" />
       <SessionNavigation :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="snapshot" :discovery="discovery.state" :collapsed="collapsedAgents" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @toggle="toggleAgent" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
-      <template #footer><NavigationActions :archived="showArchived" :ready-agents="readyAgents.length" @archive="showArchived = !showArchived" @agent="settings = true; sidebarOpen = false" @appearance="toggleTheme" @settings="openPreferences" /></template>
+      <template #footer><NavigationActions :archived="showArchived" @archive="showArchived = !showArchived" @settings="openPreferences" /></template>
     </BSheet>
-    <BSheet v-model:open="settings" title="Agent" description="" side="right"><AgentSettings :agents="snapshot.agents" :available="connected && runtime.state === 'connected'" @detect="work.detect" @setup="openAgentSetup" @workbuddy="settings = false; workbuddyOpen = true" @doubao="settings = false; doubaoOpen = true" /></BSheet>
     <AgentSetupPanel v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" />
     <WorkBuddyPanel v-model:open="workbuddyOpen" />
     <DoubaoPanel v-model:open="doubaoOpen" />

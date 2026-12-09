@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowLeft, Bot, FolderOpen, Info, PanelLeft, Settings, Plus } from '@lucide/vue'
+import { ArrowLeft, Bot, FolderOpen, Info, PanelLeft, Settings, Plus, RefreshCw } from '@lucide/vue'
 import { BButton, BScrollArea, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
-import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
+import type { AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import AgentSettings from './AgentSettings.vue'
 import { useCurrency } from '../currency'
 declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
 const currency = useCurrency()
-const props = defineProps<{ agents: AgentInfo[]; projects: Project[]; runtime: RuntimeStatus; available: boolean; error: string }>()
+const props = defineProps<{ agents: AgentInfo[]; detectingAgents: boolean; detectedAgentCount: number | null; projects: Project[]; runtime: RuntimeStatus; available: boolean; error: string }>()
 const theme = defineModel<'system' | 'light' | 'dark'>('theme', { required: true })
 const workspaceOpen = defineModel<boolean>('workspaceOpen', { required: true })
 const navigationCollapsed = defineModel<boolean>('navigationCollapsed', { required: true })
@@ -18,7 +18,7 @@ const split = defineModel<number>('split', { required: true })
 const historyMode = defineModel<HistoryMode>('historyMode', { required: true })
 const isolated = defineModel<boolean>('isolated', { required: true })
 const section = defineModel<string>('section', { required: true })
-const emit = defineEmits<{ close: []; detect: []; setup: [id: AgentId]; workbuddy: []; doubao: []; addProject: []; native: [projectId: string]; reconnect: [] }>()
+const emit = defineEmits<{ close: []; detect: []; agentChanged: []; workbuddy: []; doubao: []; addProject: []; native: [projectId: string]; reconnect: [] }>()
 const sections = [{ id: 'general', label: '通用', icon: Settings }, { id: 'workspace', label: '工作区', icon: PanelLeft }, { id: 'agents', label: 'Agent', icon: Bot }, { id: 'projects', label: '项目', icon: FolderOpen }, { id: 'about', label: '关于', icon: Info }]
 const heading = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
 const title = computed(() => sections.find(item => item.id === section.value)?.label ?? '通用')
@@ -33,7 +33,12 @@ onMounted(() => { heading.value?.focus() })
     <nav class="settings-page-navigation" aria-label="设置分类"><BButton v-for="item in sections" :key="item.id" variant="ghost" :aria-current="section === item.id ? 'page' : undefined" @click="select(item.id)"><component :is="item.icon" aria-hidden="true" />{{ item.label }}</BButton></nav>
     <BScrollArea ref="scroll" label="设置内容" class="settings-page-scroll">
       <div class="settings-page-detail">
-        <h2 ref="heading" tabindex="-1">{{ title }}</h2>
+        <div class="settings-detail-heading">
+          <h2 ref="heading" tabindex="-1">{{ title }}</h2>
+          <BButton v-if="section === 'agents'" size="sm" :disabled="!available || detectingAgents" :aria-busy="detectingAgents" @click="emit('detect')">
+            <RefreshCw aria-hidden="true" />{{ detectingAgents ? '检测中…' : '检测本机 Agent' }}
+          </BButton>
+        </div>
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
         <template v-if="section === 'general'">
           <div class="settings-row"><span>外观</span><BSelectButton v-model="theme" label="外观" :options="[{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }]" /></div>
@@ -44,12 +49,12 @@ onMounted(() => { heading.value?.focus() })
           <div class="settings-row"><span>新会话使用独立工作副本</span><BSwitch v-model="isolated" label="新会话使用独立工作副本" /></div>
         </template>
         <template v-else-if="section === 'workspace'">
-          <div class="settings-row"><span>显示会话导航</span><BSwitch :model-value="!navigationCollapsed" label="显示会话导航" @update:model-value="navigationCollapsed = !$event" /></div>
+          <div class="settings-row"><span>展开会话导航</span><BSwitch :model-value="!navigationCollapsed" label="展开会话导航" @update:model-value="navigationCollapsed = !$event" /></div>
           <div class="settings-row"><span>展开桌面工作区</span><BSwitch v-model="workspaceOpen" label="展开桌面工作区" /></div>
           <div class="settings-row settings-row-slider"><BSlider v-model="split" label="对话栏宽度" :min="30" :max="75" :step="1" :value-text="`${Math.round(split)}%`" /></div>
           <BButton size="sm" class="settings-reset" @click="resetLayout">恢复默认布局</BButton>
         </template>
-        <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" @detect="emit('detect')" @setup="emit('setup', $event)" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" />
+        <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" />
         <template v-else-if="section === 'projects'">
           <div class="settings-project-actions"><BButton size="sm" :disabled="!available" @click="emit('addProject')"><Plus aria-hidden="true" />添加项目</BButton></div>
           <div v-for="project in projects" :key="project.id" class="settings-row settings-project"><div><strong>{{ project.name }}</strong><span>{{ project.path }}</span></div><BButton variant="ghost" size="sm" :disabled="!available" @click="emit('native', project.id)">原生会话</BButton></div>

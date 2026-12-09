@@ -15,9 +15,10 @@ async function stop(){if(app){await app.close();app=undefined}if(pid){try{proces
 try{
  await launch();writeFileSync(join(home,'account'),'synthetic-login')
  await page.evaluate(async({project,command})=>{await window.desktop.configureAgent('codex',command);await window.desktop.addProject(project)},{project,command})
- await page.getByRole('button',{name:/^Agent/}).first().click()
- await page.locator('.agent-setting').filter({has:page.getByText('Codex',{exact:true})}).getByRole('button',{name:'连接与账号',exact:true}).click()
- let setup=page.getByRole('dialog',{name:'Codex 设置',exact:true})
+ await page.getByRole('button',{name:'设置',exact:true}).click()
+ await page.getByRole('navigation',{name:'设置分类'}).getByRole('button',{name:'Agent',exact:true}).click()
+ await page.locator('.agent-setting').filter({has:page.getByText('Codex',{exact:true})}).locator('button[aria-expanded]').first().click()
+ let setup=page.getByRole('region',{name:'Codex 设置',exact:true})
  await setup.getByRole('button',{name:'添加账号或模型服务',exact:true}).click()
  await setup.getByRole('textbox',{name:'名称',exact:true}).fill('测试 Responses 服务')
  await setup.getByRole('textbox',{name:'服务地址',exact:true}).fill('https://example.invalid/v1')
@@ -30,7 +31,7 @@ try{
  const profile=await page.evaluate(async()=>{const value=await window.desktop.agentProfiles('codex');return value.profiles.find(p=>p.id===value.selectedId)})
  assert(profile);assert(!JSON.stringify(profile).includes('SECRET_PROFILE_UI'))
  assert(!readFileSync(join(data,'agent-profiles.credentials')).includes(Buffer.from('SECRET_PROFILE_UI')))
- for(const[name,size,scheme]of[['desktop',{width:1180,height:800},'light'],['dark',{width:1180,height:800},'dark'],['narrow',{width:390,height:844},'dark']]){await page.setViewportSize(size);await page.emulateMedia({colorScheme:scheme});await expect(setup.getByRole('button',{name:'返回任务',exact:true})).toBeInViewport();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:join(root,`.verification/agent-profiles-${name}.png`),animations:'disabled'})}
+ for(const[name,size,scheme]of[['desktop',{width:1180,height:800},'light'],['dark',{width:1180,height:800},'dark'],['narrow',{width:390,height:844},'dark']]){await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setSize(size.width,size.height),size);await page.emulateMedia({colorScheme:scheme});const control=setup.getByRole('combobox',{name:'账号与模型服务',exact:true});await control.scrollIntoViewIfNeeded();await expect(control).toBeInViewport();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:join(root,`.verification/agent-profiles-${name}.png`),animations:'disabled'})}
  const session=await page.evaluate(async()=>{const s=await window.desktop.snapshot();return window.desktop.createSession({projectId:s.projects[0].id,agentId:'codex',historyMode:'local'})})
  assert.equal(session.profileId,profile.id);assert.equal(session.model,'test-model')
  await setup.getByRole('button',{name:'移除此配置',exact:true}).click();await expect(setup).toContainText('会话使用')

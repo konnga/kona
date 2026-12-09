@@ -34,6 +34,8 @@ export function useWorkbench() {
   watch(historyMode, value => savePreference('kona.defaults.historyMode', value))
   const nativeHistoryAvailable = computed(() => NATIVE_HISTORY_AGENTS.includes(agentId.value))
   const probing = reactive<Record<string, boolean>>({})
+  const detectingAgents = ref(false)
+  const detectedAgentCount = ref<number | null>(null)
   const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
   const attachments = computed(() => attachmentsBySession[activeId.value || 'new'] ?? [])
   const draft = computed({ get: () => drafts[activeId.value || 'new'] ?? '', set: (text: string) => setDraft(activeId.value || 'new', text) })
@@ -225,7 +227,20 @@ export function useWorkbench() {
     probing[id] = true
     try { await attempt(async () => { await api().probeAgent(id); await refresh() }) } finally { probing[id] = false }
   }
-  async function detect(): Promise<void> { await attempt(async () => { await api().refreshAgents(); await refresh() }) }
+  async function detect(): Promise<void> {
+    if (detectingAgents.value) return
+    detectingAgents.value = true
+    detectedAgentCount.value = null
+    try {
+      await attempt(async () => {
+        const agents = await api().refreshAgents()
+        await refresh()
+        detectedAgentCount.value = agents.filter(agent => agent.supported && agent.installed).length
+      })
+    } finally {
+      detectingAgents.value = false
+    }
+  }
   async function reconnect(): Promise<void> { await attempt(async () => { await api().reconnectRuntime(); runtime.value = await api().runtimeStatus(); await refresh() }) }
   onMounted(() => {
     window.addEventListener('focus', catchUpNative)
@@ -250,5 +265,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { externalRunning, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, refresh }
+  return { externalRunning, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

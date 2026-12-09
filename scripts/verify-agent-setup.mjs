@@ -15,9 +15,22 @@ const errors = [], report = { date: new Date().toISOString(), passed: false, evi
 try {
   app = await _electron.launch({ executablePath: require('electron'), args: [root], env }); page = await app.firstWindow(); page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(15000)
   await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
-  pid = JSON.parse(readFileSync(join(data, 'service.json'), 'utf8')).pid
+  const service = JSON.parse(readFileSync(join(data, 'service.json'), 'utf8'))
+  pid = service.pid
+  const waitForIdle = () => expect.poll(async () => {
+    const response = await fetch(`http://127.0.0.1:${service.port}/health`, {
+      headers: { Authorization: `Bearer ${service.token}` },
+    })
+    return (await response.json()).activeOperations
+  }).toBe(0)
   await app.evaluate(({ dialog, shell }, command) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [command] }); globalThis.setupUrls = []; shell.openExternal = async url => { globalThis.setupUrls.push(url) } }, command)
-  await page.evaluate(async ({ project, missing }) => { await window.desktop.addProject(project); await window.desktop.configureAgent('codex', missing) }, { project, missing: join(home, 'missing') })
+  await page.evaluate(async ({ project, missing }) => {
+    // Keep host-installed agents out of the fixture's automatic history discovery.
+    for (const agent of (await window.desktop.snapshot()).agents) {
+      if (agent.installed || agent.id === 'codex') await window.desktop.configureAgent(agent.id, missing)
+    }
+    await window.desktop.addProject(project)
+  }, { project, missing: join(home, 'missing') })
   await page.getByRole('button', { name: '新会话', exact: true }).first().click()
   await page.getByRole('combobox', { name: 'Agent', exact: true }).click(); await page.getByRole('option', { name: /Codex/ }).click()
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('Keep this task draft')
@@ -27,10 +40,12 @@ try {
   await setup.getByRole('button', { name: '检查原生账号', exact: true }).click()
   await expect(setup.getByRole('button', { name: '返回任务', exact: true })).toBeDisabled()
   await expect(setup).toContainText('需要登录')
+  await waitForIdle()
   writeFileSync(join(home, 'mode'), 'hold')
   await setup.getByRole('button', { name: '登录账号', exact: true }).click()
   await setup.getByRole('button', { name: '取消登录', exact: true }).click()
   await expect(setup).toContainText('登录已取消')
+  await waitForIdle()
   writeFileSync(join(home, 'mode'), '')
   await setup.getByRole('button', { name: '登录账号', exact: true }).click()
   await expect(setup).toContainText('已识别原生登录')
