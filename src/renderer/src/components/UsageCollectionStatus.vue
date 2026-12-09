@@ -1,0 +1,33 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { CircleAlert, Check, RefreshCw } from '@lucide/vue'
+import { BButton, BPopover } from '@buddy-ui/vue'
+import type { UsageSourceStatus } from '../../../shared/usage-dashboard'
+import AgentIcon from './AgentIcon.vue'
+const props = defineProps<{ sources: UsageSourceStatus[]; available: boolean }>()
+const emit = defineEmits<{ changed: [] }>()
+const open = ref(false), busy = ref(''), error = ref(''), all = ref(false)
+const relevant = computed(() => props.sources.filter(row => row.state !== 'absent'))
+const issues = computed(() => relevant.value.filter(row => row.state === 'failed' || row.state === 'partial'))
+const rows = computed(() => all.value ? props.sources : relevant.value)
+const labels = { pending: '尚未采集', success: '已更新', partial: '部分完成', failed: '更新失败', absent: '未发现记录' }
+const time = (at?: number | null) => at ? new Date(at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '尚无'
+async function retry(row: UsageSourceStatus) {
+  if (!row.id || busy.value) return
+  busy.value = row.id; error.value = ''
+  try { await window.desktop!.usageRetrySource(row.id); emit('changed') } catch (cause) { error.value = String(cause).replace(/^Error: /, '') } finally { busy.value = '' }
+}
+</script>
+<template>
+  <BPopover v-model:open="open" title="采集状态" label="采集状态" :width="380" align="end">
+    <template #trigger><BButton variant="ghost" size="sm" icon-only :aria-label="issues.length ? `${issues.length} 个来源更新未完成，查看采集状态` : '查看采集状态'" :title="issues.length ? '部分来源更新未完成' : '采集状态'"><CircleAlert v-if="issues.length" class="usage-collection-warning" aria-hidden="true" /><Check v-else aria-hidden="true" /></BButton></template>
+    <div class="usage-collection-list">
+      <div v-for="row in rows" :key="row.id ?? row.label" class="usage-collection-row"><AgentIcon :agent="row.agent" /><div><strong>{{ row.label }}</strong><span>{{ labels[row.state ?? 'pending'] }}</span><small>成功 {{ time(row.succeededAt) }} · 尝试 {{ time(row.attemptedAt) }}</small><p v-if="row.issues.length">{{ row.issues.join('；') }}</p></div><BButton v-if="row.state !== 'absent'" variant="ghost" size="sm" icon-only :aria-label="`重试 ${row.label}`" :disabled="!available || !!busy" @click="retry(row)"><RefreshCw aria-hidden="true" :class="{ 'usage-collection-spinning': busy === row.id }" /></BButton></div>
+    </div>
+    <BButton size="sm" variant="ghost" @click="all = !all">{{ all ? '收起未发现来源' : `全部来源（${sources.length}）` }}</BButton>
+    <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+  </BPopover>
+</template>
+<style>
+.usage-collection-list { max-height: min(60vh,480px); overflow-y: auto; }.usage-collection-row { display: flex; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--au-line); }.usage-collection-row > .agent-icon { width: 18px; height: 18px; margin-top: 2px; flex: none; }.usage-collection-row > div { flex: 1; min-width: 0; }.usage-collection-row strong { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }.usage-collection-row span { margin-left: 8px; font-size: 11px; color: var(--au-text-secondary); }.usage-collection-row small { display: block; font-size: 10px; margin-top: 5px; color: var(--au-text-secondary); }.usage-collection-row p { margin: 5px 0 0; font-size: 11px; line-height: 1.5; color: var(--au-text-secondary); }.usage-collection-warning { color: var(--au-warning); }.usage-collection-spinning { animation: usage-spin 1s linear infinite; }@keyframes usage-spin { to { transform: rotate(360deg); } }@media(prefers-reduced-motion:reduce){.usage-collection-spinning{animation:none}}
+</style>

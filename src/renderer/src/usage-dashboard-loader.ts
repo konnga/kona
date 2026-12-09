@@ -14,7 +14,7 @@ export class UsageDashboardLoader {
   constructor(private request: ReadDashboard, private now = Date.now) {}
   private key(query: UsageQuery) {
     const day = query.date || new Intl.DateTimeFormat('en-CA', { timeZone: query.timeZone }).format(this.now())
-    return JSON.stringify([query.days, query.timeZone, day, query.agent || '', [...query.agents ?? []].sort(), query.project || '', query.scope || 'all'])
+    return JSON.stringify([query.days, query.timeZone, day, query.agent || '', [...query.agents ?? []].sort(), query.project || '', query.scope || 'all', query.model || '', query.session || '', query.hour ?? null])
   }
   private save(key: string, data: UsageDashboard) {
     this.views.delete(key); this.views.set(key, { data, at: this.now() })

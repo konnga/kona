@@ -31,6 +31,11 @@ const desktop: DesktopBridge = {
     return () => ipcRenderer.removeListener('window:visibility', handler)
   },
   usageDashboard: (query, refresh) => runtimeCall({ method: 'usage.dashboard', query, refresh }),
+  usageDetails: input => runtimeCall({ method: 'usage.details', input }),
+  usagePriceSettings: () => runtimeCall({ method: 'usage.price-settings' }),
+  usagePricePreview: (rule, remove, query) => runtimeCall({ method: 'usage.price-preview', rule, remove, query }),
+  usagePriceSave: (rule, remove, revision) => runtimeCall({ method: 'usage.price-save', rule, remove, revision }),
+  usageRetrySource: id => runtimeCall({ method: 'usage.retry-source', id }),
   sessionMetrics: (id, refresh) => runtimeCall({ method: 'sessions.metrics', id, refresh }),
   sessionGit: (id, refresh) => runtimeCall({ method: 'sessions.gitSummary', id, refresh }),
   agentUsage: (id, sessionId, refresh) => ipcRenderer.invoke('agent-usage:read', { id, sessionId, refresh }),

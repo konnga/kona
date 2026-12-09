@@ -1,9 +1,9 @@
 import snapshot from './usage-prices.json'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { UsageFact } from '../shared/usage-dashboard'
+import type { UsageFact, UsagePriceExplanation, UsagePriceRule, UsageRate } from '../shared/usage-dashboard'
 export const PRICE_VERSION = snapshot.version
-export interface Rate { input?: number; output?: number; cache_read?: number; cache_write?: number }
+export type Rate = UsageRate
 export interface PricingData { exact: Record<string, Rate>; alias?: Record<string, string>; fuzzy?: { match: string; ref: string }[]; sourceAlias?: Record<string, Record<string, string>> }
 export const builtinPricing: PricingData = snapshot
 const PRICING_URL = 'https://api.juejin.cn/aiusage_api/functions/tud-pricing'
@@ -41,25 +41,27 @@ const modelAliases: Record<string, string> = {
   'hy4flash-free': 'tencent/hy4-flash',
   'workbuddy/hy4flash-free': 'tencent/hy4-flash',
 }
-export function lookupRate(model: string, source = '', overlay?: PricingData | null): Rate | null {
+export interface PriceMatch { rate: Rate; model: string; origin: 'builtin' | 'remote' | 'custom' }
+export function matchPrice(model: string, source = '', overlay?: PricingData | null): PriceMatch | null {
   let name = model.trim().toLowerCase()
   if (source === 'claude') name = name.replace(/\([^)]*\)/g, '').trim().replace(/^(claude-(?:sonnet|opus|haiku)-\d+)\.(\d+)/, '$1-$2')
-  const lookup = (table: PricingData) => {
-    const get = (key: string) => Object.hasOwn(table.exact, key) ? table.exact[key] : Object.hasOwn(normalizedBuiltin.exact, key) ? normalizedBuiltin.exact[key] : undefined
-    if (Object.hasOwn(table.exact, name)) return table.exact[name]!
+  const lookup = (table: PricingData, origin: 'builtin' | 'remote'): PriceMatch | null => {
+    const get = (key: string): PriceMatch | null => Object.hasOwn(table.exact, key) ? { rate: table.exact[key]!, model: key, origin } : Object.hasOwn(normalizedBuiltin.exact, key) ? { rate: normalizedBuiltin.exact[key]!, model: key, origin: 'builtin' } : null
+    if (Object.hasOwn(table.exact, name)) return get(name)
     const sourceAlias = table.sourceAlias?.[source], alias = sourceAlias && Object.hasOwn(sourceAlias, name) ? sourceAlias[name] : table.alias && Object.hasOwn(table.alias, name) ? table.alias[name] : Object.hasOwn(modelAliases, name) ? modelAliases[name] : null
-    if (alias && get(alias)) return get(alias)!
+    if (alias && get(alias)) return get(alias)
     const bare = name.split('/').at(-1)!, normalized = bare.replace(/-(?:xhigh|high|medium|low)(?:-fast)?$/, '')
     for (const candidate of [bare, normalized]) {
-      if (Object.hasOwn(table.exact, candidate)) return table.exact[candidate]!
+      if (Object.hasOwn(table.exact, candidate)) return get(candidate)
       const keys = Object.keys(table.exact).filter(key => key.endsWith(`/${candidate}`)).sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
-      if (keys[0]) return table.exact[keys[0]]!
+      if (keys[0]) return get(keys[0])
     }
-    for (const row of table.fuzzy ?? []) if (name.includes(row.match) && get(row.ref)) return get(row.ref)!
+    for (const row of table.fuzzy ?? []) if (name.includes(row.match) && get(row.ref)) return get(row.ref)
     return null
   }
-  return overlay && lookup(overlay) || lookup(normalizedBuiltin)
+  return overlay && lookup(overlay, 'remote') || lookup(normalizedBuiltin, 'builtin')
 }
+export function lookupRate(model: string, source = '', overlay?: PricingData | null): Rate | null { return matchPrice(model, source, overlay)?.rate ?? null }
 export function usageCost(fact: UsageFact, source = '', overlay?: PricingData | null, resolvedRate?: Rate | null): number | null {
   if (typeof fact.reportedCostUsd === 'number' && Number.isFinite(fact.reportedCostUsd) && fact.reportedCostUsd >= 0) return fact.reportedCostUsd
   // Codex's lifetime ledger only records an unsplit token gap. When the ledger
@@ -82,18 +84,34 @@ export function usageCost(fact: UsageFact, source = '', overlay?: PricingData | 
   return ((t.input - t.cacheRead - t.cacheWrite) * (rate.input ?? 0) + t.output * (rate.output ?? 0) + t.cacheRead * (rate.cache_read ?? 0) + write) / 1e6
 }
 
-/** Rates are immutable for one aggregation. Keep model/source lookup out of the fact loop. */
-export function usagePricer(prices?: PricingData | null) {
-  const rates = new Map<string, Rate | null>()
-  return (fact: UsageFact, source: string) => {
-    if (!fact.model || !fact.tokens || fact.reportedCostUsd !== undefined) return usageCost(fact, source, prices)
-    const key = JSON.stringify([source, fact.model])
-    if (!rates.has(key)) rates.set(key, lookupRate(fact.model, source, prices))
-    return usageCost(fact, source, prices, rates.get(key)!)
+/** A query shares one resolution per source/model; explanations are created only for visible records. */
+export function createUsagePricer(prices?: PricingData | null, rules: readonly UsagePriceRule[] = []) {
+  const matches = new Map<string, PriceMatch | null>(), custom = new Set<string>()
+  const ruleMap = new Map(rules.map(rule => [JSON.stringify([rule.source, rule.model.toLowerCase()]), rule]))
+  const resolve = (model: string | null, source: string) => {
+    if (!model) return null
+    const key = JSON.stringify([source, model.trim().toLowerCase()])
+    if (!matches.has(key)) {
+      const rule = ruleMap.get(key) ?? ruleMap.get(JSON.stringify(['', model.trim().toLowerCase()]))
+      if (rule) custom.add(key)
+      matches.set(key, rule?.rate ? { rate: rule.rate, model: rule.model, origin: 'custom' } : matchPrice(rule?.target ?? model, source, prices))
+    }
+    return matches.get(key)!
   }
+  const cost = (fact: UsageFact, source: string) => usageCost(fact, source, prices, resolve(fact.model, source)?.rate ?? null)
+  const explain = (fact: UsageFact, source: string): UsagePriceExplanation => {
+    const reported = typeof fact.reportedCostUsd === 'number' && Number.isFinite(fact.reportedCostUsd) && fact.reportedCostUsd >= 0
+    const match = reported ? null : resolve(fact.model, source), amount = cost(fact, source)
+    const customized = fact.model && custom.has(JSON.stringify([source, fact.model.trim().toLowerCase()]))
+    const reason = amount !== null ? null : !fact.model ? '原始记录未提供模型' : !match ? '未匹配到模型价格' : fact.totalOnly !== undefined ? '累计总量缺少可计价分类' : !fact.tokens ? '原始记录缺少用量' : fact.tokens.cacheRead === null || fact.tokens.cacheWrite === null ? '缓存分类不完整' : '该缓存类别缺少单价'
+    return { costUsd: amount, basis: reported ? 'reported' : amount === null ? 'unknown' : fact.totalOnly !== undefined ? 'ledger' : customized ? 'custom' : 'model', model: fact.model, matchedModel: match?.model ?? null, rate: match?.rate ?? null, origin: match?.origin ?? null, reason }
+  }
+  return { cost, explain }
 }
+export function usagePricer(prices?: PricingData | null, rules: readonly UsagePriceRule[] = []) { return createUsagePricer(prices, rules).cost }
 
 export class UsagePricing {
+  revision = 0
   private overlay: PricingData | null = null
   private checkedAt = 0
   private loading: Promise<void> | null = null
@@ -106,7 +124,7 @@ export class UsagePricing {
   get version() { return this.savedAt ? `${PRICE_VERSION} · 更新 ${new Date(this.savedAt).toISOString().slice(0, 10)}` : PRICE_VERSION }
   load() {
     return this.loading ??= (async () => {
-      try { const cached = JSON.parse(await readFile(join(this.home, 'usage-pricing.json'), 'utf8')); this.overlay = validatePricing(cached.data); this.savedAt = cached.at } catch { /* builtin fallback */ }
+      try { const cached = JSON.parse(await readFile(join(this.home, 'usage-pricing.json'), 'utf8')); this.overlay = validatePricing(cached.data); this.savedAt = cached.at; this.revision++ } catch { /* builtin fallback */ }
     })()
   }
   async refresh() {
@@ -124,7 +142,7 @@ export class UsagePricing {
         const data = validatePricing(JSON.parse(Buffer.concat(parts).toString('utf8'))), at = Date.now()
         const path = join(this.home, 'usage-pricing.json')
         await writeFile(`${path}.tmp`, JSON.stringify({ at, data }), { mode: 0o600 }); await rename(`${path}.tmp`, path)
-        this.overlay = data; this.savedAt = at
+        this.overlay = data; this.savedAt = at; this.revision++
       } catch { /* Network/validation failure leaves the last valid price snapshot intact. */ }
     })().finally(() => { this.pending = null })
     return this.pending

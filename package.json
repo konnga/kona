@@ -113,6 +113,7 @@
     "verify:linux-core": "node scripts/verify-linux-core.mjs",
     "verify:agent-install-desktop": "node scripts/verify-agent-install-desktop.mjs",
     "verify:usage-dashboard": "node --import tsx scripts/verify-usage-dashboard.mjs",
+    "verify:usage-details": "node --import tsx scripts/verify-usage-details.mjs",
     "verify:usage-dashboard-native": "node --import tsx scripts/verify-usage-dashboard-native.mjs",
     "verify:usage-parity": "node --import tsx scripts/verify-usage-parity.mjs",
     "verify:usage-formats": "node scripts/verify-usage-formats.mjs",

@@ -88,6 +88,11 @@ function pendingRequests(items: Iterable<RunItem>): PendingRequest[] {
 export class Manager {
   private usageDashboardService: UsageDashboardService
   usageDashboard(query: UsageQuery, refresh = false) { return this.usageDashboardService.read(query, refresh) }
+  usageDetails(input: import('../shared/usage-dashboard').UsageDetailInput) { return this.usageDashboardService.details(input) }
+  usagePriceSettings() { return this.usageDashboardService.priceSettings() }
+  usagePricePreview(rule: import('../shared/usage-dashboard').UsagePriceRule, remove: boolean, query: UsageQuery) { return this.usageDashboardService.previewPrice(rule, remove, query) }
+  async usagePriceSave(rule: import('../shared/usage-dashboard').UsagePriceRule, remove: boolean, revision: string) { await this.usageDashboardService.savePrice(rule, remove, revision); this.changed({ reason: 'usage-pricing' }) }
+  async usageRetrySource(id: string) { const result = await this.usageDashboardService.retrySource(id); this.changed({ reason: 'usage-collected' }); return result }
   private usage = new AgentUsageReader()
   readonly profiles: AgentProfiles
   readonly installer: AgentInstaller

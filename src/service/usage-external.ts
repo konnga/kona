@@ -34,12 +34,20 @@ export class ExternalUsageCollector {
     this.pending = this.scan(force).finally(() => { this.pending = null })
     return this.pending
   }
-  private async scan(force: boolean) {
+  async retry(id: string) {
+    while (this.pending) await this.pending
+    const root = this.roots.find(root => root.id === id)
+    if (!root || this.closing) return
+    this.pending = this.scan(true, id).finally(() => { this.pending = null })
+    await this.pending
+  }
+  private async scan(force: boolean, only?: string) {
     const deadline = Date.now() + 45000, queue: UsageRoot[] = []
     for (let i = 0; i < this.roots.length; i++) {
       const root = this.roots[(this.next + i) % this.roots.length]!
+      if (only && root.id !== only) continue
       const cooldown = ['cursor', 'trae'].includes(root.agent) ? 600000 : 60000
-      if ((force && !['cursor', 'trae'].includes(root.agent)) || Date.now() - (this.last.get(root.agent) ?? 0) >= cooldown) queue.push(root)
+      if (only || (force && !['cursor', 'trae'].includes(root.agent)) || Date.now() - (this.last.get(root.agent) ?? 0) >= cooldown) queue.push(root)
     }
     let index = 0
     const work = async () => {
@@ -62,7 +70,7 @@ export class ExternalUsageCollector {
             const parsed = response.parse(result)
             if (parsed.source !== root.agent) throw new Error('source mismatch')
             if (!parsed.files && !parsed.buckets.length && this.store.stamps(root.id).size) {
-              this.store.status(root, { agent: root.agent, label: root.label, files: 0, updatedAt: Date.now(), issues: ['来源暂不可用，保留上次用量。'] }); continue
+              this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: ['来源暂不可用，保留上次用量。'] }); continue
             }
             const files = new Map<string, UsageFile>()
             for (const row of parsed.buckets) {
@@ -72,13 +80,13 @@ export class ExternalUsageCollector {
               if (!file) { file = { nativeId: `adapter:${id}`, cwd: '', projectLabel: project, parentId: null, facts: [], issues: [] }; files.set(id, file) }
               const measured = tokens(row.input + row.cacheRead + row.cacheWrite, row.output + row.reasoning, row.knownCacheRead ? row.cacheRead : null, row.knownCacheWrite ? row.cacheWrite : null)
               if (!measured) throw new Error('invalid token arithmetic')
-              file.facts.push({ id: usageHash([row.at, row.model, project, row.collector]), nativeId: file.nativeId, at, model: row.model && row.model !== 'unknown' ? row.model : null, tokens: root.agent === 'warp' ? null : measured, ...(root.agent === 'warp' ? { totalOnly: measured.total } : {}), requests: row.requests, requestsComplete: row.requestsComplete, reasoning: row.reasoning,
+              file.facts.push({ id: usageHash([row.at, row.model, project, row.collector]), nativeId: file.nativeId, at, model: row.model && row.model !== 'unknown' ? row.model : null, granularity: 'aggregate', tokens: root.agent === 'warp' ? null : measured, ...(root.agent === 'warp' ? { totalOnly: measured.total } : {}), requests: row.requests, requestsComplete: row.requestsComplete, reasoning: row.reasoning,
                 ...(['qwenwork', 'kiro'].includes(root.agent) ? { estimated: true } : {}), ...(row.reportedCostUsd !== undefined ? { reportedCostUsd: row.reportedCostUsd } : {}) })
             }
             this.store.replaceDatabase(root, [...files].map(([id, file]) => ({ path: `database:${id}`, file })), String(Date.now()))
-            this.store.status(root, { agent: root.agent, label: root.label, files: parsed.files, updatedAt: Date.now(), issues: parsed.skipped ? ['未发现可读取的原生记录'] : [] })
+            this.store.status(root, { agent: root.agent, label: root.label, files: parsed.files, state: parsed.skipped ? 'absent' : 'success', updatedAt: Date.now(), issues: parsed.skipped ? ['未发现可读取的原生记录'] : [] })
           } catch {
-            this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, updatedAt: Date.now(), issues: ['读取未完成，保留上次用量；可能缺少登录、原生文件或兼容格式。'] })
+            this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: ['读取未完成，保留上次用量；可能缺少登录、原生文件或兼容格式。'] })
             child.kill(); await child.closed; this.children.delete(child); child = null
           }
         }

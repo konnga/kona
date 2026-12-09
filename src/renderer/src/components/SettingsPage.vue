@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowLeft, Bot, FolderOpen, Info, PanelLeft, Settings, Plus, RefreshCw } from '@lucide/vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref } from 'vue'
+import { ArrowLeft, Bot, FolderOpen, Info, PanelLeft, Settings, ChartColumn, Plus, RefreshCw } from '@lucide/vue'
 import { BButton, BScrollArea, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import AgentSettings from './AgentSettings.vue'
+const UsagePricingSettings = defineAsyncComponent(() => import('./UsagePricingSettings.vue'))
 import { useCurrency } from '../currency'
 declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
@@ -19,7 +20,7 @@ const historyMode = defineModel<HistoryMode>('historyMode', { required: true })
 const isolated = defineModel<boolean>('isolated', { required: true })
 const section = defineModel<string>('section', { required: true })
 const emit = defineEmits<{ close: []; detect: []; agentChanged: []; workbuddy: []; doubao: []; addProject: []; native: [projectId: string]; reconnect: [] }>()
-const sections = [{ id: 'general', label: '通用', icon: Settings }, { id: 'workspace', label: '工作区', icon: PanelLeft }, { id: 'agents', label: 'Agent', icon: Bot }, { id: 'projects', label: '项目', icon: FolderOpen }, { id: 'about', label: '关于', icon: Info }]
+const sections = [{ id: 'general', label: '通用', icon: Settings }, { id: 'workspace', label: '工作区', icon: PanelLeft }, { id: 'agents', label: 'Agent', icon: Bot }, { id: 'projects', label: '项目', icon: FolderOpen }, { id: 'usage', label: '用量与价格', icon: ChartColumn }, { id: 'about', label: '关于', icon: Info }]
 const heading = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
 const title = computed(() => sections.find(item => item.id === section.value)?.label ?? '通用')
 async function select(id: string) { section.value = id; await nextTick(); scroll.value?.scrollTo({ top: 0 }); heading.value?.focus() }
@@ -60,6 +61,7 @@ onMounted(() => { heading.value?.focus() })
           <div v-for="project in projects" :key="project.id" class="settings-row settings-project"><div><strong>{{ project.name }}</strong><span>{{ project.path }}</span></div><BButton variant="ghost" size="sm" :disabled="!available" @click="emit('native', project.id)">原生会话</BButton></div>
           <p v-if="!projects.length" class="muted">尚未添加项目。</p>
         </template>
+        <UsagePricingSettings v-else-if="section === 'usage'" :available="available" />
         <template v-else-if="section === 'about'">
           <div class="settings-about-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><span>{{ version }}</span></div>
           <div class="settings-row"><span>后台连接</span><span role="status">{{ runtimeLabel }}</span></div>

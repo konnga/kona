@@ -176,34 +176,41 @@ export class UsageCollector {
         const database = root.database ? await readUsageDatabase(root, signal) : null
         if (database) this.store.replaceDatabase(root, database.files, database.stamp)
         if (root.agent === 'zcode' || root.agent === 'codex' && root.database) {
-          this.store.status(root, { agent: root.agent, label: root.label, files: database?.files.length ?? 0, updatedAt: Date.now(), issues: database?.issues ?? [] }); continue
+          const retained = this.store.stamps(root.id).size
+          this.store.status(root, { agent: root.agent, label: root.label, files: database?.files.length ?? retained, state: !database ? retained ? 'failed' : 'absent' : database.issues.length ? 'partial' : 'success', updatedAt: Date.now(), issues: database?.issues ?? (retained ? ['原生数据库不可用，显示上次采集的记录'] : []) }); continue
         }
         let identity: string
         try { identity = await realpath(root.path) } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-          this.store.status(root, { agent: root.agent, label: root.label, files: 0, updatedAt: Date.now(), issues: [this.store.stamps(root.id).size ? '原生目录不可用，显示上次采集的记录' : '未发现原生记录'] }); continue
+          const retained = this.store.stamps(root.id).size
+          this.store.status(root, { agent: root.agent, label: root.label, files: retained, state: retained ? 'failed' : 'absent', updatedAt: Date.now(), issues: [retained ? '原生目录不可用，显示上次采集的记录' : '未发现原生记录'] }); continue
         }
         if (identities.has(identity)) {
           this.store.prune(root, new Set())
-          this.store.status(root, { agent: root.agent, label: root.label, files: 0, updatedAt: Date.now(), issues: ['已由相同原生目录的另一来源采集'] }); continue
+          this.store.status(root, { agent: root.agent, label: root.label, files: 0, state: 'absent', updatedAt: Date.now(), issues: ['已由相同原生目录的另一来源采集'] }); continue
         }
         identities.add(identity)
         discovered = await files(root, signal)
         const old = this.store.stamps(root.id)
+        const recheckIssues = this.store.statuses([root])[0]!.issues.length > 0
         for (const path of discovered) {
           signal.throwIfAborted()
           try {
             const current = await lstat(path)
-            if (old.get(path) === stamp(current)) { count++; continue }
+            if (old.get(path) === stamp(current)) {
+              if (recheckIssues) for (const issue of this.store.file(root.id, path)?.issues ?? []) issues.add(issue)
+              count++; continue
+            }
             const result = await readUsageFile(path, root, signal, this.store.file(root.id, path), database?.cwd.get(basename(path, '.jsonl')))
             this.store.save(root, path, result.stamp, result.file); count++
+            for (const issue of result.file.issues) issues.add(issue)
             if (result.file.cursor && !result.file.cursor.complete) issues.add('历史正在分批采集，后续刷新将继续')
           } catch (error) { issues.add(error instanceof Error && /^(记录|单条|解压|读取|原生|Pi |用量)/.test(error.message) ? error.message : '部分原生记录未能读取') }
         }
         complete = true
       } catch { issues.add(signal.aborted ? '采集未完成，刷新可继续；已保存的数据仍可查看' : '采集目录不可读取') }
       if (complete) this.store.prune(root, new Set(discovered))
-      this.store.status(root, { agent: root.agent, label: root.label, files: count, updatedAt: Date.now(), issues: [...issues] })
+      this.store.status(root, { agent: root.agent, label: root.label, files: count, state: !complete ? 'failed' : issues.size ? 'partial' : count ? 'success' : 'absent', updatedAt: Date.now(), issues: [...issues] })
     }
   }
   async close() { this.controller.abort(); await this.pending?.catch(() => {}) }

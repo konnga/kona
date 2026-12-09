@@ -1,3 +1,4 @@
+import { usageQuerySchema, usageDetailSchema, usagePriceRuleSchema } from './usage-query-schema'
 import { capabilityMutationSchema } from './capability-mutation-schema'
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -39,13 +40,13 @@ const token = randomBytes(32).toString('hex')
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
 const manager = new Manager(new Store(resolve(home)), changed)
 const lifecycle = new ServiceLifecycle(() => manager.activeCount())
-const notices = new Set<string>()
+const notices = new Map<string, ServiceNotice>()
 let noticeTimer: NodeJS.Timeout | undefined
 function changed(notice: ServiceNotice): void {
-  notices.add(notice.sessionId ?? '')
+  notices.set(JSON.stringify([notice.sessionId ?? '', notice.reason ?? '']), notice)
   noticeTimer ??= setTimeout(() => {
-    for (const sessionId of notices) {
-      const data = JSON.stringify({ type: 'changed', ...(sessionId ? { sessionId } : {}) })
+    for (const { sessionId, reason } of notices.values()) {
+      const data = JSON.stringify({ type: 'changed', ...(sessionId ? { sessionId } : {}), ...(reason ? { reason } : {}) })
       for (const client of sockets.clients) if (client.readyState === WebSocket.OPEN) client.send(data)
     }
     notices.clear(); noticeTimer = undefined
@@ -71,13 +72,12 @@ const codeReview = z.object({
   offset: z.number().int().nonnegative().max(200000),
 }).strict().refine(note => note.end >= note.start && note.end - note.start < 200)
 const requestSchema = z.discriminatedUnion('method', [
-  z.object({ method: z.literal('usage.dashboard'), query: z.object({
-    days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90), z.literal(365)]),
-    timeZone: z.string().min(1).max(100).refine(value => { try { new Intl.DateTimeFormat('en', { timeZone: value }); return true } catch { return false } }),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value).optional(),
-    agents: z.array(z.string().max(100)).max(50).optional(),
-    agent: z.string().max(100).optional(), project: z.string().max(500).optional(), scope: z.enum(['all', 'kona']).optional(),
-  }).strict(), refresh: z.boolean().optional() }).strict(),
+  z.object({ method: z.literal('usage.dashboard'), query: usageQuerySchema, refresh: z.boolean().optional() }).strict(),
+  z.object({ method: z.literal('usage.details'), input: usageDetailSchema }).strict(),
+  z.object({ method: z.literal('usage.price-settings') }).strict(),
+  z.object({ method: z.literal('usage.price-preview'), rule: usagePriceRuleSchema, remove: z.boolean(), query: usageQuerySchema }).strict(),
+  z.object({ method: z.literal('usage.price-save'), rule: usagePriceRuleSchema, remove: z.boolean(), revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+  z.object({ method: z.literal('usage.retry-source'), id: z.string().min(1).max(200) }).strict(),
   z.object({ method: z.literal('internal.profile-add'), profile: profileSchema }),
   z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
   z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
@@ -276,6 +276,11 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'sessions.rename': return manager.rename(p.id, p.title)
     case 'sessions.archive': return manager.archive(p.id, p.archived)
     case 'usage.dashboard': return manager.usageDashboard(p.query, p.refresh)
+    case 'usage.details': return manager.usageDetails(p.input)
+    case 'usage.price-settings': return manager.usagePriceSettings()
+    case 'usage.price-preview': return manager.usagePricePreview(p.rule, p.remove, p.query)
+    case 'usage.price-save': return manager.usagePriceSave(p.rule, p.remove, p.revision)
+    case 'usage.retry-source': return manager.usageRetrySource(p.id)
     case 'sessions.metrics': return manager.sessionMetrics(p.id, p.refresh)
     case 'sessions.gitSummary': return manager.sessionGit(p.id, p.refresh)
     case 'sessions.changes': return manager.changes(p.id)

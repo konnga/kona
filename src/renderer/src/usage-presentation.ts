@@ -1,25 +1,34 @@
 import type { ChartDatum } from '@buddy-ui/vue'
-import type { UsageGroup, UsageTotals } from '../../shared/usage-dashboard'
+import type { UsageGroup, UsageTokenBreakdown, UsageTotals } from '../../shared/usage-dashboard'
 
 export const usageNumber = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(value)
+export const usageAxisNumber = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 export const usageDollars = (value: number) => `$${value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: value > 0 && value < .01 ? 4 : 2 })}`
 export const usageUnknown = (value: UsageTotals) => value.records > 0 && value.records === value.unknownRecords && value.tokens === 0
 export const usageAmount = (value: UsageTotals) => usageUnknown(value) ? '—' : usageNumber(value.tokens)
 export const usageMoney = (value: UsageTotals) => value.pricedTokens ? usageDollars(value.costUsd) : '—'
 export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? '请求次数未知' : `${value.unknownRequests ? '已知 ' : ''}${value.requests.toLocaleString('zh-CN')} 次请求`
+export function usageBreakdown(value: UsageTotals): UsageTokenBreakdown {
+  if (value.breakdown) return value.breakdown
+  // An already open window can briefly receive the previous backend shape.
+  const cacheRead = value.cacheRead ?? 0, cacheWrite = value.cacheWrite ?? 0
+  const remainder = Math.max(0, value.input - cacheRead - cacheWrite)
+  const complete = value.cacheRead !== null && value.cacheWrite !== null
+  return { input: complete ? remainder : 0, output: value.output, cacheRead, cacheWrite, unclassified: value.unsplitTokens + (complete ? 0 : remainder) }
+}
 export function usageCacheRate(value: UsageTotals) {
   if (!value.cacheSampleInput) return '缓存命中率未知'
   const label = value.cacheRead === null || value.unknownRecords > 0 ? '已知样本命中率' : '缓存命中率'
   return `${label} ${(value.cacheSampleRead / value.cacheSampleInput * 100).toFixed(1)}%`
 }
 export const usageChartColors = {
-  tokens: 'var(--au-chart-4)',
-  input: 'var(--au-chart-1)',
-  output: 'var(--au-chart-5)',
-  cacheRead: 'var(--au-chart-8)',
+  tokens: 'var(--au-chart-6)',
+  input: 'var(--au-chart-6)',
+  output: 'var(--au-chart-7)',
+  cacheRead: 'color-mix(in srgb, var(--au-chart-8) 65%, var(--au-chart-3))',
   cacheWrite: 'var(--au-chart-3)',
   cost: 'color-mix(in srgb, var(--au-chart-8) 70%, var(--au-chart-3))',
-  trend: 'var(--au-chart-9)',
+  trend: 'var(--au-chart-6)',
   activity: 'var(--au-chart-7)',
   other: 'var(--au-text-tertiary)',
 }

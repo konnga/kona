@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check } from '@lucide/vue'
-import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner } from '@buddy-ui/vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings } from '@lucide/vue'
+import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
+import UsageCollectionStatus from './UsageCollectionStatus.vue'
+const UsageDetailsSheet = defineAsyncComponent(() => import('./UsageDetailsSheet.vue'))
 import UsageDistribution from './UsageDistribution.vue'
 import UsageHeatmap from './UsageHeatmap.vue'
+import UsageProjectTooltip from './UsageProjectTooltip.vue'
 import UsageTrendTooltip from './UsageTrendTooltip.vue'
 import { useCurrency } from '../currency'
 import { usageDashboardLoader } from '../usage-dashboard-loader'
-import { usageAmount as amount, usageMoney as money, usageNumber as number, usageDollars, usageUnknown, usageSparkline, usageColors, usageChartColors, usageRequests, usageCacheRate } from '../usage-presentation'
+import { usageAmount as amount, usageMoney as money, usageNumber as number, usageAxisNumber, usageDollars, usageUnknown, usageSparkline, usageColors, usageChartColors, usageRequests, usageCacheRate, usageBreakdown } from '../usage-presentation'
 import type { ChartSeries } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
-import { USAGE_AGENT_LABELS, type UsageDashboard, type UsageQuery, type UsageDay } from '../../../shared/usage-dashboard'
+import { USAGE_AGENT_LABELS, type UsageDashboard, type UsageQuery, type UsageDay, type UsageGroup } from '../../../shared/usage-dashboard'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; active: boolean; connectionError: string }>()
-const emit = defineEmits<{ navigation: [] }>()
+const emit = defineEmits<{ navigation: []; session: [id: string]; pricing: [] }>()
 const currency = useCurrency()
-const days = ref('7'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref('tokens')
+const provider = useBContext()
+const surfaceAttributes = computed(() => ({ 'data-layout': provider.layout.value, 'data-theme': provider.theme.value, 'data-material': provider.material.value }))
+const days = ref('7'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref<'tokens' | 'cost'>('tokens')
 const data = ref<UsageDashboard | null>(null), loading = ref(false), refreshing = ref(false), error = ref('')
 const heatmapLoading = ref(false)
 const heatmapDays = ref<UsageDay[]>([]), heatmapError = ref(''), projectsExpanded = ref(false)
@@ -33,21 +38,50 @@ const trendRows = computed(() => selectedDate.value || days.value === '1' ? data
 const hoveredTokenId = ref(''), hoveredTrendId = ref('')
 const hoveredTokenDay = computed(() => trendRows.value.find(day => day.id === hoveredTokenId.value))
 const hoveredTrendDay = computed(() => trendRows.value.find(day => day.id === hoveredTrendId.value))
-const tooltipPosition = ref({ x: 0, y: 0, flipX: false, flipY: false })
-function moveTooltip(event: PointerEvent) { tooltipPosition.value = { x: event.clientX, y: event.clientY, flipX: event.clientX > window.innerWidth * .62, flipY: event.clientY > window.innerHeight * .58 } }
-const tooltipStyle = computed(() => ({ left: `${tooltipPosition.value.x}px`, top: `${tooltipPosition.value.y}px`, transform: `translate(${tooltipPosition.value.flipX ? 'calc(-100% - 12px)' : '12px'}, ${tooltipPosition.value.flipY ? 'calc(-100% - 12px)' : '12px'})` }))
-const chart = computed(() => trendRows.value.map(day => ({ id: day.id, label: selectedDate.value || days.value === '1' ? day.label : day.id.slice(5).replace('-', '/'), values: {
+const hoveredProjectModel = ref<{ project: string; source: string; model: UsageGroup; share: string; x: number; y: number } | null>(null)
+const projectTooltipStyle = computed(() => hoveredProjectModel.value ? { left: hoveredProjectModel.value.x + 'px', top: hoveredProjectModel.value.y + 'px', transform: 'translateX(-50%)' } : undefined)
+function showProjectTooltip(event: PointerEvent, row: UsageGroup, model: UsageGroup) {
+  const target = event.currentTarget as HTMLElement, rect = target.getBoundingClientRect()
+  const tooltip = document.querySelector<HTMLElement>('.usage-project-hover-card')
+  const width = tooltip?.offsetWidth || Math.min(260, window.innerWidth - 24), height = tooltip?.offsetHeight || 100
+  const below = rect.top < height + 20
+  const x = Math.max(width / 2 + 12, Math.min(rect.left + rect.width / 2, window.innerWidth - width / 2 - 12))
+  const rawY = below ? rect.bottom + 8 : rect.top - height - 8
+  const y = Math.max(12, Math.min(rawY, window.innerHeight - height - 12))
+  hoveredProjectModel.value = { project: row.label, source: model.source ?? '', model, share: row.tokens ? (model.tokens / row.tokens * 100).toFixed(1) + '%' : '—', x, y }
+}
+const tooltipPosition = ref({ x: 12, y: 12 })
+function moveTooltip(event: PointerEvent) {
+  const tooltip = document.querySelector<HTMLElement>('.usage-trend-hover-card')
+  const width = tooltip?.offsetWidth || Math.min(288, window.innerWidth - 24), height = tooltip?.offsetHeight || 280
+  const left = event.clientX + width + 24 > window.innerWidth ? event.clientX - width - 12 : event.clientX + 12
+  const top = event.clientY + height + 24 > window.innerHeight ? event.clientY - height - 12 : event.clientY + 12
+  tooltipPosition.value = { x: Math.max(12, Math.min(left, window.innerWidth - width - 12)), y: Math.max(12, Math.min(top, window.innerHeight - height - 12)) }
+}
+const tooltipStyle = computed(() => ({ left: tooltipPosition.value.x + 'px', top: tooltipPosition.value.y + 'px' }))
+const chart = computed(() => trendRows.value.map(day => {
+  const split = usageBreakdown(day)
+  return { id: day.id, label: selectedDate.value || days.value === '1' ? day.label : day.id.slice(5).replace('-', '/'), values: {
   total: usageUnknown(day) ? null : day.tokens,
-  cache: day.cacheRead, write: day.cacheWrite,
-  other: day.unsplitTokens,
-  input: usageUnknown(day) || day.cacheRead === null || day.cacheWrite === null ? null : day.input - day.cacheRead - day.cacheWrite, output: usageUnknown(day) ? null : day.output,
+  cache: usageUnknown(day) ? null : split.cacheRead, write: usageUnknown(day) ? null : split.cacheWrite,
+  other: usageUnknown(day) ? null : split.unclassified,
+  input: usageUnknown(day) ? null : split.input, output: usageUnknown(day) ? null : split.output,
   cost: day.pricedTokens ? day.costUsd : day.records ? null : 0,
-} })) ?? [])
-const tokenSeries = computed<ChartSeries[]>(() => tokenView.value === 'total' ? [{ key: 'total', label: '总 Token', color: usageChartColors.tokens }] : [
-  { key: 'input', label: '输入', color: usageChartColors.input }, { key: 'output', label: '输出', color: usageChartColors.output }, { key: 'cache', label: '缓存读取', color: usageChartColors.cacheRead }, { key: 'write', label: '缓存写入', color: usageChartColors.cacheWrite }, { key: 'other', label: '未分类', color: usageChartColors.other },
-])
-const trendSeries = computed<ChartSeries[]>(() => trendMetric.value === 'cost' ? [{ key: 'cost', label: '预估费用', color: usageChartColors.cost, format: usageDollars }] : [{ key: 'total', label: '总 Token', color: usageChartColors.trend }])
+} } }) ?? [])
+const tokenDetailSeries: ChartSeries[] = [
+  { key: 'input', label: '输入', color: usageChartColors.input }, { key: 'cache', label: '缓存读取', color: usageChartColors.cacheRead }, { key: 'output', label: '输出', color: usageChartColors.output }, { key: 'write', label: '缓存写入', color: usageChartColors.cacheWrite }, { key: 'other', label: '未分类', color: usageChartColors.other },
+]
+const tokenSeries = computed<ChartSeries[]>(() => tokenView.value === 'total' ? [{ key: 'total', label: '总 Token', color: usageChartColors.tokens }] : tokenDetailSeries)
+const trendSeries = computed<ChartSeries[]>(() => trendMetric.value === 'cost' ? [{ key: 'cost', label: '预估费用', color: usageChartColors.cost, format: usageDollars }] : tokenDetailSeries)
 const visibleProjects = computed(() => projectsExpanded.value ? data.value?.projects ?? [] : data.value?.projects.slice(0, 6) ?? [])
+const projectModelColors = computed(() => {
+  const totals = new Map<string, number>()
+  for (const rows of Object.values(data.value?.projectModels ?? {})) for (const model of rows) {
+    if (!model.source) continue
+    totals.set(model.id, (totals.get(model.id) ?? 0) + model.tokens)
+  }
+  return Object.fromEntries([...totals].sort((a, b) => b[1] - a[1]).map(([id], index) => [id, usageColors[index % usageColors.length]]))
+})
 const metrics = computed(() => {
   if (!data.value) return []
   const t = data.value.totals, days = trendRows.value
@@ -60,6 +94,13 @@ const metrics = computed(() => {
     { id: 'output', change: change(t.output, previous?.output), label: '输出 Token', value: usageUnknown(t) ? '—' : number(t.output), caption: '', values: days.map(day => usageUnknown(day) ? null : day.output), color: usageChartColors.output },
   ]
 })
+const detailOpen = ref(false), detailQuery = ref<UsageQuery | null>(null), detailHeading = ref('')
+function showDetails(filter: Partial<UsageQuery> = {}, heading = '当前范围') { detailQuery.value = { ...query.value, ...filter }; detailHeading.value = heading; detailOpen.value = true; hoveredTokenId.value = ''; hoveredTrendId.value = '' }
+function dayDetails(id: string) { showDetails({ date: id.slice(0,10), ...(id.includes('T') ? { hour: Number(id.slice(11,13)) } : {}) }, id.replace('T', ' ')) }
+function usageChanged() { usageDashboardLoader.invalidate(); if (detailOpen.value && detailQuery.value) detailQuery.value = { ...detailQuery.value }; void load() }
+let unsubscribeUsage: (() => void) | undefined
+onMounted(() => { unsubscribeUsage = window.desktop?.onChange?.(notice => { if (notice.reason === 'usage-pricing' || notice.reason === 'usage-collected') usageChanged() }) })
+onUnmounted(() => unsubscribeUsage?.())
 const collected = computed(() => data.value?.collectedAt ? new Date(data.value.collectedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '')
 async function load(refresh = false) {
   if (!props.available || !props.active || !window.desktop) return
@@ -110,6 +151,9 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
       <BButton class="mobile-only" variant="ghost" icon-only aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton>
       <h1>用量</h1>
       <span v-if="collected" class="usage-updated">{{ collected }} 更新</span>
+      <BButton variant="ghost" size="sm" icon-only aria-label="查看用量明细" title="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></BButton>
+      <BButton variant="ghost" size="sm" icon-only aria-label="用量与价格设置" title="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></BButton>
+      <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
       <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" aria-label="刷新用量" @click="collect(true)"><BSpinner v-if="loading || refreshing" label="正在更新用量" size="sm" /><RefreshCw v-else aria-hidden="true" />刷新</BButton>
     </header>
     <div class="usage-filters">
@@ -131,7 +175,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
         <section class="usage-metrics" aria-label="用量概览">
           <article v-for="metric in metrics" :key="metric.id" class="usage-card usage-metric">
             <span class="usage-metric-label">{{ metric.label }}<span v-if="metric.change" class="usage-change" :title="`对比 ${data.comparison.from} 至 ${data.comparison.to}`">{{ metric.change }}</span></span>
-            <div class="usage-metric-body"><div><strong :data-usage-total="metric.id === 'total' ? '' : undefined">{{ metric.value }}</strong><small v-if="metric.caption" :data-local-currency="metric.id === 'cost' ? '' : undefined" :title="metric.id === 'cost' ? currency.rateLabel.value : undefined">{{ metric.caption }}</small></div>
+            <div class="usage-metric-body"><div><BButton v-if="metric.id === 'cost'" variant="ghost" class="usage-metric-cost" aria-label="查看费用明细" @click="showDetails({}, '费用明细')"><strong>{{ metric.value }}</strong></BButton><strong v-else :data-usage-total="metric.id === 'total' ? '' : undefined">{{ metric.value }}</strong><small v-if="metric.caption" :data-local-currency="metric.id === 'cost' ? '' : undefined" :title="metric.id === 'cost' ? currency.rateLabel.value : undefined">{{ metric.caption }}</small></div>
               <svg viewBox="0 0 80 30" class="usage-sparkline" aria-hidden="true"><path :d="usageSparkline(metric.values)" fill="none" :stroke="metric.color" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></svg>
             </div>
           </article>
@@ -143,48 +187,55 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
           <section class="usage-card usage-trend" aria-label="Token 用量趋势">
             <div class="usage-card-heading"><h2>Token 用量</h2><BSegmentedControl v-model="tokenView" label="Token 展示方式" :options="[{ value: 'total', label: '全部' }, { value: 'detail', label: '明细' }]" /></div>
             <div class="usage-trend-plot" @pointermove="moveTooltip">
-              <BChart v-model:hidden-series="hiddenSeries" label="每日 Token 用量" :data="chart" :series="tokenSeries" kind="area" variant="overlap" :height="200" :show-label="false" :format-value="number" @hover="hoveredTokenId = $event?.id ?? ''" />
+              <BChart v-model:hidden-series="hiddenSeries" label="每日 Token 用量" :data="chart" :series="tokenSeries" kind="area" variant="overlap" :height="200" :show-label="false" :format-value="usageAxisNumber" @hover="hoveredTokenId = $event?.id ?? ''" @select="dayDetails($event.id)" />
             </div>
           </section>
           <section class="usage-card usage-trend" aria-label="每日趋势">
             <div class="usage-card-heading"><h2>{{ selectedDate || days === '1' ? '小时趋势' : '每日趋势' }}</h2><BSegmentedControl v-model="trendMetric" label="每日趋势指标" :options="[{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '费用' }]" /></div>
             <div class="usage-trend-plot" @pointermove="moveTooltip">
-              <BChart label="每日用量与费用" :data="chart" :series="trendSeries" kind="bar" :height="200" :show-label="false" :format-value="trendMetric === 'cost' ? usageDollars : number" @hover="hoveredTrendId = $event?.id ?? ''" />
+              <BChart :key="trendMetric" label="每日用量与费用" :data="chart" :series="trendSeries" kind="bar" :variant="trendMetric === 'tokens' ? 'stacked' : 'default'" legend="none" :height="200" :show-label="false" :format-value="trendMetric === 'cost' ? usageDollars : usageAxisNumber" @hover="hoveredTrendId = $event?.id ?? ''" @select="dayDetails($event.id)" />
             </div>
           </section>
         </section>
 
-        <Teleport to=".usage-dashboard">
-          <UsageTrendTooltip v-if="hoveredTokenDay" class="usage-trend-hover-card" :style="tooltipStyle" :day="hoveredTokenDay" :label="selectedDate || days === '1' ? hoveredTokenDay.label : hoveredTokenDay.id" metric="tokens" />
-          <UsageTrendTooltip v-if="hoveredTrendDay" class="usage-trend-hover-card" :style="tooltipStyle" :day="hoveredTrendDay" :label="selectedDate || days === '1' ? hoveredTrendDay.label : hoveredTrendDay.id" :metric="trendMetric" />
+        <Teleport to="body">
+          <UsageTrendTooltip v-if="hoveredTokenDay" v-bind="surfaceAttributes" class="usage-trend-hover-card" :style="tooltipStyle" :day="hoveredTokenDay" :label="selectedDate || days === '1' ? hoveredTokenDay.label : hoveredTokenDay.id" metric="tokens" />
+          <UsageTrendTooltip v-if="hoveredTrendDay" v-bind="surfaceAttributes" class="usage-trend-hover-card" :style="tooltipStyle" :day="hoveredTrendDay" :label="selectedDate || days === '1' ? hoveredTrendDay.label : hoveredTrendDay.id" :metric="trendMetric" />
+        </Teleport>
+
+        <Teleport to="body">
+          <UsageProjectTooltip v-if="hoveredProjectModel" v-bind="surfaceAttributes" class="usage-project-hover-card" :style="projectTooltipStyle" :project="hoveredProjectModel.project" :source="hoveredProjectModel.source" :model="hoveredProjectModel.model" :share="hoveredProjectModel.share" />
         </Teleport>
 
         <section class="usage-card usage-projects" aria-label="项目分布">
-          <div class="usage-card-heading"><h2>项目分布</h2><BButton v-if="data.projects.length > 6" size="sm" variant="ghost" :aria-expanded="projectsExpanded" @click="projectsExpanded = !projectsExpanded">{{ projectsExpanded ? '收起' : `查看全部（${data.projects.length}）` }}</BButton></div>
+          <div class="usage-card-heading"><h2>项目分布</h2><div class="usage-detail-actions"><BButton variant="ghost" size="sm" @click="showDetails({}, projectOptions.find(p => p.value === project)?.label ?? '项目用量')">明细</BButton><BButton v-if="data.projects.length > 6" size="sm" variant="ghost" :aria-expanded="projectsExpanded" @click="projectsExpanded = !projectsExpanded">{{ projectsExpanded ? '收起' : `查看全部（${data.projects.length}）` }}</BButton></div></div>
           <p v-if="!data.projects.length" class="usage-empty">当前范围暂无项目用量</p>
           <div v-else class="usage-project-grid">
             <BButton v-for="row in visibleProjects" :key="row.id" variant="ghost" class="usage-project" :aria-label="`筛选项目 ${row.label}`" @click="project = row.id">
               <FolderOpen aria-hidden="true" class="usage-folder" />
               <span class="usage-project-info"><span class="usage-project-title"><span :title="row.label">{{ row.label }}</span><span>{{ data.totals.tokens ? `${(row.tokens / data.totals.tokens * 100).toFixed(1)}%` : '—' }}</span></span>
                 <span class="usage-project-meta">{{ amount(row) }} Token · {{ money(row) }}</span>
-                <span class="usage-project-track" aria-hidden="true"><i v-for="(model, modelIndex) in data.projectModels[row.id] ?? []" :key="model.id" :title="model.label" :style="{ width: `${row.tokens ? model.tokens / row.tokens * 100 : 0}%`, background: usageColors[modelIndex % usageColors.length] }" /></span>
+                <span class="usage-project-track" role="group" :aria-label="row.label + ' 模型构成'"><i v-for="(model, modelIndex) in data.projectModels[row.id] ?? []" :key="model.id" role="img" :aria-label="model.label + '，' + amount(model) + ' Token，' + money(model)" :style="{ width: (row.tokens ? model.tokens / row.tokens * 100 : 0) + '%', background: projectModelColors[model.id] ?? 'var(--au-text-tertiary)' }" @pointerenter="showProjectTooltip($event, row, model)" @pointermove="showProjectTooltip($event, row, model)" @pointerleave="hoveredProjectModel = null" /></span>
               </span>
             </BButton>
           </div>
         </section>
 
         <section class="usage-distributions" aria-label="用量分布">
-          <UsageDistribution title="工具分布" category="Agent" :rows="data.agents" agents />
-          <UsageDistribution title="模型分布" category="模型" :rows="data.models" />
+          <UsageDistribution title="工具分布" category="Agent" :rows="data.agents" agents @detail="showDetails({ agent: $event.id }, $event.label)" />
+          <UsageDistribution title="模型分布" category="模型" :rows="data.models" @detail="showDetails({ model: $event.id }, $event.label)" />
         </section>
 
       </div>
     </BScrollArea>
+    <UsageDetailsSheet v-if="detailQuery" v-model:open="detailOpen" :query="detailQuery" :heading="detailHeading" @session="emit('session',$event)" @changed="usageChanged" />
   </section>
 </template>
 
 <style>
 .usage-dashboard { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 0; gap: 16px; background: var(--au-bg); }
+/* Current Juejin Tauri dashboard: 960px shell with 48px desktop side padding. */
+.usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
 .usage-heading h1 { margin: 0; font-size: 22px; flex: 1; }
 .usage-nav[aria-current] { background: var(--au-selection-surface); }
 .usage-updated, .usage-quiet { font-size: 11px; color: var(--au-text-secondary); font-weight: 400; }
@@ -197,7 +248,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-dashboard .au-segment-indicator, .usage-dashboard .au-segment[data-state='checked'] { background: var(--au-accent); color: var(--au-on-accent, white); }
 .usage-dashboard .au-segmented[data-sliding] .au-segment[data-state='checked'] { background: transparent; }
 .usage-scroll { flex: 1; min-height: 0; }
-.usage-content { display: flex; flex-direction: column; gap: 14px; padding: 1px 1px 24px; }
+.usage-content { display: flex; flex-direction: column; gap: 14px; padding: 1px 1px 24px; container-type: inline-size; }
 .usage-card { min-width: 0; border: 1px solid var(--au-line); border-radius: 16px; padding: 18px; background: var(--au-surface); }
 .usage-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 14px; }
 .usage-card-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -218,12 +269,14 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-metric-body { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .usage-metric-body > div { flex: 1; min-width: 0; min-height: 54px; }
 .usage-metric strong { display: block; font-size: clamp(22px, 2.2vw, 28px); line-height: 1.1; font-weight: 650; letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-metric-cost.au-button { min-height: 0; padding: 0; border-radius: 4px; justify-content: flex-start; }
 .usage-metric small { display: block; font-size: 10px; color: var(--au-text-secondary); margin-top: 7px; white-space: nowrap; }
 .usage-sparkline { width: 66px; height: 30px; flex: none; margin-bottom: 1px; }
 .usage-charts, .usage-distributions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .usage-trend .au-chart { margin: 0; gap: 10px; }
 .usage-trend-plot { position: relative; min-width: 0; }
-.usage-trend-hover-card { position: fixed; pointer-events: none; }
+.usage-trend-plot .v-charts-tooltip-wrapper { display: none !important; }
+.usage-trend-hover-card, .usage-project-hover-card { position: fixed; pointer-events: none; }
 .usage-trend .au-chart-legend { font-size: 11px; gap: 12px; }
 .usage-trend .recharts-cartesian-axis-tick-value { font-size: 10px; }
 .usage-project-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -237,6 +290,10 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-project-track { display: flex; height: 3px; border-radius: 3px; background: var(--au-line); overflow: hidden; }
 .usage-project-track i { display: block; height: 100%; border-radius: inherit; }
 .usage-empty { padding: 32px 0; text-align: center; font-size: 12px; color: var(--au-text-secondary); }
+@container (min-width: 768px) {
+  .usage-metric strong { font-size: 24px; }
+  .usage-sparkline { width: 42px; }
+}
 @media (max-width: 1200px) { .usage-sparkline { width: 42px; } .usage-project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 980px) { .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .usage-sparkline { width: 66px; } }
 @media (max-width: 767px) {

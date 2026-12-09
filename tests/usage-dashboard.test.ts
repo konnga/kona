@@ -9,7 +9,7 @@ import { UsageParser } from '../src/service/usage-parsers.ts'
 import { UsageCollector, readUsageFile, usageRoots } from '../src/service/usage-collector.ts'
 import { aggregateDashboard, usageDays } from '../src/service/usage-dashboard.ts'
 import { usageCost } from '../src/service/usage-pricing.ts'
-import { usageHeatmap, usageSparkline, usageCacheRate, usageRequests } from '../src/renderer/src/usage-presentation.ts'
+import { usageHeatmap, usageSparkline, usageCacheRate, usageRequests, usageBreakdown } from '../src/renderer/src/usage-presentation.ts'
 import { Store } from '../src/service/store.ts'
 import type { IndexedUsageFile, UsageRoot } from '../src/service/usage-store.ts'
 import type { UsageQuery } from '../src/shared/usage-dashboard.ts'
@@ -94,6 +94,18 @@ test('project filters do not merge unrelated directories with the same basename'
   assert.equal(filtered.totals.tokens, 170)
   assert.equal(aggregateDashboard({ ...query, scope: 'kona' }, [a, b], [], [], []).totals.records, 0)
 })
+test('project model segments keep equal model names separate by Agent source', () => {
+  const codex = indexed('codex', [codexMeta(), context('shared-model'), count(100, 20)])
+  const claudeFile = indexed('claude', [claude(20, 'shared', { model: 'shared-model' })])
+  const project = { id: 'project', name: 'Kona', path: cwd, createdAt: at }
+  const result = aggregateDashboard(query, [codex, claudeFile], [], [], [project])
+  const segments = result.projectModels.project!
+  assert.equal(segments.length, 2)
+  assert.equal(new Set(segments.map(row => row.id)).size, 2)
+  assert(segments.every(row => row.label === 'shared-model'))
+  assert.deepEqual(new Set(segments.map(row => row.source)), new Set(['codex', 'claude']))
+  assert.equal(segments.reduce((sum, row) => sum + row.tokens, 0), result.projects[0]!.tokens)
+})
 test('timezone windows use calendar dates across DST and midnight boundaries', () => {
   const now = Date.parse('2026-11-02T06:30:00Z')
   assert.deepEqual(usageDays({ days: 7, timeZone: 'America/New_York' }, now).days, ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02'])
@@ -131,6 +143,28 @@ test('unknown runtime cache fields remain unknown after aggregation', () => {
   assert.equal(result.totals.tokens, 170)
   assert.equal(result.totals.cacheRead, null)
   assert.equal(result.totals.pricedTokens, 0)
+})
+test('mixed measured, estimated and incomplete records preserve a disjoint token breakdown', () => {
+  const measured = indexed('claude', [claude()])
+  const estimate = { ...measured, source: { ...source, agent: 'antigravity' }, facts: [{ ...measured.facts[0]!, id: 'estimate', estimated: true, tokens: { input: 30, output: 10, total: 40, cacheRead: 0, cacheWrite: 0 } }] }
+  const partial = { ...measured, facts: [{ ...measured.facts[0]!, id: 'partial', tokens: { input: 100, output: 20, total: 120, cacheRead: 25, cacheWrite: null } }] }
+  const unsplit = { ...measured, facts: [{ ...measured.facts[0]!, id: 'unsplit', tokens: null, totalOnly: 50 }] }
+  const missing = { ...measured, facts: [{ ...measured.facts[0]!, id: 'missing', tokens: null }] }
+  const result = aggregateDashboard(query, [measured, estimate, partial, unsplit, missing], [], [], [])
+  const expected = { input: 130, output: 50, cacheRead: 65, cacheWrite: 10, unclassified: 125 }
+  assert.equal(result.totals.tokens, 380)
+  assert.equal(result.totals.cacheRead, null)
+  assert.equal(result.totals.cacheWrite, null)
+  assert.equal(result.totals.estimatedTokens, 40)
+  assert.equal(result.totals.cacheSampleInput, 250, 'estimates stay outside measured cache samples')
+  assert.deepEqual(usageBreakdown(result.totals), expected)
+  assert.equal(Object.values(expected).reduce((sum, value) => sum + value, 0), result.totals.tokens)
+  assert.deepEqual(result.daily.find(day => day.records)!.breakdown, expected)
+  assert.deepEqual(result.hourly.find(hour => hour.records)!.breakdown, expected)
+  assert.deepEqual(result.projects[0]!.breakdown, expected)
+  const measuredAndEstimate = aggregateDashboard(query, [measured, estimate], [], [], []).totals
+  assert.deepEqual(usageBreakdown(measuredAndEstimate), { input: 130, output: 30, cacheRead: 40, cacheWrite: 10, unclassified: 0 })
+  assert.match(usageCacheRate(measuredAndEstimate), /26.7%/)
 })
 test('daily models, price, requests and measured cache ratio agree with the filtered aggregate', () => {
   const codex = indexed('codex', [codexMeta(), context(), count(240000, 20), count(240000, 20)])

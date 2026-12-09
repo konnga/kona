@@ -1,39 +1,22 @@
 import { basename, normalize, relative, isAbsolute } from 'node:path'
 import type { AgentId, Project, Session } from '../shared/protocol'
-import type { UsageDashboard, UsageDay, UsageFact, UsageGroup, UsageQuery, UsageSession, UsageTotals } from '../shared/usage-dashboard'
+import type { UsageDashboard, UsageDay, UsageFact, UsageGroup, UsageQuery, UsageSession, UsageTotals, UsagePriceRule, UsageDetailInput, UsagePricePreview } from '../shared/usage-dashboard'
 import { USAGE_AGENT_LABELS } from '../shared/usage-dashboard'
 import { tokens } from './session-usage'
 import { usageHash } from './usage-parsers'
-import { usagePricer, PRICE_VERSION, UsagePricing, type PricingData } from './usage-pricing'
+import { usagePricer, PRICE_VERSION, UsagePricing, builtinPricing, type PricingData } from './usage-pricing'
 import type { IndexedUsageFile, UsageRoot } from './usage-store'
 import { UsageStore } from './usage-store'
 import { UsageCollector, usageRoots } from './usage-collector'
 import type { Store } from './store'
 import type { AgentProfiles } from './agent-profiles'
 import { ExternalUsageCollector } from './usage-external'
+import { UsagePriceRules } from './usage-price-rules'
+import { UsageDetailCache, type ResolvedUsageRecord } from './usage-details'
 
-export const emptyUsageTotals = (): UsageTotals => ({ tokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheSampleInput: 0, cacheSampleRead: 0, records: 0, unknownRecords: 0, requests: 0, unknownRequests: 0, costUsd: 0, pricedTokens: 0, unpricedTokens: 0, unsplitTokens: 0, estimatedTokens: 0 })
-function add(total: UsageTotals, fact: UsageFact, cost: number | null) {
-  total.records++
-  if (fact.requests === null) total.unknownRequests++; else { total.requests += fact.requests; if (fact.requestsComplete === false) total.unknownRequests++ }
-  if (!fact.tokens) {
-    total.unknownRecords++; total.cacheRead = null; total.cacheWrite = null
-    if (fact.totalOnly) {
-      total.tokens += fact.totalOnly; total.unsplitTokens += fact.totalOnly
-      if (cost === null) total.unpricedTokens += fact.totalOnly
-      else { total.costUsd += cost; total.pricedTokens += fact.totalOnly }
-    }
-    return
-  }
-  const t = fact.tokens
-  total.tokens += t.total; total.input += t.input; total.output += t.output
-  total.cacheRead = total.cacheRead === null || t.cacheRead === null || fact.estimated ? null : total.cacheRead + t.cacheRead
-  total.cacheWrite = total.cacheWrite === null || t.cacheWrite === null || fact.estimated ? null : total.cacheWrite + t.cacheWrite
-  if (t.cacheRead !== null && !fact.estimated) { total.cacheSampleInput += t.input; total.cacheSampleRead += t.cacheRead }
-  if (fact.estimated) total.estimatedTokens += t.total
-  if (cost === null) total.unpricedTokens += t.total
-  else { total.costUsd += cost; total.pricedTokens += t.total }
-}
+import { emptyUsageTotals, addUsage as add } from './usage-totals'
+export { emptyUsageTotals } from './usage-totals'
+
 function inProject(cwd: string, project: Project) { const p = relative(project.path, cwd); return !p || p !== '..' && !p.startsWith('../') && !p.startsWith('..\\') && !isAbsolute(p) }
 function sessionKey(agent: string, profile: string, nativeId: string) { return JSON.stringify([agent, profile, nativeId]) }
 export function usageDays(query: UsageQuery, now: number) {
@@ -45,9 +28,9 @@ export function usageDays(query: UsageQuery, now: number) {
   return { date, days, from: days[0]!, to }
 }
 
-export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[], runs: ReturnType<UsageStore['runs']>, sessions: Session[], projects: Project[], now = Date.now(), prices?: PricingData | null): Omit<UsageDashboard, 'sources' | 'collectedAt'> {
+export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[], runs: ReturnType<UsageStore['runs']>, sessions: Session[], projects: Project[], now = Date.now(), prices?: PricingData | null, options?: { rules?: readonly UsagePriceRule[]; observe?: (record: ResolvedUsageRecord) => void }): Omit<UsageDashboard, 'sources' | 'collectedAt'> {
   const { date, days, from, to } = usageDays(query, now)
-  const price = usagePricer(prices)
+  const price = usagePricer(prices, options?.rules)
   const totals = emptyUsageTotals(), daily = new Map<string, UsageDay>(days.map(day => [day, { id: day, label: day, ...emptyUsageTotals(), models: [] }]))
   const priorEnd = new Date(Date.parse(`${from}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
   const priorStart = new Date(Date.parse(`${priorEnd}T12:00:00Z`) - (days.length - 1) * 86400000).toISOString().slice(0, 10)
@@ -56,7 +39,12 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
   const hour = (at: number) => Number(hourFormat.format(at))
   const currentToday = to === date(now) && days.length === 1, currentHour = hour(now)
   const hourly: UsageDay[] = Array.from({ length: 24 }, (_, h) => ({ id: `${to}T${String(h).padStart(2, '0')}`, label: `${String(h).padStart(2, '0')}:00`, ...emptyUsageTotals(), models: [] }))
-  const addModel = (map: Map<string, UsageGroup>, fact: UsageFact, cost: number | null) => { const id = fact.model ?? 'unknown'; let row = map.get(id); if (!row) { row = { id, label: fact.model ?? '未知模型', ...emptyUsageTotals() }; map.set(id, row) }; add(row, fact, cost) }
+  const addProjectModel = (map: Map<string, UsageGroup>, fact: UsageFact, source: string, cost: number | null) => {
+    const model = fact.model ?? 'unknown', id = JSON.stringify([source, model])
+    let row = map.get(id)
+    if (!row) { row = { id, label: fact.model ?? '未知模型', source, model, ...emptyUsageTotals() }; map.set(id, row) }
+    add(row, fact, cost)
+  }
   const groups = { agents: new Map<string, UsageGroup>(), models: new Map<string, UsageGroup>(), projects: new Map<string, UsageGroup>(), sessions: new Map<string, UsageSession>() }
   const byNative = new Map<string, Session>(), bySession = new Map(sessions.map(s => [s.id, s]))
   for (const s of sessions) if (s.nativeId) byNative.set(sessionKey(s.agentId, s.profileId ?? '', s.nativeId), s)
@@ -82,6 +70,8 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     if (!day && !inPrevious) return
     const { session, projectId, projectName } = location(agent, profile, fact.nativeId, cwd, path)
     if (!matches(agent, projectId, session)) return
+    const detailSessionKey = sessionKey(agent, profile, fact.nativeId)
+    if (query.model && query.model !== (fact.model ?? 'unknown') || query.session && query.session !== detailSessionKey || query.hour !== undefined && hour(fact.at) !== query.hour) return
     const identity = sessionKey(agent.startsWith('workbuddy') ? 'workbuddy' : agent, profile, fact.id)
     if (seen.has(identity)) return
     seen.add(identity)
@@ -91,6 +81,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
       return
     }
     if (!day) return
+    options?.observe?.({ fact, cost, agent, profile, projectId, project: projectName, sessionKey: detailSessionKey, sessionId: session?.id ?? null, sessionLabel: session?.title ?? `${USAGE_AGENT_LABELS[agent] ?? agent} · ${projectName}`, path: path ?? '' })
     add(totals, fact, cost); add(day, fact, cost)
     if (factDate === to) {
       const row = hourly[hour(fact.at)]!
@@ -101,7 +92,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     }
     let projectBreakdown = projectModels.get(projectId)
     if (!projectBreakdown) { projectBreakdown = new Map(); projectModels.set(projectId, projectBreakdown) }
-    addModel(projectBreakdown, fact, cost)
+    addProjectModel(projectBreakdown, fact, agent, cost)
     const modelId = fact.model ?? 'unknown'
     let dailyModel = day.models.find(model => model.id === modelId)
     if (!dailyModel) { dailyModel = { id: modelId, label: fact.model ?? '未知模型', ...emptyUsageTotals() }; day.models.push(dailyModel) }
@@ -176,8 +167,10 @@ export class UsageDashboardService {
   private collector: UsageCollector
   private pricing: UsagePricing
   private external: ExternalUsageCollector
+  private rules: UsagePriceRules
+  private detailCache = new UsageDetailCache()
   private rootsCache: { key: string; at: number; roots: UsageRoot[] } | null = null
-  constructor(private store: Store, private profiles: AgentProfiles, private rootProvider?: () => UsageRoot[]) { this.collector = new UsageCollector(store.usage); this.pricing = new UsagePricing(store.home); this.external = new ExternalUsageCollector(store.usage, store.home, rootProvider || process.env.KONA_TEST_MODE === '1' ? [] : undefined) }
+  constructor(private store: Store, private profiles: AgentProfiles, private rootProvider?: () => UsageRoot[]) { this.collector = new UsageCollector(store.usage); this.pricing = new UsagePricing(store.home); this.rules = new UsagePriceRules(store); this.external = new ExternalUsageCollector(store.usage, store.home, rootProvider || process.env.KONA_TEST_MODE === '1' ? [] : undefined) }
   get active() { return this.collector.active || this.pricing.active || this.external.active }
   private roots() {
     if (this.rootProvider) return this.rootProvider()
@@ -192,7 +185,43 @@ export class UsageDashboardService {
     if (refresh) await Promise.all([this.collector.refresh(roots, true), this.external.refresh(true), this.pricing.refresh()])
     const sources = this.store.usage.statuses([...roots, ...this.external.roots])
     const updated = sources.flatMap(s => s.updatedAt === null ? [] : [s.updatedAt])
-    return { ...aggregateDashboard(query, [...this.store.usage.files(roots), ...this.external.files()], this.store.usage.runs(), this.store.sessions(), this.store.projects(), Date.now(), this.pricing.data), priceVersion: this.pricing.version, sources, collectedAt: updated.length ? Math.max(...updated) : null }
+    return { ...aggregateDashboard(query, [...this.store.usage.files(roots), ...this.external.files()], this.store.usage.runs(), this.store.sessions(), this.store.projects(), Date.now(), this.pricing.data, { rules: this.rules.rules }), priceVersion: this.pricing.version, sources, collectedAt: updated.length ? Math.max(...updated) : null }
   }
-  async close() { await Promise.all([this.collector.close(), this.pricing.close(), this.external.close()]) }
+  async details(input: UsageDetailInput) {
+    await this.pricing.load()
+    const roots = this.roots(), sessions = this.store.sessions(), projects = this.store.projects(), runs = this.store.usage.runs()
+    const revision = usageHash([this.store.usage.revision, roots.map(root => root.id), this.rules.revision, this.pricing.revision, sessions, projects, runs])
+    return this.detailCache.read(input, revision, this.pricing.data, this.rules.rules, this.pricing.version, observe => aggregateDashboard(input.query, [...this.store.usage.files(roots), ...this.external.files()], runs, sessions, projects, Date.now(), this.pricing.data, { rules: this.rules.rules, observe }))
+  }
+  async priceSettings() {
+    await this.pricing.load()
+    return { revision: this.priceRevision(), rules: this.rules.rules, models: [...new Set([...Object.keys(builtinPricing.exact), ...Object.keys(this.pricing.data?.exact ?? {})])].sort(), priceVersion: this.pricing.version }
+  }
+  private priceRevision() { return usageHash([this.rules.revision, this.pricing.data, PRICE_VERSION]) }
+  async previewPrice(rule: UsagePriceRule, remove: boolean, query: UsageQuery): Promise<UsagePricePreview> {
+    await this.pricing.load()
+    const next = this.rules.changed(rule, remove, this.pricing.data), before = usagePricer(this.pricing.data, this.rules.rules), after = usagePricer(this.pricing.data, next)
+    const report: UsagePricePreview = { records: 0, tokens: 0, before: 0, after: 0, beforeUnpriced: 0, afterUnpriced: 0, revision: this.priceRevision(), query, rule, remove }
+    const matchedQuery: UsageQuery = { ...query, model: undefined }
+    aggregateDashboard(matchedQuery, [...this.store.usage.files(this.roots()), ...this.external.files()], this.store.usage.runs(), this.store.sessions(), this.store.projects(), Date.now(), this.pricing.data, { rules: this.rules.rules, observe: record => {
+      if (record.fact.model?.trim().toLowerCase() !== rule.model.trim().toLowerCase() || rule.source && rule.source !== record.agent) return
+      const tokens = record.fact.tokens?.total ?? record.fact.totalOnly ?? 0, a = before(record.fact, record.agent), b = after(record.fact, record.agent)
+      report.records++; report.tokens += tokens; report.before += a ?? 0; report.after += b ?? 0
+      if (a === null) report.beforeUnpriced += tokens; if (b === null) report.afterUnpriced += tokens
+    } })
+    return report
+  }
+  async savePrice(rule: UsagePriceRule, remove: boolean, revision: string) {
+    await this.pricing.load()
+    if (revision !== this.priceRevision()) throw new Error('价格表或计价设置已变化，请重新预览后保存。')
+    this.rules.save(rule, remove, this.rules.revision, this.pricing.data); this.detailCache.clear()
+  }
+  async retrySource(id: string) {
+    const roots = this.roots(), native = roots.find(root => root.id === id)
+    if (native) { while (this.collector.active) await this.collector.refresh([], true); await this.collector.refresh([native], true) }
+    else if (this.external.roots.some(root => root.id === id)) await this.external.retry(id)
+    else throw new Error('来源已变化，请刷新后重试。')
+    return this.store.usage.statuses([...roots, ...this.external.roots])
+  }
+  async close() { this.detailCache.clear(); await Promise.all([this.collector.close(), this.pricing.close(), this.external.close()]) }
 }

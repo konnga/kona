@@ -10,6 +10,7 @@ export interface IndexedUsageFile extends UsageFile { path: string; source: Usag
 type CachedUsageFile = Omit<IndexedUsageFile, 'source'>
 const MAX_CACHE_BYTES = 32 * 1024 * 1024
 export class UsageStore {
+  revision = 0
   private snapshots = new Map<string, { files: CachedUsageFile[]; bytes: number }>()
   private cachedBytes = 0
   constructor(private db: DatabaseSync) { db.exec(USAGE_SCHEMA) }
@@ -20,6 +21,7 @@ export class UsageStore {
   stamps(source: string) { return new Map(this.db.prepare('SELECT path,stamp FROM usage_files WHERE source=?').all(source).map(row => [String(row.path), String(row.stamp)])) }
   file(source: string, path: string): UsageFile | undefined { const row = this.db.prepare('SELECT data FROM usage_files WHERE source=? AND path=?').get(source, path); return row ? JSON.parse(String(row.data)) : undefined }
   replaceDatabase(root: UsageRoot, files: { path: string; file: UsageFile }[], stamp: string) {
+    this.revision++
     this.invalidate(root.id)
     this.db.exec('BEGIN IMMEDIATE')
     try {
@@ -29,6 +31,7 @@ export class UsageStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
   save(root: UsageRoot, path: string, stamp: string, file: UsageFile) {
+    this.revision++
     this.invalidate(root.id)
     this.db.prepare('INSERT INTO usage_files VALUES (?,?,?,?,?) ON CONFLICT(source,path) DO UPDATE SET stamp=excluded.stamp,data=excluded.data,updated_at=excluded.updated_at')
       .run(root.id, path, stamp, JSON.stringify(file), Date.now())
@@ -37,17 +40,27 @@ export class UsageStore {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       for (const row of this.db.prepare('SELECT path FROM usage_files WHERE source=?').all(root.id)) if (!String(row.path).startsWith('database:') && !paths.has(String(row.path))) {
+        this.revision++
         this.invalidate(root.id)
         this.db.prepare('DELETE FROM usage_files WHERE source=? AND path=?').run(root.id, String(row.path))
       }
       this.db.exec('COMMIT')
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
-  status(root: UsageRoot, value: UsageSourceStatus) { this.db.prepare('INSERT INTO usage_sources VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(root.id, JSON.stringify(value)) }
+  status(root: UsageRoot, value: UsageSourceStatus) {
+    const previous = this.statuses([root])[0]!
+    const state = value.state ?? (value.issues.length ? value.files > 0 ? 'partial' : 'failed' : value.files ? 'success' : 'absent')
+    const attemptedAt = value.updatedAt, succeededAt = state === 'success' ? attemptedAt : previous.succeededAt ?? null
+    const next = { ...value, id: root.id, state, attemptedAt, succeededAt, updatedAt: succeededAt }
+    this.db.prepare('INSERT INTO usage_sources VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(root.id, JSON.stringify(next))
+  }
   statuses(roots: UsageRoot[]): UsageSourceStatus[] {
     return roots.map(root => {
       const row = this.db.prepare('SELECT data FROM usage_sources WHERE id=?').get(root.id)
-      return row ? JSON.parse(String(row.data)) : { agent: root.agent, label: root.label, files: 0, updatedAt: null, issues: [] }
+      const value: UsageSourceStatus = row ? JSON.parse(String(row.data)) : { agent: root.agent, label: root.label, files: 0, updatedAt: null, issues: [] }
+      // Old failed-at timestamps cannot be treated as successful collection evidence.
+      const succeededAt = value.succeededAt ?? (!value.issues.length && value.files ? value.updatedAt : null)
+      return { ...value, id: root.id, attemptedAt: value.attemptedAt ?? value.updatedAt, succeededAt, updatedAt: succeededAt, state: value.state ?? (value.updatedAt === null ? 'pending' : value.issues.length ? 'partial' : value.files ? 'success' : 'absent') }
     })
   }
   files(roots: UsageRoot[]): IndexedUsageFile[] {
