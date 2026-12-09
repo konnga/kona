@@ -64,6 +64,19 @@ export function usageRoots(home: string, profiles: AgentProfile[], env = process
 }
 const stamp = (s: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) => [USAGE_PARSER_VERSION, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')
 async function files(root: UsageRoot, signal: AbortSignal): Promise<string[]> {
+  if (root.agent === 'antigravity') {
+    // Full transcripts and chunk archives are mirrors of this canonical stream.
+    const entries = await readdir(root.path, { withFileTypes: true }), result: string[] = []
+    if (entries.length > 50000) throw new Error('文件数量超过采集上限')
+    for (const entry of entries) {
+      signal.throwIfAborted()
+      if (!entry.isDirectory()) continue
+      const path = join(root.path, entry.name, '.system_generated', 'logs', 'transcript.jsonl')
+      try { if ((await lstat(path)).isFile()) result.push(path) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      if (result.length > 10000) throw new Error('会话文件数量超过采集上限')
+    }
+    return result.sort()
+  }
   const result: string[] = [], pending = [{ path: root.path, depth: 0 }]
   let visited = 0
   while (pending.length) {

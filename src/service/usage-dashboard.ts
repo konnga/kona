@@ -16,7 +16,15 @@ export const emptyUsageTotals = (): UsageTotals => ({ tokens: 0, input: 0, outpu
 function add(total: UsageTotals, fact: UsageFact, cost: number | null) {
   total.records++
   if (fact.requests === null) total.unknownRequests++; else { total.requests += fact.requests; if (fact.requestsComplete === false) total.unknownRequests++ }
-  if (!fact.tokens) { total.unknownRecords++; total.cacheRead = null; total.cacheWrite = null; if (fact.totalOnly) { total.tokens += fact.totalOnly; total.unsplitTokens += fact.totalOnly; total.unpricedTokens += fact.totalOnly }; return }
+  if (!fact.tokens) {
+    total.unknownRecords++; total.cacheRead = null; total.cacheWrite = null
+    if (fact.totalOnly) {
+      total.tokens += fact.totalOnly; total.unsplitTokens += fact.totalOnly
+      if (cost === null) total.unpricedTokens += fact.totalOnly
+      else { total.costUsd += cost; total.pricedTokens += fact.totalOnly }
+    }
+    return
+  }
   const t = fact.tokens
   total.tokens += t.total; total.input += t.input; total.output += t.output
   total.cacheRead = total.cacheRead === null || t.cacheRead === null || fact.estimated ? null : total.cacheRead + t.cacheRead

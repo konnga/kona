@@ -35,13 +35,19 @@ export function validatePricing(raw: unknown): PricingData {
   return result
 }
 const normalizedBuiltin = validatePricing(builtinPricing)
+// WorkBuddy's compact model ID also appears through DSH routing. Keep this
+// explicit alias outside the upstream price snapshot so rate updates still apply.
+const modelAliases: Record<string, string> = {
+  'hy4flash-free': 'tencent/hy4-flash',
+  'workbuddy/hy4flash-free': 'tencent/hy4-flash',
+}
 export function lookupRate(model: string, source = '', overlay?: PricingData | null): Rate | null {
   let name = model.trim().toLowerCase()
   if (source === 'claude') name = name.replace(/\([^)]*\)/g, '').trim().replace(/^(claude-(?:sonnet|opus|haiku)-\d+)\.(\d+)/, '$1-$2')
   const lookup = (table: PricingData) => {
     const get = (key: string) => Object.hasOwn(table.exact, key) ? table.exact[key] : Object.hasOwn(normalizedBuiltin.exact, key) ? normalizedBuiltin.exact[key] : undefined
     if (Object.hasOwn(table.exact, name)) return table.exact[name]!
-    const sourceAlias = table.sourceAlias?.[source], alias = sourceAlias && Object.hasOwn(sourceAlias, name) ? sourceAlias[name] : table.alias && Object.hasOwn(table.alias, name) ? table.alias[name] : null
+    const sourceAlias = table.sourceAlias?.[source], alias = sourceAlias && Object.hasOwn(sourceAlias, name) ? sourceAlias[name] : table.alias && Object.hasOwn(table.alias, name) ? table.alias[name] : Object.hasOwn(modelAliases, name) ? modelAliases[name] : null
     if (alias && get(alias)) return get(alias)!
     const bare = name.split('/').at(-1)!, normalized = bare.replace(/-(?:xhigh|high|medium|low)(?:-fast)?$/, '')
     for (const candidate of [bare, normalized]) {
@@ -56,6 +62,14 @@ export function lookupRate(model: string, source = '', overlay?: PricingData | n
 }
 export function usageCost(fact: UsageFact, source = '', overlay?: PricingData | null, resolvedRate?: Rate | null): number | null {
   if (typeof fact.reportedCostUsd === 'number' && Number.isFinite(fact.reportedCostUsd) && fact.reportedCostUsd >= 0) return fact.reportedCostUsd
+  // Codex's lifetime ledger only records an unsplit token gap. When the ledger
+  // still identifies its model, match Codex's input-equivalent estimate while
+  // keeping the gap visibly unclassified in the token breakdown.
+  if (fact.totalOnly !== undefined) {
+    if (source !== 'codex' || !fact.model) return null
+    const rate = resolvedRate === undefined ? lookupRate(fact.model, source, overlay) : resolvedRate
+    return rate?.input === undefined ? null : fact.totalOnly * rate.input / 1e6
+  }
   if (!fact.model || !fact.tokens) return null
   const rate = resolvedRate === undefined ? lookupRate(fact.model, source, overlay) : resolvedRate, t = fact.tokens
   if (!rate || t.cacheRead === null || t.cacheWrite === null || t.cacheRead + t.cacheWrite > t.input) return null

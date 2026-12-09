@@ -56,6 +56,18 @@ test('Codex fork replays use matching ancestor events, not the parent current ev
   assert.equal(missing.totals.tokens, 0)
   assert.match(missing.notices.join(), /父记录/)
 })
+test('Codex ledger gaps use a retained model rate and stay unclassified', () => {
+  const ledger = { id: 'ledger', nativeId: 'ledger-thread', at, model: 'gpt-5.2-codex', tokens: null, totalOnly: 1_000_000, fallback: true, requests: null }
+  const file = { ...indexed('codex', [codexMeta(), context('gpt-5.2-codex')]), nativeId: 'ledger-thread', facts: [ledger] }
+  const result = aggregateDashboard(query, [file], [], [], [])
+  assert.equal(result.totals.tokens, 1_000_000)
+  assert.equal(result.totals.unsplitTokens, 1_000_000)
+  assert.equal(result.totals.pricedTokens, 1_000_000)
+  assert.equal(result.totals.unpricedTokens, 0)
+  assert(result.totals.costUsd > 0)
+  assert.equal(usageCost(ledger, 'workbuddy'), null)
+  assert.equal(usageCost({ ...ledger, model: null }, 'codex'), null)
+})
 test('native coverage excludes runtime fallback, retains real run counts, and respects account identity', () => {
   const dir = mkdtempSync(join(tmpdir(), 'kona-usage-test-')), store = new Store(dir)
   try {

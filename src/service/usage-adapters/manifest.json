@@ -61,7 +61,7 @@
     "parsers/autoclaw.ts": "b9191452b6d18176dcd60e11590a2e6de15cd9170b8a494be5ee8cf683fd5e5d",
     "parsers/cline.ts": "affe4f33a919468539d2c5e6f22ae5c91361dd18728d52ae3b83e9f9db48fb8f",
     "parsers/codearts-agent.ts": "c18b8d966d77aba3e69ee03ce24124757fd71bcc4c3145929f7992ba0ca08e99",
-    "parsers/codebuddy.ts": "b20d7d56b606e82d6c594939115021e27645f53e8678a3af395f9cbc32ec08e9",
+    "parsers/codebuddy.ts": "ba7ac354422819dd7dfb1127cddd79e529800c90c4f96fcdcf91032202185230",
     "parsers/command-code.ts": "dbd62ab551e6d7758c24850006b619cd077059a5e8a0aebb30da86954156d919",
     "parsers/copilot.ts": "08c12c46a4996678c84f96eacef2fc1e6dd454859af5ef03638ff916d1761c91",
     "parsers/cursor.ts": "3c931892d616ac805145d54f537ecaa5f10f397fbdd860235c4b153a1490ca71",

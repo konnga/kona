@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../src/service/store.ts'
+import { parseCodebuddyIncremental } from '../src/service/usage-adapters/formats/parsers/codebuddy.ts'
 import { UsageCollector, readUsageFile } from '../src/service/usage-collector.ts'
 import { UsageParser } from '../src/service/usage-parsers.ts'
 import { readUsageDatabase } from '../src/service/usage-database.ts'
@@ -51,6 +52,12 @@ test('WorkBuddy readonly DB metadata and ZCode request rows expose numeric facts
   zd.prepare('INSERT INTO model_usage VALUES (?,?,?,?,?,?,?,?,?,?,?)').run('u','s','glm-5.3',now,now,100,20,5,10,40,120);zd.close()
   const parsed=await readUsageDatabase({...base,agent:'zcode',database:z},new AbortController().signal)
   assert.deepEqual(parsed!.files[0]!.file.facts[0]!.tokens,{input:100,output:25,total:125,cacheRead:40,cacheWrite:10})
+  const codexPath=join(home,'codex.sqlite'),cd=new DatabaseSync(codexPath)
+  cd.exec('CREATE TABLE threads(id TEXT,cwd TEXT,tokens_used INTEGER,recency_at_ms INTEGER,created_at_ms INTEGER,model TEXT)')
+  cd.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?)').run('thread','/project',1000,now,now,'gpt-5.2-codex');cd.close()
+  const codex=await readUsageDatabase({...base,agent:'codex',database:codexPath},new AbortController().signal)
+  assert.equal(codex!.files[0]!.file.facts[0]!.model,'gpt-5.2-codex')
+  assert.equal(codex!.files[0]!.file.facts[0]!.totalOnly,1000)
  }finally{rmSync(home,{recursive:true,force:true})}
 })
 test('large JSONL reads resume past 64 MB; incomplete tails, restart and rewrites remain idempotent',async()=>{
@@ -94,9 +101,74 @@ test('full pricing table, validated overlay, offline cache and invalid-response 
   const invalid=new UsagePricing(home,async()=>new Response('{"exact":{"model":{"input":-1}}}'));await invalid.refresh();assert.equal(lookupRate('custom/model','',invalid.data)!.input,2);await invalid.close()
  }finally{rmSync(home,{recursive:true,force:true})}
 })
+test('WorkBuddy HY4 Flash compact IDs use the model rate and track explicit remote prices', () => {
+ const canonical = lookupRate('tencent/hy4-flash')
+ for (const model of ['hy4flash-free', 'workbuddy/hy4flash-free', ' WORKBUDDY/HY4FLASH-FREE ']) {
+  assert.deepEqual(lookupRate(model, 'dsh'), canonical)
+  const native = file([entry()]); native.source.agent = 'dsh'; native.facts[0]!.model = model
+  const result = aggregateDashboard({ days: 7, timeZone: 'UTC' }, [native], [], [], [])
+  assert.equal(result.totals.tokens, 120)
+  assert.equal(result.totals.unpricedTokens, 0)
+  assert.equal(result.totals.pricedTokens, 120)
+  assert.equal(result.totals.costUsd, (60 * canonical!.input! + 20 * canonical!.output! + 40 * canonical!.cache_read!) / 1e6)
+ }
+ const rates = { input: 2, output: 4, cache_read: .2 }
+ const overlay = { exact: { 'tencent/hy4-flash': rates }, fuzzy: [{ match: 'hy4', ref: 'tencent/hy4' }] }
+ assert.deepEqual(lookupRate('workbuddy/hy4flash-free', 'dsh', overlay), rates)
+ const direct = { input: 1, output: 3, cache_read: .1 }
+ assert.deepEqual(lookupRate('workbuddy/hy4flash-free', 'dsh', { exact: { ...overlay.exact, 'workbuddy/hy4flash-free': direct } }), direct)
+ assert.equal(lookupRate('workbuddy/hy4free', 'dsh'), null)
+ assert.equal(lookupRate('other/hy4flash-free', 'dsh'), null)
+})
+test('CodeBuddy cache fields preserve evidence instead of turning missing values into zero',async()=>{
+ const home=mkdtempSync(join(tmpdir(),'kona-codebuddy-cache-evidence-')),path=join(home,'session.jsonl')
+ try{
+  const base={type:'message',role:'assistant',sessionId:'session',timestamp:now,providerData:{model:'gpt-5.2-codex'}}
+  const complete={...base,uuid:'complete',providerData:{...base.providerData,rawUsage:{prompt_tokens:100,completion_tokens:20,prompt_tokens_details:{cached_tokens:40},cache_creation_input_tokens:0}}}
+  const missing={...base,uuid:'missing',timestamp:now+1,providerData:{model:'gpt-5.1',rawUsage:{prompt_tokens:100,completion_tokens:20}}}
+  writeFileSync(path,[complete,missing].map(row=>JSON.stringify(row)).join('\n')+'\n')
+  const parsed=await parseCodebuddyIncremental({},new Date(now-86400000).toISOString(),{env:{...process.env,CODEBUDDY_HOME:home,CODEBUDDY_EXTENSION_ROOTS:join(home,'missing-extension')},projectFiles:[path],defaultModel:'gpt-5.2-codex'})
+  const rows=parsed.result.buckets
+  assert.equal(rows.length,2)
+  assert.deepEqual([rows[0]!.local_metrics!.cacheReadComplete,rows[0]!.local_metrics!.cacheWriteComplete],[true,true])
+  assert.deepEqual([rows[1]!.local_metrics!.cacheReadComplete,rows[1]!.local_metrics!.cacheWriteComplete],[true,true])
+  assert.equal(rows[0]!.local_metrics!.requestCountComplete,false,'one assistant loop can contain more than one model call')
+  const codebuddyCost=rows.reduce((sum,row)=>sum+usageCost({id:'fact',nativeId:'session',at:now,model:row.model,tokens:{input:row.input_tokens+row.cached_input_tokens+row.cache_creation_input_tokens,output:row.output_tokens+row.reasoning_output_tokens,total:row.total_tokens,cacheRead:row.cached_input_tokens,cacheWrite:row.cache_creation_input_tokens},requests:null},'codebuddy')!,0)
+  assert(codebuddyCost>0)
+ }finally{rmSync(home,{recursive:true,force:true})}
+})
 test('Antigravity transcript estimates are explicit and raw text never persists',()=>{
  const parser=new UsageParser('antigravity',{nativeId:'a',cwd:'',model:'gemini-3-pro'})
  parser.line(JSON.stringify({type:'USER_INPUT',created_at:new Date(now-1).toISOString(),content:'12345678'}))
  parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now).toISOString(),content:'你好',thinking:'abcd'}))
  const result=parser.finish();assert.equal(result.facts[0]!.tokens!.total,5);assert(result.facts[0]!.estimated);assert(!JSON.stringify(result).includes('你好'))
+})
+test('Antigravity collection selects canonical transcripts and removes indexed full/chunk mirrors', async () => {
+ const home = mkdtempSync(join(tmpdir(), 'kona-antigravity-mirrors-'))
+ const root = { ...base, agent: 'antigravity', path: join(home, 'brain') }
+ const store = new Store(join(home, 'store')), collector = new UsageCollector(store.usage)
+ const rows = [
+  { type: 'USER_INPUT', created_at: new Date(now - 1).toISOString(), content: '12345678' },
+  { type: 'PLANNER_RESPONSE', created_at: new Date(now).toISOString(), content: '你好', thinking: 'abcd' },
+ ]
+ const body = rows.map(row => JSON.stringify(row)).join('\n') + '\n'
+ const canonical: string[] = []
+ try {
+  for (const id of ['session-a', 'session-b']) {
+   const logs = join(root.path, id, '.system_generated', 'logs')
+   mkdirSync(join(logs, 'chunks', 'transcript'), { recursive: true })
+   const path = join(logs, 'transcript.jsonl'), mirror = join(logs, 'transcript_full.jsonl')
+   canonical.push(path)
+   writeFileSync(path, body); writeFileSync(mirror, body); writeFileSync(join(logs, 'chunks', 'transcript', '00000001.jsonl'), body)
+   // Simulate a persisted mirror left by the old broad JSONL discovery.
+   const old = await readUsageFile(mirror, root, new AbortController().signal)
+   store.usage.save(root, mirror, old.stamp, old.file)
+  }
+  await collector.refresh([root], true)
+  assert.deepEqual(store.usage.files([root]).map(file => file.path).sort(), canonical.sort())
+  assert.equal(aggregateDashboard({ days: 7, timeZone: 'UTC' }, store.usage.files([root]), [], [], []).totals.tokens, 10)
+  await collector.refresh([root], true)
+  assert.equal(store.usage.files([root]).length, 2)
+  assert(!JSON.stringify(store.usage.files([root])).includes('你好'))
+ } finally { await collector.close(); store.close(); rmSync(home, { recursive: true, force: true }) }
 })

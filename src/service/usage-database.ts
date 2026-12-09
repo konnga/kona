@@ -36,11 +36,11 @@ export async function readUsageDatabase(root: UsageRoot, signal: AbortSignal) {
       }
     } else if (root.agent === 'codex' && tables.has('threads')) {
       const columns = new Set(db.prepare('PRAGMA table_info(threads)').all().map(row => String(row.name)))
-      const fields = ['id', 'cwd', 'tokens_used', 'recency_at_ms', 'created_at_ms'].map(field => columns.has(field) ? field : `NULL AS ${field}`).join(',')
+      const fields = ['id', 'cwd', 'tokens_used', 'recency_at_ms', 'created_at_ms', 'model'].map(field => columns.has(field) ? field : `NULL AS ${field}`).join(',')
       for (const row of db.prepare(`SELECT ${fields} FROM threads`).iterate()) {
         await checkpoint()
         const id = text(row.id), total = count(row.tokens_used), at = time(row.recency_at_ms) || time(row.created_at_ms)
-        if (total && at) add(id, text(row.cwd), { id: usageHash(['ledger', id]), nativeId: id, at, model: null, tokens: null, totalOnly: total, fallback: true, requests: null })
+        if (total && at) add(id, text(row.cwd), { id: usageHash(['ledger', id]), nativeId: id, at, model: text(row.model) || null, tokens: null, totalOnly: total, fallback: true, requests: null })
       }
     } else if (root.agent === 'zcode') {
       if (tables.has('session')) for (const row of db.prepare('SELECT id,directory FROM session').iterate()) { await checkpoint(); cwd.set(text(row.id), text(row.directory)) }

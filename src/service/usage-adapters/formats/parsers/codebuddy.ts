@@ -34,6 +34,7 @@ import {
 } from './shared.js';
 import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite.js';
 import { vscodeHostRoots } from './roocode.js';
+import { localEvidence } from '../local-metrics.js';
 
 export const CODEBUDDY_COLLECTOR = 'codebuddy';
 
@@ -408,6 +409,7 @@ function usageFromCodebuddySnapshot(
     cache_creation_input_tokens: cacheWrite,
     output_tokens: output,
     reasoning_output_tokens: reasoning,
+    local_metrics: localEvidence(1, false, true, true),
   };
   return { ...body, total_tokens: computeTotalTokens(body) };
 }
@@ -443,6 +445,7 @@ function usageFromCodebuddyExtra(
     cache_creation_input_tokens: 0,
     output_tokens: rawOutput,
     reasoning_output_tokens: 0,
+    local_metrics: localEvidence(1, false, true, true),
   };
   return { ...body, total_tokens: computeTotalTokens(body) };
 }
@@ -522,6 +525,8 @@ function toNonNeg(n: unknown): number {
   return Math.floor(v);
 }
 
+// This adapted format defines omitted optional cache counters as zero; the worker
+// preserves that parser contract as known evidence rather than marking them unknown.
 function normalizeCodebuddyUsage(
   rawUsage: Record<string, unknown>,
 ): Omit<TokenTotals, 'conversation_count'> | null {
@@ -549,6 +554,7 @@ function normalizeCodebuddyUsage(
     cache_creation_input_tokens: cacheCreation,
     output_tokens: completionTokens,
     reasoning_output_tokens: reasoningTokens,
+    local_metrics: localEvidence(1, false, true, true),
   };
   return { ...body, total_tokens: computeTotalTokens(body) };
 }

@@ -5,7 +5,7 @@ import type { SessionTokens } from '../shared/session-metrics'
 import { count, tokens, tokenDifference } from './session-usage'
 
 export type UsageAgent = 'codex' | 'claude' | 'pi' | 'dsh' | 'workbuddy' | 'workbuddy-ai' | 'zcode' | 'antigravity'
-export const USAGE_PARSER_VERSION = 5
+export const USAGE_PARSER_VERSION = 6
 export const usageHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const object = (value: any): Record<string, any> => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 const name = (value: unknown): string | null => typeof value === 'string' && value.length > 0 && value.length <= 500 && !/[\p{Cc}\p{Cf}]/u.test(value) ? value : null
