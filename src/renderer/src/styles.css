@@ -329,7 +329,58 @@ html[data-window-chrome='macos'] .settings-page-header { padding-left: 84px; -we
 .task-card .task-card-meta { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding-top: 4px; border-top: 1px solid var(--au-line); }
 .task-card-meta .agent-icon, .task-card-meta .agent-icon-fallback { --au-icon-size: 15px; }
 .task-card-meta small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.au-sheet.task-sheet[data-side='right'] { width: min(600px, 100vw); }
+.au-sheet.task-create-sheet[data-side='auto'] { height: min(640px, calc(100dvh - 64px)); background: var(--au-surface); }
+.task-create-sheet .au-sheet-header { flex: none; padding: 22px 28px 12px; }
+.task-create-sheet .au-sheet-title { font-size: 14px; font-weight: 550; letter-spacing: 0; }
+.task-create-sheet .au-sheet-body-viewport { padding: 12px 32px 20px; }
+.task-create-sheet .au-sheet-body-viewport > .au-scroll-area-content { min-height: 100%; display: flex; flex-direction: column; }
+.task-create-expand { position: absolute; top: 22px; right: 72px; }
+.task-create-body { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; }
+.task-create-title .au-field-input { padding: 6px 0; font-size: 28px; line-height: 1.4; font-weight: 550; letter-spacing: -.5px; }
+.task-create-goal { display: flex; flex: 1; min-height: 144px; }
+.task-create-goal :is(.au-field, .au-field-frame) { display: flex; flex: 1; min-width: 0; }
+.task-create-goal .au-field-textarea { height: 100%; min-height: 144px; padding: 4px 0; resize: none; font-size: 15px; line-height: 1.8; }
+.task-create-sheet :is(.task-create-title, .task-create-goal) .au-field-frame { background: transparent; box-shadow: none; }
+.task-create-sheet :is(.task-create-title, .task-create-goal) .au-field-frame::after { box-shadow: none; }
+.task-create-sheet :is(.task-create-title, .task-create-goal) .au-field-frame:focus-within { outline: none; }
+.task-create-panel { border-top: 1px solid var(--au-line); padding-top: 14px; padding-bottom: 2px; outline: none; }
+.task-create-panel:focus-visible { outline: 2px solid var(--au-focus); outline-offset: 4px; border-radius: var(--au-radius-control); }
+.task-create-panel > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.task-create-panel h3 { margin: 0; font-size: 13px; font-weight: 550; }
+.task-create-panel .preset-picker { padding: 0; border: 0; }
+.task-create-account.au-button { justify-self: start; }
+.task-create-sheet .au-sheet-footer { flex: none; padding: 0; border: 0; }
+.task-create-context { display: grid; gap: 10px; padding: 12px 28px 18px; }
+.task-create-properties { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.task-create-property { position: relative; min-width: 0; max-width: 100%; }
+.task-create-property > :is(.lucide, .agent-icon, .agent-icon-fallback) { position: absolute; z-index: 1; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--au-text-secondary); --au-icon-size: 16px; }
+.task-create-property .au-select-button { max-width: 240px; min-width: 0; padding-left: 35px; border-radius: var(--au-radius-control); background: transparent; font-size: 13px; font-weight: 400; }
+.task-create-property .au-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-create-properties .task-create-applied { color: var(--au-text-secondary); }
+.task-create-options { display: grid; gap: 4px; }
+.task-create-options .au-button { justify-content: flex-start; font-weight: 400; }
+.task-create-option-dot { width: 5px; height: 5px; margin-left: auto; background: var(--au-accent); border-radius: 50%; }
+.task-create-hint { margin: 0; color: var(--au-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.task-create-context .inspection-error { margin: 0; }
+.task-create-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 28px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--au-line); }
+.task-create-more { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: var(--au-text-secondary); cursor: pointer; }
+.task-create-submit { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 768px) {
+  .au-sheet.task-create-sheet[data-side='auto'] { width: min(860px, calc(100vw - 64px)); }
+  .au-sheet.task-create-sheet.task-create-expanded[data-side='auto'] { width: calc(100vw - 48px); height: calc(100dvh - 48px); }
+}
+@media (max-width: 767px) {
+  .au-sheet.task-create-sheet[data-side='auto'] { height: calc(100dvh - 32px); }
+  .au-sheet.task-create-sheet.task-create-expanded[data-side='auto'] { height: calc(100dvh - 24px); }
+  .task-create-sheet .au-sheet-header { padding: 8px 16px 8px 20px; }
+  .task-create-expand { top: 23px; right: 64px; }
+  .task-create-sheet .au-sheet-body-viewport { padding: 8px 20px 16px; }
+  .task-create-title .au-field-input { font-size: 24px; }
+  .task-create-context { padding: 10px 16px 14px; }
+  .task-create-property .au-select-button { max-width: min(240px, calc(100vw - 32px)); }
+  .task-create-actions { flex-wrap: wrap; gap: 10px; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }
+  .task-create-submit { margin-left: auto; }
+}
 .task-form, .task-detail { display: grid; gap: 18px; min-width: 0; }
 .task-detail h2 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
 .task-detail h3 { font-size: 13px; margin: 0 0 10px; }
@@ -354,7 +405,6 @@ html[data-window-chrome='macos'] .settings-page-header { padding-left: 84px; -we
 .task-session-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 20px; border-bottom: 1px solid var(--au-line); }
 .task-session-bar .au-button { min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .task-session-bar > span { flex-shrink: 0; font-size: 12px; color: var(--au-text-secondary); }
-.task-sheet .au-sheet-footer { display: flex; flex-wrap: wrap; gap: 10px; }
 .au-sheet.file-panel[data-side='right'] { width: min(1100px, 96vw); max-width: 100vw; }
 .file-workspace { display: grid; gap: 16px; min-width: 0; }
 .file-toolbar { display: flex; justify-content: space-between; align-items: start; gap: 16px; }

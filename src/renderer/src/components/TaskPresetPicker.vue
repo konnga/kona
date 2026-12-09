@@ -10,7 +10,14 @@ const data = ref<TaskPresets>({ roles: [], templates: [] }), templateId = ref('n
 const template = computed(() => data.value.templates.find(v => v.id === templateId.value && !v.archived)), role = computed(() => data.value.roles.find(v => v.id === roleId.value && !v.archived))
 const stale = computed(() => !!props.modelValue.role && (!data.value.roles.some(v => !v.archived && v.id === props.modelValue.role?.id && v.revision === props.modelValue.role.revision)) || !!props.modelValue.template && !data.value.templates.some(v => !v.archived && v.id === props.modelValue.template?.id && v.revision === props.modelValue.template.revision))
 function failure(cause: unknown) { return cause instanceof Error ? cause.message : '读取角色或模板失败。' }
-async function refresh() { loading.value = true; try { data.value = await window.desktop!.taskPresets() } catch (cause) { error.value = failure(cause) } finally { loading.value = false } }
+async function refresh() {
+  loading.value = true
+  try {
+    data.value = await window.desktop!.taskPresets()
+    chosenRole.value = data.value.roles.find(value => value.id === props.modelValue.role?.id && value.revision === props.modelValue.role.revision && !value.archived) ?? null
+  } catch (cause) { error.value = failure(cause) }
+  finally { loading.value = false }
+}
 function applyTemplate() {
   const value = template.value; if (!value) return
   const role = value.roleId ? data.value.roles.find(v => v.id === value.roleId && !v.archived) : null

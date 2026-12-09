@@ -63,6 +63,8 @@ try {
   const create = page.getByRole('dialog', { name: '新建任务', exact: true })
   await create.getByRole('textbox', { name: '目标与验收要求', exact: true }).fill('Retain the goal across setup')
   await create.getByRole('combobox', { name: '执行 Agent', exact: true }).click(); await page.getByRole('option', { name: 'Codex', exact: true }).click()
+  await create.getByRole('button', { name: '更多选项', exact: true }).click()
+  await page.getByRole('dialog', { name: '任务选项', exact: true }).getByRole('button', { name: '执行设置', exact: true }).click()
   await create.getByRole('button', { name: '连接与账号', exact: true }).click()
   await expect(setup.getByRole('button', { name: '返回任务', exact: true })).toBeEnabled()
   await setup.getByRole('button', { name: '验证默认模型', exact: true }).click()
