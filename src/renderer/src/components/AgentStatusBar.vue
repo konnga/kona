@@ -1,23 +1,33 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { RefreshCw, X } from '@lucide/vue'
+import { PlugZap, RefreshCw, Sparkles, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
+import SortableList from './SortableList.vue'
 import type { AgentId, AgentInfo, Session } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { usageRemaining, type AgentUsage } from '../../../shared/agent-usage'
 import { agentUsageContext, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
 import { nativeMoney } from '../../../shared/currency'
+import { moveNavigationItem } from '../session-navigation'
 
-const props = defineProps<{ agents: AgentInfo[]; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const props = defineProps<{ activeView: string; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ skills: []; mcp: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const agents = props.agents.filter(agent => agent.supported && (agent.installed || agent.id === props.activeAgentId))
-  return agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
+  return props.ordered ? agents : agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
 })
+function reorder(source: string, target: string, after: boolean) {
+  const ids = entries.value.map(agent => agent.id)
+  const from = ids.find(id => id === source), to = ids.find(id => id === target)
+  if (!from || !to) return
+  const next = moveNavigationItem(ids, from, to, after)
+  if (next.some((id, index) => id !== ids[index])) emit('reorderAgents', next)
+}
 const states = reactive<Record<string, { context: string; usage?: AgentUsage; loading: boolean }>>({})
 const opened = reactive<Record<string, boolean>>({})
 const connectionLabel = computed(() => props.runtime.state === 'update-pending' ? '等待更新' : props.runtime.state === 'updating' ? '更新中' : props.runtime.state === 'legacy' ? '需重启' : '离线')
-const runtimeLabel = computed(() => !props.available ? connectionLabel.value : entries.value.some(agent => usage(agent)?.state === 'update-required') ? '需重启' : '本机')
 let disposed = false, subscriptionId = ''
 let subscriptionContexts = new Map<string, string>()
 function state(agent: AgentInfo) { const value = states[agent.id]; return value?.context === agentUsageContext(agent, props.session) ? value : undefined }
@@ -63,7 +73,7 @@ const unsubscribe = window.desktop?.onAgentUsage?.(update => {
   if (update.usage && update.usage.profileId !== accountId(agent) && !['unavailable', 'update-required'].includes(update.usage.state)) return
   states[agent.id] = { context, loading: update.loading, ...(update.usage ? { usage: update.usage } : state(agent)?.usage ? { usage: state(agent)!.usage! } : {}) }
 })
-watch(() => JSON.stringify([props.available, entries.value.map(agent => agentUsageContext(agent, props.session))]), () => {
+watch(() => JSON.stringify([props.available, entries.value.map(agent => agentUsageContext(agent, props.session)).sort()]), () => {
   const previous = subscriptionId
   subscriptionId = ''
   for (const agent of entries.value) if (states[agent.id]?.context !== agentUsageContext(agent, props.session)) { delete states[agent.id]; opened[agent.id] = false }
@@ -90,10 +100,13 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 <template>
   <footer class="agent-status-bar" aria-label="Agent 状态栏">
     <BScrollArea class="agent-status-scroll" orientation="horizontal" label="本机 Agent 额度">
-      <div class="agent-status-items">
+      <SortableList class="agent-status-items" horizontal keyboard @reorder="reorder">
+        <template #default="{ draggedId }">
         <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :label="agent.name" :show-close="false" side="top" align="start" :width="320" class="agent-usage-popover">
           <template #trigger>
-            <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)" :title="buttonLabel(agent)">
+            <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)" :title="buttonLabel(agent)"
+              :data-sort-id="entries.length > 1 ? agent.id : undefined" :data-sort-group="entries.length > 1 ? 'agents' : undefined"
+              :data-sort-source="draggedId === agent.id || undefined" :aria-keyshortcuts="entries.length > 1 ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined">
               <AgentIcon :agent="agent.id" /><span class="agent-status-name">{{ agent.name }}</span><span v-if="accountName(agent)" class="agent-status-account">{{ accountName(agent) }}</span>
               <span v-if="running(agent)" class="agent-status-running" aria-hidden="true" />
               <template v-if="usage(agent)?.balance">
@@ -109,7 +122,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
             </BButton>
           </template>
           <div class="agent-usage-content">
-            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}</h2><div><BButton variant="ghost" size="sm" icon-only :aria-label="loading(agent) ? '正在读取额度' : '刷新额度'" :title="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></BButton><BButton variant="ghost" size="sm" icon-only aria-label="关闭" title="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></BButton></div></header>
+            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}</h2><div><ActionButton variant="ghost" size="sm" icon-only :label="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only label="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></ActionButton></div></header>
             <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || '后台离线，连接后可读取额度。' }}</p>
             <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? '正在读取原生账号额度…' : usage(agent)?.detail ?? '尚未读取额度。' }}<span v-if="usage(agent)?.state === 'stale'"> 当前显示上次成功读取的额度。</span></p>
             <div v-for="group in groups(agent)" :key="group.name" class="agent-usage-group">
@@ -123,9 +136,16 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
           </div>
         </BPopover>
         <span v-if="!entries.length" class="agent-status-empty">{{ props.available ? '暂无本机 Agent' : '正在连接后台…' }}</span>
-      </div>
+        </template>
+        <template #preview="{ id }">
+          <AgentIcon :agent="id" /><span>{{ entries.find(agent => agent.id === id)?.name }}</span>
+        </template>
+      </SortableList>
     </BScrollArea>
-    <span class="agent-status-runtime" :data-offline="!props.available || runtimeLabel === '需重启' || undefined"><span aria-hidden="true" />{{ runtimeLabel }}</span>
+    <div class="agent-status-actions" role="group" aria-label="Skills 与 MCP">
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' ? 'page' : undefined" label="Skills" hint="管理 Skills" @click="emit('skills')"><Sparkles aria-hidden="true" /><span>Skills</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'mcp' ? 'page' : undefined" label="MCP" hint="管理 MCP 服务" @click="emit('mcp')"><PlugZap aria-hidden="true" /><span>MCP</span></ActionButton>
+    </div>
   </footer>
 </template>
 
@@ -136,7 +156,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-scroll > .au-scroll-area-viewport > .au-scroll-area-content { height: 100%; }
 .agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
 .agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
-.agent-status-item[data-current] { color: var(--au-text); background: var(--au-selection-surface); }
+.agent-status-item[data-current], .agent-status-action.au-button[aria-current="page"] { color: var(--au-text); background: var(--au-selection-surface); }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 .agent-status-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
@@ -146,11 +166,10 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-item[data-stale] .agent-status-quota { opacity: .65; }
 .agent-status-state, .agent-status-empty { color: var(--au-text-tertiary); font-size: 12px; }
 .agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
-.agent-status-runtime { display: flex; align-items: center; flex: none; gap: 6px; padding-inline: 12px; font-size: 12px; }
-.agent-status-runtime > span { width: 5px; height: 5px; border-radius: 50%; background: var(--au-success); }
-.agent-status-runtime[data-offline] > span { background: var(--au-text-tertiary); }
-.agent-usage-popover.au-popover { animation: none; }
-.agent-usage-content { display: grid; gap: 16px; max-height: min(460px, 65dvh); overflow: auto; }
+.agent-status-actions { display: flex; align-items: center; flex: none; gap: 2px; height: 100%; }
+.agent-status-action.au-button { height: 100%; min-height: 0; gap: 6px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-usage-popover.au-popover { animation: none; max-height: min(460px, 65dvh, var(--reka-popper-available-height, 100dvh)); }
+.agent-usage-content { display: grid; gap: 16px; }
 .agent-usage-header { display: flex; align-items: center; justify-content: space-between; }
 .agent-usage-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--au-text); font-size: 18px; font-weight: 600; --au-icon-size: 20px; }
 .agent-usage-header > div { display: flex; align-items: center; gap: 4px; }
@@ -170,6 +189,5 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 @media (max-width: 767px) {
   .agent-status-bar { height: 44px; }
   .agent-status-item.au-button { height: 100%; min-height: 0; }
-  .agent-status-runtime { padding-inline: 8px; }
 }
 </style>

@@ -7,8 +7,10 @@ import { INSTALLABLE_AGENTS } from '../../../shared/agent-install'
 import { agentCanStart, agentSetupStep } from '../../../shared/agent-setup'
 import AgentIcon from './AgentIcon.vue'
 import AgentSetupContent from './AgentSetupContent.vue'
+import SortableList from './SortableList.vue'
+import { moveNavigationItem } from '../session-navigation'
 const props = defineProps<{ agents: AgentInfo[]; available: boolean; detectedCount: number | null }>()
-const emit = defineEmits<{ changed: []; workbuddy: []; doubao: [] }>()
+const emit = defineEmits<{ changed: []; workbuddy: []; doubao: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const expanded = ref<AgentId>()
 const contentId = useId()
 const entries = computed(() => {
@@ -20,7 +22,7 @@ const entries = computed(() => {
   // Keep the keyed row mounted when a scan or install moves it to another group.
   return groups.filter(group => group.agents.length).flatMap(({ title, agents }) => [
     { key: title, kind: 'heading' as const, title },
-    ...agents.map(agent => ({ key: agent.id, kind: 'agent' as const, agent, status: setupStatus(agent) })),
+    ...agents.map(agent => ({ key: agent.id, kind: 'agent' as const, agent, status: setupStatus(agent), group: title, sortable: agents.length > 1 })),
   ])
 })
 function setupStatus(agent: AgentInfo) {
@@ -46,16 +48,26 @@ async function toggleSetup(id: AgentId, event: MouseEvent) {
   await nextTick()
   trigger.scrollIntoView({ block: 'nearest' })
 }
+function reorder(source: string, target: string, after: boolean) {
+  const from = entries.value.find(entry => entry.kind === 'agent' && entry.agent.id === source)
+  const to = entries.value.find(entry => entry.kind === 'agent' && entry.agent.id === target)
+  if (from?.kind !== 'agent' || to?.kind !== 'agent' || from.group !== to.group) return
+  const ids = entries.value.flatMap(entry => entry.kind === 'agent' && entry.group === from.group ? [entry.agent.id] : [])
+  const next = moveNavigationItem(ids, from.agent.id, to.agent.id, after)
+  if (next.some((id, index) => id !== ids[index])) emit('reorderAgents', next)
+}
 </script>
 <template>
-  <div class="agent-settings">
+  <SortableList class="agent-settings" keyboard @reorder="reorder">
+    <template #default="{ draggedId }">
     <div class="agent-detection-result muted" role="status"><template v-if="detectedCount !== null">{{ detectedCount === 0 ? '检测完成，未找到本机 Agent 程序' : `检测完成，找到 ${detectedCount} 个 Agent` }}</template></div>
     <template v-for="entry in entries" :key="entry.key">
       <h3 v-if="entry.kind === 'heading'">{{ entry.title }}</h3>
-      <div v-else class="agent-setting">
+      <div v-else class="agent-setting" data-sort-item :data-sort-source="draggedId === entry.agent.id || undefined">
         <div class="agent-setting-summary">
           <div class="agent-setting-identity">
-            <strong class="agent-brand"><AgentIcon :agent="entry.agent.id" />{{ entry.agent.name }}</strong>
+            <strong class="agent-brand" :data-sort-id="entry.sortable ? entry.agent.id : undefined"
+              :data-sort-group="entry.sortable ? entry.group : undefined"><AgentIcon :agent="entry.agent.id" />{{ entry.agent.name }}</strong>
             <div v-if="entry.agent.installed || entry.status" class="agent-setting-meta">
               <span v-if="entry.agent.version" :title="entry.agent.command ?? undefined">{{ entry.agent.version }}</span>
               <span v-else-if="entry.agent.installed">版本未读取</span>
@@ -63,7 +75,8 @@ async function toggleSetup(id: AgentId, event: MouseEvent) {
             </div>
           </div>
           <div v-if="entry.agent.supported || entry.agent.id === 'doubao'" class="agent-setting-actions">
-            <BButton v-if="entry.agent.supported" size="sm" :disabled="!available && expanded !== entry.agent.id" :aria-expanded="expanded === entry.agent.id" :aria-controls="`${contentId}-${entry.agent.id}`" @click="toggleSetup(entry.agent.id, $event)">
+            <BButton v-if="entry.agent.supported" size="sm" :disabled="!available && expanded !== entry.agent.id" :aria-expanded="expanded === entry.agent.id" :aria-controls="`${contentId}-${entry.agent.id}`"
+              :aria-keyshortcuts="entry.sortable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined" @click="toggleSetup(entry.agent.id, $event)">
               {{ setupAction(entry.agent) }}<ChevronDown aria-hidden="true" />
             </BButton>
             <BButton v-if="entry.agent.id === 'workbuddy'" variant="ghost" size="sm" @click="emit('workbuddy')">开放平台配置</BButton>
@@ -75,5 +88,7 @@ async function toggleSetup(id: AgentId, event: MouseEvent) {
         </div>
       </div>
     </template>
-  </div>
+    </template>
+    <template #preview="{ id }"><AgentIcon :agent="id" /><span>{{ agents.find(agent => agent.id === id)?.name }}</span></template>
+  </SortableList>
 </template>

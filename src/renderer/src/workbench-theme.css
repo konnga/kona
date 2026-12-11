@@ -43,3 +43,72 @@
   --au-inset-shadow: 0 0 0 transparent;
   --au-shadow-card: 0 0 0 transparent;
 }
+
+.au-tooltip[data-layout] {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--au-text);
+  color: var(--au-surface);
+  box-shadow: var(--au-shadow-tooltip);
+  font: 550 var(--au-type-caption)/1.35 var(--au-font);
+  overflow-wrap: anywhere;
+}
+.au-tooltip .au-tooltip-copy { color: inherit; }
+.shortcut-hint { display: inline-flex; align-items: baseline; gap: 10px; }
+.shortcut-hint kbd { opacity: .75; font: inherit; white-space: nowrap; }
+.au-tooltip > span:has(> .au-tooltip-arrow) { display: none; }
+@media (forced-colors: active) {
+  .au-tooltip[data-layout] { outline: 1px solid CanvasText; }
+}
+
+/* These per-mode variables also reach Buddy UI portal surfaces. */
+[data-theme='light'][data-layout] {
+  --au-accent: var(--kona-light-accent, #006adc);
+  --au-accent-text: var(--kona-light-accent-text, #0052a8);
+  --au-on-accent: var(--kona-light-on-accent, #fff);
+  --au-bg: var(--kona-light-bg, #f7f7f8);
+  --au-surface: var(--kona-light-surface, #fff);
+  --au-surface-muted: var(--kona-light-surface-muted, #f0f0f1);
+  --au-surface-raised: var(--kona-light-surface-raised, #fff);
+  --au-text: var(--kona-light-text, #242424);
+  --au-text-secondary: var(--kona-light-text-secondary, #676767);
+  --au-text-tertiary: var(--kona-light-text-tertiary, #747474);
+  --au-line: var(--kona-light-line, rgb(0 0 0 / 0.09));
+  --au-selection-surface: var(--kona-light-selection-surface, #e9e9eb);
+  --au-focus: var(--kona-light-focus, var(--au-accent));
+  --au-control-surface: var(--kona-light-control-surface, var(--au-surface));
+  --au-control-border: var(--kona-light-control-border, var(--au-line));
+  --au-popover-surface: var(--kona-light-popover-surface, var(--au-surface-raised));
+  --au-picker-surface: var(--kona-light-picker-surface, var(--au-surface));
+  --au-font: var(--kona-light-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --au-font-mono: var(--kona-light-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --au-type-body: var(--kona-light-type-body, 0.9375rem);
+  --au-type-control: var(--kona-light-type-control, 0.9375rem);
+  --au-type-caption: var(--kona-light-type-caption, 0.8125rem);
+}
+
+[data-theme='dark'][data-layout] {
+  --au-accent: var(--kona-dark-accent, #409cff);
+  --au-accent-text: var(--kona-dark-accent-text, #8cbfff);
+  --au-on-accent: var(--kona-dark-on-accent, #07172a);
+  --au-bg: var(--kona-dark-bg, #181818);
+  --au-surface: var(--kona-dark-surface, #212121);
+  --au-surface-muted: var(--kona-dark-surface-muted, #2c2c2c);
+  --au-surface-raised: var(--kona-dark-surface-raised, #2c2c2c);
+  --au-text: var(--kona-dark-text, #ededed);
+  --au-text-secondary: var(--kona-dark-text-secondary, #b0b0b0);
+  --au-text-tertiary: var(--kona-dark-text-tertiary, #a0a0a0);
+  --au-line: var(--kona-dark-line, rgb(255 255 255 / 0.1));
+  --au-selection-surface: var(--kona-dark-selection-surface, #303030);
+  --au-focus: var(--kona-dark-focus, var(--au-accent));
+  --au-control-surface: var(--kona-dark-control-surface, var(--au-surface));
+  --au-control-border: var(--kona-dark-control-border, var(--au-line));
+  --au-popover-surface: var(--kona-dark-popover-surface, var(--au-surface-raised));
+  --au-picker-surface: var(--kona-dark-picker-surface, var(--au-surface));
+  --au-font: var(--kona-dark-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  --au-font-mono: var(--kona-dark-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --au-type-body: var(--kona-dark-type-body, 1rem);
+  --au-type-control: var(--kona-dark-type-control, 1rem);
+  --au-type-caption: var(--kona-dark-type-caption, 0.8125rem);
+}
