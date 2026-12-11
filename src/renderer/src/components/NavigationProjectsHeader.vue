@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import { Search } from '@lucide/vue'
-import { BButton, BPopover, BSearchField } from '@buddy-ui/vue'
+import ActionButton from './ActionButton.vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ChevronDown, ChevronRight, Ellipsis, Search } from '@lucide/vue'
+import { BButton, BMenu, BPopover, BSearchField } from '@buddy-ui/vue'
+import type { SessionGrouping, SessionSort } from '../use-session-navigation'
 
-const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
+const props = withDefaults(defineProps<{ active?: boolean; sort: SessionSort }>(), { active: true })
 const query = defineModel<string>({ required: true })
+const collapsed = defineModel<boolean>('collapsed', { required: true })
+const grouping = defineModel<SessionGrouping>('grouping', { required: true })
+const emit = defineEmits<{ sort: [mode: SessionSort] }>()
 const open = ref(false)
 const search = ref<InstanceType<typeof BSearchField>>()
 watch(() => props.active, active => { if (!active) open.value = false })
@@ -13,25 +18,53 @@ async function focusSearch(event: Event) {
   await nextTick()
   search.value?.focus()
 }
+function showSearch() {
+  open.value = true
+  search.value?.focus()
+}
+defineExpose({ showSearch })
+const options = computed(() => [
+  { id: 'agent', label: '按 Agent 分组', checked: grouping.value === 'agent' },
+  { id: 'project', label: '按项目混排', checked: grouping.value === 'project' },
+  { id: 'recent', label: '最近活动', checked: props.sort === 'recent', separatorBefore: true },
+  { id: 'manual', label: '手动排序', checked: props.sort === 'manual' },
+])
+function selectOption(id: string) {
+  if (id === 'recent' || id === 'manual') emit('sort', id)
+  else if (id === 'agent' || id === 'project') grouping.value = id
+}
 </script>
 
 <template>
   <div class="navigation-projects-heading">
-    <h2>项目</h2>
+    <h2>
+      <BButton class="projects-disclosure" variant="ghost" size="sm" :aria-expanded="!collapsed || !!query.trim()"
+        :disabled="!!query.trim()" @click="collapsed = !collapsed">
+        <ChevronRight v-if="collapsed && !query.trim()" aria-hidden="true" /><ChevronDown v-else aria-hidden="true" />项目
+      </BButton>
+    </h2>
+    <div class="projects-actions">
+      <BMenu :items="options" @check="selectOption">
+        <ActionButton variant="ghost" size="sm" icon-only label="会话排序"><Ellipsis aria-hidden="true" /></ActionButton>
+      </BMenu>
     <BPopover v-model:open="open" label="搜索项目与会话" side="bottom" align="end" :width="280" @open-auto-focus="focusSearch">
       <template #trigger>
-        <BButton variant="ghost" size="sm" icon-only aria-label="搜索项目与会话" :title="query.trim() ? `搜索：${query}` : '搜索项目与会话'" :data-active="open || !!query.trim() || undefined">
+        <ActionButton variant="ghost" size="sm" icon-only label="搜索项目与会话" shortcut="searchSessions" :hint="query.trim() ? `搜索：${query}` : '搜索项目与会话'" :data-active="open || !!query.trim() || undefined">
           <Search aria-hidden="true" />
-        </BButton>
+        </ActionButton>
       </template>
       <BSearchField ref="search" v-model="query" label="搜索会话" hidden-label placeholder="搜索项目或会话" @search="open = false" />
     </BPopover>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.navigation-projects-heading { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 8px; margin: 16px 0 6px; padding-left: 8px; }
+.navigation-projects-heading { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 4px; margin: 16px 0 6px; }
 .navigation-projects-heading h2 { margin: 0; color: var(--au-text-secondary); font-size: 12px; font-weight: 550; }
-.navigation-projects-heading .au-button { color: var(--au-text-secondary); }
-.navigation-projects-heading .au-button[data-active] { color: var(--au-text); background: var(--au-selection-surface); }
+.projects-actions { display: flex; gap: 2px; }
+.projects-disclosure.au-button { gap: 4px; padding-inline: 5px; font-size: inherit; font-weight: inherit; }
+.projects-disclosure .lucide { width: 12px; height: 12px; }
+.navigation-projects-heading :deep(.au-button) { color: var(--au-text-secondary); }
+.navigation-projects-heading :deep(.au-button[data-active]) { color: var(--au-text); background: var(--au-selection-surface); }
 </style>

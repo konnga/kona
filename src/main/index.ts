@@ -1,10 +1,13 @@
 import { attachWindowVisibility, registerWindowVisibilityIPC } from './window-visibility'
+import { attachWindowShortcuts } from './window-shortcuts'
 import { registerCurrencyIPC } from './currency-ipc'
 import type { CurrencyPreferences } from './currency'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
-import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises'
+import { realpath } from 'node:fs/promises'
+import { registerImageIPC } from './image-ipc'
+import { writeFileCopy } from './file-copy'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { attachBrowser, registerBrowserIPC } from './browser'
@@ -25,6 +28,7 @@ import type { AgentInfo, Snapshot } from '../shared/protocol'
 
 app.setName('Kona')
 if (process.env.KONA_HOME) app.setPath('userData', process.env.KONA_HOME)
+else if (!app.isPackaged && process.env.KONA_DEV_PORT) app.setPath('userData', join(app.getPath('appData'), 'Kona-dev-' + process.env.KONA_DEV_PORT))
 const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
 let usageMonitor: AgentUsageMonitor | undefined
@@ -89,6 +93,7 @@ function createWindow(): void {
     },
   })
   window.setMenuBarVisibility(false)
+  attachWindowShortcuts(window)
   attachBrowser(window)
   attachWindowVisibility(window)
   attachAgentUsage(window, usageMonitor!)
@@ -115,6 +120,7 @@ void app.whenReady().then(() => {
   registerWindowVisibilityIPC()
   currencyPreferences = registerCurrencyIPC()
   registerAgentUsageIPC(usageMonitor!)
+  registerImageIPC(service)
   for (const id of ['workbuddy', 'workbuddy-ai'] as const) {
     workbuddyAccounts.set(id, new WorkbuddyAccount(id, new EncryptedCredentialStore(join(app.getPath('userData'), `${id}-account.credentials`), id), url => shell.openExternal(url), () => {
       for (const window of BrowserWindow.getAllWindows()) { window.webContents.send('workbuddy-account:changed'); window.webContents.send('runtime:changed', {}) }
@@ -238,13 +244,7 @@ void app.whenReady().then(() => {
       const rel = relative(canonical,target)
       if (!rel || rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel)) throw new Error('副本请保存到工作目录和 Kona 数据目录之外。')
     }
-    const before = await lstat(parent), temporary = join(parent, `.kona-export-${randomUUID()}`)
-    try {
-      await writeFile(temporary, bytes, {flag:'wx',mode:0o600})
-      const after = await lstat(parent)
-      if (before.ino !== after.ino || before.dev !== after.dev || !after.isDirectory()) throw new Error('保存目录已变化，请重新选择。')
-      await rename(temporary,target)
-    } finally { await unlink(temporary).catch(()=>{}) }
+    await writeFileCopy(parent, target, bytes)
     return true
   })
   createWindow()

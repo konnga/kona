@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { openWorkspace } from './workspace-ui.mjs'
+import { fileWorkspace, openWorkspace } from './workspace-ui.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url)), require = createRequire(import.meta.url)
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-workspace-ui-'))), project = join(home, 'project'), command = join(home, 'claude-fixture')
 mkdirSync(project); mkdirSync(join(root, '.verification'), { recursive: true })
@@ -81,7 +81,7 @@ try {
   await page.setViewportSize({ width: 1180, height: 800 }); await page.emulateMedia({ colorScheme: 'light' })
   task = await openWorkspace(page, '任务'); await task.getByRole('button', { name: '编辑任务', exact: true }).click()
   await task.getByRole('textbox', { name: '计划', exact: true }).fill('未保存的计划草稿')
-  let files = await openWorkspace(page, '文件'); await files.getByRole('treeitem', { name: 'main.ts', exact: true }).click(); await files.getByRole('button', { name: '编辑', exact: true }).click()
+  let files = await openWorkspace(page, '文件'); await files.getByRole('treeitem', { name: 'main.ts', exact: true }).click()
   await files.getByRole('textbox', { name: '代码编辑器', exact: true }).fill('export const count = 3\n// unsaved\n')
   await openWorkspace(page, '历史'); files = await openWorkspace(page, '文件')
   await expect(files.getByRole('textbox', { name: '代码编辑器', exact: true })).toContainText('// unsaved')
@@ -299,8 +299,8 @@ try {
   await sentNote.getByRole('button', { name: '原审阅片段' }).click()
   await expect(sentNote.locator('pre')).toHaveText('export const count = 2')
   await sentNote.getByRole('button', { name: '查看当前文件' }).click()
-  files = page.getByRole('tabpanel', { name: '文件', exact: true })
-  await expect(files.getByRole('region', { name: '文件预览' })).toContainText('export const count = 4')
+  files = fileWorkspace(page)
+  await expect(files.getByRole('region', { name: '文件编辑' })).toContainText('export const count = 4')
   await expect(files.getByRole('button', { name: '返回复审', exact: true })).toBeFocused()
   await files.getByRole('button', { name: '返回复审', exact: true }).click()
   await expect(sentNote).toBeFocused()

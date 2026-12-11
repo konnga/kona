@@ -3,6 +3,7 @@ import type { CurrencyBridge } from './currency'
 import type { AgentInstallBridge } from './agent-install'
 import type { AgentUsageBridge } from './agent-usage'
 import type { BrowserBridge } from './browser'
+import type { WorkbenchShortcut } from './keyboard-shortcuts'
 import type { AgentProfileBridge } from './agent-profiles'
 import type { AgentSetupBridge } from './agent-setup'
 import type { RuntimeBridge } from './protocol'
@@ -10,12 +11,18 @@ import type { RuntimeStatus } from './runtime'
 import type { WorkBuddyBridge } from './workbuddy'
 import type { DoubaoBridge } from './doubao'
 import type { WorkbuddyAccountBridge } from './workbuddy-account'
+import type { ImageCopyInput, ImageLocation } from './image-actions'
 export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
   windowVisible(): Promise<boolean>
+  readonly isMac: boolean
+  setWorkspaceTabsVisible(visible: boolean): void
+  onBrowserShortcut(listener: (action: WorkbenchShortcut, tabId: string) => void): () => void
   onWindowVisibility(listener: (visible: boolean) => void): () => void
   chooseProject(): Promise<string | null>
   saveRunArtifact(sessionId: string, runId: string, path: string): Promise<boolean>
   saveTaskArtifact(taskId: string, receiptId: string, path: string): Promise<boolean>
+  revealImage(input: ImageLocation): Promise<void>
+  saveImageCopy(input: ImageCopyInput): Promise<boolean>
   openExternal(url: string): Promise<void>
   runtimeStatus(): Promise<RuntimeStatus>
   reconnectRuntime(): Promise<void>

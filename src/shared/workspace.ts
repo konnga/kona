@@ -1,0 +1,13 @@
+import type { Project, Session } from './protocol'
+
+export type WorkspaceContext = Pick<Session, 'id' | 'cwd' | 'state' | 'archived' | 'baseCommit' | 'worktree'>
+
+const projectPrefix = 'project:'
+
+export function workspaceProjectId(id: string): string | null {
+  return id.startsWith(projectPrefix) ? id.slice(projectPrefix.length) : null
+}
+
+export function projectWorkspace(project: Project): WorkspaceContext {
+  return { id: projectPrefix + project.id, cwd: project.path, state: 'idle', archived: false, baseCommit: null, worktree: false }
+}

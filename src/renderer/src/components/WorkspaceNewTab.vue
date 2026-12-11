@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSpinner, BTextField } from '@buddy-ui/vue'
-import { ArrowUpRight, ClipboardCheck, File, FolderOpen, GitCommitHorizontal, GitCompare, Globe, History, ListTodo, Search, Terminal } from '@lucide/vue'
+import { shortcutAria } from '../keyboard-shortcuts'
+import { ArrowUpRight, ClipboardCheck, FolderOpen, GitCompare, Globe, History, ListTodo, Search, Terminal } from '@lucide/vue'
+import FileEntryIcon from './FileEntryIcon.vue'
 import type { FileSearch } from '../../../shared/files'
-const props = defineProps<{ sessionId: string | null; active: boolean; task: boolean }>()
-const emit = defineEmits<{ open: [kind: string]; file: [path: string]; url: [url: string] }>()
+const props = defineProps<{ workspaceId: string | null; active: boolean; task: boolean }>()
+const emit = defineEmits<{ open: [kind: string]; file: [path: string]; url: [url: string]; chooseProject: [] }>()
 const query = ref(''), result = ref<FileSearch>({ paths: [], truncated: false }), loading = ref(false), error = ref('')
 const field = ref<InstanceType<typeof BTextField>>()
 const explicitURL = computed(() => /^(?:[a-z][a-z\d+.-]*:\/\/|localhost(?::|\/|$)|127\.\d+\.\d+\.\d+|\[::1\])/i.test(query.value.trim()))
@@ -14,14 +16,13 @@ const choices = computed(() => [
   { id: 'files', label: '文件', icon: FolderOpen },
   { id: 'changes', label: '改动', icon: GitCompare },
   { id: 'browser', label: '网页', icon: Globe },
-  { id: 'commit', label: '提交', icon: GitCommitHorizontal },
   { id: 'history', label: '历史', icon: History },
   { id: 'results', label: '结果', icon: ClipboardCheck },
   { id: 'task', label: '任务', icon: ListTodo },
-].map(item => ({ ...item, unavailable: item.id !== 'browser' && !props.sessionId ? '选择会话后可用' : item.id === 'task' && !props.task ? '当前会话未关联任务' : '' })))
+].map(item => ({ ...item, unavailable: item.id === 'task' && !props.task ? '当前会话未关联任务' : '' })))
 let searchChain = Promise.resolve()
 let sequence = 0, timer: ReturnType<typeof setTimeout> | undefined
-watch([query, () => props.sessionId, () => props.active], ([text, id, active]) => {
+watch([query, () => props.workspaceId, () => props.active], ([text, id, active]) => {
   const seq = ++sequence; clearTimeout(timer); loading.value = false; error.value = ''; result.value = { paths: [], truncated: false }
   if (!text.trim() || !id || !active || explicitURL.value) return
   loading.value = true
@@ -41,14 +42,15 @@ function submit() {
 onUnmounted(() => { sequence++; clearTimeout(timer) })
 </script>
 <template>
-  <div class="workspace-new-tab">
+  <BScrollArea class="workspace-new-tab" label="工作区新标签页">
     <div class="workspace-launcher">
-      <form class="workspace-search" @submit.prevent="submit"><Search aria-hidden="true" /><BTextField ref="field" v-model="query" label="搜索文件或输入 URL" hidden-label placeholder="搜索文件或输入 URL" autocomplete="off" spellcheck="false" :maxlength="8192" /><BSpinner v-if="loading" size="sm" label="搜索文件" /></form>
+      <form class="workspace-search" @submit.prevent="submit"><Search aria-hidden="true" /><BTextField ref="field" v-model="query" label="搜索文件或输入 URL" hidden-label placeholder="搜索文件或输入 URL" :aria-keyshortcuts="shortcutAria('searchFiles')" autocomplete="off" spellcheck="false" :maxlength="8192" /><BSpinner v-if="loading" size="sm" label="搜索文件" /></form>
       <BScrollArea v-if="query.trim()" label="搜索结果" class="workspace-search-results">
-        <BButton v-for="path in result.paths" :key="path" variant="ghost" :title="path" @click="emit('file', path)"><File aria-hidden="true" /><span>{{ path }}</span></BButton>
+        <BButton v-for="path in result.paths" :key="path" variant="ghost" :title="path" @click="emit('file', path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <BButton v-if="possibleURL" variant="ghost" @click="emit('url', query.trim())"><Globe aria-hidden="true" /><span>打开 {{ query.trim() }}</span><ArrowUpRight aria-hidden="true" /></BButton>
         <p v-if="error" role="alert">{{ error }}</p>
-        <p v-else-if="!loading && !result.paths.length && !possibleURL" role="status">{{ sessionId ? '未找到文件' : '选择会话后可搜索文件' }}</p>
+        <BButton v-else-if="!workspaceId && !possibleURL" variant="ghost" @click="emit('chooseProject')"><FolderOpen aria-hidden="true" />选择项目文件夹</BButton>
+        <p v-else-if="!loading && !result.paths.length && !possibleURL" role="status">未找到文件</p>
         <p v-if="result.truncated" role="status">仅显示部分结果，请输入更完整的路径。</p>
       </BScrollArea>
       <template v-else>
@@ -58,5 +60,5 @@ onUnmounted(() => { sequence++; clearTimeout(timer) })
         </div>
       </template>
     </div>
-  </div>
+  </BScrollArea>
 </template>

@@ -5,8 +5,11 @@ import { discoveryKey, type NativeDiscoveryState } from "./native-discovery";
 
 export interface NavigationSession {
   key: string;
+  orderKey: string;
+  agentId: AgentId;
   title: string;
   cwd: string;
+  createdAt: number;
   updatedAt: number;
   session?: Session;
   thread?: NativeThread;
@@ -14,13 +17,68 @@ export interface NavigationSession {
 export type NavigationAgent = ReturnType<
   typeof navigationGroups
 >[number]["agents"][number];
-export type NavigationTreeNode = TreeNode &
-  (
-    | { kind: "project" }
-    | { kind: "agent"; agent: NavigationAgent }
-    | { kind: "session"; agent: NavigationAgent; row: NavigationSession }
-    | { kind: "more" | "scan-error" | "open-error"; agent: NavigationAgent }
-  ) & { agent?: NavigationAgent; row?: NavigationSession };
+export type NavigationProject = ReturnType<typeof navigationGroups>[number];
+export type NavigationTreeNode = TreeNode & (
+  | { kind: 'pinned' }
+  | { kind: 'project' | 'open-error'; projectId: string }
+  | { kind: 'agent'; projectId: string; agent: NavigationAgent }
+  | { kind: 'session'; projectId: string; row: NavigationSession; pinned: boolean }
+  | { kind: 'more'; projectId: string; agentId?: AgentId }
+  | { kind: 'scan-error'; projectId: string; agent: NavigationAgent }
+);
+
+export const recentSessionLimit = 5;
+export const additionalSessionLimit = 10;
+export const agentNavigationKey = (projectId: string, agentId: AgentId) => 'agent:' + discoveryKey(projectId, agentId);
+export const nativeNavigationKey = (projectId: string, agentId: AgentId, profileId: string, nativeId: string) =>
+  `native:${JSON.stringify([projectId, agentId, profileId, nativeId])}`;
+
+function recentFirst(a: NavigationSession, b: NavigationSession) {
+  return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || a.key.localeCompare(b.key);
+}
+function nativeActivityAt(thread: NativeThread) {
+  return Math.max(thread.updatedAt || thread.createdAt, thread.activity?.updatedAt ?? 0);
+}
+
+export function sidebarProjects(projects: NavigationProject[], order: readonly string[]) {
+  const byId = new Map(projects.map(project => [project.project.id, project]));
+  const saved = order.flatMap(id => {
+    const project = byId.get(id);
+    byId.delete(id);
+    return project ? [project] : [];
+  });
+  return [...byId.values(), ...saved];
+}
+
+export function sidebarSessions(rows: NavigationSession[], order: readonly string[]) {
+  const positions = new Map(order.map((id, index) => [id, index]));
+  return [...rows].sort((a, b) =>
+    (positions.get(a.orderKey) ?? positions.get(a.key) ?? order.length) -
+      (positions.get(b.orderKey) ?? positions.get(b.key) ?? order.length) ||
+    b.createdAt - a.createdAt || a.key.localeCompare(b.key),
+  );
+}
+
+export function sessionPreview(rows: NavigationSession[], limit: number, activeId: string, hasOlder: boolean) {
+  if (rows.length <= limit + Number(!hasOlder)) return rows;
+  const preview = rows.slice(0, limit);
+  const active = rows.findIndex(row => row.key === activeId);
+  if (active >= limit) preview.push(rows[active]!);
+  return !hasOlder && rows.length === preview.length + 1 ? rows : preview;
+}
+
+export function moveNavigationItem<T extends string>(order: readonly T[], id: T, target: T, after: boolean) {
+  if (id === target || !order.includes(id) || !order.includes(target)) return order;
+  const next = order.filter(key => key !== id);
+  next.splice(next.indexOf(target) + Number(after), 0, id);
+  return next;
+}
+
+export function replaceNavigationOrder<T extends string>(current: readonly T[], order: readonly T[]) {
+  const subset = new Set(order);
+  let index = 0;
+  return current.map(id => subset.has(id) ? order[index++]! : id);
+}
 export function navigationGroups(
   snapshot: Snapshot,
   discovery: NativeDiscoveryState,
@@ -58,9 +116,14 @@ export function navigationGroups(
             .filter((session) => session.archived === archived)
             .map((session) => ({
               key: session.id,
+              orderKey: session.nativeId && session.nativeLinked
+                ? nativeNavigationKey(project.id, id, session.profileId ?? '', session.nativeId)
+                : session.id,
+              agentId: id,
               title: session.title,
               cwd: session.cwd,
-              updatedAt: session.updatedAt,
+              createdAt: session.createdAt,
+              updatedAt: session.updatedAt || session.createdAt,
               session,
             }));
           if (scan)
@@ -73,14 +136,25 @@ export function navigationGroups(
               );
               if (linked) {
                 const row = rows.find(row => row.session?.id === linked.id);
-                if (row) row.thread = thread;
+                if (row) {
+                  row.thread = thread;
+                  const nativeAt = nativeActivityAt(thread);
+                  // An imported reference gets a new local timestamp even if the source chat is old.
+                  if (linked.nativeLinked && linked.updatedAt === linked.createdAt) row.updatedAt = nativeAt;
+                  else row.updatedAt = Math.max(row.updatedAt, nativeAt);
+                  if (linked.nativeLinked) row.createdAt = thread.createdAt;
+                }
                 continue;
               }
+              const key = nativeNavigationKey(project.id, id, scan.profileId, thread.id);
               rows.push({
-                key: `native:${scan.profileId}:${id}:${thread.id}`,
+                key,
+                orderKey: key,
+                agentId: id,
                 title: thread.title,
                 cwd: thread.cwd,
-                updatedAt: thread.updatedAt,
+                createdAt: thread.createdAt,
+                updatedAt: nativeActivityAt(thread),
                 thread,
               });
             }
@@ -98,9 +172,7 @@ export function navigationGroups(
                 .toLocaleLowerCase()
                 .includes(query),
           );
-          matches.sort(
-            (a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key),
-          );
+          matches.sort(recentFirst);
           return {
             id,
             name,
@@ -114,7 +186,7 @@ export function navigationGroups(
             group.rows.length ||
             (!query && group.scan && (group.scan.error || group.scan.cursor)),
         );
-      return { project, agents };
+      return { project, agents, rows: agents.flatMap(agent => agent.rows).sort(recentFirst) };
     })
     .filter((group) => group.agents.length || (!archived && !query));
 }

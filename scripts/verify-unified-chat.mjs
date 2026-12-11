@@ -75,7 +75,7 @@ try {
  await shot('records')
  await menu('返回精简会话'); await expect(group).toHaveAttribute('aria-expanded', 'true')
  await group.click()
- await menu('搜索已加载消息'); await page.getByRole('searchbox', { name: '搜索已加载消息', exact: true }).fill('Time sampled')
+ await menu(/^搜索已加载消息/); await page.getByRole('searchbox', { name: '搜索已加载消息', exact: true }).fill('Time sampled')
  await expect(transcript.getByText(context, { exact: true })).toBeVisible()
  await page.getByRole('button', { name: '关闭消息搜索', exact: true }).click()
  await expect(transcript.getByText(context, { exact: true })).not.toBeVisible(); await expect(group).toHaveAttribute('aria-expanded', 'false')

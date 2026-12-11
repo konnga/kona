@@ -1,247 +1,354 @@
 <script setup lang="ts">
-import { Plus } from "@lucide/vue";
-import { computed, onUnmounted, ref } from "vue";
-import { BButton, BTreeView } from "@buddy-ui/vue";
-import SessionNavigationLabel from "./SessionNavigationLabel.vue";
-import type { AgentId, Snapshot } from "../../../shared/protocol";
-import type { NativeThread, NativeTurnActivity } from "../../../shared/native-history";
-import type { NativeDiscoveryState } from "../native-discovery";
+import ActionButton from './ActionButton.vue'
+import AgentIcon from './AgentIcon.vue'
+import SortableList from './SortableList.vue'
+import { Ellipsis, FolderOpen, Plus } from '@lucide/vue'
+import { computed, onUnmounted, ref } from 'vue'
+import { BButton, BMenu, BTreeView, type MenuEntry } from '@buddy-ui/vue'
+import SessionNavigationLabel from './SessionNavigationLabel.vue'
+import type { AgentId, Snapshot } from '../../../shared/protocol'
+import type { NativeThread, NativeTurnActivity } from '../../../shared/native-history'
+import type { NativeDiscoveryState } from '../native-discovery'
 import {
-  navigationGroups,
-  type NavigationTreeNode,
-} from "../session-navigation";
+  agentNavigationKey, moveNavigationItem, navigationGroups, recentSessionLimit, replaceNavigationOrder, sessionPreview, sidebarProjects, sidebarSessions,
+  type NavigationAgent, type NavigationProject, type NavigationSession, type NavigationTreeNode,
+} from '../session-navigation'
+import { sessionScope, type SessionNavigationState } from '../use-session-navigation'
 
 const props = defineProps<{
-  snapshot: Snapshot;
-  discovery: NativeDiscoveryState;
-  activeId: string;
-  archived: boolean;
-  query: string;
-  collapsed: Record<string, boolean>;
-  opening: string;
-  openError: { key: string; message: string } | null;
-  available: boolean;
-  observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null;
-}>();
+  snapshot: Snapshot
+  discovery: NativeDiscoveryState
+  navigation: SessionNavigationState
+  activeId: string
+  archived: boolean
+  query: string
+  opening: string
+  openError: { projectId: string; agentId: AgentId; message: string } | null
+  available: boolean
+  observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null
+}>()
 const emit = defineEmits<{
-  select: [id: string];
-  create: [projectId: string, agentId?: AgentId];
-  openNative: [projectId: string, thread: NativeThread];
-  refresh: [projectId: string, agentId?: AgentId];
-  more: [projectId: string, agentId: AgentId];
-  toggle: [key: string];
-}>();
-const expanded = (key: string) => !!props.query.trim() || !props.collapsed[key];
-const now = ref(Date.now());
-const clock = setInterval(() => { now.value = Date.now(); }, 1000);
-onUnmounted(() => clearInterval(clock));
-const groups = computed(() =>
-  navigationGroups(
-    props.snapshot,
-    props.discovery,
-    props.archived,
-    props.query,
-  ).map((group) => {
-    const nodes = new Map<string, NavigationTreeNode>();
-    const add = (node: NavigationTreeNode) => {
-      nodes.set(node.id, node);
-      return node;
-    };
-    const agents = group.agents.map((agent) => {
-      const children = agent.rows.map((row) =>
-        add({
-          id: row.key,
-          label: row.title,
-          kind: "session",
-          agent,
-          row,
-          disabled:
-            !row.session &&
-            (!props.available ||
-              props.opening === row.key),
-        }),
-      );
-      if (props.openError?.key === agent.key)
-        children.push(
-          add({
-            id: `${agent.key}:open-error`,
-            label: props.openError.message,
-            kind: "open-error",
-            agent,
-            disabled: true,
-          }),
-        );
-      if (agent.scan?.error)
-        children.push(
-          add({
-            id: `${agent.key}:scan-error`,
-            label: "未能读取原生会话",
-            kind: "scan-error",
-            agent,
-          }),
-        );
-      if (agent.scan?.cursor)
-        children.push(
-          add({
-            id: `${agent.key}:more`,
-            label: `更多 ${agent.name} 会话`,
-            kind: "more",
-            agent,
-            disabled:
-              !props.available || agent.scan.loading || agent.scan.queued,
-          }),
-        );
-      return add({
-        id: agent.key,
-        label: agent.name,
-        kind: "agent",
-        agent,
-        children,
-      });
-    });
-    const projectKey = `project:${group.project.id}`;
-    const projectNode = add({
-      id: projectKey,
-      label: group.project.name,
-      kind: "project",
-      children: agents,
-    });
-    return {
-      ...group,
-      nodes,
-      items: [projectNode],
-      expanded: [
-        ...(expanded(projectKey) ? [projectKey] : []),
-        ...group.agents
-          .filter((agent) => expanded(agent.key))
-          .map((agent) => agent.key),
-      ],
-    };
-  }),
-);
+  select: [id: string]
+  create: [projectId: string, agentId?: AgentId]
+  openNative: [projectId: string, thread: NativeThread]
+  history: [projectId: string]
+  refresh: [projectId: string, agentId?: AgentId]
+  more: [projectId: string, agentId: AgentId]
+  reorderAgents: [ids: readonly AgentId[]]
+}>()
+
+const preferences = computed(() => props.navigation.preferences)
+const grouped = computed(() => preferences.value.grouping === 'agent')
+const searching = computed(() => !!props.query.trim())
+const collapsed = computed(() => new Set(preferences.value.collapsed))
+const expanded = (id: string) => searching.value || !collapsed.value.has(id)
+const now = ref(Date.now())
+const clock = setInterval(() => { now.value = Date.now() }, 1000)
+onUnmounted(() => clearInterval(clock))
+
+const projects = computed(() => sidebarProjects(
+  navigationGroups(props.snapshot, props.discovery, props.archived, props.query),
+  preferences.value.projectOrder,
+))
+const projectsById = computed(() => new Map(projects.value.map(project => [project.project.id, project])))
+const pinnedIds = computed(() => new Set(props.archived ? [] : preferences.value.pinned))
+const rowsByProject = computed(() => new Map(projects.value.map(({ project, rows }) => {
+  const remaining = rows.filter(row => !pinnedIds.value.has(row.key))
+  const saved = preferences.value.sessionOrders[sessionScope(project.id, props.archived)]
+  return [project.id, preferences.value.sort === 'manual' ? sidebarSessions(remaining, saved ?? []) : remaining]
+})))
+
+function displayedAgents(project: NavigationProject) {
+  return project.agents.filter(agent => agent.rows.some(row => !pinnedIds.value.has(row.key)) || !!agent.scan?.error || !!agent.scan?.cursor)
+}
+function sessionRows(projectId: string, agentId?: AgentId) {
+  const rows = rowsByProject.value.get(projectId) ?? []
+  return agentId ? rows.filter(row => row.agentId === agentId) : rows
+}
+function sessionAgent(node: Extract<NavigationTreeNode, { kind: 'session' }>) {
+  return grouped.value && !node.pinned ? node.row.agentId : undefined
+}
+const projectName = (id: string) => projectsById.value.get(id)?.project.name ?? '项目'
+
 const tree = computed(() => {
-  const nodes = new Map<string, NavigationTreeNode>();
-  const projectIds = new Map<string, string>();
-  for (const group of groups.value)
-    for (const [id, node] of group.nodes) {
-      nodes.set(id, node);
-      projectIds.set(id, group.project.id);
+  const nodes = new Map<string, NavigationTreeNode>()
+  function add(node: NavigationTreeNode) {
+    nodes.set(node.id, node)
+    return node
+  }
+  function session(projectId: string, row: NavigationSession, pinned = false) {
+    return add({
+      id: row.key, label: row.title, kind: 'session', projectId, row, pinned,
+      disabled: !row.session && (!props.available || props.opening === row.key),
+    })
+  }
+  function sessionChildren(projectId: string, agents: readonly NavigationAgent[], agentId?: AgentId) {
+    const scope = sessionScope(projectId, props.archived, agentId)
+    const rows = sessionRows(projectId, agentId)
+    const older = agents.some(({ scan }) => scan?.cursor && !scan.error)
+    const limit = props.navigation.limits[scope] ?? recentSessionLimit
+    const visible = searching.value ? rows : sessionPreview(rows, limit, props.activeId, older)
+    const children = visible.map(row => session(projectId, row))
+    if (!searching.value && (visible.length < rows.length || older)) {
+      const loading = visible.length === rows.length && agents.some(({ scan }) => scan?.cursor && (scan.loading || scan.queued))
+      children.push(add({
+        id: 'more:' + scope, label: loading ? '正在读取会话…' : '显示更多', kind: 'more', projectId,
+        ...(agentId ? { agentId } : {}),
+        disabled: loading || (visible.length === rows.length && !props.available),
+      }))
     }
-  return {
-    nodes,
-    projectIds,
-    items: groups.value.flatMap((group) => group.items),
-    expanded: groups.value.flatMap((group) => group.expanded),
-  };
-});
+    const error = props.openError
+    if (error?.projectId === projectId && (!agentId || error.agentId === agentId))
+      children.push(add({ id: 'error:' + projectId, label: error.message, kind: 'open-error', projectId, disabled: true }))
+    for (const agent of agents) if (agent.scan?.error)
+      children.push(add({
+        id: 'scan:' + agent.key, label: '未能读取 ' + agent.name + ' 会话', kind: 'scan-error', projectId, agent,
+      }))
+    return children
+  }
+  const items: NavigationTreeNode[] = []
+  const pinned = new Map(projects.value.flatMap(({ project, rows }) =>
+    rows.filter(row => pinnedIds.value.has(row.key)).map(row => [row.key, { projectId: project.id, row }] as const),
+  ))
+  const pins = preferences.value.pinned.flatMap(id => {
+    const entry = pinned.get(id)
+    return entry ? [session(entry.projectId, entry.row, true)] : []
+  })
+  if (pins.length) items.push(add({ id: 'pinned', kind: 'pinned', label: '置顶', children: pins }))
+
+  if (!preferences.value.projectsCollapsed || searching.value) for (const project of projects.value) {
+    const id = project.project.id
+    const children = grouped.value
+      ? displayedAgents(project).map(agent => add({
+        id: agentNavigationKey(id, agent.id), label: agent.name, kind: 'agent', projectId: id, agent,
+        children: sessionChildren(id, [agent], agent.id),
+      }))
+      : sessionChildren(id, project.agents)
+    items.push(add({ id: 'project:' + id, label: project.project.name, kind: 'project', projectId: id, children }))
+  }
+  const branches = [...nodes.values()].filter(isBranch)
+  return { items, nodes, branches, expanded: branches.filter(item => expanded(item.id)).map(item => item.id) }
+})
+
+function isBranch(node: NavigationTreeNode) {
+  return node.kind === 'project' || node.kind === 'agent' || node.kind === 'pinned'
+}
+
 function updateExpanded(ids: string[]) {
-  if (props.query.trim()) return;
-  for (const group of groups.value) {
-    const projectKey = `project:${group.project.id}`;
-    if (expanded(projectKey) !== ids.includes(projectKey))
-      emit("toggle", projectKey);
-    for (const agent of group.agents)
-      if (expanded(agent.key) !== ids.includes(agent.key))
-        emit("toggle", agent.key);
+  if (searching.value) return
+  const next = new Set(ids)
+  for (const item of tree.value.branches) {
+    const value = next.has(item.id)
+    if (expanded(item.id) !== value) props.navigation.setExpanded(item.id, value)
   }
 }
-function choose(
-  nodes: Map<string, NavigationTreeNode>,
-  projectIds: Map<string, string>,
-  ids: string[],
-) {
-  const node = nodes.get(ids[0] ?? "");
-  if (!node || node.disabled) return;
-  const projectId = projectIds.get(node.id);
-  if (node.kind === "project") emit("toggle", node.id);
-  else if (node.kind === "agent" && node.agent) emit("toggle", node.agent.key);
-  else if (node.kind === "more" && node.agent && projectId)
-    emit("more", projectId, node.agent.id);
-  else if (node.row?.session) emit("select", node.row.session.id);
-  else if (node.row?.thread && projectId)
-    emit("openNative", projectId, node.row.thread);
+
+function showMore(projectId: string, agentId?: AgentId) {
+  const project = projectsById.value.get(projectId)
+  if (!project) return
+  const limit = props.navigation.showMore(projectId, props.archived, agentId)
+  if (!props.available) return
+  const rows = sessionRows(projectId, agentId)
+  const cutoff = rows[limit - 1]?.updatedAt
+  for (const { id, scan } of project.agents) {
+    if ((agentId && id !== agentId) || !scan?.cursor || scan.error) continue
+    // A source can still contribute rows above the cutoff until its last known timestamp is older.
+    const tail = scan.threads.reduce((oldest, thread) => Math.min(oldest, thread.updatedAt || thread.createdAt), Infinity)
+    if (cutoff === undefined || (preferences.value.sort === 'recent' && tail >= cutoff)) emit('more', projectId, id)
+  }
 }
-const projectName = (id: string) =>
-  props.snapshot.projects.find((project) => project.id === id)?.name ?? "项目";
+
+function choose(ids: string[]) {
+  const node = tree.value.nodes.get(ids[0] ?? '')
+  if (!node || node.disabled) return
+  if (isBranch(node)) {
+    if (!searching.value) props.navigation.setExpanded(node.id, !expanded(node.id))
+  } else if (node.kind === 'more') showMore(node.projectId, node.agentId)
+  else if (node.kind === 'session') {
+    if (node.row.session) emit('select', node.row.session.id)
+    else if (node.row.thread) emit('openNative', node.projectId, node.row.thread)
+  }
+}
+
+function canReorder(node: NavigationTreeNode) {
+  return !searching.value && (node.kind === 'project' && !props.archived ||
+    node.kind === 'agent' && !props.archived && props.snapshot.agents.some(agent => agent.id === node.agent.id) ||
+    node.kind === 'session' && (node.pinned || preferences.value.sort === 'manual'))
+}
+function ordering(node: NavigationTreeNode) {
+  if (!canReorder(node)) return
+  if (node.kind === 'project') return {
+    group: 'projects', id: node.projectId, ids: projects.value.map(({ project }) => project.id),
+  }
+  if (node.kind === 'agent') {
+    const project = projectsById.value.get(node.projectId)
+    if (project) {
+      const registered = new Set(props.snapshot.agents.map(agent => agent.id))
+      return {
+        group: 'agents:' + node.projectId, id: node.agent.id,
+        ids: displayedAgents(project).map(agent => agent.id).filter(id => registered.has(id)),
+      }
+    }
+  }
+  if (node.kind === 'session' && node.pinned) return {
+    group: 'pinned', id: node.row.key, ids: preferences.value.pinned,
+  }
+  if (node.kind === 'session') return {
+    group: sessionScope(node.projectId, props.archived, sessionAgent(node)),
+    id: node.row.orderKey, ids: sessionRows(node.projectId, sessionAgent(node)).map(row => row.orderKey),
+  }
+}
+function commitOrder(node: NavigationTreeNode, order: readonly string[]) {
+  if (node.kind === 'project') preferences.value.projectOrder = [...order]
+  else if (node.kind === 'agent') emit('reorderAgents', order as readonly AgentId[])
+  else if (node.kind === 'session' && node.pinned) preferences.value.pinned = [...order]
+  else if (node.kind === 'session') {
+    const scope = sessionScope(node.projectId, props.archived)
+    const updated = replaceNavigationOrder(sessionRows(node.projectId).map(row => row.orderKey), order)
+    const visible = new Set(updated)
+    const previous = preferences.value.sessionOrders[scope] ?? []
+    preferences.value.sessionOrders[scope] = [...updated, ...previous.filter(id => !visible.has(id))]
+  }
+}
+function orderActions(node: NavigationTreeNode): MenuEntry[] {
+  const order = ordering(node)
+  if (!order || order.ids.length < 2) return []
+  const index = order.ids.indexOf(order.id)
+  return [
+    { id: 'move-up', label: '上移', disabled: index <= 0 },
+    { id: 'move-down', label: '下移', disabled: index < 0 || index === order.ids.length - 1 },
+  ]
+}
+function actions(node: NavigationTreeNode): MenuEntry[] {
+  const moves = orderActions(node)
+  if (node.kind !== 'project') return moves
+  if (props.archived) return []
+  const agents = props.snapshot.agents.filter(agent => agent.supported)
+  return [
+    { id: 'refresh', label: '刷新会话', disabled: !props.available },
+    { id: 'history', label: '查看原生会话', disabled: !props.available },
+    ...(agents.length ? [{
+      id: 'new-with-agent', label: '选择 Agent 新建会话',
+      children: agents.map(agent => ({ id: 'create:' + agent.id, label: agent.name })),
+    }] : []),
+    ...moves.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
+  ]
+}
+function selectAction(node: NavigationTreeNode, action: string) {
+  if (action === 'move-up' || action === 'move-down') {
+    const order = ordering(node)
+    if (!order) return
+    const after = action === 'move-down'
+    const neighbor = order.ids[order.ids.indexOf(order.id) + (after ? 1 : -1)]
+    if (neighbor) commitOrder(node, moveNavigationItem(order.ids, order.id, neighbor, after))
+  } else if (node.kind === 'project') {
+    if (action === 'refresh') emit('refresh', node.projectId)
+    else if (action === 'history') emit('history', node.projectId)
+    else if (action.startsWith('create:')) emit('create', node.projectId, action.slice(7) as AgentId)
+  }
+}
+const nodeActions = computed(() => new Map([...tree.value.nodes].map(([id, node]) => [id, actions(node)])))
+function sortGroup(node: NavigationTreeNode) {
+  if (!canReorder(node)) return
+  if (node.kind === 'project') return 'projects'
+  if (node.kind === 'agent') return 'agents:' + node.projectId
+  if (node.kind === 'session') return node.pinned ? 'pinned' : sessionScope(node.projectId, props.archived, sessionAgent(node))
+}
+function itemBounds(handle: HTMLElement) {
+  const row = handle.closest('.au-tree-item') ?? handle
+  const first = row.getBoundingClientRect()
+  const group = handle.dataset.sortGroup
+  if (group !== 'projects' && !group?.startsWith('agents:')) return first
+  const level = Number(row.getAttribute('aria-level'))
+  let last = row
+  while (last.nextElementSibling && Number(last.nextElementSibling.getAttribute('aria-level')) > level) last = last.nextElementSibling
+  return new DOMRect(first.x, first.y, first.width, last.getBoundingClientRect().bottom - first.top)
+}
+function sortSource(node: NavigationTreeNode, id?: string) {
+  if (node.id === id) return true
+  const source = id ? tree.value.nodes.get(id) : undefined
+  return source?.children?.some(child => child.id === node.id || child.children?.some(leaf => leaf.id === node.id))
+}
+function reorder(sourceId: string, targetId: string, after: boolean) {
+  const source = tree.value.nodes.get(sourceId)
+  const target = tree.value.nodes.get(targetId)
+  if (!source || !target) return
+  const from = ordering(source), to = ordering(target)
+  if (!from || !to || from.group !== to.group) return
+  const next = moveNavigationItem(from.ids, from.id, to.id, after)
+  if (next.some((id, index) => id !== from.ids[index])) commitOrder(source, next)
+}
 </script>
+
 <template>
-  <BTreeView
-    v-if="tree.items.length"
-    class="session-tree"
-    show-lines
-    :items="tree.items"
-    :model-value="activeId ? [activeId] : []"
-    :expanded="tree.expanded"
-    label="项目与会话"
-    @update:model-value="choose(tree.nodes, tree.projectIds, $event)"
-    @update:expanded="updateExpanded($event)"
-  >
-    <template #label="{ item, selected, expanded }"
-      ><SessionNavigationLabel
-        :node="tree.nodes.get(item.id)!"
-        :opening="opening"
-        :selected="selected"
-        :expanded="expanded"
-        :now="now"
-        :observed-activity="observedActivity && observedActivity.sessionId === tree.nodes.get(item.id)?.row?.session?.id && observedActivity.nativeId === tree.nodes.get(item.id)?.row?.session?.nativeId ? observedActivity.activity : undefined"
-    /></template>
-    <template #actions="{ item }">
-      <BButton
-        v-if="!archived && tree.nodes.get(item.id)?.kind === 'project'"
-        variant="ghost"
-        size="sm"
-        icon-only
-        class="project-tree-action"
-        :aria-label="`在 ${projectName(tree.projectIds.get(item.id) ?? '')} 新建会话`"
-        title="新会话"
-        @click="emit('create', tree.projectIds.get(item.id)!)"
-        ><Plus aria-hidden="true"
-      /></BButton>
-      <BButton
-        v-if="!archived && tree.nodes.get(item.id)?.kind === 'agent'"
-        variant="ghost"
-        size="sm"
-        icon-only
-        :aria-label="`在 ${projectName(tree.projectIds.get(item.id) ?? '')} 新建 ${item.label} 会话`"
-        title="新会话"
-        @click="
-          emit(
-            'create',
-            tree.projectIds.get(item.id)!,
-            tree.nodes.get(item.id)?.agent?.id,
-          )
-        "
-        ><Plus aria-hidden="true"
-      /></BButton>
-      <template v-if="tree.nodes.get(item.id)?.kind === 'scan-error'">
-        <BButton
-          size="sm"
-          variant="ghost"
-          :disabled="
-            !available ||
-            !!tree.nodes.get(item.id)?.agent?.scan?.loading ||
-            !!tree.nodes.get(item.id)?.agent?.scan?.queued
-          "
-          :aria-label="`重试读取 ${projectName(tree.projectIds.get(item.id) ?? '')} 的 ${tree.nodes.get(item.id)?.agent?.name} 会话`"
-          @click="
-            emit(
-              'refresh',
-              tree.projectIds.get(item.id)!,
-              tree.nodes.get(item.id)?.agent?.id,
-            )
-          "
-          >重试</BButton
-        >
-        <details class="navigation-scan-details">
-          <summary>详情</summary>
-          {{ tree.nodes.get(item.id)?.agent?.scan?.error }}
-        </details>
+  <SortableList class="session-navigation-list" :item-bounds="itemBounds" @reorder="reorder">
+    <template #default="{ draggedId }">
+    <BTreeView
+      v-if="tree.items.length"
+      class="session-tree"
+      show-lines
+      :items="tree.items"
+      :model-value="activeId ? [activeId] : []"
+      :expanded="tree.expanded"
+      label="项目与会话"
+      @update:model-value="choose"
+      @update:expanded="updateExpanded"
+    >
+      <template #label="{ item, selected, expanded: rowExpanded }">
+        <SessionNavigationLabel
+          :node="tree.nodes.get(item.id)!"
+          :opening="opening"
+          :selected="selected"
+          :expanded="rowExpanded"
+          :grouped="grouped"
+          :now="now"
+          :observed-activity="observedActivity"
+          :data-sort-id="canReorder(tree.nodes.get(item.id)!) ? item.id : undefined"
+          :data-sort-group="sortGroup(tree.nodes.get(item.id)!)"
+          :data-tree-sort-source="sortSource(tree.nodes.get(item.id)!, draggedId) || undefined"
+        />
+      </template>
+      <template #actions="{ item }">
+        <template v-for="node in [tree.nodes.get(item.id)!]" :key="node.id">
+          <BMenu v-if="nodeActions.get(item.id)?.length" :items="nodeActions.get(item.id)!" @select="selectAction(node, $event)">
+            <ActionButton class="project-tree-action navigation-row-menu" variant="ghost" size="sm" icon-only :label="item.label + ' 选项'">
+              <Ellipsis aria-hidden="true" />
+            </ActionButton>
+          </BMenu>
+          <ActionButton
+            v-if="!archived && (node.kind === 'project' || node.kind === 'agent')"
+            variant="ghost" size="sm" icon-only class="project-tree-action"
+            :label="'在 ' + projectName(node.projectId) + ' 新建' + (node.kind === 'agent' ? ' ' + node.label + ' ' : '') + '会话'" hint="新会话"
+            @click="emit('create', node.projectId, node.kind === 'agent' ? node.agent.id : undefined)"
+          ><Plus aria-hidden="true" /></ActionButton>
+          <template v-if="node.kind === 'scan-error'">
+            <BButton
+              size="sm" variant="ghost"
+              :disabled="!available || !!node.agent.scan?.loading || !!node.agent.scan?.queued"
+              :aria-label="'重试读取 ' + projectName(node.projectId) + ' 的 ' + node.agent.name + ' 会话'"
+              @click="emit('refresh', node.projectId, node.agent.id)"
+            >重试</BButton>
+            <details class="navigation-scan-details">
+              <summary>详情</summary>
+              {{ node.agent.scan?.error }}
+            </details>
+          </template>
+        </template>
+      </template>
+    </BTreeView>
+    <p v-else-if="query || archived && !preferences.projectsCollapsed" class="sidebar-empty">
+      {{ query ? '没有匹配的项目或会话' : '没有归档会话' }}
+    </p>
+    </template>
+    <template #preview="{ id }">
+      <template v-for="node in [tree.nodes.get(id)]" :key="id">
+        <FolderOpen v-if="node?.kind === 'project'" aria-hidden="true" />
+        <AgentIcon v-else-if="node?.kind === 'agent'" :agent="node.agent.id" />
+        <AgentIcon v-else-if="node?.kind === 'session'" :agent="node.row.agentId" />
+        <span>{{ node?.label }}</span>
       </template>
     </template>
-  </BTreeView>
-  <p v-else-if="query || archived" class="sidebar-empty">
-    {{ query ? "没有匹配的项目或会话" : "没有归档会话" }}
-  </p>
+  </SortableList>
 </template>
 <style>
 .session-tree.au-tree {
@@ -263,25 +370,6 @@ const projectName = (id: string) =>
 .session-tree .au-tree-item[aria-selected="true"] {
   color: var(--au-text);
   font-weight: 400;
-}
-.navigation-agent-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--au-text-secondary);
-}
-.navigation-agent-label .agent-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.navigation-agent-label > span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .navigation-project-label {
   display: flex;
@@ -315,6 +403,22 @@ const projectName = (id: string) =>
 .session-tree .navigation-project-label {
   gap: 4px;
 }
+.session-tree .navigation-pinned-label {
+  font-size: 13px;
+}
+.navigation-agent-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--au-text-secondary);
+}
+.navigation-agent-label > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .session-tree .project-tree-action.au-button {
   width: 24px;
   min-width: 24px;
@@ -338,6 +442,15 @@ const projectName = (id: string) =>
   color: inherit;
   font-weight: 400;
 }
+.session-tree .navigation-session-label > .agent-icon,
+.session-tree .navigation-session-label > [data-icon-fallback],
+.session-tree .navigation-agent-label > :is(.agent-icon, [data-icon-fallback]) {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-inline-end: 3px;
+}
+.session-tree .au-tree-item:has([data-tree-sort-source]) { opacity: .27; }
 .session-link-copy {
   display: grid;
   min-width: 0;
@@ -387,8 +500,14 @@ const projectName = (id: string) =>
 .navigation-scan-details[open] {
   flex-basis: 100%;
 }
-.navigation-more {
-  color: var(--au-text-secondary);
+.session-tree .navigation-more {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--au-text-tertiary);
+  font-weight: 400;
   font-size: 12px;
 }
 </style>

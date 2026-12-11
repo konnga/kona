@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../src/service/store.ts'
+import { projectWorkspace } from '../src/shared/workspace.ts'
 import { prepareWorkspace, changes, diff } from '../src/service/workspace.ts'
 import { importAttachment, attachmentContext, readAttachment } from '../src/service/attachments.ts'
 import { parseUnifiedDiff } from '../src/renderer/src/diff-review.ts'
@@ -21,6 +22,11 @@ test('worktree isolation, tracked/staged/untracked diffs and literal filenames r
     const isolated = await prepareWorkspace(project, data, true)
     assert.equal(readFileSync(join(isolated.cwd, 'source.txt'), 'utf8'), 'old\n')
     const p = store.addProject(project), session = store.createSession(p.id, 'codex', '', isolated)
+    const directory = projectWorkspace(p)
+    assert.deepEqual(store.workspace(directory.id), directory)
+    assert.equal(store.workspace(session.id).cwd, isolated.cwd)
+    assert.throws(() => store.session(directory.id), /会话不存在/)
+    assert.throws(() => store.workspace('project:' + home), /项目不存在/)
     writeFileSync(join(isolated.cwd, 'source.txt'), 'new\n')
     git(['add', 'source.txt'], isolated.cwd)
     writeFileSync(join(isolated.cwd, ':(glob)*.txt'), 'literal changed\n')

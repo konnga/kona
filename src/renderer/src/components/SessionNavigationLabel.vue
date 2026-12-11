@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Folder, FolderOpen } from "@lucide/vue";
+import { Folder, FolderOpen, Pin } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
 import AgentIcon from "./AgentIcon.vue";
 import type { NavigationTreeNode } from "../session-navigation";
@@ -10,10 +10,11 @@ const props = defineProps<{
   opening: string;
   selected: boolean;
   expanded: boolean;
+  grouped: boolean;
   now: number;
-  observedActivity?: NativeTurnActivity | undefined;
+  observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null | undefined;
 }>();
-const row = computed(() => props.node.row);
+const row = computed(() => props.node.kind === 'session' ? props.node.row : undefined);
 const states = {
   idle: "",
   starting: "启动中",
@@ -24,7 +25,9 @@ const states = {
 };
 const externalActive = computed(() => {
   const thread = row.value?.thread;
-  const observed = props.observedActivity;
+  const observation = props.observedActivity;
+  const observed = observation && observation.sessionId === row.value?.session?.id &&
+    observation.nativeId === row.value?.session?.nativeId ? observation.activity : undefined;
   const latest = observed && (!thread?.activity || observed.observedAt >= thread.activity.observedAt) ? observed : thread?.activity;
   return latest
     ? latest.state === 'running' && props.now - latest.updatedAt < 120000
@@ -48,21 +51,23 @@ const spinnerLabel = computed(() =>
     v-if="node.kind === 'project'"
     class="navigation-project-label"
     :title="node.label"
+    :data-project-id="node.projectId"
   >
     <FolderOpen v-if="expanded" aria-hidden="true" />
     <Folder v-else aria-hidden="true" />
     <span>{{ node.label }}</span>
   </span>
   <span
+    v-else-if="node.kind === 'pinned'"
+    class="navigation-project-label navigation-pinned-label"
+  ><Pin aria-hidden="true" />{{ node.label }}</span>
+  <span
     v-else-if="node.kind === 'agent'"
     class="navigation-agent-label"
-    :data-agent-id="node.agent?.id"
     :title="node.label"
-  >
-    <AgentIcon v-if="node.agent" :agent="node.agent.id" /><span>{{
-      node.label
-    }}</span>
-  </span>
+    :data-project-id="node.projectId"
+    :data-agent-id="node.agent.id"
+  ><AgentIcon :agent="node.agent.id" /><span>{{ node.label }}</span></span>
   <BButton
     v-else-if="node.kind === 'session'"
     variant="ghost"
@@ -71,7 +76,9 @@ const spinnerLabel = computed(() =>
     :disabled="!!node.disabled"
     :aria-label="node.label"
     :aria-current="selected ? 'page' : undefined"
-    :data-agent-id="node.agent?.id"
+    :data-agent-id="node.row.agentId"
+    :data-project-id="node.projectId"
+    :data-session-id="row?.session?.id"
     :data-native-id="row?.thread?.id ?? row?.session?.nativeId ?? undefined"
     :title="
       row?.thread?.active && !row?.session
@@ -79,6 +86,7 @@ const spinnerLabel = computed(() =>
         : row?.cwd
     "
   >
+    <AgentIcon v-if="!grouped || node.pinned" :agent="node.row.agentId" />
     <span class="session-link-copy"
       ><span class="session-title">{{ node.label }}</span
       ><small v-if="row?.session?.worktree">独立副本</small></span
@@ -93,10 +101,19 @@ const spinnerLabel = computed(() =>
       :title="activity"
     />
   </BButton>
+  <BButton
+    v-else-if="node.kind === 'more'"
+    variant="ghost"
+    class="navigation-more"
+    :tabindex="-1"
+    :disabled="!!node.disabled"
+    :data-project-id="node.projectId"
+    :data-agent-id="node.agentId"
+  >{{ node.label }}</BButton>
   <span
     v-else
-    :class="node.kind === 'more' ? 'navigation-more' : 'navigation-scan-error'"
-    :data-agent-id="node.agent?.id"
+    class="navigation-scan-error"
+    :data-agent-id="node.kind === 'scan-error' ? node.agent.id : undefined"
     :role="
       node.kind === 'open-error'
         ? 'alert'
@@ -104,7 +121,7 @@ const spinnerLabel = computed(() =>
           ? 'status'
           : undefined
     "
-    :title="node.agent?.scan?.error"
+    :title="node.kind === 'scan-error' ? node.agent.scan?.error : undefined"
     >{{ node.label }}</span
   >
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { Menu } from '@lucide/vue'
 import type { PlanFeedback } from '../plan-feedback'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -11,6 +12,7 @@ import TaskDetails from './TaskDetails.vue'
 import TaskCreateDialog from './TaskCreateDialog.vue'
 import AgentIcon from './AgentIcon.vue'
 import TaskPresetLibrary from './TaskPresetLibrary.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import type { PendingListPosition } from '../pending-list'
 const props = defineProps<{ snapshot: Snapshot; available: boolean; connectionError: string; initialTaskId: string; pendingPosition: PendingListPosition | null }>()
 const emit = defineEmits<{ openSession: [id: string]; openPending: [item: PendingWork, position: PendingListPosition]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; navigation: []; taskFeedback: [value: { sessionId: string; text: string }] }>()
@@ -38,8 +40,12 @@ const pendingTypes = [
 const hasPendingFilters = computed(() => project.value !== 'all' || query.value.trim() !== '' || pendingType.value !== 'all')
 watch(pendingType, () => taskScroll.value?.scrollTo({ top: 0 }))
 const filtered = computed(() => tasks.value.filter(task => (project.value === 'all' || task.projectId === project.value) && `${task.title}\n${task.goal}`.toLowerCase().includes(query.value.toLowerCase())))
+const showEmptyIllustration = computed(() => props.available && !props.connectionError && !pendingOnly.value && !tasks.value.length && project.value === 'all' && !query.value)
+const emptyTaskHint = '创建任务，关联执行会话与验收结果。'
 const createOpen = ref(false), libraryOpen = ref(false), selectedId = ref('')
-const createButton = ref<InstanceType<typeof BButton>>()
+const createButton = ref<InstanceType<typeof ActionButton>>()
+function beginCreate() { if (props.available && props.snapshot.projects.length) createOpen.value = true }
+defineExpose({ beginCreate })
 const selected = computed(() => tasks.value.find(task => task.id === selectedId.value) ?? null)
 const pendingLabels = { approval: '等待确认', question: '待回答', failure: '运行失败', review: '待验收', 'code-review': '待复审' }
 function pendingKind(item: PendingWork) {
@@ -142,7 +148,7 @@ function onTaskCreated(task: Task, execute: boolean) {
 </script>
 <template>
   <section class="task-workspace" aria-label="任务工作区">
-    <header class="task-heading"><BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton><h1>任务</h1><BButton :disabled="!available" @click="libraryOpen = true">角色与模板</BButton><BButton ref="createButton" variant="primary" :disabled="!available || !snapshot.projects.length" @click="createOpen = true">新建任务</BButton></header>
+    <header class="task-heading"><ActionButton class="mobile-only" variant="ghost" label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton><h1>任务</h1><BButton :disabled="!available" @click="libraryOpen = true">角色与模板</BButton><ActionButton ref="createButton" variant="primary" label="新建任务" shortcut="newTask" :disabled="!available || !snapshot.projects.length" @click="beginCreate">新建任务</ActionButton></header>
     <p v-if="connectionError" class="inspection-error" role="alert">{{ connectionError }}</p>
     <div class="task-toolbar">
       <BSelectButton v-model="project" label="任务项目" :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
@@ -154,7 +160,14 @@ function onTaskCreated(task: Task, execute: boolean) {
         <BButton ref="pendingButton" size="sm" :aria-pressed="pendingOnly" @click="pendingOnly = true">待处理 {{ pendingOnly ? pending.length : matchingPending.length }}</BButton>
       </div>
     </div>
-    <BScrollArea ref="taskScroll" :orientation="!pendingOnly && view === 'board' ? 'horizontal' : 'vertical'" :label="!pendingOnly && view === 'board' ? '任务泳道' : '任务列表'" class="task-scroll">
+    <BScrollArea
+      v-if="!showEmptyIllustration || view === 'board'"
+      ref="taskScroll"
+      :orientation="!pendingOnly && view === 'board' ? 'horizontal' : 'vertical'"
+      :label="!pendingOnly && view === 'board' ? '任务泳道' : '任务列表'"
+      class="task-scroll"
+      :class="{ 'task-scroll-empty-board': showEmptyIllustration }"
+    >
       <div v-if="pendingOnly" class="task-list">
         <div v-if="!pending.length" class="task-empty pending-empty">
           <p class="muted">{{ hasPendingFilters ? '没有符合筛选条件的待处理事项。' : '没有待处理事项。' }}</p>
@@ -167,14 +180,26 @@ function onTaskCreated(task: Task, execute: boolean) {
         </BButton>
       </div>
       <div v-else-if="view === 'board'" class="task-board">
-        <section v-for="status in TASK_STATUSES" :key="status" class="task-column" :data-status="status" :aria-label="TASK_LABELS[status]"><h2 class="task-column-title"><span>{{ TASK_LABELS[status] }}</span><span class="task-column-count">{{ filtered.filter(task => task.status === status).length }}</span></h2><BButton v-for="task in filtered.filter(task => task.status === status)" :key="task.id" variant="ghost" class="task-card" @click="open(task)"><strong>{{ task.title }}</strong><span v-if="activity(task)" class="task-card-activity">{{ activity(task) }}</span><span class="task-card-meta"><AgentIcon :agent="taskAgent(task)" /><small>{{ projectName(task.projectId) }}</small></span></BButton><p v-if="!filtered.some(task => task.status === status)" class="task-lane-empty">没有任务</p></section>
+        <BScrollArea v-for="status in TASK_STATUSES" :key="status" class="task-column" :data-status="status" :label="TASK_LABELS[status]">
+          <h2 class="task-column-title"><span>{{ TASK_LABELS[status] }}</span><span class="task-column-count">{{ filtered.filter(task => task.status === status).length }}</span></h2>
+          <BButton v-for="task in filtered.filter(task => task.status === status)" :key="task.id" variant="ghost" class="task-card" @click="open(task)">
+            <strong>{{ task.title }}</strong>
+            <span v-if="activity(task)" class="task-card-activity">{{ activity(task) }}</span>
+            <span class="task-card-meta"><AgentIcon :agent="taskAgent(task)" /><small>{{ projectName(task.projectId) }}</small></span>
+          </BButton>
+          <p v-if="!showEmptyIllustration && !filtered.some(task => task.status === status)" class="task-lane-empty">没有任务</p>
+        </BScrollArea>
       </div>
       <div v-else class="task-list">
-        <p v-if="!filtered.length" class="muted task-empty">{{ query ? '没有匹配的任务。' : '创建任务，关联执行会话与验收结果。' }}</p>
+        <p v-if="!filtered.length" class="muted task-empty">{{ query ? '没有匹配的任务。' : emptyTaskHint }}</p>
         <BButton v-for="task in filtered" :key="task.id" variant="ghost" class="task-row" :aria-label="`任务 ${task.title}`" @click="open(task)"><span><strong>{{ task.title }}</strong><small>{{ projectName(task.projectId) }}</small></span><span>{{ activity(task) || TASK_LABELS[task.status] }}</span></BButton>
       </div>
     </BScrollArea>
-    <TaskCreateDialog v-model:open="createOpen" :snapshot="snapshot" :available="available" :project-id="project" @created="onTaskCreated" @dismissed="createButton?.$el?.focus({ preventScroll: true })" />
+    <div v-if="showEmptyIllustration" class="illustrated-empty-state task-illustrated-empty">
+      <EmptyStateIllustration scene="tasks" />
+      <p>{{ emptyTaskHint }}</p>
+    </div>
+    <TaskCreateDialog v-model:open="createOpen" :snapshot="snapshot" :available="available" :project-id="project" @created="onTaskCreated" @dismissed="createButton?.focus({ preventScroll: true })" />
     <TaskPresetLibrary v-model:open="libraryOpen" :snapshot="snapshot" :project-id="project !== 'all' ? project : snapshot.projects[0]?.id || ''" :available="available" />
     <TaskDetails @task-feedback="emit('taskFeedback', $event)" @plan-feedback="emit('planFeedback', $event)" v-if="selected" :task="selected" :snapshot="snapshot" :available="available" @update:open="value => { if (!value) selectedId = '' }" @open-session="id => { selectedId = ''; emit('openSession', id) }" @execute="task => { selectedId = ''; emit('execute', task) }" @review-files="id => { selectedId = ''; emit('reviewFiles', id) }" />
   </section>

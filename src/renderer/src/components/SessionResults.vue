@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSelectButton, BSpinner } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BSelectButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import type { ChatItem, Session, Snapshot } from '../../../shared/protocol'
 import type { FileEntry } from '../../../shared/files'
 import type { Task, TaskRun } from '../../../shared/tasks'
@@ -115,7 +115,7 @@ function openArtifact(path: string, snapshot: boolean) {
 onUnmounted(() => { generation++; listGeneration++ })
 </script>
 <template>
-  <section class="session-results" :class="{ 'has-task': currentTask }" aria-label="执行结果" tabindex="-1">
+  <BScrollArea class="session-results" :class="{ 'has-task': currentTask }" label="执行结果">
     <div class="result-context">
       <h2 class="result-heading">{{ report?.task?.title ?? session.title }}</h2>
       <div class="result-run-picker"><BSelectButton v-if="runs.length" v-model="selectedRun" :disabled="actionBusy" label="执行记录" :options="runs.map(run => ({ value: run.id, label: runLabel(run) }))" /><BButton v-if="hasEarlier" size="sm" variant="ghost" :disabled="historyLoading" @click="earlier">更早的执行</BButton><BButton size="sm" variant="ghost" :disabled="loading || actionBusy" @click="refresh">刷新结果</BButton></div>
@@ -153,7 +153,7 @@ onUnmounted(() => { generation++; listGeneration++ })
           </div>
           <p class="result-scope">退出码和工具状态来自 Agent 协议；不等同于目标已验收。</p>
         </BDisclosureGroup>
-        <BDisclosureGroup v-model:open="filesOpen" variant="plain" label="工作目录文件"><div class="result-files"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></div></BDisclosureGroup>
+        <BDisclosureGroup v-model:open="filesOpen" variant="plain" label="工作目录文件"><BScrollArea class="result-files" label="工作目录文件列表"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></BScrollArea></BDisclosureGroup>
         <section v-if="report?.task && (!currentTask || currentTask.goal !== report.task.goal)" class="result-run-goal"><h3>执行时的目标</h3><p>{{ report.task.goal }}</p></section>
         <BDisclosureGroup v-if="report?.task?.plan" v-model:open="runPlanOpen" variant="plain" label="执行时的计划"><p class="task-copy">{{ report.task.plan }}</p></BDisclosureGroup>
       </template>
@@ -163,10 +163,12 @@ onUnmounted(() => { generation++; listGeneration++ })
       @open-session="emit('openSession', $event)" @continue-session="emit('continueSession', $event)" @execute="emit('execute', $event)" @review-files="emit('changes')"
       @plan-feedback="emit('planFeedback', $event)" @task-feedback="emit('taskFeedback', $event)" /></div>
     <RunArtifactPreview v-model:open="snapshotOpen" :session-id="session.id" :run-id="selectedRun" :path="snapshotPath" :recorded-at="receiptPreview ? receipt?.capturedAt ?? null : report?.after?.sampledAt ?? null" :task-id="receiptPreview ? receipt?.taskId ?? '' : ''" :receipt-id="receiptPreview ? receipt?.id ?? '' : ''" @current-file="emit('files', $event)" />
-  </section>
+  </BScrollArea>
 </template>
 <style>
-.session-results { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow-y: auto; scroll-padding-block: 16px 90px; }
+.session-results { height: 100%; }
+.session-results > .au-scroll-area-viewport { scroll-padding-block: 16px 90px; }
+.session-results > .au-scroll-area-viewport > .au-scroll-area-content { display: flex; flex-direction: column; }
 .result-context { flex: none; min-width: 0; padding: 20px; }
 .result-heading { margin: 0 0 16px; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
 .result-context > p { margin: 12px 0; font-size: 12px; color: var(--au-text-secondary); overflow-wrap: anywhere; }
@@ -174,11 +176,11 @@ onUnmounted(() => { generation++; listGeneration++ })
 .result-context > .result-run-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--au-text); }
 .result-run-state time { color: var(--au-text-secondary); }
 .result-context > .result-run-state[data-state='failed'] { color: var(--au-danger); }
-.result-run-picker, .result-actions, .result-files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.result-run-picker, .result-actions, .result-files > .au-scroll-area-viewport > .au-scroll-area-content { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .result-run-picker { margin-bottom: 12px; }
 .result-run-picker .au-select-button { min-width: 0; max-width: 100%; }
 .result-context .au-disclosure { margin-top: 8px; }
-.result-files { max-height: 150px; overflow: auto; }
+.result-files { max-height: 150px; }
 .result-files button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .result-task-details, .result-task-details > .panel-frame-inline { display: contents; }
 .result-task-details .panel-frame-content { flex: none; padding: 20px; border-top: 1px solid var(--au-line); }

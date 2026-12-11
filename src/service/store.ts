@@ -4,6 +4,8 @@ import { mkdirSync, chmodSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentId, Attachment, ChatItem, HistoryMode, Project, Session, SessionState } from '../shared/protocol'
+import type { CodexModelSelection } from '../shared/agent-models'
+import { projectWorkspace, workspaceProjectId, type WorkspaceContext } from '../shared/workspace'
 import { TASK_SCHEMA, TaskStore, taskContent } from './task-store'
 import type { CreateTask, Task, TaskRun } from '../shared/tasks'
 import { PULL_REQUEST_SCHEMA, PullRequestStore } from './pull-request-store'
@@ -96,6 +98,10 @@ export class Store {
     const found = this.projects().find(p => p.id === id)
     if (!found) throw new Error('项目不存在')
     return found
+  }
+  workspace(id: string): WorkspaceContext | Session {
+    const projectId = workspaceProjectId(id)
+    return projectId === null ? this.session(id) : projectWorkspace(this.project(projectId))
   }
   sessionTiming(sessionId: string): SessionTiming {
     this.session(sessionId)
@@ -210,7 +216,11 @@ export class Store {
     if (!row) throw new Error('附件不存在，请重新添加')
     return row as unknown as Attachment & { path: string; sessionId: string | null }
   }
-  startRun(sessionId: string, text: string, attachments: Attachment[] = [], queue?: { inputs: DependencyInput[]; entryId?: string }, reviews: Omit<CodeReview, 'resolved'>[] = []): string {
+  codexSelection(sessionId: string): CodexModelSelection | undefined {
+    const value = this.setting(`session.${sessionId}.codex-model`)
+    return value ? JSON.parse(value) as CodexModelSelection : undefined
+  }
+  startRun(sessionId: string, text: string, attachments: Attachment[] = [], queue?: { inputs: DependencyInput[]; entryId?: string }, reviews: Omit<CodeReview, 'resolved'>[] = [], codexSelection?: CodexModelSelection): string {
     const id = randomUUID(), now = Date.now()
     const session = this.session(sessionId)
     this.tasks.assertCanRun(sessionId)
@@ -227,6 +237,7 @@ export class Store {
         this.db.prepare('UPDATE attachments SET session_id=? WHERE id=?').run(sessionId, attachment.id)
       }
       if (session.historyMode === 'local') this.put(user)
+      if (codexSelection) this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
       this.state(sessionId, 'starting')
       if (session.title === '新会话') this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString('zh-CN')}` : text.replace(/\s+/g, ' ').slice(0, 48))
       this.tasks.runStarted(sessionId)

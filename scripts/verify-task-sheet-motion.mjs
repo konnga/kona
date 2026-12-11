@@ -95,7 +95,10 @@ try {
     await expect(goal).toHaveValue('整理任务创建流程\n保持项目与执行位置清晰。')
     await sheet.getByRole('button', { name: '还原弹窗', exact: true }).click()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-    await page.keyboard.press('Escape'); await expect(page.locator('.task-create-sheet')).toHaveCount(0)
+    // Test Escape in the form after leaving the resize button's hover/focus hint.
+    await goal.hover(); await goal.focus()
+    await expect(page.locator('.au-tooltip:visible')).toHaveCount(0)
+    await goal.press('Escape'); await expect(page.locator('.task-create-sheet')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeFocused()
   }
   assert.equal(await page.evaluate(async () => (await window.desktop.snapshot()).tasks.length), 0)

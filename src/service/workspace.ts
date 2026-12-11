@@ -22,7 +22,7 @@ export async function prepareWorkspace(project: string, home: string, isolated: 
   await git(project, ['worktree', 'add', '-b', `kona/${key}`, cwd, baseCommit])
   return { cwd, baseCommit, worktree: true }
 }
-export async function changes(session: Session): Promise<WorkspaceChanges> {
+export async function changes(session: Pick<Session, 'cwd' | 'baseCommit' | 'worktree'>): Promise<WorkspaceChanges> {
   let branch: string
   try { branch = (await git(session.cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() }
   catch { return { isGit: false, cwd: session.cwd, branch: '', files: [], note: '当前目录不是已有提交的 Git 仓库。' } }
@@ -34,7 +34,7 @@ export async function changes(session: Session): Promise<WorkspaceChanges> {
   files.push(...untracked.map(path => ({ path, status: '?' })))
   return { isGit: true, cwd: session.cwd, branch, files, note: session.worktree ? '相对会话开始时的提交，包含未提交与新文件。' : '包含该目录中其他操作产生的改动。' }
 }
-export async function diff(session: Session, path: string): Promise<string> {
+export async function diff(session: Pick<Session, 'cwd' | 'baseCommit' | 'worktree'>, path: string): Promise<string> {
   const current = await changes(session)
   const file = current.files.find(file => file.path === path)
   if (!file || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error('文件不在当前改动列表中')

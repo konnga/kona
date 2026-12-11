@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSelectButton, BSheet, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BSelectButton, BSheet, BSpinner, BTextArea, BTextField, BScrollArea } from '@buddy-ui/vue'
 import type { AgentId, HistoryMode, Snapshot } from '../../../shared/protocol'
 import type { Task } from '../../../shared/tasks'
 import { sessionActive, TASK_LABELS } from '../../../shared/tasks'
@@ -91,7 +91,7 @@ onUnmounted(() => { generation++; void discard() })
   </BSheet>
   <BSheet :open="returnOpen" title="回传子任务结果" description="" side="right" class="delegation-sheet" @update:open="!$event && close()" @close-auto-focus="focus">
     <div class="delegation-form"><p v-if="error" role="alert" class="inspection-error">{{ error }}</p><BTextArea v-model="summary" label="结果摘要" placeholder="说明完成内容、验证结果和仍需父任务处理的事项" :maxlength="4000" :rows="5" :disabled="busy" /><BSpinner v-if="busy" :label="writing ? '保存回传结果' : '核对验收与文件'" />
-      <section v-if="resultPlan" aria-label="结果确认预览" class="delegation-preview"><strong>回传到 {{ resultPlan.parentTitle }}</strong><p>{{ resultPlan.result.summary }}</p><code>{{ resultPlan.result.cwd }}</code><code>{{ resultPlan.result.head }}</code><p>{{ resultPlan.result.committedCount }} 条新增提交 · {{ resultPlan.result.files.length }} 个涉及文件</p><div class="delegation-files"><code v-for="file in resultPlan.result.files" :key="file.path">{{ file.status }} {{ file.path }}</code></div><p>保存结果引用后，由父任务核对并处理；文件尚未合并。</p></section>
+      <section v-if="resultPlan" aria-label="结果确认预览" class="delegation-preview"><strong>回传到 {{ resultPlan.parentTitle }}</strong><p>{{ resultPlan.result.summary }}</p><code>{{ resultPlan.result.cwd }}</code><code>{{ resultPlan.result.head }}</code><p>{{ resultPlan.result.committedCount }} 条新增提交 · {{ resultPlan.result.files.length }} 个涉及文件</p><BScrollArea class="delegation-files" label="涉及的文件"><code v-for="file in resultPlan.result.files" :key="file.path">{{ file.status }} {{ file.path }}</code></BScrollArea><p>保存结果引用后，由父任务核对并处理；文件尚未合并。</p></section>
     </div><template #footer><BButton v-if="resultPlan" variant="primary" :disabled="disabled" @click="apply('return')">确认回传</BButton><BButton :disabled="disabled || !summary.trim()" @click="prepare('return')">{{ resultPlan || error ? '重新检查结果' : '检查结果' }}</BButton><BButton :disabled="writing" @click="close">取消</BButton></template>
   </BSheet>
 </template>

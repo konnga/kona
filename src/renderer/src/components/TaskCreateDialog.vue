@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Ellipsis, Folder, GitBranch, ListTodo, Maximize2, Minimize2, Settings2, Shapes, UserRound, X } from '@lucide/vue'
 import { BButton, BPopover, BSelectButton, BSheet, BSwitch, BTextArea, BTextField } from '@buddy-ui/vue'
@@ -28,7 +29,7 @@ const panelLabels = { plan: '计划', presets: '角色与模板', settings: '执
 const goalInput = ref<InstanceType<typeof BTextArea>>()
 const planInput = ref<InstanceType<typeof BTextArea>>()
 const panelElement = ref<HTMLElement>()
-const optionsButton = ref<InstanceType<typeof BButton>>()
+const optionsButton = ref<InstanceType<typeof ActionButton>>()
 const selectedAgent = computed(() => props.snapshot.agents.find(agent => agent.id === agentId.value))
 const suggestedTitle = computed(() => goal.value.trim().split('\n')[0]?.slice(0, 80) ?? '')
 const canCreate = computed(() => props.available && !busy.value && !!goal.value.trim() && props.snapshot.projects.some(project => project.id === projectId.value) && agentCanStart(selectedAgent.value))
@@ -66,13 +67,14 @@ async function showPanel(value: Panel) {
   if (value === 'plan') planInput.value?.focus()
   else panelElement.value?.focus({ preventScroll: true })
 }
-function closePanel() { panel.value = ''; optionsButton.value?.$el?.focus({ preventScroll: true }) }
+function closePanel() { panel.value = ''; optionsButton.value?.focus({ preventScroll: true }) }
 function restoreOptionsFocus(event: Event) { if (movingFocus) event.preventDefault(); movingFocus = false }
 function openSetup() { optionsOpen.value = false; setupOpen.value = true }
 function focusGoal(event: Event) { event.preventDefault(); void nextTick(() => goalInput.value?.focus()) }
 function restoreFocus(event: Event) { event.preventDefault(); if (!submitted) emit('dismissed') }
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing || event.repeat || optionsOpen.value || setupOpen.value) return
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat || optionsOpen.value || setupOpen.value) return
+  if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
   event.preventDefault()
   if (canCreate.value) void create()
 }
@@ -109,7 +111,7 @@ async function create(execute = false) {
       <div class="task-create-title"><BTextField v-model="title" label="任务名称" hidden-label :placeholder="suggestedTitle || '任务标题'" :maxlength="200" :disabled="busy" /></div>
       <div class="task-create-goal"><BTextArea ref="goalInput" v-model="goal" label="目标与验收要求" hidden-label placeholder="描述目标与验收要求…" :rows="5" :auto-resize="false" :maxlength="20000" :disabled="busy" /></div>
       <section v-if="panel" ref="panelElement" class="task-create-panel" :aria-label="panelLabels[panel]" tabindex="-1">
-        <header><h3>{{ panelLabels[panel] }}</h3><BButton size="sm" variant="ghost" icon-only aria-label="收起选项" @click="closePanel"><X aria-hidden="true" /></BButton></header>
+        <header><h3>{{ panelLabels[panel] }}</h3><ActionButton size="sm" variant="ghost" icon-only label="收起选项" @click="closePanel"><X aria-hidden="true" /></ActionButton></header>
         <BTextArea v-if="panel === 'plan'" ref="planInput" v-model="plan" label="计划" hidden-label placeholder="按步骤说明如何完成" :rows="3" :maxlength="20000" :disabled="busy" />
         <TaskPresetPicker v-else-if="panel === 'presets'" v-model="presets" :snapshot="snapshot" :project-id="projectId" :active="open" :disabled="busy" @template="applyTemplate" @defaults="applyDefaults" />
         <div v-else class="task-form">
@@ -120,14 +122,14 @@ async function create(execute = false) {
       </section>
     </div>
     <template #footer>
-      <BButton class="task-create-expand" variant="ghost" icon-only :aria-label="expanded ? '还原弹窗' : '放大弹窗'" :title="expanded ? '还原' : '放大'" @click="expanded = !expanded"><Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></BButton>
+      <ActionButton class="task-create-expand" variant="ghost" icon-only :label="expanded ? '还原弹窗' : '放大弹窗'" :hint="expanded ? '还原' : '放大'" @click="expanded = !expanded"><Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></ActionButton>
       <div class="task-create-context">
         <div class="task-create-properties">
           <div class="task-create-property"><Folder aria-hidden="true" /><BSelectButton v-model="projectId" label="任务所属项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="busy" /></div>
           <div class="task-create-property"><AgentIcon :agent="agentId" /><BSelectButton v-model="agentId" label="执行 Agent" :options="snapshot.agents.filter(agent => agent.supported).map(agent => ({ value: agent.id, label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : '') }))" :disabled="busy" /></div>
           <div class="task-create-property"><GitBranch aria-hidden="true" /><BSelectButton v-model="workspace" label="执行位置" :options="[{ value: 'current', label: '当前目录' }, { value: 'isolated', label: '独立副本' }]" :disabled="busy" /></div>
           <BPopover v-model:open="optionsOpen" label="任务选项" side="top" align="start" :width="208" :show-close="false" @close-auto-focus="restoreOptionsFocus">
-            <template #trigger><BButton ref="optionsButton" variant="ghost" icon-only aria-label="更多选项" title="更多选项" :disabled="busy"><Ellipsis aria-hidden="true" /></BButton></template>
+            <template #trigger><ActionButton ref="optionsButton" variant="ghost" icon-only label="更多选项" :disabled="busy"><Ellipsis aria-hidden="true" /></ActionButton></template>
             <div class="task-create-options">
               <BButton variant="ghost" @click="showPanel('plan')"><ListTodo aria-hidden="true" />计划<span v-if="plan.trim()" class="task-create-option-dot" aria-hidden="true" /></BButton>
               <BButton variant="ghost" @click="showPanel('presets')"><Shapes aria-hidden="true" />角色与模板<span v-if="presets.role || presets.template" class="task-create-option-dot" aria-hidden="true" /></BButton>
@@ -145,7 +147,7 @@ async function create(execute = false) {
       <div class="task-create-actions">
         <label class="task-create-more"><BSwitch v-model="createMore" label="创建更多" :disabled="busy" /><span>创建更多</span></label>
         <div class="task-create-submit">
-          <BButton :disabled="!canCreate" title="创建任务（⌘/Ctrl + Enter）" @click="create()">创建任务</BButton>
+          <ActionButton label="创建任务" shortcut="createTask" :disabled="!canCreate" @click="create()">创建任务</ActionButton>
           <BButton variant="primary" :disabled="!canCreate" @click="create(true)">{{ busy ? '正在创建…' : '开始执行' }}</BButton>
         </div>
       </div>

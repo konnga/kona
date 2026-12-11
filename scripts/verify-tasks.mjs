@@ -226,7 +226,7 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' }); await page.screenshot({ path: join(root, `.verification/${prefix}-board-dark.png`), animations: 'disabled' })
   await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: join(root, `.verification/${prefix}-board-narrow.png`), animations: 'disabled' })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-  assert(await page.locator('.task-scroll .au-scroll-area-viewport').evaluate(node => node.scrollWidth > node.clientWidth), 'narrow swimlanes remain horizontally scrollable')
+  assert(await page.locator('.task-scroll > .au-scroll-area-viewport').evaluate(node => node.scrollWidth > node.clientWidth), 'narrow swimlanes remain horizontally scrollable')
   await page.getByRole('button', { name: '打开会话导航', exact: true }).click(); await page.getByRole('dialog', { name: '会话', exact: true }).waitFor(); await page.keyboard.press('Escape')
   await app.close(); app = undefined; await stopService(); await launch()
   task = (await snapshot()).tasks[0]; assert.equal(task.plan, '外部保存的计划'); assert.equal(task.status, 'in_progress')

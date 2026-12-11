@@ -7,12 +7,20 @@ export async function openNativeSessions(page, projectId) {
   await project.locator('.project-native-sessions').click()
 }
 
+export function fileWorkspace(page) {
+  return page.locator('.workspace-dock-pane[data-kind="files"]:visible')
+}
+
 export async function openWorkspace(page, label) {
   const compact = await page.evaluate(() => matchMedia('(max-width: 767px)').matches)
   await expect(page.locator('.workspace')).toHaveAttribute('data-workspace-layout', compact ? 'compact' : 'columns')
   if (!await page.locator('.session-workspace').isVisible()) await page.getByRole('button', { name: '工作区', exact: true }).click()
-  const tab = page.getByRole('tablist', { name: '工作区视图', exact: true }).getByRole('tab', { name: label, exact: true })
+  if (label === '文件' && await fileWorkspace(page).isVisible()) return fileWorkspace(page)
+  const tabLabel = label === '提交' ? '改动' : label
+  const tab = page.getByRole('tablist', { name: '工作区视图', exact: true }).getByRole('tab', { name: tabLabel, exact: true })
   if (await tab.count()) await tab.first().click()
-  else { await page.getByRole('button', { name: '工作区视图菜单', exact: true }).click(); await page.getByRole('menuitem', { name: label, exact: true }).click() }
-  return page.getByRole('tabpanel', { name: label, exact: true })
+  else { await page.getByRole('button', { name: '工作区视图菜单', exact: true }).click(); await page.getByRole('menuitem', { name: tabLabel, exact: true }).click() }
+  const panel = label === '文件' ? fileWorkspace(page) : page.getByRole('tabpanel', { name: tabLabel, exact: true })
+  if (tabLabel === '改动') await panel.getByRole('radio', { name: label === '提交' ? '提交' : '审阅', exact: true }).click()
+  return panel
 }

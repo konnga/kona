@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover } from '@buddy-ui/vue'
 import { Clock3, Coins, GitBranch, RefreshCw, X } from '@lucide/vue'
@@ -14,6 +15,7 @@ const metrics = ref<SessionMetrics | null>(null), git = ref<SessionGit | null>(n
 const metricsWaiting = ref(false), gitWaiting = ref(false), gitCompatibility = ref(false)
 const metricsBusy = ref(false)
 const usageOpen = ref(false), timeOpen = ref(false), gitOpen = ref(false)
+const usageHeading = ref<HTMLHeadingElement>()
 const running = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
 const external = computed(() => !running.value ? props.nativeActivity ?? null : null)
 const externalConfirmed = computed(() => external.value?.state === 'running' && now.value - external.value.updatedAt < 120000)
@@ -84,7 +86,14 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 <template>
   <div class="session-status-bar" role="group" aria-label="会话状态栏" :data-agent="session.agentId">
     <BPopover v-model:open="gitOpen" title="工作目录 Git" side="top" align="start" :width="300">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-git" aria-label="查看 Git 状态" :aria-description="gitSummary" :title="gitSummary"><GitBranch aria-hidden="true" /><span class="session-status-branch">{{ gitLabel }}<span v-if="git?.state === 'ready' && git.changed" aria-label="有未提交改动">*</span></span><span v-if="git?.state === 'ready'" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" title="重启后台后可查看改动分类">{{ git.changed }} 项</span></span><span v-if="git?.state === 'ready' && (git.ahead || git.behind)" class="session-status-ahead">↑{{ git.ahead }} ↓{{ git.behind }}</span></BButton></template>
+      <template #trigger>
+        <BButton variant="ghost" size="sm" class="session-status-git" aria-label="查看 Git 状态" :aria-description="gitSummary" :title="gitSummary">
+          <GitBranch aria-hidden="true" />
+          <span class="session-status-branch" :data-ready="(git?.state === 'ready' && !!git.branch) || undefined">{{ gitLabel }}<span v-if="git?.state === 'ready' && git.changed" aria-label="有未提交改动">*</span></span>
+          <span v-if="git?.state === 'ready'" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" title="重启后台后可查看改动分类">{{ git.changed }} 项</span></span>
+          <span v-if="git?.state === 'ready' && (git.ahead || git.behind)" class="session-status-ahead">↑{{ git.ahead }} ↓{{ git.behind }}</span>
+        </BButton>
+      </template>
       <div class="session-status-details">
         <p class="session-status-note">{{ session.cwd }}</p>
         <p v-if="!available || gitWaiting || git?.error" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次状态。' : '后台未连接，显示上次状态。' : gitWaiting ? '旧后台尚不支持 Git 状态接口，更新后自动读取。' : git?.error }}</p>
@@ -93,13 +102,13 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <BButton size="sm" variant="ghost" :disabled="!available || gitBusy" @click="loadGit(true)">刷新</BButton>
       </div>
     </BPopover>
-    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="320">
+    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="320" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" aria-label="查看上下文与 token 用量" :data-stale="stale || undefined"><span class="session-status-metric" title="上下文占用"><span>上下文</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? '待更新' : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
       <header class="session-usage-header">
-        <h2>{{ usageTitle }}</h2>
+        <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
         <div class="session-usage-actions">
-          <BButton size="sm" variant="ghost" icon-only aria-label="刷新会话用量" title="刷新" :disabled="!available || metricsBusy" :aria-busy="metricsBusy" @click="loadMetrics(true)"><RefreshCw aria-hidden="true" /></BButton>
-          <BButton size="sm" variant="ghost" icon-only aria-label="关闭" title="关闭" @click="usageOpen = false"><X aria-hidden="true" /></BButton>
+          <ActionButton size="sm" variant="ghost" icon-only label="刷新会话用量" hint="刷新" :disabled="!available || metricsBusy" :aria-busy="metricsBusy" @click="loadMetrics(true)"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="usageOpen = false"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
       <div class="session-status-details">
@@ -120,6 +129,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 .session-status-bar .lucide { width: 13px; height: 13px; flex: none; stroke-width: 1.6; }
 .session-status-git { max-width: 100%; min-width: 0; flex-wrap: wrap; justify-content: flex-start; }
 .session-status-branch { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-status-branch[data-ready] { color: var(--au-accent); font-weight: 600; }
 .session-status-changes { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
 .session-status-change, .session-status-ahead { white-space: nowrap; }
 .session-status-change[data-kind='modified'], .session-status-change[data-kind='typeChanged'] { color: var(--au-warning); }
