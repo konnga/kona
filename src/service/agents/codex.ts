@@ -2,10 +2,10 @@ import { codexHistoryItem } from './codex-presentation'
 import { readCodexRolloutUsage } from './codex-rollout-usage'
 import { codexUsage, tokenDifference, tokens } from '../session-usage'
 import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
-import { record, type Frame } from './json-process'
-import { modelCatalog } from './model-catalog'
+import { record, type AgentConnection, type Frame } from './json-process'
+import { codexModels, modelCatalog } from './model-catalog'
 import type { SessionTokens } from '../../shared/session-metrics'
-import type { AgentModel } from '../../shared/agent-models'
+import type { AgentModel, CodexModelSelection } from '../../shared/agent-models'
 import { codexExtraPermissions } from './codex-permissions'
 import { parseMcpForm, mcpFormAnswers } from './mcp-form'
 import { codexQuestions, codexQuestionAnswers } from './codex-questions'
@@ -13,10 +13,16 @@ import { evidencePaths } from './evidence'
 import { codexToolDetails, toolItemState } from './tool-presentation'
 import { randomUUID } from 'node:crypto'
 import type { PermissionAnswer } from '../../shared/protocol'
-import { codexQuestionReplyText } from './codex-async-questions'
+import { applyCodexQuestionReplies, codexQuestionReplyText } from './codex-async-questions'
+import { codexGoal, readCodexGoal } from './codex-goal'
+import type { CodexThreadState } from '../../shared/native-history'
+import { activeCodexTurn, codexControlThread, initializeCodex } from './codex-control'
 
 export class CodexDriver extends Driver {
   private thread = ''
+  private threadMetadata?: CodexThreadState
+  private goalRevision = 0
+  get threadState(): CodexThreadState | undefined { return this.threadMetadata }
   private totalTokens: SessionTokens | null = null
   private turnBaseline: SessionTokens | null = null
   private turn = ''
@@ -32,17 +38,52 @@ export class CodexDriver extends Driver {
   private resolvedRequests = new Set<string>()
   private asyncQuestions = new Map<string, { requestId: string; item: DriverItem; turnId: string; sending: boolean }>()
   private replyEchoes = new Map<string, string>()
-  constructor(private launch: Launch, emit: (event: DriverEvent) => void) { super(launch.command, ['app-server'], launch.cwd, emit, launch.env) }
+  private attached = false
+  private readonly shared: boolean
+  constructor(private launch: Launch, emit: (event: DriverEvent) => void, connection?: AgentConnection) {
+    super(launch.command, ['app-server'], launch.cwd, emit, launch.env, connection)
+    this.shared = !!connection
+  }
   async ready(): Promise<void> {
-    await this.process.request('initialize', { clientInfo: { name: 'kona', title: 'Kona', version: '0.1.0' }, capabilities: { experimentalApi: true } })
-    this.process.send({ jsonrpc: '2.0', method: 'initialized', params: {} })
-    const result = await this.process.request(this.launch.nativeId ? 'thread/resume' : 'thread/start', { ...(this.launch.nativeId ? { threadId: this.launch.nativeId } : {}), ...(this.launch.probe ? { ephemeral: true } : {}), cwd: this.launch.cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(this.launch.model ? { model: this.launch.model } : {}) })
+    await initializeCodex(this.process)
+    const result = await this.process.request(this.launch.nativeId ? 'thread/resume' : 'thread/start', { ...(this.launch.nativeId ? { threadId: this.launch.nativeId } : {}), ...(this.launch.probe ? { ephemeral: true } : {}), cwd: this.launch.cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(this.launch.model ? { model: this.launch.model } : {}) }).catch(error => {
+      if (this.launch.nativeId && error instanceof Error && error.message.includes('already has an active writer')) throw new Error('原客户端仍持有此会话。请在原客户端关闭会话后，再在 Kona 继续。', { cause: error })
+      throw error
+    })
+    await this.bindThread(result)
+  }
+  async resumeSharedThread(): Promise<boolean> {
+    const id = this.launch.nativeId
+    if (!id) return false
+    try { await initializeCodex(this.process) } catch { return false }
+    const existing = await codexControlThread(this.process, id, this.cwd).catch(() => null)
+    if (!existing) return false
+    const status = record(existing?.status).type
+    if (status === 'active') throw new Error('原 Codex 会话仍在运行，请先接手当前轮次。')
+    if (status !== 'idle') return false
+    const result = await this.process.request('thread/resume', { threadId: id, excludeTurns: true })
+    const thread = record(result.thread)
+    if (thread.id !== id || thread.cwd !== existing.cwd || record(thread.status).type !== 'idle') throw new Error('Codex 会话的执行状态已变化，请刷新后再试。')
+    await this.bindThread(result)
+    return true
+  }
+  private async bindThread(result: Frame): Promise<void> {
     this.thread = String(record(result.thread).id ?? '')
     if (!this.thread) throw new Error('Codex 未返回 thread ID')
     if (this.launch.nativeId && this.thread !== this.launch.nativeId) throw new Error('Codex 返回了不同的原生会话，已停止恢复，未发送新消息。')
     if (!this.launch.nativeId) this.totalTokens = tokens(0, 0, 0, 0)
+    const model = result.model ?? record(result.thread).model
+    const effort = result.reasoningEffort ?? record(result.thread).reasoningEffort
+    this.threadMetadata = { id: this.thread, model: typeof model === 'string' ? model : null,
+      reasoningEffort: typeof effort === 'string' ? effort : null, ...(this.launch.nativeId ? {} : { goal: null }) }
     this.emit({ type: 'native', id: this.thread })
     if (this.launch.nativeId) {
+      const revision = this.goalRevision
+      void readCodexGoal(this.process, this.thread).then(goal => {
+        if (this.closing || !this.threadMetadata || revision !== this.goalRevision || goal === undefined) return
+        this.threadMetadata = { ...this.threadMetadata, goal }
+        this.emit({ type: 'codex-thread-updated' })
+      })
       try {
         const saved = await readCodexRolloutUsage(record(result.thread).path, this.thread, this.cwd, this.launch.env)
         if (saved?.usage.tokens) { this.totalTokens = saved.usage.tokens; this.emit({ type: 'usage', usage: saved.usage }) }
@@ -72,7 +113,7 @@ export class CodexDriver extends Driver {
     do {
       const result = await this.process.request('model/list', { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) })
       if (!Array.isArray(result.data)) throw new Error('Codex 模型目录格式不兼容。')
-      models.push(...modelCatalog(result.data.filter((value: Frame) => !value.hidden).map((value: Frame) => ({ id: value.model, name: value.displayName }))))
+      models.push(...codexModels(result.data))
       if (models.length > 500) throw new Error('Codex 模型目录超过 500 个模型。')
       if (result.nextCursor !== null && result.nextCursor !== undefined && typeof result.nextCursor !== 'string') throw new Error('Codex 模型分页位置无效。')
       cursor = result.nextCursor || undefined
@@ -81,7 +122,47 @@ export class CodexDriver extends Driver {
     } while (cursor)
     return modelCatalog(models)
   }
-  prompt(text: string): Promise<void> {
+  async attachTurn(turnId: string): Promise<{ done: Promise<void> }> {
+    this.attached = true
+    await initializeCodex(this.process)
+    const threadId = this.launch.nativeId
+    const current = threadId ? await activeCodexTurn(this.process, threadId, this.cwd) : null
+    if (!threadId || current?.id !== turnId) throw new Error('原轮次已结束或无法连接原 App Server。')
+    this.thread = threadId
+    this.turn = turnId
+    this.starting = true
+    const done = this.begin(() => {})
+    void done.catch(() => {})
+    const result = await this.process.request('thread/resume', { threadId, excludeTurns: true, initialTurnsPage: { limit: 1, sortDirection: 'desc', itemsView: 'full' } })
+    const thread = record(result.thread), page = record(result.initialTurnsPage)
+    const turn = record(Array.isArray(page.data) ? page.data[0] : null)
+    if (thread.id !== threadId || thread.cwd !== current.cwd || record(thread.status).type !== 'active' || turn.id !== turnId || turn.status !== 'inProgress' || !this.waiting) {
+      throw new Error('Codex 当前轮次已变化，请刷新后再试。')
+    }
+    this.starting = false
+    const completed = new Set<string>()
+    for (const raw of Array.isArray(turn.items) ? turn.items : []) {
+      const item = record(raw)
+      if (typeof item.id !== 'string' || !item.id) continue
+      if (item.type === 'agentMessage' && typeof item.text === 'string') this.texts.set(item.id, item.text)
+      const active = item.status === 'inProgress'
+      if (!active) completed.add(item.id)
+      this.frame({ method: active ? 'item/started' : 'item/completed', params: { threadId, turnId, item } })
+    }
+    const buffered = this.buffered
+    this.buffered = []; this.bufferedBytes = 0
+    for (const frame of buffered) {
+      const params = record(frame.params)
+      if ((String(frame.method).endsWith('Delta') || String(frame.method).endsWith('/delta')) && completed.has(params.itemId)) continue
+      if (frame.method === 'item/started' && completed.has(record(params.item).id)) continue
+      this.frame(frame)
+    }
+    if (!this.waiting) throw new Error('Codex 当前轮次已结束。')
+    return { done }
+  }
+
+  prompt(text: string, selection?: CodexModelSelection): Promise<void> {
+    if (this.attached) return Promise.reject(new Error('此连接只接手已运行的 Codex 轮次。'))
     if (this.closing) return Promise.reject(new Error('Codex 会话正在关闭'))
     if (this.waiting) return Promise.reject(new Error('Codex 正在处理另一条消息'))
     this.expire(); this.requests.clear(); this.resolvedRequests.clear()
@@ -91,7 +172,17 @@ export class CodexDriver extends Driver {
     this.buffered = []; this.bufferedBytes = 0
     const sequence = ++this.sequence
     return this.begin(() => {
-      void this.process.request('turn/start', { threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }] }).then(result => {
+      const submit = async () => {
+        if (this.shared) {
+          const existing = await codexControlThread(this.process, this.thread, this.cwd)
+          if (record(existing?.status).type !== 'idle') throw new Error('原 Codex 会话仍在运行，或共享连接已断开。')
+        }
+        return this.process.request('turn/start', {
+          threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }],
+          ...(selection ? { model: selection.model, effort: selection.effort } : {}),
+        })
+      }
+      void submit().then(result => {
         if (sequence !== this.sequence || !this.waiting) return
         const id = record(result.turn).id
         if (typeof id !== 'string' || !id) throw new Error('Codex 未返回有效的轮次标识。')
@@ -103,7 +194,15 @@ export class CodexDriver extends Driver {
       }).catch(error => { if (sequence === this.sequence && this.waiting) { this.finish(error instanceof Error ? error : new Error(String(error))); this.dispose() } })
     })
   }
-  async stop(): Promise<void> { this.stopping = true; this.expire(); await this.interruptTurn() }
+  async stop(): Promise<void> {
+    this.stopping = true
+    if (!this.attached) this.expire()
+    try { await this.interruptTurn() }
+    catch (error) {
+      if (this.attached) { this.stopping = false; this.interrupting = null }
+      throw error
+    }
+  }
   override answer(input: PermissionAnswer): void | Promise<void> {
     const entry = [...this.asyncQuestions.values()].find(value => value.requestId === input.requestId)
     if (!entry) return super.answer(input)
@@ -152,7 +251,7 @@ export class CodexDriver extends Driver {
     this.asyncQuestions.clear()
     for (const request of this.requests.values()) if (!request.resolved && !request.reply) {
       request.resolved = true
-      try { this.process.send(request.cancel) } catch {}
+      if (!this.shared) { try { this.process.send(request.cancel) } catch {} }
     }
     super.expire()
   }
@@ -168,6 +267,16 @@ export class CodexDriver extends Driver {
   }
   protected frame(frame: Frame): void {
     const p = record(frame.params), method = String(frame.method ?? '')
+    if (frame.id === undefined && this.threadMetadata && p.threadId === this.thread &&
+      (method === 'thread/goal/updated' || method === 'thread/goal/cleared')) {
+      const goal = method === 'thread/goal/cleared' ? null : codexGoal(p.goal, this.thread)
+      if (goal !== undefined) {
+        this.goalRevision++
+        this.threadMetadata = { ...this.threadMetadata, goal }
+        this.emit({ type: 'codex-thread-updated' })
+      }
+      return
+    }
     const supportedRequest = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/tool/requestUserInput', 'item/permissions/requestApproval', 'mcpServer/elicitation/request'].includes(method)
     const notification = ['thread/tokenUsage/updated', 'turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'item/commandExecution/outputDelta', 'item/reasoning/summaryTextDelta', 'item/reasoning/textDelta', 'item/plan/delta', 'turn/plan/updated', 'error', 'serverRequest/resolved'].includes(method)
     // A turn may publish events before its start response. Keep them bounded,
@@ -188,14 +297,14 @@ export class CodexDriver extends Driver {
       return
     }
     if (frame.id !== undefined && method) {
-      if (!supportedRequest) { this.process.send({ jsonrpc: '2.0', id: frame.id, error: { code: -32601, message: `Kona 不支持 ${method}` } }); return }
-      if (!this.waiting || this.stopping || p.threadId !== this.thread || !this.turn || p.turnId !== this.turn) { this.process.send(this.refused(frame)); return }
+      if (!supportedRequest) { if (!this.shared) this.process.send({ jsonrpc: '2.0', id: frame.id, error: { code: -32601, message: `Kona 不支持 ${method}` } }); return }
+      if (!this.waiting || this.stopping || p.threadId !== this.thread || !this.turn || p.turnId !== this.turn) { if (!this.shared) this.process.send(this.refused(frame)); return }
       if (!['string', 'number'].includes(typeof frame.id) || method !== 'mcpServer/elicitation/request' && (typeof p.itemId !== 'string' || !p.itemId)) throw new Error('Codex 请求缺少有效标识。')
       const key = JSON.stringify(frame.id), signature = JSON.stringify({ method, params: p }), previous = this.requests.get(key)
       if (this.resolvedRequests.has(key)) return
       if (previous) {
         if (previous.signature !== signature) throw new Error('Codex 重复请求 ID 对应的参数已改变，已停止运行。')
-        if (previous.reply && !previous.resolved) this.process.send(previous.reply)
+        if (!this.shared && previous.reply && !previous.resolved) this.process.send(previous.reply)
         return
       }
       if (this.requests.size >= 2000) throw new Error('Codex 单轮审批请求超过上限。')
@@ -214,6 +323,7 @@ export class CodexDriver extends Driver {
           if (p.mode !== 'form' || typeof p.message !== 'string' || p.message.length > 10000) throw new Error('此 MCP 交互类型暂不支持，已取消；需要在原客户端处理。')
           form = parseMcpForm(p.serverName, p.requestedSchema)
         } catch (error) {
+          if (this.shared) return
           send({ action: 'cancel', content: null, _meta: null })
           this.item({ key: `unsupported-form:${key}`, kind: 'notice', title: 'MCP 请求未提交', text: error instanceof Error ? error.message : '表单无法识别。', state: 'error' }); return
         }
@@ -222,6 +332,7 @@ export class CodexDriver extends Driver {
         let grant
         try { grant = codexExtraPermissions(p.permissions) }
         catch (error) {
+          if (this.shared) return
           send({ permissions: {}, scope: 'turn' })
           this.item({ key: `unsupported-permissions:${key}`, kind: 'notice', title: '额外权限未授予', text: error instanceof Error ? error.message : '权限范围无法识别。', state: 'error' }); return
         }
@@ -266,6 +377,14 @@ export class CodexDriver extends Driver {
         ? this.replyEchoes.get(item.clientId)! : String(item.id), state = method === 'item/started' ? 'running' : 'done'
       const projected = codexHistoryItem(this.thread!, this.turn, item, Date.now())
       const { id: _id, sessionId: _session, runId: _run, createdAt: _created, ...fields } = projected
+      if (this.shared && projected.questionReplies && item.type === 'userMessage' && state === 'done') {
+        for (const entry of this.asyncQuestions.values()) {
+          const updated = applyCodexQuestionReplies(entry.item, projected.questionReplies)
+          if (updated.questionSet?.resolution !== 'answered') continue
+          entry.item = { ...updated, state: 'approved' }
+          this.item(entry.item)
+        }
+      }
       if (item.type === 'agentMessage') {
         if (fields.questionSet && state === 'done') {
           const previous = this.asyncQuestions.get(key)

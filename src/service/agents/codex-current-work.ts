@@ -14,6 +14,7 @@ interface Checkpoint {
   questions: Map<string, ChatItem>
   replies: Map<string, ConversationQuestionReply>
   latestOutput?: ChatItem
+  outputIds: Set<string>
   progress: Map<string, ChatItem>
 }
 // This is a disposable observation cache, not a request registry or a copy of the transcript.
@@ -24,8 +25,8 @@ type Request = (method: string, params: Record<string, unknown>) => Promise<Reco
 export async function readCodexCurrentWork(key: string, threadId: string, turnId: string, latest: ChatItem[], request: Request, turnRunning = false): Promise<NativeCurrentWork> {
   const now = Date.now(), previous = checkpoints.get(key)
   const fresh = previous && now - previous.touched < 300000 ? previous : undefined
-  const state: Checkpoint = fresh ? { ...fresh, questions: new Map(fresh.questions), replies: new Map(fresh.replies), progress: new Map(fresh.progress) }
-    : { complete: false, touched: now, questions: new Map(), replies: new Map(), progress: new Map() }
+  const state: Checkpoint = fresh ? { ...fresh, questions: new Map(fresh.questions), replies: new Map(fresh.replies), progress: new Map(fresh.progress), outputIds: new Set(fresh.outputIds) }
+    : { complete: false, touched: now, questions: new Map(), replies: new Map(), progress: new Map(), outputIds: new Set() }
   const work: NativeCurrentWork = { turnId, observedAt: now, coverage: 'partial', questions: [] }
   const visibleTurn = latest.filter(item => item.turnId === turnId)
   const userBoundary = visibleTurn.map(item => item.kind).lastIndexOf('user')
@@ -35,12 +36,18 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
     if (item.turnId !== turnId) return
     if (!ordered && scanned.has(item.id)) return
     if (ordered) scanned.add(item.id)
-    if (ordered && item.kind === 'user') { state.progress.clear(); delete state.latestOutput }
+    if (ordered && item.kind === 'user') { state.progress.clear(); state.outputIds.clear(); delete state.latestOutput }
     if (item.questionSet) {
       const old = state.questions.get(item.nativeItemId!)
       state.questions.set(item.nativeItemId!, old?.questionSet?.resolution === 'answered' ? old : item)
     }
     for (const reply of item.questionReplies ?? []) state.replies.set(reply.questionId, reply)
+    if (ordered && item.kind === 'assistant' && !item.questionSet && item.text.trim()) {
+      state.outputIds.add(item.id)
+      // Keep identifiers only. The timeline retrieves the actual contiguous pages,
+      // including the actions between replies and the correct older-page cursor.
+      if (state.outputIds.size > 6) state.outputIds.delete(state.outputIds.values().next().value!)
+    }
     if (item.kind === 'assistant' && !item.questionSet && item.text && (ordered || state.latestOutput?.id === item.id)
       && (state.latestOutput?.id !== item.id || (item.timing?.completedAt ?? 0) >= (state.latestOutput?.timing?.completedAt ?? 0))) state.latestOutput = item
     if (item.kind === 'thinking' || item.kind === 'tool') {
@@ -66,6 +73,7 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
   try {
     let cursor: unknown = state.cursor ?? (state.lastId ? { type: 'item', itemId: state.lastId } : undefined)
     const seen = new Set<string>()
+    let sawUnfinished = false
     for (let page = 0; page < 20; page++) {
       const raw = await request('thread/items/list', { threadId, turnId, limit: 100, sortDirection: 'asc',
         deferOutput: { commandExecution: true, mcpToolCall: true }, ...(cursor ? { cursor } : {}) })
@@ -80,7 +88,11 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
           item.state = 'running'
           if (item.tool) item.tool.status = 'running'
         }
-        observe(item); state.lastId = item.nativeItemId
+        observe(item)
+        // An item anchor is exclusive. Never advance past a live item: its next
+        // text delta or completion can arrive without adding a new item.
+        sawUnfinished ||= unfinished
+        if (!sawUnfinished) state.lastId = item.nativeItemId
       }
       state.cursor = raw.nextCursor ?? undefined
       state.complete = !state.cursor
@@ -104,6 +116,8 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
   work.questions = [...state.questions.values()].map(item => applyCodexQuestionReplies(item, replies))
   const output = state.latestOutput ?? visibleCurrent.slice().reverse().find(item => item.kind === 'assistant' && !item.questionSet && item.text)
   if (output) work.latestOutput = output
+  const firstOutput = state.outputIds.values().next().value
+  if (firstOutput) work.outputContextStartId = firstOutput
   const progress = [...state.progress.values()]
   const activity = conversationProgress(progress, turnId)
   if (activity) work.latestActivity = activity

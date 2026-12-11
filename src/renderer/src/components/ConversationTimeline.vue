@@ -8,18 +8,19 @@ import { captureConversationScroll, restoreConversationScroll } from '../convers
 import { conversationWindow } from '../conversation-window'
 import type { ChatItem, PermissionAnswer } from '../../../shared/protocol'
 import { conversationEntries, conversationIdentity } from '../conversation-presentation'
+import { isConversationPrompt } from '../../../shared/conversation-trail'
 import { conversationDisclosureKey, conversationExpandedKey } from '../conversation-disclosure'
 import ConversationItem from './ConversationItem.vue'
 import ConversationTool from './ConversationTool.vue'
 import ConversationProcess from './ConversationProcess.vue'
 import ConversationTurn from './ConversationTurn.vue'
-const props = withDefaults(defineProps<{ items: ChatItem[]; scope: string; pinnedQuestions?: string[] | undefined; nativeContext?: Omit<NativeReadInput, 'cursor'> | undefined; ungrouped?: boolean; workspace?: ConversationWorkspace | undefined; highlightId?: string }>(), { ungrouped: false })
+const props = withDefaults(defineProps<{ items: ChatItem[]; scope: string; liveTurnId?: string | undefined; pinnedQuestions?: string[] | undefined; nativeContext?: Omit<NativeReadInput, 'cursor'> | undefined; ungrouped?: boolean; workspace?: ConversationWorkspace | undefined; highlightId?: string }>(), { ungrouped: false })
 const emit = defineEmits<{ answer: [input: PermissionAnswer]; reference: [text: string] }>()
 provide(conversationWorkspaceKey, toRef(props, 'workspace'))
 provide(nativeImageContextKey, toRef(props, 'nativeContext'))
 provide(conversationDisclosureKey, toRef(props, 'scope'))
 provide(conversationExpandedKey, toRef(props, 'ungrouped'))
-const entries = computed(() => conversationEntries(props.ungrouped ? props.items : props.items.filter(item => !props.pinnedQuestions?.includes(item.id)), props.ungrouped))
+const entries = computed(() => conversationEntries(props.ungrouped ? props.items : props.items.filter(item => !props.pinnedQuestions?.includes(item.id)), props.ungrouped, props.liveTurnId))
 const host = ref<HTMLElement>(), limit = ref(80)
 const windows = new Map<string, number>()
 let windowScope = `${props.scope}:${props.ungrouped}`
@@ -34,21 +35,46 @@ const searchAt = computed(() => props.highlightId ? entries.value.findIndex(entr
 const windowed = computed(() => conversationWindow(entries.value, limit.value, props.highlightId))
 const visible = computed(() => windowed.value.visible)
 const hidden = computed(() => windowed.value.hidden)
+// A visible tool group or final answer can belong to a prompt above the render window.
+const promptByEntry = computed(() => {
+  const owners = new Map<string, string>()
+  let prompt = ''
+  for (const entry of entries.value) {
+    if ('item' in entry && isConversationPrompt(entry.item)) prompt = conversationIdentity(entry.item)
+    owners.set(entry.id, prompt)
+  }
+  return owners
+})
+function promptAt(viewport: HTMLElement): string | undefined {
+  const rows = host.value?.children
+  if (!rows?.length) return
+  const readingLine = viewport.getBoundingClientRect().top + 20
+  let low = 0, high = rows.length - 1
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (rows[middle]!.getBoundingClientRect().bottom < readingLine) low = middle + 1
+    else high = middle
+  }
+  return promptByEntry.value.get((rows[low] as HTMLElement).dataset.entryId ?? '')
+}
 async function showEarlier(count = 80, isCurrent: () => boolean = () => true) {
   const viewport = host.value?.closest<HTMLElement>('.au-scroll-area-viewport'), position = viewport && captureConversationScroll(viewport)
   limit.value += count; await nextTick()
   if (isCurrent() && viewport && position) restoreConversationScroll(viewport, position)
 }
-async function reveal(id: string, isCurrent: () => boolean = () => true) {
+async function reveal(id: string, isCurrent: () => boolean = () => true, jump?: ScrollBehavior) {
   const index = entries.value.findIndex(entry => entry.id === id)
   if (index < 0) return
   if (searchAt.value < 0) limit.value = Math.max(limit.value, entries.value.length - index)
   await nextTick()
   if (!isCurrent()) return
-  const row = [...(host.value?.querySelectorAll<HTMLElement>('[data-entry-id]') ?? [])].find(row => row.dataset.entryId === id)
-  row?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  const row = host.value?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)
+  const viewport = row?.closest<HTMLElement>('.au-scroll-area-viewport')
+  if (row && viewport && jump) {
+    viewport.scrollTo({ top: viewport.scrollTop + row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12, behavior: jump })
+  } else row?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
-defineExpose({ reveal, showEarlier })
+defineExpose({ reveal, showEarlier, promptAt })
 </script>
 <template>
   <div ref="host" class="conversation-timeline">

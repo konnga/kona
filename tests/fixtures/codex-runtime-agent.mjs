@@ -32,6 +32,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue
   }
   if (frame.method === 'initialize') reply({})
+  else if (frame.method === 'thread/read' && params.threadId === threadId) reply({ thread: {
+    id: threadId, cwd: process.cwd(), preview: 'fixture', createdAt: 1, updatedAt: 2, status: { type: 'idle' },
+  } })
   else if (frame.method === 'skills/list') reply({ data: [{ cwd: process.cwd(), skills: [{ name: 'runtime-fixture', path: join(process.cwd(), '.agents/skills/runtime-fixture/SKILL.md'), enabled: true }], errors: [] }] })
   else if (frame.method === 'mcpServerStatus/list') reply({ data: [{ name: 'fixture-service', runtimeStatus: 'connected', authStatus: 'unsupported', tools: { read_status: { description: 'SECRET_METADATA_MUST_NOT_LEAK', inputSchema: {} } }, httpOrigin: 'https://secret.invalid', toolsError: null }], nextCursor: null })
   else if (frame.method === 'thread/start' || frame.method === 'thread/resume') {

@@ -25,6 +25,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       writeFileSync(join(process.cwd(), '.native-history-fixture.json'), JSON.stringify(fixture)); ok({ thread: created }); break
     }
     case 'thread/list': ok({ data: params.searchTerm ? fixture.threads.filter(thread => thread.name.includes(params.searchTerm)) : fixture.threads, nextCursor: null }); break
+    case 'thread/goal/get': ok({ goal: fixture.goals?.[params.threadId] ?? null }); break
     case 'thread/read': if (thread) ok({ thread }); else send({ jsonrpc: '2.0', id: request.id, error: { code: -32602, message: 'Not found' } }); break
     case 'thread/items/read': ok({ data: (fixture.items[params.threadId] ?? []).filter(entry => entry.turnId === params.turnId && params.itemIds.includes(entry.item.id)).map(entry => ({ ...entry, item: entry.fullItem ?? entry.item, outputDeferred: false })) }); break
     case 'thread/turns/list': ok({ data: fixture.turns?.[params.threadId] ?? [], nextCursor: null }); break

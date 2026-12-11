@@ -1,9 +1,9 @@
 import { basename, dirname, isAbsolute } from 'node:path'
-import { artifactPreview, readWorkspaceFile } from '../files'
+import { artifactPreview, readWorkspaceFile, verifiedImagePath } from '../files'
 import { record } from './json-process'
 import type { ChatImage } from '../../shared/protocol'
+import { MAX_PREVIEW_IMAGE_BYTES, type NativeImagePreview } from '../../shared/image-actions'
 
-const MAX_IMAGE = 5 * 1024 * 1024
 function sources(raw: unknown): unknown[] {
   const item = record(raw)
   if (item.type === 'imageView') return [item.path]
@@ -26,21 +26,29 @@ export function codexImages(raw: unknown): ChatImage[] {
   }))
 }
 
+function localImageSource(source: string) { return isAbsolute(source) && !source.includes('\0') }
+
 /** Only a source from a verified native item reaches here; the renderer never supplies a path or URL. */
-export async function readCodexImage(raw: unknown, index: number) {
+export async function readCodexImage(raw: unknown, index: number): Promise<NativeImagePreview> {
   const source = sources(raw)[index]
   if (typeof source !== 'string') throw new Error('原生记录未提供可读取的图片。')
-  if (isAbsolute(source) && !source.includes('\0')) {
+  if (localImageSource(source)) {
     const value = await readWorkspaceFile(dirname(source), basename(source))
     if (value.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
-    return value
+    return { ...value, fileBacked: true }
   }
   const data = source.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/]*={0,2})$/)
   if (!data) throw new Error('此图片由远程服务保存，当前无法在本地预览。')
-  if (data[1]!.length > Math.ceil(MAX_IMAGE / 3) * 4) throw new Error('图片超过 5 MB 预览上限。')
+  if (data[1]!.length > Math.ceil(MAX_PREVIEW_IMAGE_BYTES / 3) * 4) throw new Error('图片超过 5 MB 预览上限。')
   const bytes = Buffer.from(data[1]!, 'base64')
   if (bytes.toString('base64') !== data[1]) throw new Error('图片编码无效。')
   const preview = artifactPreview(`图片 ${index + 1}`, bytes)
   if (preview.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
-  return preview
+  return { ...preview, fileBacked: false }
+}
+
+export function codexImagePath(raw: unknown, index: number, revision: string): Promise<string> {
+  const source = sources(raw)[index]
+  if (typeof source !== 'string' || !localImageSource(source)) throw new Error('这张图片没有本地文件。')
+  return verifiedImagePath(dirname(source), basename(source), revision)
 }

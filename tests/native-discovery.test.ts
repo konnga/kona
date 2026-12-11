@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reactive } from 'vue'
 import { NativeDiscovery, discoveryKey, type NativeDiscoveryState } from '../src/renderer/src/native-discovery.ts'
-import { navigationGroups } from '../src/renderer/src/session-navigation.ts'
+import { moveNavigationItem, navigationGroups, replaceNavigationOrder, sessionPreview, sidebarProjects, sidebarSessions } from '../src/renderer/src/session-navigation.ts'
 import type { AgentId, AgentInfo, Session, Snapshot } from '../src/shared/protocol.ts'
 import type { NativeThread, NativeThreadPage } from '../src/shared/native-history.ts'
 
@@ -115,15 +115,35 @@ test('navigation merges native/local identities by project, Agent and profile, p
   const controller = new NativeDiscovery(state, async input => ({ threads: input.projectId === 'one' ? [thread('linked', input.agentId), thread('archived', input.agentId), thread('unlinked', input.agentId)] : [], nextCursor: null }))
   controller.sync(source, true); for (let i = 0; i < 6; i++) await tick()
   const session = (id: string, nativeId: string, archived = false): Session => ({ id, nativeId, archived, projectId: 'one', agentId: 'codex', title: 'Same title', model: '', state: 'idle', createdAt: 1, updatedAt: 2, cwd: '/one', baseCommit: null, worktree: false, handoffFrom: null, nativeLinked: true, historyMode: 'native' })
-  source.sessions = [session('local', 'linked'), session('hidden', 'archived', true), { ...session('another-profile', 'unlinked'), profileId: 'other' }]
+  source.sessions = [{ ...session('local', 'linked'), createdAt: 100, updatedAt: 100 }, session('hidden', 'archived', true), { ...session('another-profile', 'unlinked'), profileId: 'other' }]
   const groups = navigationGroups(source, state, false, '')
   const codex = groups[0]!.agents.find(group => group.id === 'codex')!
   assert.equal(codex.rows.length, 3); assert.equal(codex.rows.filter(row => row.thread?.id === 'linked').length, 1)
   assert.equal(codex.rows.find(row => row.thread?.id === 'linked')?.session?.id, 'local')
+  assert.equal(codex.rows.find(row => row.key === 'local')?.updatedAt, 2)
   assert.equal(codex.rows.filter(row => row.thread?.id === 'archived').length, 0)
   assert.equal(codex.rows.filter(row => row.thread?.id === 'unlinked').length, 1)
   assert.equal(groups[0]!.agents.find(group => group.id === 'dsh')!.rows.length, 3)
+  assert.equal(groups[0]!.rows.length, 6)
+  assert.deepEqual(new Set(groups[0]!.rows.map(row => row.agentId)), new Set(['codex', 'dsh']))
+  assert.equal(groups[0]!.rows[0]!.key, 'another-profile')
+  assert.deepEqual(sidebarProjects(groups, ['two', 'one']).map(group => group.project.id), ['two', 'one'])
   assert.equal(navigationGroups(source, state, true, '')[0]!.agents[0]!.rows[0]!.key, 'hidden')
   assert.equal(navigationGroups(source, state, false, 'Same title')[0]!.agents[0]!.rows.length, 2)
   assert.equal(discoveryKey('one', 'codex'), codex.key); controller.dispose()
+})
+
+test('project previews include the active row, show the final single row and respect manual order', () => {
+  const rows = Array.from({ length: 20 }, (_, index) => ({
+    key: String(index), orderKey: String(index), title: String(index), agentId: 'codex' as const,
+    cwd: '/one', updatedAt: 20 - index, createdAt: 20 - index,
+  }))
+  assert.deepEqual(sessionPreview(rows, 5, '18', false).map(row => row.key), ['0', '1', '2', '3', '4', '18'])
+  assert.equal(sessionPreview(rows.slice(0, 6), 5, '', false).length, 6)
+  assert.equal(sessionPreview(rows.slice(0, 6), 5, '', true).length, 5)
+  assert.equal(sessionPreview(rows, 15, '', false).length, 15)
+  assert.deepEqual(replaceNavigationOrder(['codex-1', 'dsh-1', 'codex-2'], ['codex-2', 'codex-1']), ['codex-2', 'dsh-1', 'codex-1'])
+  const manual = moveNavigationItem(rows.map(row => row.key), '5', '1', false)
+  assert.deepEqual(sidebarSessions(rows, manual).slice(0, 3).map(row => row.key), ['0', '5', '1'])
+  assert.deepEqual(sidebarSessions(rows.slice(0, 3), ['2', '1']).map(row => row.key), ['2', '1', '0'])
 })

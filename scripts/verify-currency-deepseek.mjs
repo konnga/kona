@@ -33,7 +33,7 @@ try{
  }
  await page.setViewportSize({width:1440,height:960});await page.emulateMedia({colorScheme:'light'})
 
- await settings.getByRole('button',{name:'返回工作台'}).click();await page.locator('.navigation').getByRole('button',{name:'用量',exact:true}).click()
+ await settings.getByRole('button',{name:'返回应用'}).click();await page.locator('.navigation').getByRole('button',{name:'用量',exact:true}).click()
  const dashboard=page.getByRole('region',{name:'用量看板',exact:true})
  await expect(dashboard.locator('[data-local-currency]')).toContainText('CNY',{timeout:30000})
  await expect(dashboard.getByRole('region',{name:'DeepSeek 账号余额',exact:true})).toHaveCount(0)
@@ -47,7 +47,7 @@ try{
  await page.locator('.navigation').getByRole('button',{name:'设置',exact:true}).click()
  await settings.getByRole('combobox',{name:'费用换算货币'}).click();await page.getByRole('option',{name:/EUR$/}).click()
  await expect.poll(()=>page.evaluate(async()=>(await window.desktop.currencyState()).preference)).toBe('EUR')
- await settings.getByRole('button',{name:'返回工作台'}).click();await expect(dashboard.locator('[data-local-currency]')).toContainText('EUR')
+ await settings.getByRole('button',{name:'返回应用'}).click();await expect(dashboard.locator('[data-local-currency]')).toContainText('EUR')
  await page.reload();await expect(dashboard).toBeVisible();await expect(dashboard.locator('[data-local-currency]')).toContainText('EUR')
  await page.locator('.agent-status-item[data-agent="dsh"]').click();const popover=page.getByRole('dialog',{name:'DeepSeek Harness',exact:true});await expect(popover).toContainText('充值余额');await expect(popover).toContainText('赠送余额')
  assert.deepEqual(errors,[])

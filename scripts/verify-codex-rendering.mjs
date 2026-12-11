@@ -16,7 +16,8 @@ const entries = [
  { turnId: 'turn', item: { type: 'imageView', id: 'view', path: image } },
  { turnId: 'turn', item: { type: 'agentMessage', id: 'answer', text: '模型正在回答：第一段' } },
 ]
-const fixture = { threads: [{ id: 'native', cwd: project, name: 'Codex 图片与回复', preview: '', createdAt: 1, updatedAt: 2, status: { type: 'notLoaded' } }], items: { native: entries } }
+const fixture = { threads: [{ id: 'native', cwd: project, name: 'Codex 图片与回复', preview: '', createdAt: 1, updatedAt: 2, status: { type: 'notLoaded' }, model: 'custom/gpt-6.2-astra', reasoningEffort: 'ultra' }], items: { native: entries } }
+fixture.goals = { native: { threadId: 'native', objective: '验证 Skills 和 MCP 的管理流程及跨 Agent 同步', status: 'active', tokenBudget: 100000, tokensUsed: 1200, timeUsedSeconds: 7235, createdAt: 1, updatedAt: 2 } }
 const save = () => writeFileSync(join(project, '.native-history-fixture.json'), JSON.stringify(fixture))
 save()
 const store = new Store(data); const p = store.addProject(project), session = store.linkNative(p.id, 'codex', 'native', 'Codex 图片与回复')
@@ -33,12 +34,17 @@ try {
  pid = JSON.parse(readFileSync(join(data, 'service.json'), 'utf8')).pid
  await page.getByRole('treeitem', { name: 'Codex 图片与回复', exact: true }).click()
  if (await page.getByRole('button', { name: '关闭工作区', exact: true }).count()) await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
+ await expect(page.locator('.composer-model')).toContainText('custom/gpt-6.2-astra')
+ await expect(page.locator('.native-goal')).toContainText('进行中的目标')
+ await page.locator('.native-goal summary').click()
+ await expect(page.locator('.native-goal-details')).toContainText('1,200 tokens')
+ await page.locator('.native-goal summary').click()
  const pictures = page.locator('.transcript .conversation-images img')
  await expect(pictures).toHaveCount(2)
  await expect.poll(() => pictures.evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
- await expect(page.locator('.transcript')).not.toContainText('暂未提供专用展示')
- await expect(page.locator('.transcript')).not.toContainText('Files mentioned by the user')
- await expect(page.locator('.transcript')).not.toContainText('Image attachment: true')
+ await expect(page.locator('.conversation-scroll')).not.toContainText('暂未提供专用展示')
+ await expect(page.locator('.conversation-scroll')).not.toContainText('Files mentioned by the user')
+ await expect(page.locator('.conversation-scroll')).not.toContainText('Image attachment: true')
  await expect(page.getByText('检查这张截图', { exact: true })).toBeVisible()
  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')) })
  await expect(page.getByText('模型正在回答：第一段', { exact: true })).toBeVisible()
@@ -82,7 +88,11 @@ try {
  const calls = readFileSync(join(project, '.native-history-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
  assert(!calls.some(call => ['thread/start','thread/resume','turn/start'].includes(call.method)))
  assert.deepEqual(errors, [])
- report.passed = true; report.checks = ['user local image and imageView raster displayed', 'partial text updated and new response appended automatically', 'foreign session image rejected', 'attachment envelope hidden without changing source data', 'visible native window polls even when Chromium reports hidden', 'shown but unfocused window still receives new replies', 'native window show catches up immediately', 'image resize preserves bottom following', 'native browsing never starts or resumes a thread', 'desktop/dark/narrow without overflow']
+ fixture.goals.native.status = 'paused'; save()
+ await expect(page.locator('.native-goal')).toContainText('目标已暂停')
+ fixture.goals.native = null; save()
+ await expect(page.locator('.native-goal')).toHaveCount(0)
+ report.passed = true; report.checks = ['native model and reasoning effort displayed', 'goal expands, follows paused state and clears', 'user local image and imageView raster displayed', 'partial text updated and new response appended automatically', 'foreign session image rejected', 'attachment envelope hidden without changing source data', 'visible native window polls even when Chromium reports hidden', 'shown but unfocused window still receives new replies', 'native window show catches up immediately', 'image resize preserves bottom following', 'native browsing never starts or resumes a thread', 'desktop/dark/narrow without overflow']
  console.log('PASS: native Codex images and automatic external response updates in real Electron.')
 } catch (error) { report.error = String(error); if (page) await page.screenshot({ path: '.verification/codex-rendering-failure.png' }).catch(() => {}); throw error }
 finally { writeFileSync('.verification/codex-rendering.json', JSON.stringify(report, null, 2)); if (app) await app.close(); if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }; rmSync(home, { recursive: true, force: true }) }

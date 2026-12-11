@@ -71,6 +71,10 @@ export function codexToolDetails(raw: unknown, previous?: Tool): Tool {
   if (value.type === 'commandExecution') {
     tool.category = 'command'
     const actions = Array.isArray(value.commandActions) ? value.commandActions.map(record) : []
+    if (actions.length) tool.commandActions = [...new Set(actions.map(({ type }) => {
+      if (type === 'read' || type === 'listFiles' || type === 'search') return type as 'read' | 'listFiles' | 'search'
+      return 'unknown' as const
+    }))]
     const labels = actions.flatMap(action => {
       if (action.type === 'read' && typeof action.name === 'string') return [`读取 ${action.name}`]
       if (action.type === 'listFiles') return [typeof action.path === 'string' ? `浏览 ${action.path}` : '浏览文件']

@@ -1,4 +1,4 @@
-import type { NativeCurrentWork, NativeTurnActivity } from '../../shared/native-history'
+import type { NativeCurrentWork, NativeTurnActivity, NativeThread } from '../../shared/native-history'
 import type { RuntimeBridge, SessionDetail } from '../../shared/protocol'
 import type { ChatItem } from '../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
@@ -6,6 +6,7 @@ import { runtimeUpdateRequired } from '../../shared/runtime'
 
 export interface NativeTranscriptState {
   sessionId: string
+  thread?: NativeThread | null
   source: 'native' | 'runtime'
   items: ChatItem[]
   cursor: string | null
@@ -19,6 +20,7 @@ export interface NativeTranscriptState {
   currentWork: NativeCurrentWork | null
 }
 export interface NativeTranscriptView {
+  thread?: NativeThread | null
   sessionId: string; nativeId: string; agentId: string; updatedAt: number; items: ChatItem[]; cursor: string | null; cursors: string[]
 }
 const activeStates = new Set(['starting', 'running', 'awaiting', 'stopping'])
@@ -53,6 +55,7 @@ export class NativeTranscript {
   private disposed = false
   private retainedRun = ''
   private watching = false
+  private historyChanged = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private deferredRead: { more: boolean; switchSource: boolean; automatic: boolean } | null = null
   constructor(readonly state: NativeTranscriptState, private reader: Reader) {}
@@ -61,22 +64,23 @@ export class NativeTranscript {
   captureView(): NativeTranscriptView | null {
     const session = this.detail?.session
     if (!session?.nativeId || this.state.source !== 'native' || !this.state.hasSnapshot || this.state.loading || this.running()) return null
-    return { sessionId: session.id, nativeId: session.nativeId, agentId: session.agentId, updatedAt: session.updatedAt, items: [...this.state.items], cursor: this.state.cursor, cursors: [...this.cursors] }
+    return { thread: this.state.thread ?? null, sessionId: session.id, nativeId: session.nativeId, agentId: session.agentId, updatedAt: session.updatedAt, items: [...this.state.items], cursor: this.state.cursor, cursors: [...this.cursors] }
   }
   restoreView(view: NativeTranscriptView | null): boolean {
     const session = this.detail?.session
     if (!view || !session || session.id !== view.sessionId || session.nativeId !== view.nativeId || session.agentId !== view.agentId || session.updatedAt !== view.updatedAt || this.running() || incompleteRun(this.detail)) return false
     this.generation++; this.request = null; this.deferredRead = null; this.cursors = new Set(view.cursors); this.runtimeChosen = false; this.preferNative = true; this.retainedRun = ''
-    Object.assign(this.state, { source: 'native', items: [...view.items], runtimePrefix: [], activity: null, nativeActive: false, currentWork: null, cursor: view.cursor, loading: false, error: '', waitingForRuntime: false, hasSnapshot: true })
+    Object.assign(this.state, { source: 'native', items: [...view.items], runtimePrefix: [], thread: view.thread ?? null, activity: null, nativeActive: false, currentWork: null, cursor: view.cursor, loading: false, error: '', waitingForRuntime: false, hasSnapshot: true })
     this.schedulePoll()
     return true
   }
   async select(detail: SessionDetail | null): Promise<void> {
     this.cancelPoll()
+    this.historyChanged = false
     this.generation++; this.request = null; this.deferredRead = null; this.cursors.clear(); this.runtimeChosen = false; this.detail = detail; this.retainedRun = ''
     this.wasRunning = this.running()
     this.preferNative = !!detail?.session.nativeLinked || detail?.session.historyMode === 'native'
-    Object.assign(this.state, { sessionId: detail?.session.id ?? '', source: this.preferNative && this.available() && !this.running() && !incompleteRun(detail) ? 'native' : 'runtime', items: [], runtimePrefix: [], activity: null, nativeActive: false, currentWork: null, cursor: null, loading: false, error: '', waitingForRuntime: false, hasSnapshot: false })
+    Object.assign(this.state, { sessionId: detail?.session.id ?? '', source: this.preferNative && this.available() && !this.running() && !incompleteRun(detail) ? 'native' : 'runtime', items: [], runtimePrefix: [], thread: null, activity: null, nativeActive: false, currentWork: null, cursor: null, loading: false, error: '', waitingForRuntime: false, hasSnapshot: false })
     if (this.state.source === 'native') await this.refresh()
   }
   update(detail: SessionDetail): void {
@@ -117,7 +121,15 @@ export class NativeTranscript {
     this.runtimeChosen = false; this.preferNative = true; await this.load(false, true)
   }
   refresh(): Promise<void> { return this.load(false) }
-  earlier(): Promise<void> { return this.load(true) }
+  async earlier(): Promise<void> {
+    const generation = this.generation, cursor = this.state.cursor
+    if (this.request) {
+      // A live refresh may be in flight when the user jumps to a previous page.
+      await this.request
+      if (generation !== this.generation || cursor !== this.state.cursor || this.state.error || this.state.waitingForRuntime) return
+    }
+    await this.load(true)
+  }
   runtimeReady(): void { const pending = this.deferredRead; if (this.state.waitingForRuntime && !this.runtimeChosen && pending) void this.load(pending.more, pending.switchSource, pending.automatic) }
   setWatching(value: boolean): void {
     if (this.watching === value) return
@@ -129,12 +141,19 @@ export class NativeTranscript {
   catchUp(): void {
     if (this.watching && !this.disposed && !this.state.waitingForRuntime) void this.poll()
   }
+  rolloutChanged(sessionId: string | undefined): void {
+    if (!this.watching || this.disposed || this.state.sessionId !== sessionId || this.state.source !== 'native' || this.running()) return
+    if (this.historyChanged) return
+    this.historyChanged = true
+    if (!this.request) this.schedulePoll()
+  }
   private cancelPoll(): void { if (this.timer) clearTimeout(this.timer); this.timer = undefined }
   private schedulePoll(): void {
     this.cancelPoll()
     if (!this.watching || this.disposed || this.request || this.running() || this.state.source !== 'native'
       || this.detail?.session.agentId !== 'codex' || !this.available() || this.state.waitingForRuntime) return
-    this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, this.state.error ? 10000 : 2000)
+    const delay = this.state.error ? 10000 : this.historyChanged ? 120 : 2000
+    this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, delay)
   }
   poll(): Promise<void> {
     if (this.state.source !== 'native' || this.detail?.session.agentId !== 'codex') return Promise.resolve()
@@ -145,6 +164,7 @@ export class NativeTranscript {
     if (this.request) return this.request
     const session = this.detail.session, generation = this.generation, cursor = more ? this.state.cursor : null
     if (more && !cursor) return Promise.resolve()
+    if (!more) this.historyChanged = false
     this.cancelPoll()
     if (!latest) this.state.loading = true
     this.state.error = ''; this.state.waitingForRuntime = false; this.deferredRead = null
@@ -163,6 +183,10 @@ export class NativeTranscript {
         const activity = page.activity ?? null
         const nativeActive = page.thread.active
         const currentWork = page.currentWork ?? null
+        const thread = page.thread
+        if (thread.goalUnavailable && this.state.thread?.id === thread.id && this.state.thread.goal) {
+          thread.goal = this.state.thread.goal
+        }
         if (latest && this.state.hasSnapshot) {
           const previous = this.state.items, last = previous.at(-1)?.id
           if (!page.items.length && previous.length) throw new Error('原生历史暂未返回记录，已保留当前内容。')
@@ -192,8 +216,25 @@ export class NativeTranscript {
           this.state.cursor = page.nextCursor
         }
         this.state.hasSnapshot = true
-        if (!more) { this.state.activity = activity; this.state.nativeActive = nativeActive; this.state.currentWork = currentWork }
+        if (!more) { this.state.thread = thread; this.state.activity = activity; this.state.nativeActive = nativeActive; this.state.currentWork = currentWork }
         if (switchSource) { this.state.source = 'native'; this.state.runtimePrefix = []; this.retainedRun = '' }
+        // Show the latest page and goal first. When tools fill a page, recover the
+        // preceding commentary in native order, including the tools between replies.
+        const contextStart = currentWork?.outputContextStartId
+        if (!more && contextStart && activity && ['running', 'unconfirmed'].includes(activity.state)) {
+          for (let count = 0; count < 2; count++) {
+            const older = this.state.cursor
+            if (!older || this.state.items[0]?.turnId !== activity.turnId || this.state.items.some(item => item.id === contextStart)) break
+            if (this.cursors.has(older)) throw new Error('原生历史分页位置重复，请刷新历史。')
+            const preceding = await this.reader.nativeHistory({ projectId: session.projectId, agentId: session.agentId,
+              nativeId: session.nativeId!, sessionId: session.id, cursor: older })
+            if (this.disposed || generation !== this.generation) return
+            if (preceding.thread.id !== thread.id || preceding.thread.agentId !== thread.agentId) throw new Error('Agent 返回了不同会话的历史。')
+            this.cursors.add(older)
+            this.state.items = [...new Map([...preceding.items, ...this.state.items].map(item => [item.id, item])).values()]
+            this.state.cursor = preceding.nextCursor
+          }
+        }
       } catch (error) {
         if (!this.disposed && generation === this.generation) {
           if (this.state.activity?.state === 'running') this.state.activity = { ...this.state.activity, state: 'unconfirmed' }
@@ -211,4 +252,4 @@ export class NativeTranscript {
   dispose(): void { this.cancelPoll(); this.disposed = true; this.generation++; this.request = null }
 }
 
-export function emptyNativeTranscript(): NativeTranscriptState { return { sessionId: '', source: 'runtime', items: [], runtimePrefix: [], activity: null, nativeActive: false, currentWork: null, cursor: null, loading: false, error: '', waitingForRuntime: false, hasSnapshot: false } }
+export function emptyNativeTranscript(): NativeTranscriptState { return { sessionId: '', source: 'runtime', items: [], runtimePrefix: [], thread: null, activity: null, nativeActive: false, currentWork: null, cursor: null, loading: false, error: '', waitingForRuntime: false, hasSnapshot: false } }

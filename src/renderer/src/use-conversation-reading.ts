@@ -4,6 +4,7 @@ import type { PendingRequest } from '../../shared/tasks'
 import type { NativeTranscriptState, NativeTranscriptView } from './native-transcript'
 import { conversationSearchText } from './conversation-presentation'
 import { conversationQuestions } from './conversation-questions'
+import { conversationIdentity, conversationTrail, isConversationPrompt } from '../../shared/conversation-trail'
 import { mergeCurrentOutput } from '../../shared/conversation-progress'
 import { captureConversationScroll, restoreConversationScroll, type ConversationScrollPosition } from './conversation-scroll'
 
@@ -35,9 +36,48 @@ export function useConversationReading(options: ReadingOptions) {
   const { activeId, detail, transcript, native } = options
   const scroll = shallowRef<{ viewport?: HTMLElement; scrollTo(options: ScrollToOptions): void }>()
   const content = shallowRef<HTMLElement>()
-  const timeline = shallowRef<{ reveal(id: string, isCurrent?: () => boolean): Promise<void>; showEarlier(count: number, isCurrent?: () => boolean): Promise<void> }>()
+  const timeline = shallowRef<{
+    reveal(id: string, isCurrent?: () => boolean, jump?: ScrollBehavior): Promise<void>
+    showEarlier(count: number, isCurrent?: () => boolean): Promise<void>
+    promptAt(viewport: HTMLElement): string | undefined
+  }>()
   const followOutput = ref(true), messageSearchOpen = ref(false), messageQuery = ref(''), searchIndex = ref(0)
-  const displayedItems = computed(() => conversationQuestions(transcript.source === 'native' ? mergeCurrentOutput(transcript.items, transcript.currentWork) : [...transcript.runtimePrefix, ...(detail.value?.items ?? [])], transcript.source === 'native' ? transcript.currentWork : null))
+  const displayedItems = computed(() => {
+    if (transcript.source !== 'native') return conversationQuestions([...transcript.runtimePrefix, ...(detail.value?.items ?? [])], null)
+    const items = mergeCurrentOutput(transcript.items, transcript.currentWork)
+    const control = detail.value?.nativeTurnControl
+    if (!control) return conversationQuestions(items, transcript.currentWork)
+    const merged = new Map(items.map(item => [item.id, item]))
+    for (const item of control.items) {
+      const saved = merged.get(item.id)
+      merged.set(item.id, saved ? { ...saved, ...item, createdAt: saved.createdAt } : item)
+    }
+    return conversationQuestions([...merged.values()], null)
+  })
+  const loadedStops = computed(() => conversationTrail(displayedItems.value))
+  const earlierStops = computed(() => {
+    const summary = transcript.source === 'native' && transcript.cursor ? transcript.thread?.promptTrail : undefined
+    if (!summary?.length) return []
+    const loadedIds = new Set(loadedStops.value.map(stop => stop.id))
+    const overlap = summary.findIndex(stop => loadedIds.has(stop.id))
+    return overlap < 0 ? summary : summary.slice(0, overlap)
+  })
+  const trail = computed(() => [...earlierStops.value, ...loadedStops.value])
+  const showTrail = computed(() => trail.value.length >= 4 && !messageSearchOpen.value)
+  const currentPrompt = ref(''), locatingPrompt = ref('')
+  let trailFrame = 0
+  function updateTrailPosition() {
+    if (trailFrame || !showTrail.value || !timeline.value) return
+    trailFrame = requestAnimationFrame(() => {
+      trailFrame = 0
+      const viewport = scroll.value?.viewport
+      if (!viewport?.clientHeight || !options.visible()) return
+      const bottom = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2
+      const visible = bottom ? trail.value.at(-1)?.id : timeline.value?.promptAt(viewport)
+      currentPrompt.value = visible || earlierStops.value.at(-1)?.id || trail.value[0]?.id || ''
+    })
+  }
+  watch([trail, timeline, messageSearchOpen], updateTrailPosition, { flush: 'post' })
   const filteredItems = computed(() => {
     const query = messageQuery.value.trim().toLowerCase()
     return messageSearchOpen.value && query ? displayedItems.value.filter(item => conversationSearchText(item).toLowerCase().includes(query)) : displayedItems.value
@@ -51,7 +91,7 @@ export function useConversationReading(options: ReadingOptions) {
   function position(): ReadingPosition {
     return { position: scroll.value?.viewport ? captureConversationScroll(scroll.value.viewport) : { top: 0 }, follow: followOutput.value }
   }
-  function invalidate() { generation++; scrollRevision++; restoring = false }
+  function invalidate() { generation++; scrollRevision++; restoring = false; locatingPrompt.value = '' }
   function current(revision: number) { return !disposed && revision === generation }
   function clearSearch() {
     invalidate()
@@ -101,6 +141,36 @@ export function useConversationReading(options: ReadingOptions) {
     if (filteredItems.value.length) searchIndex.value = (searchIndex.value + direction + filteredItems.value.length) % filteredItems.value.length
   }
 
+  async function jumpToPrompt(id: string, scrubbing = false) {
+    const find = () => displayedItems.value.find(item => isConversationPrompt(item) && conversationIdentity(item) === id)
+    let item = find()
+    if (!item && scrubbing) return
+    invalidate()
+    const revision = generation, source = transcript.source
+    const valid = () => current(revision) && source === transcript.source && options.visible() && !messageSearchOpen.value
+    followOutput.value = false
+    if (!item) locatingPrompt.value = id
+    try {
+      // Reuse the history reader's validated cursors. A new jump or session change cancels this one.
+      while (!item && valid() && source === 'native' && transcript.cursor) {
+        const cursor = transcript.cursor
+        await native.earlierNative()
+        if (!valid()) return
+        item = find()
+        if (transcript.cursor === cursor) break
+      }
+      if (!item || !valid()) return
+      await nextTick()
+      if (!valid()) return
+      followOutput.value = false
+      const instant = scrubbing || matchMedia('(prefers-reduced-motion: reduce)').matches
+      await timeline.value?.reveal(item.id, valid, instant ? 'instant' : 'smooth')
+      updateTrailPosition()
+    } finally {
+      if (current(revision)) locatingPrompt.value = ''
+    }
+  }
+
   watch([displayedItems, () => transcript.source], async () => {
     const sameSession = scrollSession === activeId.value, changedSource = sameSession && scrollSource !== transcript.source
     const previous = sameSession ? position() : undefined
@@ -126,6 +196,7 @@ export function useConversationReading(options: ReadingOptions) {
   })
   let contentObserver: ResizeObserver | undefined, previousHeight = 0, previousTop = 0
   function contentResized() {
+    updateTrailPosition()
     const viewport = scroll.value?.viewport
     if (!viewport || !options.visible() || !followOutput.value || messageSearchOpen.value || restoring) return
     scroll.value?.scrollTo({ top: viewport.scrollHeight })
@@ -137,8 +208,10 @@ export function useConversationReading(options: ReadingOptions) {
     if (!element || typeof ResizeObserver === 'undefined') return
     contentObserver = new ResizeObserver(contentResized)
     contentObserver.observe(element)
+    if (scroll.value?.viewport) contentObserver.observe(scroll.value.viewport)
   }, { flush: 'post' })
   function onScroll() {
+    updateTrailPosition()
     const viewport = scroll.value?.viewport
     if (!viewport) return
     // Image decoding can grow the document and trigger scroll anchoring without a user gesture.
@@ -210,7 +283,7 @@ export function useConversationReading(options: ReadingOptions) {
       if (current(revision)) restoring = false
     }
   }
-  onScopeDispose(() => { disposed = true; invalidate(); sourceScroll.clear(); contentObserver?.disconnect() })
-  return { scroll, content, timeline, followOutput, contentResized, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems,
+  onScopeDispose(() => { disposed = true; invalidate(); if (trailFrame) cancelAnimationFrame(trailFrame); sourceScroll.clear(); contentObserver?.disconnect() })
+  return { scroll, content, timeline, followOutput, contentResized, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt,
     moveSearch, onScroll, toggleSource, earlierNative, focusRequest, selectSession, clearSearch, capture, restore }
 }

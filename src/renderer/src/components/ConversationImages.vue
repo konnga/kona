@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { ChatItem } from '../../../shared/protocol'
 import { nativeImageContextKey } from '../native-image-context'
+import { imageSource, type ViewerImage } from '../image-viewer'
+import ImageViewer from './ImageViewer.vue'
 const props = defineProps<{ item: ChatItem }>()
 const context = inject(nativeImageContextKey, undefined)
 const host = ref<HTMLElement>()
-const images = ref<Record<number, { source?: string; error?: string }>>({})
+const images = ref<Record<number, { image?: ViewerImage; error?: string }>>({})
+const viewerImages = computed(() => (props.item.images ?? []).flatMap(({ index }) => {
+  const image = images.value[index]?.image
+  return image ? [image] : []
+}))
 const pending = new Set<number>()
 let generation = 0, observer: IntersectionObserver | undefined, visible = false
 async function load(index: number) {
@@ -16,10 +22,14 @@ async function load(index: number) {
   const seq = generation
   pending.add(index)
   try {
-    const value = await window.desktop.nativeImage({ ...input, turnId: props.item.turnId, itemId: props.item.nativeItemId, index })
+    const request = { ...input, turnId: props.item.turnId, itemId: props.item.nativeItemId, index }
+    const file = await window.desktop.nativeImage(request)
     if (seq !== generation) return
-    if (value.kind !== 'image') throw new Error('图片暂时无法预览。')
-    images.value[index] = { source: `data:${value.mime};base64,${value.data}` }
+    if (file.kind !== 'image') throw new Error('图片暂时无法预览。')
+    const alt = props.item.images?.find(image => image.index === index)?.name ?? file.path
+    images.value[index] = { image: { id: index, alt, file,
+      ...(file.fileBacked ? { location: { kind: 'native', ...request, revision: file.revision } } : {}),
+    } }
   } catch (cause) {
     if (seq === generation) images.value[index] = { error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '图片暂时无法读取。' }
   } finally { if (seq === generation) pending.delete(index) }
@@ -44,15 +54,20 @@ onMounted(() => {
 onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
 </script>
 <template>
-  <div ref="host" class="conversation-images">
-    <figure v-for="image in item.images" :key="image.index" class="conversation-image" :aria-label="image.name">
-      <img v-if="images[image.index]?.source" :src="images[image.index]!.source" :alt="image.name" />
-      <div v-else-if="images[image.index]?.error" class="conversation-image-error" role="status">
-        <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index)">重试</BButton>
-      </div>
-      <span v-else class="conversation-image-placeholder">{{ context ? '正在读取图片…' : '请在关联会话中查看图片' }}</span>
-    </figure>
-  </div>
+  <ImageViewer :images="viewerImages" v-slot="{ open }">
+    <div ref="host" class="conversation-images">
+      <figure v-for="image in item.images" :key="image.index" class="conversation-image" :aria-label="image.name">
+        <button v-if="images[image.index]?.image" type="button" class="image-viewer-trigger" aria-haspopup="dialog"
+          :aria-label="`查看图片 ${image.name}`" @click.stop="open(image.index, $event)">
+          <img :src="imageSource(images[image.index]!.image!.file)" :alt="image.name" draggable="false" />
+        </button>
+        <div v-else-if="images[image.index]?.error" class="conversation-image-error" role="status">
+          <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index)">重试</BButton>
+        </div>
+        <span v-else class="conversation-image-placeholder">{{ context ? '正在读取图片…' : '请在关联会话中查看图片' }}</span>
+      </figure>
+    </div>
+  </ImageViewer>
 </template>
 <style scoped>
 .conversation-images { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }

@@ -1,5 +1,6 @@
 // Real Electron/service/files; native records are explicit protocol fixtures, never claimed as vendor model output.
 import { _electron, expect } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,15 @@ import { Store } from '../src/service/store.ts'
 const root=process.cwd(), require=createRequire(import.meta.url), home=mkdtempSync(join(tmpdir(),'kona-native-parity-'))
 const project=join(home,'project'), data=join(home,'data'), command=join(home,'codex'), image=join(home,'photo.png')
 mkdirSync(join(project,'src'),{recursive:true});mkdirSync('.verification',{recursive:true})
+const git = args => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: project, stdio: 'pipe' })
+writeFileSync(join(project,'src/a.ts'),'const value = 1\n')
+git(['init', '-qb', 'main']); git(['add', 'src/a.ts']); git(['commit', '-qm', 'baseline'])
 writeFileSync(join(project,'src/a.ts'),'const value = 99\n')
+const addedFiles = ['b','c','d','e'].map(name => {
+  const path = `src/${name}.ts`, text = `const ${name} = true`
+  writeFileSync(join(project,path), text + '\n')
+  return { path, kind: { type: 'add' }, diff: '@@ -0,0 +1 @@\n+' + text }
+})
 copyFileSync(join(root,'tests/fixtures/codex-history-agent.mjs'),command);chmodSync(command,0o755)
 writeFileSync(image,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAACp0lEQVR4nO3boU0FARRFwe2GYGgGSQv0SgkIEgwawncI7Bpefng5MMkUcM2R97i5vQOijvUFwJiAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjABQ9jx8vr2T7x/fMIfI2AIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjABQ5iAIUzAECZgCBPwuafnC/wOAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAQuYMAELmDABC5gwAV8/YEgQMIQJGMIEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQJmAIEzCECfjc/cMjfFuvVMACZm69UgELmLn1SgUsYObWKxWwgJlbr1TAPw4YEgQMYQKGMAFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwOfWHzBcxXpgAhYwc+uBCVjAzK0HJmABM7cemIAFzNx6YALeCRgSBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjABQ5iAIUzA59ZvNKQJWMCECVjAhAlYwIQJWMCECXg5YEgQMIQJGMIEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQJmAIEzCECRjCBAxhAoYwAUOYgCFMwBAmYAgTMIQJGMIEDGEChjABQ5iAIUzAECZgCBMwhAkYwgQMYQKGMAFDmIAhTMAQ9gXTHhckyuekBAAAAABJRU5ErkJggg==','base64'))
 const entry=(item)=>({turnId:'done',startedAtMs:1000,completedAtMs:3000,item})
@@ -20,6 +29,7 @@ const entries=[
  entry({type:'reasoning',id:'thinking',summary:['**核对来源与修改范围**'],content:[]}),
  {...entry({...fullCommand,aggregatedOutput:null}),outputDeferred:true,fullItem:fullCommand},
  entry({type:'fileChange',id:'patch',status:'completed',changes:[{path:join(project,'src/a.ts'),kind:{type:'update'},diff:'@@ -1 +1 @@\n-const value = 1\n+const value = 2'}]}),
+ entry({type:'fileChange',id:'patch-more',status:'completed',changes:addedFiles}),
  entry({type:'webSearch',id:'web',query:'Vue documentation',action:{type:'search',query:'Vue documentation'},results:[{title:'Vue documentation',url:'https://vuejs.org/'}]}),
  entry({type:'plan',id:'plan',text:'1. 读取文件\n2. 核对修改'}),
  entry({type:'collabAgentToolCall',id:'collab',tool:'wait',status:'completed',agentsStates:{child:{status:'completed',message:'已核对边界'}}}),
@@ -44,10 +54,34 @@ try{
  pid=JSON.parse(readFileSync(join(data,'service.json'),'utf8')).pid
  await page.getByRole('treeitem',{name:'原生内容对照',exact:true}).click()
  if(await page.getByRole('button',{name:'关闭工作区',exact:true}).count())await page.getByRole('button',{name:'关闭工作区',exact:true}).click()
- const transcript=page.locator('.transcript'), process=page.getByRole('button',{name:'用时 4 分 1 秒',exact:true})
- await expect(transcript.locator('.conversation-images img').first()).toBeVisible();
- await expect.poll(() => transcript.locator('.conversation-images img').first().evaluate(image => image.complete && image.naturalWidth > 1)).toBe(true)
+ const transcript=page.locator('.transcript:not(.transcript-current-work)'), process=page.getByRole('button',{name:'用时 4 分 1 秒',exact:true})
  await expect(process).toBeVisible();await expect(page.getByText('修改完成，结果已核对。',{exact:true})).toBeVisible()
+ const card = transcript.getByRole('region', { name: '本轮文件修改概要', exact: true })
+ await expect(card).toContainText('已编辑 5 个文件')
+ await expect(card.locator('.turn-change-header .git-additions')).toHaveText('+5')
+ await expect(card.locator('.turn-change-header .git-deletions')).toHaveText('−1')
+ await expect(card.locator('.turn-change-row')).toHaveCount(3)
+ await expect(card.locator('xpath=following-sibling::*[1]')).toHaveClass('message-actions')
+ await card.getByRole('button', { name: '再显示 2 个文件', exact: true }).click()
+ await expect(card.locator('.turn-change-row')).toHaveCount(5)
+ await card.getByRole('button', { name: '收起文件', exact: true }).click()
+ await expect(card.locator('.turn-change-row')).toHaveCount(3)
+ for (const [name, width, colorScheme] of [['light',1440,'light'],['dark',1440,'dark'],['narrow',390,'light']]) {
+  await page.setViewportSize({ width, height: 960 })
+  await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+  await expect(card.getByRole('button', { name: '查看变更', exact: true })).toBeVisible()
+  assert(await card.evaluate(element => element.scrollWidth <= element.clientWidth))
+  await card.screenshot({ path: `.verification/conversation-parity-changes-${name}.png`, animations: 'disabled' })
+ }
+ await page.setViewportSize({ width: 1440, height: 960 })
+ await card.getByRole('button', { name: '查看变更', exact: true }).click()
+ const review = page.getByRole('tabpanel', { name: '改动', exact: true })
+ await review.getByRole('button', { name: 'src/a.ts', exact: true }).click()
+ await expect(review.getByRole('region', { name: '文件差异', exact: true })).toContainText('+const value = 99')
+ await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
+ await transcript.getByRole('figure', { name: 'photo.png', exact: true }).first().scrollIntoViewIfNeeded()
+ await expect(transcript.locator('.conversation-images img').first()).toBeVisible()
+ await expect.poll(() => transcript.locator('.conversation-images img').first().evaluate(image => image.complete && image.naturalWidth > 1)).toBe(true)
  await expect(page.getByText('先读取当前实现。',{exact:true})).toHaveCount(0)
  await expect(page.getByText('正在检查下一部分。',{exact:true})).toBeVisible()
  await expect(page.getByRole('button',{name:'搜索 TODO',exact:true})).toBeVisible()
@@ -81,7 +115,7 @@ try{
  assert(calls.some(call=>call.method==='thread/turns/list'));assert(calls.some(call=>call.method==='thread/items/read'&&call.params.itemIds.includes('read')))
  assert(!calls.some(call=>['thread/start','thread/resume','turn/start'].includes(call.method)))
  assert.deepEqual(errors,[])
- report.passed=true;report.checks=['completed turn duration and final-answer separation','live interrupted-without-end turn stays visible','structured command labels with full command/exit/duration','deferred native output fetched on expand','recorded diff differs from current file','web sources, plan, collaboration messages and images','incremental progress preserves expanded details','desktop/dark/narrow and read-only native calls']
+ report.passed=true;report.checks=['completed turn duration and final-answer separation','file card totals, disclosure and workspace review','live interrupted-without-end turn stays visible','structured command labels with full command/exit/duration','deferred native output fetched on expand','recorded diff differs from current file','web sources, plan, collaboration messages and images','incremental progress preserves expanded details','desktop/dark/narrow and read-only native calls']
  console.log('PASS: full native presentation, turn folding and expandable evidence in real Electron.')
 }catch(error){report.error=String(error);if(page)await page.screenshot({path:'.verification/conversation-parity-failure.png'}).catch(()=>{});throw error}
 finally{writeFileSync('.verification/conversation-parity.json',JSON.stringify(report,null,2));if(app)await app.close();if(pid){try{process.kill(pid,'SIGTERM')}catch{}};rmSync(home,{recursive:true,force:true})}

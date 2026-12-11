@@ -15,7 +15,12 @@ export function conversationProgress(items: readonly ChatItem[], turnId: string)
   const tool = backwards.find(item => item.kind === 'tool' && (item.tool?.summary || item.title))
   const item = active ?? thinking ?? tool
   if (!item) return
-  const text = item.kind === 'thinking' ? item.text.split('\n').filter(line => line.trim()).at(-1)! : item.tool?.summary || item.title
+  let text = item.kind === 'thinking' ? item.text.trim().split('\n').at(-1)! : item.tool?.summary || item.title
+  // Codex can append multiple bold progress headings to a single public summary.
+  // Show the current heading here. The full item remains in the transcript.
+  if (item.kind === 'thinking' && /^(?:\*\*[^*]+\*\*\s*)+$/.test(text)) {
+    text = text.match(/\*\*[^*]+\*\*/g)!.at(-1)!
+  }
   return { itemId: item.id, kind: item.kind as 'thinking' | 'tool', text: compact(text), active: item.state === 'running',
     ...(item.tool?.category ? { category: item.tool.category } : {}) }
 }

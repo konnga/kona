@@ -1,5 +1,5 @@
 import { readCodexRolloutActivity } from './codex-rollout-state'
-import { readCodexImage } from './codex-images'
+import { codexImagePath, readCodexImage } from './codex-images'
 import { readCodexRolloutUsage } from './codex-rollout-usage'
 import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
@@ -7,14 +7,19 @@ import { JsonProcess, record } from './json-process'
 import type { ChatItem } from '../../shared/protocol'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage, NativeTurnActivity } from '../../shared/native-history'
 import { codexHistoryItem } from './codex-presentation'
+import { conversationTrail } from '../../shared/conversation-trail'
 import { readCodexCurrentWork } from './codex-current-work'
+import { readCodexGoal } from './codex-goal'
 import { homedir } from 'node:os'
 
-const threadSchema = z.object({ id: z.string().min(1), cwd: z.string().min(1), path: z.string().nullable().optional(), name: z.string().nullable().optional(), preview: z.string(), createdAt: z.number().finite(), updatedAt: z.number().finite(), status: z.object({ type: z.string() }), ephemeral: z.boolean().optional() })
+const threadSchema = z.object({ id: z.string().min(1), cwd: z.string().min(1), path: z.string().nullable().optional(), name: z.string().nullable().optional(), preview: z.string(), createdAt: z.number().finite(), updatedAt: z.number().finite(), status: z.object({ type: z.string() }), ephemeral: z.boolean().optional(), model: z.string().nullable().optional(), reasoningEffort: z.string().nullable().optional() })
 const cursorSchema = z.string().max(10000).nullable()
+const turnCursorPrefix = 'kona:codex:turns:'
+const itemSchema = z.object({ type: z.string(), id: z.string() }).passthrough()
+const turnStartMs = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value * 1000 : 0
 function threadOf(raw: unknown): NativeThread {
   const value = threadSchema.parse(raw)
-  return { id: value.id, agentId: 'codex', title: (value.name || value.preview || '未命名会话').slice(0, 200), cwd: value.cwd, createdAt: value.createdAt * 1000, updatedAt: value.updatedAt * 1000, active: value.status.type === 'active', linkedSessionId: null }
+  return { id: value.id, agentId: 'codex', title: (value.name || value.preview || '未命名会话').slice(0, 200), cwd: value.cwd, createdAt: value.createdAt * 1000, updatedAt: value.updatedAt * 1000, active: value.status.type === 'active', linkedSessionId: null, model: value.model ?? null, reasoningEffort: value.reasoningEffort ?? null }
 }
 
 /** Reads the vendor-owned transcript. It never resumes, starts or prompts a thread. */
@@ -71,36 +76,81 @@ export class CodexHistory {
     if (source.id !== id || !await this.matchesCwd(source.cwd)) throw new Error('原生会话不属于所选项目，无法读取统计。')
     return readCodexRolloutUsage(record(raw.thread).path, id, this.cwd, this.env)
   }
-  async read(id: string, cursor?: string): Promise<NativeHistoryPage> {
+  async read(id: string, cursor?: string, observeRollout?: (path: string) => void): Promise<NativeHistoryPage> {
     const thread = await this.thread(id)
-    const raw = await this.process.request('thread/items/list', { threadId: id, limit: 50, sortDirection: 'desc', ...(cursor ? { cursor } : {}) })
-    const parsed = z.object({ data: z.array(z.object({ turnId: z.string(), item: z.object({ type: z.string(), id: z.string() }).passthrough(), startedAtMs: z.number().nullable().optional(), completedAtMs: z.number().nullable().optional(), outputDeferred: z.boolean().optional() })).max(100), nextCursor: cursorSchema }).parse(raw)
-    const items = parsed.data.map(entry => {
-      const item = codexHistoryItem(id, entry.turnId, { ...entry.item,
-        startedAtMs: entry.startedAtMs ?? entry.item.startedAtMs,
-        completedAtMs: entry.completedAtMs ?? entry.item.completedAtMs,
-      }, entry.startedAtMs ?? thread.updatedAt)
-      if (entry.outputDeferred) {
-        item.tool ??= { phase: 'complete' }
-        item.tool.outputDeferred = true
-      }
-      return item
-    }).reverse()
-    const turns = await this.turns(id, new Set(parsed.data.map(entry => entry.turnId)))
+    // thread.activity exists only after the rollout path, project and native ID
+    // have been verified by readCodexRolloutActivity.
+    if (!cursor && thread.activity && typeof this.rolloutPath === 'string') observeRollout?.(this.rolloutPath)
+    const goalRead = cursor ? undefined : readCodexGoal(this.process, id)
+    const { items, nextCursor, pageTurns } = await this.readItems(thread, cursor)
+    const pageTurnIds = new Set(items.map(item => item.turnId!))
+    const summaries = pageTurns && (cursor || !nextCursor) ? [] : await this.turns(id, new Set(pageTurnIds))
+    const turns = pageTurns ?? summaries.filter((turn, index) => index === 0 || pageTurnIds.has(turn.id))
+    const turnStarts = new Map(turns.map(turn => [turn.id, turnStartMs(turn.startedAt)]))
+    for (const item of items) {
+      if (item.kind === 'user' && !item.createdAt && item.turnId) item.createdAt = turnStarts.get(item.turnId) ?? 0
+    }
     const latestTurn = !cursor ? [...turns].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0] : undefined
-    const newest = !cursor ? latestTurn?.id ?? parsed.data[0]?.turnId : undefined
+    const newest = !cursor ? latestTurn?.id ?? items.at(-1)?.turnId : undefined
     const observedAt = Date.now()
     const turnActivity = codexTurnActivity(latestTurn, observedAt)
     const activity = turnActivity?.endedAt !== undefined ? turnActivity : newest
       ? await readCodexRolloutActivity(this.rolloutPath, id, this.cwd, newest, this.env).catch(() => null) ?? turnActivity : undefined
     const currentThread = activity ? { ...thread, activity, active: activity.state === 'running' } : thread
+    if (!cursor && nextCursor && summaries.length) {
+      // Reuse turns/list summaries, including earlier turns outside the current item page.
+      currentThread.promptTrail = summaries.slice().reverse().flatMap(turn => {
+        if (!Array.isArray(turn.items)) return []
+        const messages = turn.items.filter(item => item && typeof item.id === 'string' && (item.type === 'userMessage' || item.type === 'agentMessage'))
+        return conversationTrail(messages.map(item => codexHistoryItem(id, turn.id, item, turnStartMs(turn.startedAt))))
+      })
+    }
     const currentWork = newest ? await readCodexCurrentWork(JSON.stringify([this.command, this.cwd, this.env?.CODEX_HOME || process.env.CODEX_HOME || homedir(), id, newest]),
       id, newest, items, (method, params) => this.process.request(method, params, 'rpc', 3000), activity?.state === 'running') : undefined
-    return { thread: currentThread, items: withCodexTurnEnds(items, turns, !cursor), nextCursor: parsed.nextCursor,
+    if (goalRead) {
+      const goal = await goalRead
+      if (goal === undefined) currentThread.goalUnavailable = true
+      else currentThread.goal = goal
+    }
+    return { thread: currentThread, items: withCodexTurnEnds(items, turns, !cursor), nextCursor,
       ...(!cursor ? { activity: activity ?? null, currentWork: currentWork ?? null } : {}) }
   }
+  private async readItems(thread: NativeThread, cursor?: string) {
+    if (!cursor?.startsWith(turnCursorPrefix)) {
+      let raw
+      try {
+        raw = await this.process.request('thread/items/list', { threadId: thread.id, limit: 50, sortDirection: 'desc', ...(cursor ? { cursor } : {}) })
+      } catch (cause) {
+        if (cursor || !(cause instanceof Error) || !/-32601|method not found|unknown method/i.test(cause.message)) throw cause
+      }
+      if (raw) {
+        const parsed = z.object({ data: z.array(z.object({ turnId: z.string(), item: itemSchema, startedAtMs: z.number().nullable().optional(), completedAtMs: z.number().nullable().optional(), outputDeferred: z.boolean().optional() })).max(100), nextCursor: cursorSchema }).parse(raw)
+        const items = parsed.data.map(entry => {
+          const item = codexHistoryItem(thread.id, entry.turnId, { ...entry.item,
+            startedAtMs: entry.startedAtMs ?? entry.item.startedAtMs,
+            completedAtMs: entry.completedAtMs ?? entry.item.completedAtMs,
+          }, entry.startedAtMs ?? (entry.item.type === 'userMessage' ? 0 : thread.updatedAt))
+          if (entry.outputDeferred) {
+            item.tool ??= { phase: 'complete' }
+            item.tool.outputDeferred = true
+          }
+          return item
+        }).reverse()
+        return { items, nextCursor: parsed.nextCursor }
+      }
+    }
+    // JSONL-backed Codex threads can expose turn pages without the item paging RPC.
+    const before = cursor?.slice(turnCursorPrefix.length)
+    const raw = await this.process.request('thread/turns/list', { threadId: thread.id, itemsView: 'full', sortDirection: 'desc', limit: 4, ...(before ? { cursor: before } : {}) })
+    const page = z.object({ data: z.array(z.object({ id: z.string(), startedAt: z.number().nullable().optional(), items: z.array(itemSchema) }).passthrough()).max(4), nextCursor: cursorSchema }).parse(raw)
+    const items = page.data.slice().reverse().flatMap(turn => {
+      const startedAt = turnStartMs(turn.startedAt)
+      return turn.items.map(item => codexHistoryItem(thread.id, turn.id, item, startedAt || (item.type === 'userMessage' ? 0 : thread.updatedAt)))
+    })
+    return { items, pageTurns: page.data, nextCursor: page.nextCursor ? turnCursorPrefix + page.nextCursor : null }
+  }
   private async turns(id: string, wanted: Set<string>): Promise<Record<string, any>[]> {
-    const turns: Record<string, any>[] = []
+    const turns = new Map<string, Record<string, any>>()
     let cursor: string | undefined
     for (let count = 0; count < 5 && (wanted.size || count === 0); count++) {
       let response
@@ -112,14 +162,14 @@ export class CodexHistory {
       if (!Array.isArray(response.data)) throw new Error('Codex 轮次接口返回了不兼容的数据。')
       for (const raw of response.data) {
         const turn = record(raw)
-        const needed = wanted.delete(String(turn.id))
-        // A just-started turn may not have saved an item yet. Keep the newest turn independently.
-        if (needed || count === 0 && raw === response.data[0]) turns.push(turn)
+        if (typeof turn.id !== 'string' || !turn.id || turns.has(turn.id)) continue
+        wanted.delete(turn.id)
+        turns.set(turn.id, turn)
       }
       if (typeof response.nextCursor !== 'string' || response.nextCursor === cursor) break
       cursor = response.nextCursor
     }
-    return turns
+    return [...turns.values()]
   }
   async item(id: string, turnId: string, itemId: string): Promise<ChatItem> {
     const thread = await this.thread(id)
@@ -129,13 +179,19 @@ export class CodexHistory {
     if (!entry) throw new Error('原生条目已不存在，请刷新会话。')
     return codexHistoryItem(id, turnId, record(entry).item, record(entry).startedAtMs ?? thread.updatedAt)
   }
-  async image(id: string, turnId: string, itemId: string, index: number) {
+  private async imageItem(id: string, turnId: string, itemId: string) {
     await this.thread(id)
     const response = await this.process.request('thread/items/read', { threadId: id, turnId, itemIds: [itemId] })
     const entries = Array.isArray(response.data) ? response.data : []
     const entry = entries.find(value => record(value).turnId === turnId && record(record(value).item).id === itemId)
     if (!entry) throw new Error('原生图片记录已不存在，请刷新会话。')
-    return readCodexImage(record(entry).item, index)
+    return record(entry).item
+  }
+  async image(id: string, turnId: string, itemId: string, index: number) {
+    return readCodexImage(await this.imageItem(id, turnId, itemId), index)
+  }
+  async imagePath(id: string, turnId: string, itemId: string, index: number, revision: string) {
+    return codexImagePath(await this.imageItem(id, turnId, itemId), index, revision)
   }
   private async matchesCwd(path: string): Promise<boolean> { try { return await realpath(path) === await realpath(this.cwd) } catch { return false } }
   async close(): Promise<void> { this.process.kill(); await this.process.closed }

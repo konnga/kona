@@ -119,3 +119,15 @@ test('standalone Codex browser UI directives stay in record view rather than the
   assert.equal(conversationEntries([{ ...directive, kind: 'user' }]).length, 1)
   assert.equal(conversationEntries([{ ...directive, text: 'Example: ' + directive.text }]).length, 1)
 })
+
+test('live Codex work stays between its progress messages and retains failed tool records', () => {
+  const items = [
+    item('progress1', 'assistant'), item('ok', 'tool'), item('failed', 'tool', { state: 'error' }),
+    item('progress2', 'assistant'), item('pending', 'tool', { state: 'running' }),
+  ].map(row => ({ ...row, turnId: 'working', nativeType: row.kind === 'tool' ? 'commandExecution' : 'agentMessage' }))
+  const rows = conversationEntries(items, false, 'working')
+  assert.deepEqual(rows.map(r => r.id), ['progress1', 'ok', 'progress2', 'pending'])
+  const group = rows[1]!
+  assert('process' in group && group.process.some(r => r.item.id === 'failed' && r.item.state === 'error'))
+  assert.deepEqual(conversationEntries(items, true, 'working').map(r => r.id), items.map(i => i.id))
+})

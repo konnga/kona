@@ -5,9 +5,23 @@ export interface ConversationWorkspace {
   sessionId: string
   cwd: string
   openFile: (file: ConversationFile) => void
-  openChanges: (path: string) => void
+  openChanges: (path?: string) => void
 }
 export const conversationWorkspaceKey: InjectionKey<Ref<ConversationWorkspace | undefined>> = Symbol('conversation-workspace')
+
+/** Convert a recorded filesystem path without interpreting URL escapes or line suffixes. */
+export function conversationWorkspacePath(value: string, cwd: string): string | null {
+  let path = value
+  if (!path || path.length > 4096 || /[\x00-\x1f\x7f\\]/.test(path) || path.startsWith('//') || /^[a-z]:/i.test(path)) return null
+  const root = cwd.replace(/\/+$/, '')
+  if (path.startsWith('/')) {
+    if (!root || !path.startsWith(`${root}/`)) return null
+    path = path.slice(root.length + 1)
+  }
+  if (path.startsWith('./')) path = path.slice(2)
+  if (!path || path.split('/').some(part => !part || part === '..' || part === '.' || part.toLowerCase() === '.git')) return null
+  return path
+}
 
 /** Explicit vendor paths/Markdown links only. The backend still verifies containment and file identity. */
 export function conversationFile(value: string, cwd: string): ConversationFile | null {
@@ -19,9 +33,6 @@ export function conversationFile(value: string, cwd: string): ConversationFile |
   const line = location ? Number(location[1] ?? location[2]) : undefined
   if (location) path = path.slice(0, location.index)
   if (path.includes('#') || /^[a-z][a-z\d+.-]*:/i.test(path)) return null
-  const root = cwd.replace(/\/+$/, '')
-  if (path.startsWith('/')) { if (!root || !path.startsWith(`${root}/`)) return null; path = path.slice(root.length + 1) }
-  if (path.startsWith('./')) path = path.slice(2)
-  if (!path || path.split('/').some(part => !part || part === '..' || part === '.' || part.toLowerCase() === '.git')) return null
-  return { path, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) }
+  const target = conversationWorkspacePath(path, cwd)
+  return target ? { path: target, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
 }

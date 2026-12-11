@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { BButton } from '@buddy-ui/vue'
 import { Check, Copy, Quote } from '@lucide/vue'
 
 const props = defineProps<{ text: string }>()
@@ -30,12 +30,12 @@ async function copy() {
 </script>
 <template>
   <div class="message-actions" role="group" aria-label="消息操作">
-    <BButton variant="ghost" size="sm" icon-only aria-label="复制此消息" :title="copied ? '已复制' : '复制消息'" :disabled="copying" @click="copy">
+    <ActionButton variant="ghost" size="sm" icon-only label="复制此消息" :hint="copied ? '已复制' : '复制消息'" :disabled="copying" @click="copy">
       <Check v-if="copied" aria-hidden="true" /><Copy v-else aria-hidden="true" />
-    </BButton>
-    <BButton variant="ghost" size="sm" icon-only aria-label="引用此消息" :title="text.length > 12000 ? '消息过长，请选择需要的片段' : '引用消息'" :disabled="text.length > 12000" @click="emit('reference', text)">
+    </ActionButton>
+    <ActionButton variant="ghost" size="sm" icon-only label="引用此消息" :hint="text.length > 12000 ? '消息过长，请选择需要的片段' : '引用消息'" :disabled="text.length > 12000" @click="emit('reference', text)">
       <Quote aria-hidden="true" />
-    </BButton>
+    </ActionButton>
     <span v-if="copied" class="message-action-status" role="status">消息已复制</span>
     <span v-if="error" class="message-action-error" role="alert">{{ error }}</span>
   </div>

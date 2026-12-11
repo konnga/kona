@@ -54,7 +54,7 @@ export interface ChatItem {
   turn?: { partial?: boolean; status: 'completed' | 'failed' | 'cancelled' | 'unknown'; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
   presentation?: 'context' | 'unsupported' | 'turn-end' | 'image'
   images?: ChatImage[]
-  tool?: { summary?: string; category?: 'command' | 'file' | 'search' | 'web' | 'mcp' | 'function' | 'wait'; durationMs?: number; cwd?: string; outputDeferred?: boolean; links?: import('./conversation-details').ConversationLink[]; diffs?: import('./conversation-details').ConversationDiff[]; id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }
+  tool?: { summary?: string; commandActions?: ('read' | 'listFiles' | 'search' | 'unknown')[]; category?: 'command' | 'file' | 'search' | 'web' | 'mcp' | 'function' | 'wait'; durationMs?: number; cwd?: string; outputDeferred?: boolean; links?: import('./conversation-details').ConversationLink[]; diffs?: import('./conversation-details').ConversationDiff[]; id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }
   approval?: { duration: 'turn'; permissions: string[] }
   form?: import('./input-form').InputForm
   attachments?: Attachment[]
@@ -68,7 +68,7 @@ export interface Snapshot {
   queueWork?: import('./work-overview').QueueWork[]
   workActivities?: import('./work-overview').WorkActivity[]
 }
-export interface SessionDetail { session: Session; items: ChatItem[] }
+export interface SessionDetail { session: Session; items: ChatItem[]; codexThread?: import('./native-history').CodexThreadState; nativeTurnControl?: import('./native-history').NativeTurnControl; codexSelection?: import('./agent-models').CodexModelSelection }
 export interface CreateSession { projectId: string; agentId: AgentId; model?: string; isolated?: boolean; historyMode?: HistoryMode }
 export interface WorkspaceChanges { isGit: boolean; cwd: string; branch: string; files: { path: string; status: string }[]; note: string }
 export interface PermissionAnswer { sessionId: string; requestId: string; allowed: boolean; answers?: Record<string, string>; formValues?: Record<string, import('./input-form').FormValue> }
@@ -82,8 +82,10 @@ export interface RuntimeBridge extends SessionMetricsBridge, RunResultsBridge, C
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>
-  nativeImage(input: import('./native-history').NativeImageInput): Promise<import('./files').FilePreview>
+  nativeImage(input: import('./native-history').NativeImageInput): Promise<import('./image-actions').NativeImagePreview>
   linkNativeSession(input: Omit<NativeReadInput, 'cursor'>): Promise<Session>
+  takeOverNativeTurn(sessionId: string, turnId: string): Promise<void>
+  stopNativeTurn(sessionId: string, turnId: string): Promise<void>
   snapshot(): Promise<Snapshot>
   refreshAgents(): Promise<AgentInfo[]>
   configureAgent(id: AgentId, command: string): Promise<AgentInfo[]>
@@ -91,10 +93,11 @@ export interface RuntimeBridge extends SessionMetricsBridge, RunResultsBridge, C
   checkAgentModel(id: AgentId): Promise<void>
   cancelAgentModelCheck(id: AgentId): Promise<void>
   agentModels(projectId: string, agentId: AgentId): Promise<import('./agent-models').AgentModel[]>
+  sessionModels(id: string): Promise<import('./agent-models').AgentModel[]>
   addProject(path: string): Promise<Project>
   createSession(input: CreateSession): Promise<Session>
   session(id: string): Promise<SessionDetail>
-  send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[]): Promise<void>
+  send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[], codexSelection?: import('./agent-models').CodexModelSelection): Promise<void>
   codeReviews(id: string, before?: number): Promise<CodeReviewPage>
   codeReview(id: string, reviewId: string): Promise<CodeReview | null>
   resolveCodeReview(id: string, reviewId: string, resolved: boolean): Promise<void>

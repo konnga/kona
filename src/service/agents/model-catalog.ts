@@ -1,17 +1,32 @@
 import { z } from 'zod'
-import type { AgentModel } from '../../shared/agent-models'
+import { REASONING_EFFORT_PATTERN, type AgentModel } from '../../shared/agent-models'
 import { record, type Frame } from './json-process'
 
-const modelsSchema = z.array(z.object({ id: z.string().min(1).max(4096), name: z.string().min(1).max(200) })).max(500)
+const reasoningEffort = z.string().regex(REASONING_EFFORT_PATTERN)
+export const codexModelSelectionSchema = z.object({ model: z.string().trim().min(1).max(4096), effort: reasoningEffort.nullable() }).strict()
+const modelsSchema = z.array(z.object({
+  id: z.string().min(1).max(4096), name: z.string().min(1).max(200),
+  reasoning: z.object({ levels: z.array(reasoningEffort).min(1).max(32), defaultLevel: reasoningEffort }).optional(),
+})).max(500)
 export function modelCatalog(input: unknown): AgentModel[] {
   const parsed = modelsSchema.safeParse(input)
   if (!parsed.success) throw new Error('Agent 模型目录格式不兼容或超过 500 个模型。')
   const result = new Map<string, AgentModel>()
   for (const item of parsed.data) {
-    if (result.has(item.id) && result.get(item.id)!.name !== item.name) throw new Error('Agent 返回了含义不一致的重复模型标识。')
+    const previous = result.get(item.id)
+    if (previous && JSON.stringify(previous) !== JSON.stringify(item)) throw new Error('Agent 返回了含义不一致的重复模型标识。')
     result.set(item.id, item)
   }
   return [...result.values()]
+}
+export function codexModels(input: Frame[]): AgentModel[] {
+  return modelCatalog(input.map(record).filter(model => !model.hidden).map(model => {
+    const options: unknown[] = Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts : []
+    const levels = [...new Set(options.map(value => record(value).reasoningEffort).filter((level): level is string => typeof level === 'string' && REASONING_EFFORT_PATTERN.test(level)))].slice(0, 32)
+    const defaultLevel = model.defaultReasoningEffort
+    return { id: model.model, name: model.displayName,
+      ...(typeof defaultLevel === 'string' && levels.includes(defaultLevel) ? { reasoning: { levels, defaultLevel } } : {}) }
+  }))
 }
 export function acpModels(opened: Frame): AgentModel[] {
   const configs = (Array.isArray(opened.configOptions) ? opened.configOptions : []).map(record).filter(option => option.category === 'model' || (!option.category && option.id === 'model'))

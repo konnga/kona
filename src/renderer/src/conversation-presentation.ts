@@ -1,4 +1,6 @@
 import type { ChatItem } from '../../shared/protocol'
+import { isBrowserCompletion } from '../../shared/conversation-trail'
+export { conversationIdentity } from '../../shared/conversation-trail'
 
 export interface ConversationRow { id: string; item: ChatItem; records: ChatItem[] }
 export type ConversationUnit = ConversationRow | { id: string; process: ConversationRow[]; calls: number }
@@ -6,9 +8,6 @@ export type ConversationEntry = ConversationUnit | { id: string; turn: ChatItem;
 
 export function conversationSearchText(item: ChatItem): string {
   return [item.title, item.text, item.tool?.input, item.tool?.output].filter(Boolean).join('\n')
-}
-export function conversationIdentity(item: ChatItem): string {
-  return item.turnId && item.nativeItemId ? `native:${item.turnId}:${item.nativeItemId}` : item.id
 }
 
 /** Pair only within adjacent work in the same session/turn; never move output across prose or requests. */
@@ -33,7 +32,7 @@ function workRows(items: readonly ChatItem[]): ConversationRow[] {
   return rows
 }
 
-function conversationUnits(items: readonly ChatItem[], ungrouped = false): ConversationUnit[] {
+function conversationUnits(items: readonly ChatItem[], ungrouped: boolean, liveTurnId?: string): ConversationUnit[] {
   if (ungrouped) return items.map(item => ({ id: item.id, item, records: [item] }))
   const entries: ConversationUnit[] = []
   let work: ChatItem[] = [], scope = ''
@@ -45,15 +44,17 @@ function conversationUnits(items: readonly ChatItem[], ungrouped = false): Conve
       finished = []
     }
     for (const row of workRows(work)) {
-      // Failures, active work and orphan results remain visible and never count as completed calls.
-      if (row.item.state === 'done' && row.item.tool?.phase !== 'result') finished.push(row)
+      // Keep the public replies in view while a Codex turn runs. Its grouped
+      // actions show a failure count; the full error stays in the disclosure.
+      const liveFailure = liveTurnId && row.item.turnId === liveTurnId && row.item.nativeType && row.item.kind === 'tool' && row.item.state === 'error'
+      if ((row.item.state === 'done' || liveFailure) && row.item.tool?.phase !== 'result') finished.push(row)
       else { settle(); entries.push(row) }
     }
     settle(); work = []
   }
   for (const item of items) {
     // Codex UI directives are metadata; the explicit record view still exposes the original event.
-    if (item.kind === 'assistant' && item.nativeItemId && /^::browser-complete\{title="[^"\r\n]*"\}\s*$/.test(item.text)) continue
+    if (isBrowserCompletion(item)) continue
     const nextScope = JSON.stringify([item.sessionId, item.turnId || item.runId])
     if (scope !== nextScope) { flush(); scope = nextScope }
     if (item.kind === 'tool' || item.kind === 'thinking') work.push(item)
@@ -64,8 +65,8 @@ function conversationUnits(items: readonly ChatItem[], ungrouped = false): Conve
 }
 
 /** Whole-turn folding requires an explicit terminal marker; incomplete/imported fragments stay local. */
-export function conversationEntries(items: readonly ChatItem[], ungrouped = false): ConversationEntry[] {
-  const units = conversationUnits(items, ungrouped)
+export function conversationEntries(items: readonly ChatItem[], ungrouped = false, liveTurnId?: string): ConversationEntry[] {
+  const units = conversationUnits(items, ungrouped, liveTurnId)
   if (ungrouped) return units
   const out: ConversationEntry[] = []
   let body: ConversationUnit[] = [], scope = ''
@@ -87,7 +88,9 @@ export function conversationEntries(items: readonly ChatItem[], ungrouped = fals
       const foldable = !row.questionSet && index < answer && ('process' in unit || nativeProcess || ['tool', 'thinking', 'assistant'].includes(row.kind) && (row.state === 'done' || row.kind === 'tool' && row.state === 'error') && row.tool?.phase !== 'result')
       ;(foldable ? work : visible).push(unit)
     }
-    if (work.length) out.push({ id: `turn:${item.id}`, turn: item, work, visible, calls: work.reduce((total, unit) => total + ('process' in unit ? unit.calls : unit.item.kind === 'tool' ? 1 : 0), 0) })
+    if (work.length || item.turn.fileChanges || body.some(unit => rowOf(unit).nativeType === 'fileChange')) {
+      out.push({ id: `turn:${item.id}`, turn: item, work, visible, calls: work.reduce((total, unit) => total + ('process' in unit ? unit.calls : unit.item.kind === 'tool' ? 1 : 0), 0) })
+    }
     else out.push(...body, entry)
     body = []
   }

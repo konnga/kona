@@ -251,3 +251,51 @@ test('native activity updates even without new text, survives older pagination, 
   await native.select(null);assert.equal(state.activity,null)
   native.dispose()
 })
+
+test('a cold open restores current progress before a tool-filled page without replacing the latest goal', async () => {
+  const state = emptyNativeTranscript(), now = Date.now()
+  const context = { ...item('p1', 'First update'), turnId: 'turn' }
+  const middle = { ...item('p2', 'Second update'), turnId: 'turn' }
+  const tool = { ...item('tool'), kind: 'tool' as const, turnId: 'turn' }
+  const goal = { threadId: 'native-local', objective: 'Keep going', status: 'active' as const, timeUsedSeconds: 73, tokenBudget: null, tokensUsed: 42, createdAt: 1, updatedAt: 2 }
+  const native = new NativeTranscript(state, { nativeHistory: async input => {
+    if (input.cursor) return page('local', [context, middle], 'older')
+    const result = page('local', [tool], 'earlier')
+    result.activity = { turnId: 'turn', state: 'running', startedAt: now, updatedAt: now, observedAt: now }
+    result.currentWork = { turnId: 'turn', coverage: 'complete', questions: [], observedAt: now, outputContextStartId: context.id }
+    result.thread.goal = goal
+    return result
+  } })
+  await native.select(detail())
+  assert.deepEqual(state.items.map(i => i.id), ['p1', 'p2', 'tool'])
+  assert.equal(state.cursor, 'older')
+  assert.equal(state.thread?.goal, goal)
+  await native.poll()
+  assert.deepEqual(state.items.map(i => i.id), ['p1', 'p2', 'tool'])
+  assert.equal(state.cursor, 'older')
+  native.dispose()
+})
+
+test('rollout changes coalesce, follow an in-flight read and only wake the selected visible chat', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const state = emptyNativeTranscript()
+  let reads = 0, release: (() => void) | undefined
+  const native = new NativeTranscript(state, { nativeHistory: async () => {
+    if (++reads === 3) await new Promise<void>(resolve => { release = resolve })
+    return page('local', [item('reply', String(reads))])
+  } })
+  await native.select(detail()); native.setWatching(true)
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+  await settle()
+  assert.equal(reads, 2)
+  native.rolloutChanged('other'); t.mock.timers.tick(150); await settle()
+  assert.equal(reads, 2)
+  native.rolloutChanged('local'); native.rolloutChanged('local'); t.mock.timers.tick(150); await settle()
+  assert.equal(reads, 3)
+  native.rolloutChanged('local'); release!(); await settle()
+  t.mock.timers.tick(150); await settle()
+  assert.equal(state.items[0]?.text, '4')
+  native.setWatching(false); native.rolloutChanged('local'); t.mock.timers.tick(10000); await settle()
+  assert.equal(reads, 4)
+  native.dispose()
+})

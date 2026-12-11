@@ -67,7 +67,12 @@ test('ZCode selects the advertised model with validated reasoning and confirms i
 test('model discovery uses the selected project, coalesces concurrent reads, keeps Kona sessions empty and rejects repeated pagination', async () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-models-test-')), cwd = join(home, 'project'), command = join(home, 'codex')
   mkdirSync(cwd); copyFileSync('tests/fixtures/codex-history-agent.mjs', command); chmodSync(command, 0o755)
-  const path = join(cwd, '.native-history-fixture.json'), fixture = { threads: [], items: {}, models: [{ id: 'catalog-a', model: 'route-a', displayName: 'A', hidden: false }, { id: 'hidden', model: 'hidden', displayName: 'Hidden', hidden: true }, { id: 'catalog-b', model: 'route-b', displayName: 'B', hidden: false }], modelPageSize: 1 }
+  const path = join(cwd, '.native-history-fixture.json'), fixture = { threads: [], items: {}, models: [
+    { id: 'catalog-a', model: 'route-a', displayName: 'A', hidden: false, defaultReasoningEffort: 'high',
+      supportedReasoningEfforts: ['low', 'high', 'high', 'bad level'].map(reasoningEffort => ({ reasoningEffort, description: 'Not sent to the renderer' })) },
+    { id: 'hidden', model: 'hidden', displayName: 'Hidden', hidden: true },
+    { id: 'catalog-b', model: 'route-b', displayName: 'B', hidden: false },
+  ], modelPageSize: 1 }
   writeFileSync(path, JSON.stringify(fixture))
   const store = new Store(join(home, 'kona')), manager = new Manager(store, () => {})
   try {
@@ -75,12 +80,18 @@ test('model discovery uses the selected project, coalesces concurrent reads, kee
     const first = manager.agentModels(project.id, 'codex'), second = manager.agentModels(project.id, 'codex')
     assert.equal(first, second)
     await assert.rejects(() => manager.configureAgent('codex', command), /模型目录/)
-    assert.deepEqual(await first, [{ id: 'route-a', name: 'A' }, { id: 'route-b', name: 'B' }])
+    assert.deepEqual(await first, [{ id: 'route-a', name: 'A', reasoning: { levels: ['low', 'high'], defaultLevel: 'high' } }, { id: 'route-b', name: 'B' }])
     assert.equal(store.sessions().length, 0); assert.equal(manager.activeCount(), 0)
     const calls = readFileSync(join(cwd, '.native-history-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
     assert.equal(calls.filter(call => call.method === 'initialize').length, 1)
     assert(calls.find(call => call.method === 'thread/start').params.ephemeral)
     assert(!calls.some(call => call.method === 'turn/start'))
+    const workspace = join(home, 'worktree')
+    mkdirSync(workspace)
+    writeFileSync(join(workspace, '.native-history-fixture.json'), JSON.stringify({ ...fixture, models: [{ model: 'workspace-model', displayName: 'Workspace Model' }] }))
+    const session = store.createSession(project.id, 'codex', '', { cwd: workspace, baseCommit: null, worktree: true })
+    assert.deepEqual(await manager.sessionModels(session.id), [{ id: 'workspace-model', name: 'Workspace Model' }])
+    assert.equal(store.sessionRuns(session.id).length, 0)
     writeFileSync(path, JSON.stringify({ ...fixture, repeatModelCursor: true }))
     await assert.rejects(() => manager.agentModels(project.id, 'codex'), /重复分页/)
     await assert.rejects(() => manager.agentModels(project.id, 'chatgpt'), /暂不支持/)

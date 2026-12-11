@@ -44,7 +44,7 @@ test('closing search restores the original reading position and follow mode', as
 test('search close and reveal cannot affect a newly selected session', async t => {
   const { reading, activeId, viewport } = fixture(t)
   const reveals: string[] = []
-  reading.timeline.value = { reveal: async id => { reveals.push(id) }, showEarlier: async () => {} }
+  reading.timeline.value = { reveal: async id => { reveals.push(id) }, showEarlier: async () => {}, promptAt: () => undefined }
   reading.messageSearchOpen.value = true
   reading.messageQuery.value = 'match'
   await nextTick()
@@ -103,7 +103,7 @@ test('late native pagination cannot expand or scroll a different session, includ
   const { reading, native, activeId, viewport } = fixture(t), pending = deferred()
   let expanded = 0
   native.earlierNative = () => pending.promise
-  reading.timeline.value = { reveal: async () => {}, showEarlier: async () => { expanded++ } }
+  reading.timeline.value = { reveal: async () => {}, showEarlier: async () => { expanded++ }, promptAt: () => undefined }
   const job = reading.earlierNative()
   activeId.value = 'child'; activeId.value = 'parent'; viewport.scrollTop = 900
   pending.resolve(); await job
@@ -125,6 +125,24 @@ test('request navigation cancels search restoration and matches both item and re
   assert.equal(reading.followOutput.value, false)
   await reading.focusRequest({ itemId: 'approval', requestId: 'expired', kind: 'approval', title: '' })
   assert.equal(missing(), 1)
+})
+
+test('an older prompt jump cannot scroll the next session when its native page arrives late', async t => {
+  const { reading, native, activeId, transcript } = fixture(t)
+  const pending = deferred(), jumps: string[] = []
+  transcript.source = 'native'
+  transcript.cursor = 'previous-page'
+  native.earlierNative = () => pending.promise
+  reading.timeline.value = { reveal: async id => { jumps.push(id) }, showEarlier: async () => {}, promptAt: () => undefined }
+  await flush()
+  const jump = reading.jumpToPrompt('old-prompt')
+  assert.equal(reading.locatingPrompt.value, 'old-prompt')
+  activeId.value = 'child'
+  transcript.items = [{ ...item('old-prompt'), kind: 'user' }]
+  pending.resolve()
+  await jump
+  assert.deepEqual(jumps, [])
+  assert.equal(reading.locatingPrompt.value, '')
 })
 
 test('scope disposal cancels pending search restoration', async t => {

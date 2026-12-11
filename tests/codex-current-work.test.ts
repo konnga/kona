@@ -124,3 +124,38 @@ test('a new unfinished reply advances beyond the previous completed reply', asyn
   assert.equal(next.latestOutput?.nativeItemId, 'new')
   assert.equal(next.latestOutput?.text, 'New reply in progress')
 })
+
+test('exclusive checkpoints revisit unfinished items until their text and completion are saved', async () => {
+  const key = randomUUID()
+  let text = 'first', completedAtMs: number | null = null
+  const calls: Record<string, any>[] = []
+  const request = async (_: string, p: Record<string, any>) => {
+    calls.push(p)
+    const data = [
+      { turnId: 'turn', item: { type: 'userMessage', id: 'u', content: [] }, completedAtMs: 1 },
+      { turnId: 'turn', item: { type: 'agentMessage', id: 'live', text }, completedAtMs },
+    ]
+    return { data: p.cursor ? data.slice(data.findIndex(e => e.item.id === p.cursor.itemId) + 1) : data, nextCursor: null }
+  }
+  await readCodexCurrentWork(key, 't', 'turn', [], request, true)
+  text = 'first plus delta'
+  const update = await readCodexCurrentWork(key, 't', 'turn', [], request, true)
+  assert.equal(calls.at(-1)?.cursor.itemId, 'u')
+  assert.equal(update.latestOutput?.text, text)
+  completedAtMs = 100
+  await readCodexCurrentWork(key, 't', 'turn', [], request, true)
+  await readCodexCurrentWork(key, 't', 'turn', [], request, true)
+  assert.equal(calls.at(-1)?.cursor.itemId, 'live')
+})
+
+test('current commentary keeps its native page anchor after tools fill the visible page', async () => {
+  const data = [
+    { type: 'agentMessage', id: 'before', text: 'First public update', phase: 'commentary' },
+    ...Array.from({ length: 56 }, (_, i) => ({ type: 'commandExecution', id: 'tool-' + i, status: 'completed' })),
+    { type: 'agentMessage', id: 'after', text: 'Second public update', phase: 'commentary' },
+  ].map(item => ({ turnId: 'turn', item, completedAtMs: 1 }))
+  const result = await readCodexCurrentWork(randomUUID(), 't', 'turn', data.slice(-50).map(e => parse(e.item)), async () => ({ data, nextCursor: null }), true)
+  assert.equal(result.outputContextStartId, parse(data[0]!.item).id)
+  assert.equal(result.latestOutput?.text, 'Second public update')
+  assert.equal(conversationProgress([parse({ type: 'reasoning', id: 's', summary: ['**Reading settings****Checking sync**'] })], 'turn')?.text, 'Checking sync')
+})

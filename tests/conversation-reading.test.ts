@@ -5,6 +5,7 @@ import { highlightCode, codePreview } from '../src/renderer/src/code-highlight.t
 import { acpToolDetails, codexToolDetails } from '../src/service/agents/tool-presentation.ts'
 import { conversationWindow } from '../src/renderer/src/conversation-window.ts'
 import { conversationEntries } from '../src/renderer/src/conversation-presentation.ts'
+import { turnFileChanges } from '../src/renderer/src/turn-file-changes.ts'
 import type { ChatItem } from '../src/shared/protocol.ts'
 
 test('long conversation windows keep old actionable requests, including completed-turn containers', () => {
@@ -47,4 +48,27 @@ test('file references come from structured vendor fields and survive partial upd
   assert.deepEqual(acp.files, [{ path: 'src/a.ts' }, { path: 'src/b.ts' }])
   assert.equal(acpToolDetails({ rawInput: { command: 'cat guessed.ts' }, rawOutput: '/private/secret' }).files, undefined)
   assert.equal(codexToolDetails({ type: 'commandExecution', command: 'cat guessed.ts', aggregatedOutput: '/private/secret' }).files, undefined)
+})
+
+test('turn file summaries count completed patch hunks and leave incomplete totals unreported', () => {
+  const end: ChatItem = { id: 'end', sessionId: 'session', runId: 'turn', kind: 'notice', state: 'done', title: '', text: '', createdAt: 1, turn: { status: 'completed' } }
+  const edit = (id: string, path: string, diff: string, state: ChatItem['state'] = 'done'): ChatItem => ({
+    ...end, id, kind: 'tool', nativeType: 'fileChange', state,
+    tool: { phase: 'complete', files: [{ path, change: 'update' }], diffs: [{ path, diff }] },
+  })
+  const first = edit('first', '/project/src/a.ts', '@@ -1 +1,2 @@\n-before\n+after\n+more')
+  const second = edit('second', './src/a.ts', '@@ -2 +2 @@\n-more\n+later')
+  const failed = edit('failed', 'src/failed.ts', '@@ -0,0 +1 @@\n+no', 'error')
+  const summary = turnFileChanges(end, [first, first, second, failed], '/project')!
+  assert.equal(summary.total, 1)
+  assert.deepEqual(summary.counts, { additions: 3, deletions: 2 })
+  assert.deepEqual(summary.files.map(file => [file.path, file.target]), [['src/a.ts', 'src/a.ts']])
+  const incomplete = edit('incomplete', 'src/b.ts', '@@ -1 +1,2 @@\n-before\n+missing')
+  const withIncomplete = turnFileChanges(end, [first, incomplete], '/project')!
+  assert.equal(withIncomplete.total, 2)
+  assert.equal(withIncomplete.counts, undefined)
+  assert.equal(withIncomplete.files[1]!.counts, undefined)
+  assert.equal(turnFileChanges({ ...end, turn: { status: 'completed', partial: true } }, [first], '/project')?.partial, true)
+  const deferred = { ...second, tool: { phase: 'complete', outputDeferred: true } } as const
+  assert.equal(turnFileChanges(end, [first, deferred], '/project')?.counts, undefined)
 })

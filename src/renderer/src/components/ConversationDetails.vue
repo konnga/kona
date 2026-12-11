@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BDisclosureGroup } from '@buddy-ui/vue'
+import { BDisclosureGroup, BScrollArea } from '@buddy-ui/vue'
 import { Users, ListTodo, Info } from '@lucide/vue'
 import type { ChatItem } from '../../../shared/protocol'
 import MarkdownMessage from './MarkdownMessage.vue'
@@ -22,7 +22,7 @@ const stateLabels: Record<string, string> = { pendingInit: '初始化中', runni
       <div v-for="agent in item.details?.agents" :key="agent.id" class="conversation-agent-record">
         <strong>{{ agent.path || agent.id }}</strong><span>{{ stateLabels[agent.status] ?? agent.status }}</span><small v-if="agent.model">{{ agent.model }}</small><MarkdownMessage v-if="agent.message" :text="agent.message" />
       </div>
-      <pre v-if="item.details?.type === 'unknown'" class="conversation-raw-event">{{ item.details.raw }}</pre>
+      <BScrollArea v-if="item.details?.type === 'unknown'" class="conversation-raw-event" label="原始事件"><pre>{{ item.details.raw }}</pre></BScrollArea>
     </BDisclosureGroup></div>
     <ConversationImages v-if="item.images?.length" :item="item" />
   </section>
@@ -36,7 +36,8 @@ const stateLabels: Record<string, string> = { pendingInit: '初始化中', runni
 .conversation-detail-facts dt, .conversation-agent-record > span, .conversation-agent-record > small { color: var(--au-text-secondary); }
 .conversation-detail-facts dd { margin: 0; overflow-wrap: anywhere; }
 .conversation-agent-record { display: grid; gap: 5px; padding-block: 8px; border-bottom: 1px solid var(--au-line); overflow-wrap: anywhere; }
-.conversation-raw-event { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font-size: 12px; }
+.conversation-raw-event { max-height: 360px; }
+.conversation-raw-event pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .conversation-plan-steps { padding-left: 20px; }
 .conversation-plan-steps small { margin-left: 8px; color: var(--au-text-secondary); }
 .conversation-detail[data-error] { color: var(--au-danger); }

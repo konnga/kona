@@ -39,7 +39,7 @@ export function codexQuestionReplies(text: string): ConversationQuestionReply[] 
   } catch { return }
 }
 
-export function applyCodexQuestionReplies(item: ChatItem, replies: readonly ConversationQuestionReply[]): ChatItem {
+export function applyCodexQuestionReplies<T extends Pick<ChatItem, 'questionSet'>>(item: T, replies: readonly ConversationQuestionReply[]): T {
   if (!item.questionSet) return item
   const questions = item.questionSet.questions.map(q => {
     const reply = replies.find(r => r.questionId === q.id && r.question === q.title)

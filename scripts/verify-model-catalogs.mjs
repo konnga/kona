@@ -25,7 +25,9 @@ try {
     try {
       await driver.ready(); const models = await driver.models()
       assert(models.length > 0, `${id} should return a selectable model`)
-      assert(models.every(model => model.id && model.name && Object.keys(model).sort().join(',') === 'id,name'))
+      const fields = id === 'codex' ? ['id', 'name', 'reasoning'] : ['id', 'name']
+      assert(models.every(model => model.id && model.name && Object.keys(model).every(key => fields.includes(key))))
+      if (id === 'codex') assert(models.some(model => model.reasoning?.levels.includes(model.reasoning.defaultLevel)))
       assert.equal(new Set(models.map(model => model.id)).size, models.length)
       assert(!JSON.stringify(models).includes('SYNTHETIC_CATALOG_KEY'))
       if (id === 'pi') assert(models.some(model => model.id === 'kona-catalog/fixture'))
@@ -45,5 +47,5 @@ try {
     }
   }
   await mkdir('.verification', { recursive: true }); await writeFile('.verification/model-catalogs.json', JSON.stringify({ date: new Date().toISOString(), passed: true, results }, null, 2))
-  console.log('PASS: all six CLI adapters expose native model choices; only id/name leave the backend. No model prompts.')
+  console.log('PASS: all six CLI adapters expose scoped model choices, including Codex reasoning levels. No model prompts.')
 } finally { await rm(home, { recursive: true, force: true }) }

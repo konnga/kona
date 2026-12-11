@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { ChatItem } from '../../shared/protocol'
+import { conversationTrail } from '../../shared/conversation-trail'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '../../shared/native-history'
 
 export interface NativeHistoryReader {
@@ -36,7 +37,7 @@ export function historyPage(thread: NativeThread, items: ChatItem[], cursor?: st
     end = parsed.end
   }
   const start = Math.max(0, end - 50)
-  return { thread, items: items.slice(start, end), nextCursor: start ? Buffer.from(JSON.stringify({ id: thread.id, revision, end: start })).toString('base64url') : null }
+  return { thread: !cursor && start ? { ...thread, promptTrail: conversationTrail(items) } : thread, items: items.slice(start, end), nextCursor: start ? Buffer.from(JSON.stringify({ id: thread.id, revision, end: start })).toString('base64url') : null }
 }
 
 export function listOffset(cursor?: string): number {

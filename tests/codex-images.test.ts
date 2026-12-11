@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, copyFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, copyFileSync, chmodSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { codexHistoryItem, CodexHistory } from '../src/service/agents/codex-history.ts'
@@ -27,7 +27,7 @@ test('image content only accepts bounded raster bytes and refuses remote URLs, t
   symlinkSync(image, join(home, 'link.png'))
   for (const path of [join(home, 'text.png'), join(home, 'link.png')]) await assert.rejects(readCodexImage({ type: 'imageView', path }, 0))
   await assert.rejects(readCodexImage({ type: 'userMessage', content: [{ type: 'image', url: 'https://example.invalid/image.png' }] }, 0), /远程/)
-  assert.equal((await readCodexImage({ type: 'userMessage', content: [{ type: 'image', url: `data:image/png;base64,${png}` }] }, 0)).kind, 'image')
+  assert.equal((await readCodexImage({ type: 'userMessage', content: [{ type: 'image', url: `data:image/png;base64,${png}` }] }, 0)).fileBacked, false)
   await assert.rejects(readCodexImage({ type: 'userMessage', content: [{ type: 'image', url: 'data:image/svg+xml;base64,PHN2Zz4=' }] }, 0))
   assert.deepEqual(codexImages({ type: 'agentMessage', text: image }), [])
 })
@@ -42,7 +42,11 @@ test('native image RPC verifies project, thread, turn, item and index before rea
   ], items: { native: [{ turnId: 'turn', item: { type: 'imageView', id: 'item', path: image } }] } }))
   const reader = new CodexHistory(command, cwd)
   t.after(async () => { await reader.close(); rmSync(home, { recursive: true, force: true }) })
-  assert.equal((await reader.image('native', 'turn', 'item', 0)).kind, 'image')
+  const preview = await reader.image('native', 'turn', 'item', 0)
+  assert.equal(preview.kind, 'image')
+  assert.equal(preview.fileBacked, true)
+  assert.equal(await reader.imagePath('native', 'turn', 'item', 0, preview.revision), realpathSync(image))
+  await assert.rejects(reader.imagePath('foreign', 'turn', 'item', 0, preview.revision), /不属于/)
   const request = reader.process.request.bind(reader.process)
   t.mock.method(reader.process, 'request', (method, ...args) => method === 'thread/turns/list' ? Promise.reject(new Error('Agent 请求超时：thread/turns/list')) : request(method, ...args))
   const history = await reader.read('native')
@@ -51,4 +55,6 @@ test('native image RPC verifies project, thread, turn, item and index before rea
   await assert.rejects(reader.image('native', 'wrong-turn', 'item', 0), /不存在/)
   await assert.rejects(reader.image('native', 'turn', 'wrong-item', 0), /不存在/)
   await assert.rejects(reader.image('native', 'turn', 'item', 1), /未提供/)
+  writeFileSync(image, Buffer.concat([Buffer.from(png, 'base64'), Buffer.from([0])]))
+  await assert.rejects(reader.imagePath('native', 'turn', 'item', 0, preview.revision), /图片文件已变化/)
 })

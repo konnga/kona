@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { PROCESS_HOST_SOURCE } from './process-host'
 
 export type Frame = Record<string, any>
+export type AgentConnection = EventEmitter & Pick<JsonProcess, 'alive' | 'closed' | 'stderr' | 'send' | 'request' | 'kill'>
 export function record(value: unknown): Frame { return value && typeof value === 'object' && !Array.isArray(value) ? value as Frame : {} }
 export function textOf(value: unknown): string {
   if (typeof value === 'string') return value
