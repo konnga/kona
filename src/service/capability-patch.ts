@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from 'node:util'
 import { defaultMcpProfiles, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, projectMcpDefinition, validateMcpDefinition, type McpConfigObject, type McpServerDefinition } from '@skillbuddy/core'
 import type { CapabilityTarget, McpDefinitionInput } from '../shared/capability-management'
 import { capabilityHash } from './capability-files'
-const codecFor = (target: CapabilityTarget) => target.format === 'toml' ? tomlMcpConfigCodec : target.format === 'jsonc' ? jsoncMcpConfigCodec : jsonMcpConfigCodec
+export const codecFor = (target: CapabilityTarget) => target.format === 'toml' ? tomlMcpConfigCodec : target.format === 'jsonc' ? jsoncMcpConfigCodec : jsonMcpConfigCodec
 export function nativeMcpName(target: CapabilityTarget, text: string, id: string) {
   return Object.keys(codecFor(target).readServers(text, target.nodePath)).find(name => capabilityHash(`${target.path}\0${target.nodePath.join('.')}\0${name}`) === id)
 }
 function definition(input: McpDefinitionInput): McpServerDefinition {
   const refs = Object.fromEntries(Object.entries(input.references).map(([key, name]) => [key, { kind: 'env' as const, name }]))
-  return { name: input.name, requiredSecrets: Object.values(input.references), transport: input.transport === 'stdio' ? { kind: 'stdio', command: input.command, args: input.args, env: refs } : { kind: input.transport, url: input.url, headers: refs } }
+  return { name: input.name, requiredSecrets: Object.values(input.references), transport: input.transport === 'stdio' ? { kind: 'stdio', command: input.command, args: input.args, ...(input.cwd ? {cwd:input.cwd} : {}), env: refs } : { kind: input.transport, url: input.url, headers: refs } }
 }
 export function editMcp(target: CapabilityTarget, text: string, itemId: string) {
   const codec = codecFor(target), name = nativeMcpName(target, text, itemId), server = name ? codec.readServers(text, target.nodePath)[name] : null
@@ -21,7 +21,7 @@ export function editMcp(target: CapabilityTarget, text: string, itemId: string) 
   }
   const embedded = !!normalized.definition.metadata?.nonExportableFields
   if (embedded) protectedFields.push('命令参数或地址包含凭据，留空保留原值')
-  const mcp: McpDefinitionInput = { name, transport: transport.kind === 'stdio' ? 'stdio' : transport.kind === 'sse' ? 'sse' : 'streamable-http', command: '', args: [], url: '', references, enabled: normalized.enabled !== false, preserveCredentials: true }
+  const mcp: McpDefinitionInput = { name, transport: transport.kind, command: '', args: [], url: '', references, enabled: normalized.enabled !== false, preserveCredentials: true }
   // Existing commands/URLs can contain secrets beyond heuristics. The editor
   // intentionally offers replacement inputs, never sends these values to UI.
   return { name, mcp, protectedFields, detail: '命令、参数或地址留空保留；输入新值将替换。已存凭据由后台保留。' }
@@ -46,7 +46,7 @@ export function patchMcp(target: CapabilityTarget, text: string, action: 'create
         const existing = normalizeNativeMcpServer(name, original, profile.schema).definition
         if (existing.transport.kind !== input.transport) throw new Error('切换传输方式时必须填写完整新地址或命令。')
       }
-      const d = definition({ ...input, command: replacing ? input.command : 'preserved', url: replacing ? input.url : 'https://preserved.invalid' })
+      const d = definition({ ...input, command: replacing ? input.command : 'preserved', url: replacing ? input.url : input.transport === 'websocket' ? 'wss://preserved.invalid' : 'https://preserved.invalid' })
       validateMcpDefinition(d)
       const projected = projectMcpDefinition(d, { agent: profile.agent, surface: profile.surface, scope: target.scope }, profile)
       if (projected.blockers.length || !projected.nativeValue) throw new Error('此传输或环境引用不被平台支持。')
@@ -76,9 +76,12 @@ export function patchMcp(target: CapabilityTarget, text: string, action: 'create
     output = codec.upsertServer(text, target.nodePath, name, next!)
   }
   // Verify the entire document except the selected server, including unknown fields.
+  verifyServerPatch(target, root, name, action === 'remove' ? null : next!, output)
+  return { text: output, name, summary: [action === 'remove' ? '移除选定 MCP；其他条目保持。' : action === 'toggle' ? `配置${enabled ? '启用' : '停用'}。` : `${action === 'create' ? '新增' : '编辑'} ${input!.transport} MCP，环境引用：${Object.values(input!.references).join('、') || '无'}。`, '原始配置仅在后台保存，应用前创建恢复副本。'] }
+}
+export function verifyServerPatch(target: CapabilityTarget, root: McpConfigObject, name: string, value: McpConfigObject | null, output: string) {
   const expected = structuredClone(root); let node: McpConfigObject = expected
   for (const key of target.nodePath) { if (!node[key]) node[key] = {}; node = node[key] as McpConfigObject }
-  if (action === 'remove') delete node[name]; else node[name] = next!
-  if (!isDeepStrictEqual(codec.parse(output), expected) || Buffer.byteLength(output) > 2 * 1024 * 1024) throw new Error('配置编辑影响了非目标字段或超出限制。')
-  return { text: output, name, summary: [action === 'remove' ? '移除选定 MCP；其他条目保持。' : action === 'toggle' ? `配置${enabled ? '启用' : '停用'}。` : `${action === 'create' ? '新增' : '编辑'} ${input!.transport} MCP，环境引用：${Object.values(input!.references).join('、') || '无'}。`, '原始配置仅在后台保存，应用前创建恢复副本。'] }
+  if (value === null) delete node[name]; else node[name] = value
+  if (!isDeepStrictEqual(codecFor(target).parse(output), expected) || Buffer.byteLength(output) > 2 * 1024 * 1024) throw new Error('配置编辑影响了非目标字段或超出限制。')
 }

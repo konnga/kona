@@ -7,28 +7,29 @@ export const capabilityHash = (value: string | Buffer) => createHash('sha256').u
 export interface ResourceEntry { path: string; kind: 'file' | 'directory' | 'link'; data: string; mode: number }
 export interface ResourceSnapshot { path: string; entries: ResourceEntry[] | null; signature: string; parents: string }
 const MAX = 8 * 1024 * 1024
-function ordinary(meta: Stats) {
-  if (meta.mode & 0o7000 || typeof process.getuid === 'function' && meta.uid !== process.getuid() || !meta.isSymbolicLink() && !(meta.mode & 0o200) || meta.isFile() && meta.nlink !== 1) throw new Error('来源权限、所有权或硬链接不允许修改。')
+function ordinary(meta: Stats, readOnly: boolean) {
+  if (meta.mode & 0o7000 || !readOnly && (typeof process.getuid === 'function' && meta.uid !== process.getuid() || !meta.isSymbolicLink() && !(meta.mode & 0o200)) || meta.isFile() && meta.nlink !== 1) throw new Error('来源权限、所有权或硬链接不允许修改。')
 }
 /** Verify every existing ancestor, including missing-target creation paths. */
-async function parents(path: string, create = false): Promise<string> {
+type CreatedDirectories = Map<string, string>
+async function parents(path: string, create = false, created?: CreatedDirectories, omitCreated = false): Promise<string> {
   const full = resolve(path), root = parse(full).root, parts = dirname(full).slice(root.length).split('/').filter(Boolean), identities: unknown[] = []
   let current = root, missing = false
   for (const part of parts) {
     current = join(current, part)
     let meta = await lstat(current).catch(error => { if (error.code === 'ENOENT') return null; throw error })
-    if (!meta && create) { await mkdir(current, { mode: 0o700 }); meta = await lstat(current) }
+    if (!meta && create) { await mkdir(current, { mode: 0o700 }); meta = await lstat(current); created?.set(current, [meta.dev, meta.ino].join(':')) }
     if (!meta) { missing = true; continue }
     if (missing || !meta.isDirectory() || meta.isSymbolicLink()) throw new Error('路径包含软链接或目录已变化。')
-    identities.push([current, meta.dev, meta.ino])
+    if (!omitCreated || created?.get(current) !== [meta.dev, meta.ino].join(':')) identities.push([current, meta.dev, meta.ino])
   }
   return capabilityHash(JSON.stringify(identities))
 }
-export async function snapshotResource(path: string): Promise<ResourceSnapshot> {
-  const full = resolve(path), ancestry = await parents(full), entries: ResourceEntry[] = [], identities: unknown[] = []; let bytes = 0
+export async function snapshotResource(path: string, readOnly = false, created?: CreatedDirectories): Promise<ResourceSnapshot> {
+  const full = resolve(path), ancestry = await parents(full, false, created, true), entries: ResourceEntry[] = [], identities: unknown[] = []; let bytes = 0
   const visit = async (path: string, relative: string, depth: number) => {
     if (depth > 12 || entries.length >= 256) throw new Error('目录层级或文件数超过限制。')
-    const before = await lstat(path); ordinary(before)
+    const before = await lstat(path); ordinary(before, readOnly)
     identities.push([relative, before.dev, before.ino, before.size, before.mtimeMs, before.ctimeMs, before.mode])
     if (before.isSymbolicLink()) { if (relative) throw new Error('Skill 附属资源含软链接，请在原工具管理。'); entries.push({ path: '', kind: 'link', data: await readlink(path), mode: 0o777 }); return }
     if (before.isDirectory()) {
@@ -40,7 +41,7 @@ export async function snapshotResource(path: string): Promise<ResourceSnapshot> 
       const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
       try {
         const info = await handle.stat(); if (!info.isFile() || info.ino !== before.ino || info.dev !== before.dev) throw new Error('文件已变化。')
-        const buffer = Buffer.alloc(MAX - bytes + 1); let length = 0
+        const buffer = Buffer.alloc(Math.min(before.size, MAX - bytes) + 1); let length = 0
         while (length < buffer.length) { const read = await handle.read(buffer, length, buffer.length - length, length); if (!read.bytesRead) break; length += read.bytesRead }
         bytes += length; if (bytes > MAX) throw new Error('资源超过限制。')
         entries.push({ path: relative, kind: 'file', data: buffer.subarray(0, length).toString('base64'), mode: before.mode & 0o777 })
@@ -52,7 +53,7 @@ export async function snapshotResource(path: string): Promise<ResourceSnapshot> 
   const exists = await lstat(full).catch(error => { if (error.code === 'ENOENT') return null; throw error })
   if (exists) await visit(full, '', 0)
   entries.sort((a,b) => a.path.localeCompare(b.path,'en'))
-  if (ancestry !== await parents(full)) throw new Error('目录已变化。')
+  if (ancestry !== await parents(full, false, created, true)) throw new Error('目录已变化。')
   return { path: full, entries: exists ? entries : null, parents: ancestry, signature: capabilityHash(JSON.stringify([full, ancestry, identities, entries])) }
 }
 export function resourceText(snapshot: ResourceSnapshot): string {
@@ -67,10 +68,10 @@ export function entryText(entry: ResourceEntry) {
 }
 export const textResource = (text: string, mode = 0o600): ResourceEntry[] => [{ path: '', kind: 'file', mode, data: Buffer.from(text).toString('base64') }]
 /** Replace a bounded file/directory as one resource. Caller persists recovery before calling. */
-export async function replaceResource(before: ResourceSnapshot, entries: ResourceEntry[] | null): Promise<ResourceSnapshot> {
+export async function replaceResource(before: ResourceSnapshot, entries: ResourceEntry[] | null, created?: CreatedDirectories): Promise<ResourceSnapshot> {
   entries = entries ? [...entries].sort((a,b) => a.path.localeCompare(b.path,'en')) : null
-  if ((await snapshotResource(before.path)).signature !== before.signature) throw new Error('资源已变化，请重新检查。')
-  await parents(before.path, true)
+  if ((await snapshotResource(before.path, false, created)).signature !== before.signature) throw new Error('资源已变化，请重新检查。')
+  await parents(before.path, true, created)
   const current = await snapshotResource(before.path)
   if (!isDeepStrictEqual(current.entries, before.entries)) throw new Error('资源已变化。')
   const stage = join(dirname(before.path), `.kona-capability-${randomUUID()}`), displaced = `${stage}.previous`

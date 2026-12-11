@@ -1,3 +1,4 @@
+import {selectCapabilitySession,capabilityTab,managerMenu} from './capability-ui.mjs'
 // Real Electron/preload/backend, local config discovery; no Agent or MCP execution.
 import { _electron, expect } from '@playwright/test'
 import { createRequire } from 'node:module'
@@ -22,26 +23,34 @@ try {
   await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } })).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
   const session = await page.evaluate(async project => { const p = await window.desktop.addProject(project); return window.desktop.createSession({ projectId: p.id, agentId: 'codex', model: '', historyMode: 'local' }) }, project)
-  await page.locator('.navigation .session-link').first().click()
-  await page.getByRole('button', { name: '会话操作', exact: true }).click(); await page.getByRole('menuitem', { name: 'Skills 与 MCP', exact: true }).click()
-  const panel = page.getByRole('dialog', { name: 'Skills 与 MCP', exact: true }); await expect(panel.getByText('代码审阅', { exact: true })).toBeVisible()
-  await expect(panel.getByText('本机配置 · 运行时未核验', { exact: true })).toBeVisible()
-  const row = panel.locator('.capability-item').filter({ hasText: '代码审阅' }); await row.getByRole('button', { name: '查看正文', exact: true }).click(); await expect(row.locator('pre')).toContainText('<script>')
+  await selectCapabilitySession(page,session)
+  const skillsPanel=await capabilityTab(page,'Skills')
+  await skillsPanel.getByRole('button',{name:'查看 代码审阅',exact:true}).click()
+  const row=skillsPanel.locator('.capability-item')
+  await row.getByRole('button',{name:'查看正文',exact:true}).click()
+  await expect(row.locator('pre')).toContainText('<script>')
+  await skillsPanel.getByRole('button',{name:'返回清单',exact:true}).click()
+  let panel=skillsPanel
   assert.equal(await page.evaluate(() => window.CAP_XSS), undefined); assert(!existsSync(join(home, 'executed'))); assert.deepEqual(requests, [])
-  await panel.getByRole('searchbox', { name: '筛选配置', exact: true }).fill('代码审阅'); await expect(panel.locator('.capability-item')).toHaveCount(1)
+  await panel.getByRole('searchbox', { name: '筛选配置', exact: true }).fill('代码审阅'); await expect(panel.locator('.cap-tree-skill')).toHaveCount(1)
   for (const [name, size, scheme] of [['light', { width: 1180, height: 820 }, 'light'], ['dark', { width: 1180, height: 820 }, 'dark'], ['narrow', { width: 390, height: 844 }, 'dark']]) {
     await page.setViewportSize(size); await page.emulateMedia({ colorScheme: scheme }); await page.screenshot({ path: join(root, `.verification/${prefix}-${name}.png`), scale: 'css', animations: 'disabled' }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await expect(panel.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
   }
-  await panel.getByRole('button', { name: '会话加载范围', exact: true }).click(); await expect(panel.getByText(/未额外注入 Skills 或 MCP 清单/)).toBeVisible(); await panel.getByRole('button', { name: '会话加载范围', exact: true }).click()
-  await panel.getByRole('searchbox', { name: '筛选配置', exact: true }).fill(''); await panel.getByRole('tab', { name: 'MCP 2', exact: true }).click(); await expect(panel.getByText('缺少引用：KONA_CAP_MISSING', { exact: true })).toBeVisible()
+  await managerMenu(page,panel,'扫描来源')
+  const current=panel.getByRole('region',{name:'Codex · 当前会话',exact:true})
+  await current.getByRole('button',{name:'会话加载范围'}).click()
+  await expect(current.getByText(/未额外注入 Skills 或 MCP 清单/)).toBeVisible()
+  panel=await capabilityTab(page,'MCP')
+  await panel.getByRole('button',{name:'查看 files',exact:true}).click()
+  await expect(panel.getByText('缺少引用：KONA_CAP_MISSING',{exact:true})).toBeVisible()
   const text = await panel.innerText(); for (const value of ['SECRET_ARG', 'SECRET_URL', 'SECRET_HEADER']) assert(!text.includes(value))
   await page.setViewportSize({ width: 1180, height: 820 }); await page.screenshot({ path: join(root, `.verification/${prefix}-mcp.png`), scale: 'css', animations: 'disabled' })
-  await panel.getByRole('tab', { name: '扫描来源', exact: true }).click(); await expect(panel.getByText('未找到', { exact: true }).first()).toBeVisible()
+  await managerMenu(page,panel,'扫描来源'); await expect(panel.getByText('未找到', { exact: true }).first()).toBeVisible()
   const report = await page.evaluate(id => window.desktop.inspectAgentCapabilities(id), session.id), entry = report.skills.find(x => x.path === skill)
   put(skill, readFileSync(skill, 'utf8') + '\nChanged'); assert.equal(await page.evaluate(async ({ id, revision, skillId }) => { try { await window.desktop.readCapabilitySkill(id, revision, skillId); return false } catch { return true } }, { id: session.id, revision: report.revision, skillId: entry.id }), true)
-  await panel.getByRole('button', { name: '刷新', exact: true }).click(); await expect(panel.getByRole('tab', { name: 'Skills 2', exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: '刷新', exact: true }).click(); await expect(panel.getByRole('button',{name:'刷新',exact:true})).toBeVisible()
   const latest = await page.evaluate(id => window.desktop.inspectAgentCapabilities(id), session.id)
-  await panel.getByRole('button', { name: '关闭', exact: true }).click(); await expect(panel).toBeHidden()
+  await page.getByRole('button',{name:'关闭标签 MCP',exact:true}).click(); await page.getByRole('button',{name:'关闭标签 Skills',exact:true}).click(); await expect(panel).toBeHidden()
   assert.equal(await page.evaluate(async ({ id, revision, skillId }) => { try { await window.desktop.readCapabilitySkill(id, revision, skillId); return false } catch { return true } }, { id: session.id, revision: latest.revision, skillId: entry.id }), true)
   const cancelled = await page.evaluate(async id => {
     const pending = window.desktop.inspectAgentCapabilities(id).then(report => report, () => null)

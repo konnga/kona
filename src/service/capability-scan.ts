@@ -5,6 +5,8 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseDocument } from 'yaml'
 import { BUILTIN_PLATFORMS, createPlatformAdapter, defaultMcpProfiles, PlatformMcpAdapter, disabledLinksDir, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, hashMcpDefinition, type SkillRoot } from '@skillbuddy/core'
+import { snapshotResource } from './capability-files'
+import { skillFingerprint } from './installed-skill'
 import type { CapabilityTarget } from '../shared/capability-management'
 import type { AgentId } from '../shared/protocol'
 import type { CapabilityReport, CapabilitySkill, CapabilityMcp, CapabilitySource } from '../shared/agent-capabilities'
@@ -15,7 +17,7 @@ const inside = (root: string, path: string) => { const r = relative(root, path);
 const mapping: Partial<Record<AgentId, string>> = { codex: 'codex', claude: 'claude-code', pi: 'pi', dsh: 'deepseek-harness', antigravity: 'google-antigravity', zcode: 'zcode', workbuddy: 'workbuddy', 'workbuddy-ai': 'workbuddy-ai' }
 declare const __KONA_SKILLBUDDY_BUILD__: CapabilityReport['provider'] | undefined
 export const capabilityProvider = typeof __KONA_SKILLBUDDY_BUILD__ === 'object' ? __KONA_SKILLBUDDY_BUILD__ : { branch: 'main', revision: 'development', sourceHash: '', version: '0.1.0' }
-export interface CapabilityScanInput { agentId: AgentId; cwd: string; root: string; konaHome: string; nativeHome?: string | undefined }
+export interface CapabilityScanInput { agentId: AgentId; cwd: string; root: string; konaHome: string; nativeHome?: string | undefined; userOnly?: boolean | undefined; projectOnly?: boolean | undefined; includeResources?: boolean | undefined }
 export type ScannedCapabilities = Omit<CapabilityReport, 'sessionId' | 'process' | 'processNote'>
 
 export function capabilityPolicy(agent: AgentId): CapabilityReport['policy'] {
@@ -27,7 +29,7 @@ export function capabilityPolicy(agent: AgentId): CapabilityReport['policy'] {
 }
 
 /** Read an ordinary bounded file without trusting symlinks or a stale stat. */
-export async function capabilityFile(path: string, max = 512 * 1024): Promise<{ target: string; raw: string; hash: string }> {
+export async function capabilityFile(path: string, max = 512 * 1024): Promise<{ target: string; raw: string; hash: string; modifiedAt: number }> {
   const target = await realpath(path), handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const before = await handle.stat()
@@ -37,7 +39,7 @@ export async function capabilityFile(path: string, max = 512 * 1024): Promise<{ 
     if (length > max) throw new Error('文件超过读取上限。')
     const bytes = buffer.subarray(0, length), after = await handle.stat(), raw = bytes.toString('utf8')
     if (!Buffer.from(raw).equals(bytes) || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || await realpath(path) !== target) throw new Error('文件编码或版本无法稳定读取。')
-    return { target, raw, hash: sha(bytes) }
+    return { target, raw, hash: sha(bytes), modifiedAt: before.mtimeMs }
   } finally { await handle.close() }
 }
 
@@ -60,11 +62,11 @@ export function skillMetadata(raw: string): Record<string, unknown> {
 
 export async function scanCapabilities(input: CapabilityScanInput): Promise<ScannedCapabilities> {
   const policy = capabilityPolicy(input.agentId), skills: CapabilitySkill[] = [], mcp: CapabilityMcp[] = [], sources: CapabilitySource[] = [], warnings: string[] = []
-  const targets: CapabilityTarget[] = []
+  const targets: CapabilityTarget[] = [], mcpLocations: CapabilityTarget[] = []
   const fingerprints: string[] = []
   let truncated = false, totalBytes = 0
   const warn = (value: string) => { if (!warnings.includes(value) && warnings.length < 40) warnings.push(value) }
-  const report = () => ({ agentId: input.agentId, cwd: input.cwd, root: input.root, scannedAt: Date.now(), revision: sha(JSON.stringify([input, skills, mcp, sources, fingerprints])), policy, targets, skills, mcp, sources, warnings, truncated, runtimeVerified: false as const, provider: capabilityProvider })
+  const report = () => ({ agentId: input.agentId, cwd: input.cwd, root: input.root, scannedAt: Date.now(), revision: sha(JSON.stringify([input, skills, mcp, sources, fingerprints])), policy, targets, mcpLocations, skills, mcp, sources, warnings, truncated, runtimeVerified: false as const, provider: capabilityProvider })
   const platform = mapping[input.agentId]
   if (!platform) { warn('此 Agent 没有接入本机 Skills／MCP 发现规则。'); return report() }
   const home = homedir(), def = BUILTIN_PLATFORMS.find(def => def.id === platform)
@@ -72,6 +74,7 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
   const ancestors: string[] = []; let cursor = resolve(input.cwd)
   while (inside(input.root, cursor) && ancestors.length < 32) { ancestors.unshift(cursor); if (cursor === input.root) break; cursor = dirname(cursor) }
   if (ancestors[0] !== input.root) { warn('目录层级超限，仅扫描当前目录。'); ancestors.splice(0, ancestors.length, input.cwd); truncated = true }
+  if (input.userOnly) ancestors.splice(0)
   const adapter = createPlatformAdapter(def, home), roots: SkillRoot[] = []
   const user = adapter.skillsDir('user'); if (user) roots.push({ agent: platform, scope: 'user', path: user, origin: 'user', readOnly: false })
   for (const project of ancestors) { const path = adapter.skillsDir('project', project); if (path) roots.push({ agent: platform, scope: 'project', projectRoot: project, path, origin: 'project', readOnly: false }) }
@@ -86,7 +89,7 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
     if (input.agentId === 'pi' && process.env.PI_CODING_AGENT_DIR && inside(join(home, '.pi/agent'), path)) return resolve(process.env.PI_CODING_AGENT_DIR, relative(join(home, '.pi/agent'), path))
     return path
   }
-  const selectedRoots = roots.filter(root => root.scope === 'user' || !!root.projectRoot && ancestors.includes(resolve(root.projectRoot))).map(root => ({ ...root, path: mappedPath(root.path) }))
+  const selectedRoots = roots.filter(root => root.scope === 'user' ? !input.projectOnly : !!root.projectRoot && ancestors.includes(resolve(root.projectRoot))).map(root => ({ ...root, path: mappedPath(root.path) }))
   for (const root of selectedRoots) if (!root.readOnly && (root.scope === 'user' || root.projectRoot === input.cwd) && (root.origin === 'user' || root.origin === 'project')) {
     const path = resolve(root.path)
     targets.push({ id: sha(`skill:${path}`), kind: 'skill', path, scope: root.scope as 'user' | 'project', label: root.scope === 'user' ? '用户 Skills' : '项目 Skills', format: 'skill', nodePath: [], schema: '', platform, surface: '', toggle: adapter.supportsToggle !== false })
@@ -94,14 +97,16 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
   const seen = new Set<string>()
   const inspectSkill = async (root: SkillRoot, path: string, name: string, parked = false) => {
     if (skills.length >= 1000 || totalBytes > 32 * 1024 * 1024) { truncated = true; return }
-    const id = sha(`${root.path}\0${path}`), entry: CapabilitySkill = { targetId: targets.find(target => target.kind === 'skill' && target.path === resolve(root.path))?.id ?? null, id, name: text(name, 200), description: '', path, target: null, scope: root.scope, origin: root.origin, ownershipReadOnly: root.readOnly, enabled: !parked, problem: null, hash: null, drift: false, policy: policy.skills }
+    const id = sha(`${root.path}\0${path}`), entry: CapabilitySkill = { targetId: targets.find(target => target.kind === 'skill' && target.path === resolve(root.path))?.id ?? null, id, name: text(name, 200), description: '', path: join(path,'SKILL.md'), target: null, scope: root.scope, origin: root.origin, ownershipReadOnly: root.readOnly, enabled: !parked, problem: null, hash: null, drift: false, policy: policy.skills }
+    if (root.projectRoot) entry.projectRoot = resolve(root.projectRoot)
     let file = join(path, 'SKILL.md')
     try {
       let meta = await lstat(file).catch(() => null)
       if (!meta) { file = join(path, 'SKILL.md.disabled'); meta = await lstat(file).catch(() => null); if (meta) entry.enabled = false }
       if (!meta) { if ((await lstat(path)).isSymbolicLink()) { entry.path = join(path, 'SKILL.md'); entry.problem = '链接目标缺失或没有 Skill 文件。'; skills.push(entry) }; return }
+      entry.path = file
       const value = await capabilityFile(file); totalBytes += Buffer.byteLength(value.raw)
-      entry.path = file; entry.target = value.target; entry.hash = value.hash
+      entry.path = file; entry.target = value.target; entry.hash = value.hash; entry.modifiedAt = value.modifiedAt
       const metadata = skillMetadata(value.raw)
       entry.name = text(typeof metadata.name === 'string' ? metadata.name : name, 200)
       entry.description = text(typeof metadata.description === 'string' ? metadata.description : '', 1500)
@@ -121,10 +126,43 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
       for (const item of parked.slice(0, 2000)) if (item.isSymbolicLink()) await inspectSkill(root, join(disabledLinksDir(path), item.name), item.name, true)
     } catch (error) { source.status = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'error'; source.problem = source.status === 'error' ? '目录无法读取。' : null }
   }
-  const hashes = new Map<string, Set<string>>()
-  for (const skill of skills) if (skill.hash) { const values = hashes.get(skill.name) ?? new Set(); values.add(skill.hash); hashes.set(skill.name, values) }
-  for (const skill of skills) skill.drift = (hashes.get(skill.name)?.size ?? 0) > 1
-  warn('同名 Skill 差异仅比较 SKILL.md 字节，不比较附属资源。')
+  if (input.includeResources) {
+    const digests = new Map<string, string | null>()
+    let resourceBytes = 0
+    for (const skill of skills) {
+      skill.contentHash = null
+      if (!skill.hash || !skill.target) continue
+      if (resourceBytes >= 32 * 1024 * 1024) { warn('附属文件比较达到 32 MiB 上限，部分 Skill 仅比较正文。'); break }
+      try {
+        const dir = await realpath(dirname(skill.path))
+        if (dir !== dirname(skill.target)) continue
+        if (!digests.has(dir)) {
+          const files = (await snapshotResource(dir, true)).entries?.filter(entry => entry.kind === 'file') ?? []
+          const primary = files.find(entry => entry.path === (skill.enabled ? 'SKILL.md' : 'SKILL.md.disabled'))
+            ?? files.find(entry => entry.path === 'SKILL.md' || entry.path === 'SKILL.md.disabled')
+          if (!primary || sha(Buffer.from(primary.data,'base64')) !== skill.hash) continue
+          const { digest, size } = skillFingerprint(files, primary)
+          resourceBytes += size
+          digests.set(dir,digest)
+        }
+        skill.contentHash = digests.get(dir) ?? null
+      } catch { warn('部分 Skill 的附属文件无法完整比较。') }
+    }
+  }
+  const hashes = new Map<string, { files: Set<string>; bodies: Set<string>; partial: boolean }>()
+  for (const skill of skills) {
+    if (!skill.hash) continue
+    const group = hashes.get(skill.name) ?? { files: new Set<string>(), bodies: new Set<string>(), partial: false }
+    group.bodies.add(skill.hash)
+    if (skill.contentHash) group.files.add(skill.contentHash)
+    else group.partial = true
+    hashes.set(skill.name, group)
+  }
+  for (const skill of skills) {
+    const group = hashes.get(skill.name)
+    skill.drift = !!group && (group.files.size > 1 || group.partial && group.bodies.size > 1)
+  }
+  if (!input.includeResources) warn('同名 Skill 差异仅比较 SKILL.md 字节，不比较附属资源。')
   if (input.agentId === 'codex') warn('插件缓存按 SkillBuddy main 的最新有效目录规则发现，缓存存在不证明插件已启用。')
   if (input.agentId === 'claude' && process.env.CLAUDE_CONFIG_DIR) warn('CLAUDE_CONFIG_DIR 已用于普通 Skills 根；插件清单发现仍受 SkillBuddy main 的默认目录规则限制。')
   const profiles = defaultMcpProfiles().filter(profile => profile.agent === platform)
@@ -135,10 +173,13 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
     let configured
     try { configured = await mcpAdapter.configSources(ancestors) } catch { warn('部分 MCP 来源无法解析。'); continue }
     for (const rawSource of configured) {
+      if (input.userOnly && rawSource.scope !== 'user' || input.projectOnly && rawSource.scope === 'user') continue
       if (sources.length >= 256 || mcp.length >= 1000 || totalBytes > 32 * 1024 * 1024) { truncated = true; break }
       const targetId = sha(`mcp:${rawSource.id}`)
       const writable = !rawSource.readOnly && profile.capabilities.management === 'read-write' && (rawSource.scope === 'user' || rawSource.scope === 'project' && rawSource.projectRoot === input.cwd)
-      if (writable) targets.push({ id: targetId, kind: 'mcp', path: rawSource.configPath, scope: rawSource.scope as 'user' | 'project', label: `${rawSource.scope === 'user' ? '用户' : '项目'} · ${profile.surface}`, format: rawSource.format, nodePath: rawSource.nodePath, schema: profile.schema, platform, surface: profile.surface, toggle: profile.capabilities.toggle === 'native', transports: [...profile.capabilities.transports] })
+      const location: CapabilityTarget = { id: targetId, kind: 'mcp', path: rawSource.configPath, scope: rawSource.scope === 'user' ? 'user' : 'project', label: `${rawSource.scope === 'user' ? '用户' : '项目'} · ${profile.surface}`, format: rawSource.format, nodePath: rawSource.nodePath, schema: profile.schema, platform, surface: profile.surface, toggle: profile.capabilities.toggle === 'native', transports: [...profile.capabilities.transports] }
+      mcpLocations.push(location)
+      if (writable) targets.push(location)
       const path = rawSource.configPath, source: CapabilitySource = { path, kind: 'mcp', scope: rawSource.scope, origin: rawSource.origin, status: 'scanned', problem: null }; sources.push(source)
       try {
         let file = nativeFiles.get(path)
@@ -157,7 +198,7 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
             const names = Object.values(definition.transport.kind === 'stdio' ? definition.transport.env : definition.transport.headers).map(ref => ref.kind === 'env' ? ref.name : ref.kind === 'secret' ? ref.key : '')
             if (bearer && /^[A-Za-z_][A-Za-z0-9_]*$/.test(bearer)) names.push(bearer)
             const values = mcpHashes.get(name) ?? new Set(); values.add(hashMcpDefinition(definition)); mcpHashes.set(name, values)
-            mcp.push({ targetId: writable ? targetId : null, sourceHash: file.hash, toggleSupported: input.agentId === 'codex' && rawSource.scope === 'project' && !rawSource.readOnly && path === join(input.cwd, '.codex/config.toml') && name.length <= 200 && !/[\x00-\x1f\x7f]/.test(name) && !('disabled' in raw) && (!('enabled' in raw) || typeof raw.enabled === 'boolean'), id: sha(`${path}\0${rawSource.nodePath.join('.')}\0${name}`), name: text(name, 200), path, scope: rawSource.scope, origin: rawSource.origin, surface: profile.surface, transport: definition.transport.kind, enabled: normalized.enabled, prerequisites: normalized.authState === 'ready' ? 'present' : normalized.authState === 'missing-secrets' ? 'missing' : normalized.authState === 'requires-oauth' ? 'oauth' : 'unknown', missing: normalized.missingSecrets.slice(0, 50).map(value => text(value, 100)), referenceNames: [...new Set(names.filter(Boolean))].slice(0, 50).map(value => text(value, 100)), ownershipReadOnly: rawSource.readOnly, policy: policy.mcp, drift: false })
+            mcp.push({ ...(rawSource.projectRoot ? { projectRoot: resolve(rawSource.projectRoot) } : {}), modifiedAt: file.modifiedAt, sourceId: targetId, definitionHash: hashMcpDefinition(definition), targetId: writable ? targetId : null, sourceHash: file.hash, toggleSupported: input.agentId === 'codex' && rawSource.scope === 'project' && !rawSource.readOnly && path === join(input.cwd, '.codex/config.toml') && name.length <= 200 && !/[\x00-\x1f\x7f]/.test(name) && !('disabled' in raw) && (!('enabled' in raw) || typeof raw.enabled === 'boolean'), id: sha(`${path}\0${rawSource.nodePath.join('.')}\0${name}`), name: text(name, 200), path, scope: rawSource.scope, origin: rawSource.origin, surface: profile.surface, transport: definition.transport.kind, enabled: normalized.enabled, prerequisites: normalized.authState === 'ready' ? 'present' : normalized.authState === 'missing-secrets' ? 'missing' : normalized.authState === 'requires-oauth' ? 'oauth' : 'unknown', missing: normalized.missingSecrets.slice(0, 50).map(value => text(value, 100)), referenceNames: [...new Set(names.filter(Boolean))].slice(0, 50).map(value => text(value, 100)), ownershipReadOnly: rawSource.readOnly, policy: policy.mcp, drift: false })
           } catch { source.problem = '部分 MCP 条目缺少有效传输或字段不兼容，原始配置与错误不回显。' }
         }
       } catch (error) { source.status = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'error'; source.problem = source.status === 'error' ? '配置不是受支持的 UTF-8 普通文件、超出上限或无法解析。' : null }

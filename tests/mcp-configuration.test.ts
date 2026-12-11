@@ -93,7 +93,7 @@ test('successful config change restarts an idle Codex process on next send while
   const cli=join(f.home,'codex');copyFileSync('tests/fixtures/codex-runtime-agent.mjs',cli);copyFileSync('tests/fixtures/mcp-form-schema.mjs',join(f.home,'mcp-form-schema.mjs'));chmodSync(cli,0o755);await f.manager.configureAgent('codex',cli)
   const until=async(check:()=>boolean)=>{const end=Date.now()+10000;while(!check()){if(Date.now()>end)throw new Error('fixture timeout');await new Promise(r=>setTimeout(r,25))}}
   f.manager.send(f.session.id,'first');await until(()=>f.store.session(f.session.id).state==='idle');const native=f.store.session(f.session.id).nativeId;assert(native)
-  const calls=()=>readFileSync(join(f.cwd,'.codex-runtime-calls.jsonl'),'utf8').trim().split('\n').map(x=>JSON.parse(x))
+  const calls=()=>readFileSync(join(f.cwd,'.codex-runtime-calls.jsonl'),'utf8').trim().split('\n').map(x=>JSON.parse(x)).filter(frame=>frame.method!=='initialize'||frame.params?.clientInfo?.name!=='kona-history')
   assert.equal(calls().filter(x=>x.method==='initialize').length,1)
   await f.manager.applyMcpConfiguration(f.session.id,(await f.prepare()).id);assert.equal(calls().filter(x=>x.method==='initialize').length,1)
   f.manager.send(f.session.id,'second');await until(()=>f.store.session(f.session.id).state==='idle');assert.equal(calls().filter(x=>x.method==='initialize').length,2);assert(calls().some(x=>x.method==='thread/resume'&&x.params.threadId===native));assert.equal(f.store.session(f.session.id).nativeId,native)

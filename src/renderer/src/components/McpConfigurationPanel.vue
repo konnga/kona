@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import type { WorkspaceContext } from '../../../shared/workspace'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BSheet, BSpinner } from '@buddy-ui/vue'
 import type { Session } from '../../../shared/protocol'
 import type { CapabilityMcp } from '../../../shared/agent-capabilities'
 import type { McpConfigurationPlan, McpConfigurationRecovery, McpConfigurationResult } from '../../../shared/mcp-configuration'
 import { invalidateWorkspaceFiles, workspaceDirtyFiles } from '../file-drafts'
-const props = defineProps<{ open: boolean; session: Session; sessions: Session[]; target: CapabilityMcp | null; revision: string }>()
+const props = defineProps<{ open: boolean; session: Session; sessions: WorkspaceContext[]; target: CapabilityMcp | null; revision: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; changed: [] }>()
 const plan = ref<McpConfigurationPlan | null>(null), result = ref<McpConfigurationResult | null>(null), recoveries = ref<McpConfigurationRecovery[]>([])
 const loading = ref(false), writing = ref(false), error = ref(''), request = ref('')
@@ -70,7 +71,7 @@ onBeforeUnmount(() => { generation++; void discard() })
   </BSheet>
 </template>
 <style>
-.au-sheet.mcp-configuration-panel { --au-drawer-width: 540px; width: min(540px, 100vw); }
+.au-sheet.mcp-configuration-panel { --au-drawer-width: 540px; }
 .mcp-configuration-content, .mcp-recoveries { display: grid; gap: 18px; font-size: 13px; line-height: 1.6; }
 .mcp-configuration-content p { margin: 0; }
 .mcp-configuration-content code { font: 12px/1.6 var(--au-font-mono); overflow-wrap: anywhere; color: var(--au-text-secondary); }

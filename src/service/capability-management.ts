@@ -4,14 +4,17 @@ import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/p
 import { constants } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Session } from '../shared/protocol'
+import type { CapabilityContext as Session } from '../shared/agent-capabilities'
 import type { CapabilityChangePlan, CapabilityChangeResult, CapabilityEdit, CapabilityMutation, CapabilityRecovery, CapabilityTarget } from '../shared/capability-management'
 import type { AgentCapabilities } from './agent-capabilities'
 import { JsonProcess } from './agents/json-process'
-import { capabilityMutationSchema } from './capability-mutation-schema'
+import { BatchConflict, buildCapabilityBatch, type ReadDependency } from './capability-batch'
+import type { CapabilityBatchInput } from '../shared/capability-management'
+import { SKILL_IMPORT_LIMITS } from '../shared/capability-management'
+import { capabilityBatchSchema, capabilityMutationSchema, skillImportSchema } from './capability-mutation-schema'
 import { capabilityHash as hash, entryText, resourceText, snapshotResource, replaceResource, textResource, type ResourceSnapshot, type ResourceEntry } from './capability-files'
 interface Change { before: ResourceSnapshot; after: ResourceEntry[] | null; applied?: Pick<ResourceSnapshot, 'signature'> }
-interface Plan { view: CapabilityChangePlan; agentId: string; cwd: string; target: CapabilityTarget; changes: Change[]; restore?: Receipt }
+interface Plan { dependencies?: ReadDependency[]; view: CapabilityChangePlan; agentId: string; cwd: string; target: CapabilityTarget; changes: Change[]; restore?: Receipt }
 interface Receipt { version: 1; view: CapabilityRecovery; agentId: string; cwd: string; sessionId: string; target: CapabilityTarget; changes: Change[] }
 interface Pending { sessionId: string; cancelled: boolean; expires: number; worker?: JsonProcess; plan?: Plan }
 const same = isDeepStrictEqual
@@ -32,7 +35,7 @@ export class CapabilityManagement {
   if(this.plans.has(id)||this.plans.size>=16)return Promise.reject(new Error('请先关闭已有预览。'))
   for(const [key,p]of this.plans)if(p.sessionId===session.id)this.discard(session.id,key)
   const pending:Pending={sessionId:session.id,cancelled:false,expires:Date.now()+120000};this.plans.set(id,pending)
-  const job=(async()=>{try{const result=await action(pending);if(pending.cancelled||this.closed||pending.expires<Date.now())throw new Error('expired');return result}catch{this.plans.delete(id);throw new Error('能力操作已取消、来源已变化或输入不兼容；请刷新后重试。')}finally{pending.worker?.kill();await pending.worker?.closed}})().finally(()=>this.jobs.delete(job));this.jobs.add(job);return job
+  const job=(async()=>{try{const result=await action(pending);if(pending.cancelled||this.closed||pending.expires<Date.now())throw new Error('expired');return result}catch(cause){this.plans.delete(id);if(cause instanceof BatchConflict)throw cause;throw new Error('能力操作已取消、来源已变化或输入不兼容；请刷新后重试。')}finally{pending.worker?.kill();await pending.worker?.closed}})().finally(()=>this.jobs.delete(job));this.jobs.add(job);return job
  }
  discard(sessionId:string,id:string){const p=this.plans.get(id);if(p?.sessionId===sessionId){p.cancelled=true;p.worker?.kill();this.plans.delete(id)}}
  private async context(session:Session,revision:string,targetId:string){
@@ -62,18 +65,26 @@ export class CapabilityManagement {
  prepare(session:Session,id:string,revision:string,raw:CapabilityMutation){
   const mutation=capabilityMutationSchema.parse(raw)
   return this.begin(session,id,async p=>{
+    const plan = await this.describe(session,id,revision,mutation,p)
+    if (plan.changes.every(change => same(change.before.entries, change.after))) throw new Error('unchanged')
+    p.plan = plan
+    return plan.view
+  })
+ }
+ private async describe(session:Session,id:string,revision:string,mutation:CapabilityMutation,p:Pending, priorText?:string):Promise<Plan> {
    const {report,target,cwd}=await this.context(session,revision,mutation.targetId);if(target.kind!==mutation.kind)throw new Error('kind')
    const changes:Change[]=[];let name='',summary:string[]=[]
    if(mutation.kind==='mcp'){
     const item=report.mcp.find(i=>i.id===mutation.itemId&&i.targetId===target.id),before=await snapshotResource(target.path),text=resourceText(before)
     if(mutation.action!=='create'&&(!item||item.sourceHash!==hash(text)))throw new Error('stale')
-    const result=await this.worker(p,cwd,{action:'mcp-patch',target,text,mutation});name=result.name;summary=result.summary
+    const result=await this.worker(p,cwd,{action:'mcp-patch',target,text:priorText ?? text,mutation});name=result.name;summary=result.summary
     changes.push({before,after:textResource(result.text,before.entries?.[0]?.mode??0o600)})
    }else{
     const item=report.skills.find(i=>i.id===mutation.itemId&&i.targetId===target.id)
     name=mutation.action==='create'?mutation.name:item?basename(dirname(item.path)):''
-    if(!safeName.test(name)||mutation.action!=='create'&&!item)throw new Error('name')
+    if(mutation.action==='create'?!safeName.test(name):!item)throw new Error('name')
     const parked=!!item?.path.includes('/.skillbuddy/disabled/'),path=mutation.action==='create'?join(target.path,name):dirname(item!.path)
+    if (item && (!['SKILL.md','SKILL.md.disabled'].includes(basename(item.path)) || dirname(path) !== (parked ? join(target.path,'.skillbuddy/disabled') : target.path))) throw new Error('invalid skill root')
     const before=await snapshotResource(path)
     if(mutation.action==='create'&&before.entries||mutation.action!=='create'&&!before.entries)throw new Error('changed')
     if(item?.hash&&before.entries?.[0]?.kind!=='link'){
@@ -103,7 +114,7 @@ export class CapabilityManagement {
         const directories=new Set<string>();let total=Buffer.byteLength(mutation.text)
         for(const file of mutation.files??[]){
           if(!file.path||file.path==='SKILL.md'||file.path==='SKILL.md.disabled'||file.path.startsWith('/')||file.path.includes('\\')||file.path.split('/').some(p=>!p||p==='.'||p==='..'||p==='.git')||/[\x00-\x1f]/.test(file.path))throw new Error('import path')
-          const bytes=Buffer.from(file.data,'base64');if(bytes.toString('base64')!==file.data)throw new Error('encoding');total+=bytes.length;if(total>8*1024*1024)throw new Error('size')
+          const bytes=Buffer.from(file.data,'base64');if(bytes.toString('base64')!==file.data)throw new Error('encoding');total+=bytes.length;if(total>SKILL_IMPORT_LIMITS.bytes)throw new Error('size')
           const parts=file.path.split('/');parts.pop();let parent='';for(const part of parts){parent=parent?`${parent}/${part}`:part;if(!directories.has(parent)){directories.add(parent);after.push({path:parent,kind:'directory',data:'',mode:0o755})}}
           if(after.some(e=>e.path===file.path))throw new Error('duplicate');after.push({path:file.path,kind:'file',data:file.data,mode:0o644})
         }
@@ -114,10 +125,49 @@ export class CapabilityManagement {
     after?.sort((a,b)=>a.path.localeCompare(b.path,'en'))
     changes.push({before,after});summary=[mutation.action==='remove'?'移除整个 Skill 目录或链接；完整内容保存到恢复副本。':mutation.action==='toggle'?`Skill ${mutation.enabled?'启用':'停用'}，链接操作只移动引用。`:`${mutation.action==='create'?'新增／导入':'编辑'} Skill，附属文件不会执行。`]
    }
-   if(changes.every(c=>same(c.before.entries,c.after)))throw new Error('unchanged')
    const view:CapabilityChangePlan={id,sessionId:session.id,kind:mutation.kind,action:mutation.action,name,paths:changes.map(c=>c.before.path),scope:target.scope,summary,expiresAt:p.expires}
-   p.plan={view,agentId:session.agentId,cwd,target,changes};return view
-  })
+   return {view,agentId:session.agentId,cwd,target,changes}
+ }
+ prepareSkillImport(session:Session,id:string,revision:string,targetId:string,input:import('../shared/capability-market').SkillMarketBundle[]) {
+   const drafts = skillImportSchema.parse(input)
+   return this.begin(session,id,async pending => {
+     if (new Set(drafts.map(d => d.name)).size !== drafts.length) throw new Error('duplicate')
+     const {target,cwd} = await this.context(session,revision,targetId)
+     const changes:Change[] = []
+     const entries = []
+     for (const draft of drafts) {
+       const plan = await this.describe(session,id,revision,{kind:'skill',action:'create',targetId,itemId:null,...draft},pending)
+       changes.push(...plan.changes)
+       entries.push({name:draft.name,path:plan.view.paths[0]!,summary:'导入 SKILL.md 与 '+draft.files.length+' 个附属文件',changed:true})
+     }
+     const view:CapabilityChangePlan = {id,sessionId:session.id,kind:'skill',action:'import',scope:target.scope,expiresAt:pending.expires,
+       name:drafts.map(d=>d.name).join('、').slice(0,200),paths:entries.map(e=>e.path),entries,summary:[]}
+     pending.plan={view,agentId:session.agentId,cwd,target,changes}
+     return view
+   })
+ }
+ prepareBatch(session:Session,id:string,revision:string,raw:CapabilityBatchInput,resolveContext:(id:string)=>Session) {
+   const input = capabilityBatchSchema.parse(raw)
+   return this.begin(session, id, async pending => {
+     if (session.archived) throw new Error('archived')
+     const report = await this.capabilities.report(session, revision)
+     const cwd = await realpath(session.cwd)
+     const batch = await buildCapabilityBatch(input, report, {
+       read: source => this.capabilities.report(resolveContext(source.contextId), source.revision),
+       describe: (mutation, priorText) => this.describe(session, id, revision, mutation, pending, priorText),
+       project: async args => this.worker(pending, cwd, {action:'mcp-transfer', ...args}),
+       cancelled: () => pending.cancelled || this.closed || pending.expires <= Date.now(),
+     })
+     const target = batch.target
+     const view: CapabilityChangePlan = {
+       id, sessionId: session.id, kind: input.kind, action: input.action,
+       name: batch.entries.slice(0, 3).map(row => row.name).join('、') + (batch.entries.length > 3 ? '…' : ''),
+       paths: batch.changes.map(change => change.before.path), scope: target.scope,
+       summary: [], entries: batch.entries, expiresAt: pending.expires,
+     }
+     pending.plan = {view, agentId: session.agentId, cwd, target, changes: batch.changes, dependencies: batch.dependencies}
+     return view
+   })
  }
  take(session:Session,id:string){const p=this.plans.get(id);if(!p||p.sessionId!==session.id)throw new Error('预览已失效。');this.plans.delete(id);if(!p.plan||p.cancelled||p.expires<Date.now()||this.closed)throw new Error('预览已过期，请重新检查。');return p.plan}
  private async vault(create=false){
@@ -128,7 +178,7 @@ export class CapabilityManagement {
  }
  private async readPrivate(path:string,max=24*1024*1024){
   const file=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0))
-  try{const m=await file.stat();if(!m.isFile()||m.nlink!==1||m.mode&0o077||m.size>max||typeof process.getuid==='function'&&m.uid!==process.getuid())throw new Error('invalid vault');const b=Buffer.alloc(max+1);let n=0;while(n<b.length){const r=await file.read(b,n,b.length-n,n);if(!r.bytesRead)break;n+=r.bytesRead}if(n>max)throw new Error('limit');return b.subarray(0,n).toString('utf8')}finally{await file.close()}
+  try{const m=await file.stat();if(!m.isFile()||m.nlink!==1||m.mode&0o077||m.size>max||typeof process.getuid==='function'&&m.uid!==process.getuid())throw new Error('invalid vault');const b=Buffer.alloc(m.size+1);let n=0;while(n<b.length){const r=await file.read(b,n,b.length-n,n);if(!r.bytesRead)break;n+=r.bytesRead}if(n!==m.size||n>max)throw new Error('limit');return b.subarray(0,n).toString('utf8')}finally{await file.close()}
  }
  private async key(create=false){const directory=await this.vault(create),path=join(directory,'.key');if(create){const file=await open(path,'wx',0o600).catch(e=>{if(e.code==='EEXIST')return null;throw e});if(file){try{await file.writeFile(randomBytes(32).toString('hex'));await file.sync()}finally{await file.close()}}}const key=await this.readPrivate(path,128);if(!/^[a-f0-9]{64}$/.test(key))throw new Error('key');return key}
  private async saveReceipt(receipt:Receipt,create=false){
@@ -165,11 +215,16 @@ export class CapabilityManagement {
   let receipt=plan.restore;let attempted=false
   try{
    if(session.archived||session.agentId!==plan.agentId||await realpath(session.cwd)!==plan.cwd||plan.view.expiresAt<Date.now()||this.closed)throw new Error('stale')
+   if (!plan.changes.length) throw new Error('unchanged')
+   for (const dep of plan.dependencies ?? []) {
+     if (await realpath(dep.path) !== dep.realPath || (await snapshotResource(dep.realPath, true)).signature !== dep.signature) throw new Error('source changed')
+   }
    for(const change of plan.changes)if((await snapshotResource(change.before.path)).signature!==change.before.signature)throw new Error('changed')
    if(!receipt){receipt={version:1,view:{id:randomUUID(),kind:plan.view.kind,action:plan.view.action,name:plan.view.name,paths:plan.view.paths,createdAt:Date.now(),status:'prepared'},agentId:session.agentId,cwd:plan.cwd,sessionId:session.id,target:plan.target,changes:plan.changes};await this.saveReceipt(receipt,true)}
    else{const disk=await this.receipt(session,receipt.view.id);if(!same(disk,receipt))throw new Error('changed recovery')}
    attempted=true
-   for(const change of plan.changes){if(!same(change.before.entries,change.after))change.applied={signature:(await replaceResource(change.before,change.after)).signature}}
+   const created = new Map<string,string>()
+   for(const change of plan.changes){if(!same(change.before.entries,change.after))change.applied={signature:(await replaceResource(change.before,change.after,created)).signature}}
    receipt.view.status=plan.restore?'restored':'applied';await this.saveReceipt(receipt);this.capabilities.invalidateAll()
    return{status:plan.restore?'restored':'applied',recoveryId:receipt.view.id,message:plan.restore?'已恢复原始配置／Skill。':'已保存，恢复副本已保留。已有进程将在下次发送时更新；实际加载仍需核验。'}
   }catch{
