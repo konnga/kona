@@ -154,6 +154,18 @@ Buddy UI 的 `pnpm check`、独立 tarball／源码消费与生产构建通过�
 
 共享仓库另一会话同步更新总览／任务／结果界面后，再次运行 `pnpm check`，最终 262 项全部通过，日志 `titlebar-final-shared-check.log`。当前源码的 `verify:titlebar` 与 `verify:work-overview` 再次通过。最终包使用相同打包脚本和配置，仅将临时 stage 与输出目录改为独立路径，避免覆盖另一会话的包；交付位置为 `release/titlebar/Kona-0.1.0-mac-arm64.zip`。包内 `verify:titlebar`、`verify:work-overview`、`verify:workspace`、`verify:desktop`、`verify:upgrade` 五组全部通过，日志 `titlebar-final-package-*.log`。`titlebar-package-integrity.json` 核对 29 个生产输出、16 个原生 PTY 文件、SkillBuddy 许可和 ZIP／ASAR 内容一致，165 个源码／构建文件与最终清单一致，构建标识 `111c26a1bc1ba173f84f4f8a`。包内浅色、深色、窄屏画面已查看；包仍未签名或公证。
 
+## Skills／MCP 工作区标签与独立管理
+
+底栏入口、范围与操作见[管理说明](agent-capabilities.md)。`pnpm typecheck` 和 `pnpm exec electron-vite build` 通过。能力相关的四组测试（`capability-workspace`、`capability-management`、`agent-capabilities`、`mcp-configuration`）共 33 项通过，包括目录选择、二进制附属文件、跨 Agent 分发、MCP 格式转换、整批大小限制、市场下载来源校验、预览与恢复。
+
+在实际 Kona 窗口从底栏右端分别打开 Skills 和 MCP，两份清单都有独立标签。桌面浅色、深色与约 375 CSS 像素的单列窄视口均已目视检查；窄视口使用 macOS 平铺与 Electron 内容缩放，检查后恢复原主题与会话布局。截图位于 `.verification/native-capabilities-{light,dark,phone}.png`。另在 DOM 环境挂载生产渲染包，验证从设置页打开、已有标签复用、键盘焦点、切回后保留文件、磁盘内容变化后撤下旧预览，以及不创建会话的关闭／重开流程。
+
+通过真实窗口从 skills.sh 搜到 `git-guardrails-claude-code`、从魔搭搜到官方 `filesystem`，均进入写入前的预览；GitHub 仓库也显示了多个可选 Skill。把真实表单中的内容交给临时项目的后台：Skill 的三个文件与独立下载的原始 ZIP 逐字节一致，写入和重读后仍一致；MCP 的命令与四个参数与官方模板一致，恢复后 TOML 与原文件逐字节一致。没有向用户项目写入配置、执行脚本或启动 MCP。结果见 `.verification/capability-native-market-proof.json`。
+
+实机检查发现 SkillHub 搜索成功后曾拒绝官方存储跳转。用公开下载接口确认 302 的目标，再用真实 `dev-expert` 包验证修正：临时项目保存、比对并恢复了全部 99 个文件，新构建的工作进程回放同一跳转和 ZIP 也通过。原窗口保留了仍在执行任务的旧后台，实机重试时仍显示旧错误；新构建的结果未归为该窗口的联网结果。mcp.so 此次返回了人机验证页（HTTP 403），未将在线列表计为成功；测试覆盖正常 HTML 解析、拒绝状态，以及在生产渲染包里保留原搜索词切换到魔搭。
+
+独立复验命令为 `pnpm verify:capability-workbench` 和 `pnpm verify:capability-market`。本次命令行中的 Playwright 未能启动独立 Electron，Node 未能解析市场域名；上述实机观察和公开数据验证单独记录，不将这两个命令记为通过。
+
 ## Skills／MCP 完整本机管理与原生核验
 
 2026-12-05 基于 SkillBuddy main `2bf11b9a144a032ae0307bdd1af5fa2b9d7af8ce` 扩展可写用户／当前项目来源：MCP 新增／编辑／移除与支持的原生启停；Skills 新建、目录导入、正文编辑、启停／移除；完整资源恢复记录、角色所需能力固定引用，以及已有 Codex 进程的原生清单核验。插件／系统和只读原生来源保持只读，OAuth 托管／市场下载安装未作为本地管理的隐式行为。详见[能力说明](agent-capabilities.md)。

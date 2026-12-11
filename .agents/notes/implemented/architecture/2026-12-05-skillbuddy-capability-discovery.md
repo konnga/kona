@@ -14,6 +14,8 @@ Kona 管理多个 Agent，用户无法从会话看出本机有哪些 Skills／MC
 
 [会话服务](../../../../src/service/agent-capabilities.ts)根据可信会话 cwd 和真实 Git 根提供扫描上下文，以独立有期限／内存限制的工作进程运行，保留取消期间的名额并拒绝迟到结果。临时缓存正文能力绑定会话、扫描版本、清单 ID、真实目标与内容哈希。扫描不进入数据库，无 schema 迁移，不改变任务验收或原生权限。
 
+管理页同时扫描用户配置和已登记项目。扫描报告缓存按数量和估算体积设上限，优先保留近期使用的报告。淘汰时保留版本与原有效期，确需读取或编辑时可以复扫同一范围，扫描版本一致才恢复报告。
+
 [面板](../../../../src/renderer/src/components/AgentCapabilitiesPanel.vue)通过具名 preload 方法展示磁盘事实和单独的 Kona 启动策略。所有 runtimeVerified 均为 false。Pi／WorkBuddy 的限制来自当前启动参数；ACP 空 mcpServers 不推断为禁用所有原生来源。凭据值、命令参数、远程 URL 与原始错误不进入展示，Skill 正文仅按文本显示。
 
 ## Alternatives considered

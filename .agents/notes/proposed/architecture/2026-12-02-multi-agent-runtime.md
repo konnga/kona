@@ -24,6 +24,8 @@ Status: proposed
 
 应用记录可见事件与原生会话标识。用户进一步明确原生会话应由各 Agent 持有；[原生引用与历史读取](../../implemented/architecture/2026-12-03-native-session-references.md)已覆盖 Codex、Claude、Antigravity、Pi、ZCode、DeepSeek Harness，[新 native 会话的正文不落盘](../../implemented/architecture/2026-12-03-native-history-retention.md)也已落地；剩余 Agent 的原生发现／历史接口继续跟踪，旧 local 数据兼容保留。同一 Agent 继续会话优先使用其支持的恢复机制；跨 Agent 移交传递可见历史、进度与工作文件，不声称完整迁移隐藏推理或内部状态。
 
+平台验收同时覆盖 Agent 原客户端创建的会话。原生身份、外部轮次结束后继续执行和运行中接手的要求见[接手 Agent 原生会话](2026-12-10-native-session-takeover.md)，首批验证 Codex CLI 与官方桌面端。
+
 [豆包官方 OpenAPI](2026-12-03-doubao-native-openapi.md)已核实并实现开发者配置及原生会话轮询入口；用户暂无应用，真实授权和任务未验证。
 
 [WorkBuddy 原生兼容运行](2026-12-03-workbuddy-native-runtime.md)已新增国内／国际独立账号、公开 CLI 与原生目录接入；真实运行时／本地模型和合成登录 UI 验证通过，真实 WorkBuddy 账号和云端任务尚未验收。

@@ -10,6 +10,8 @@ Status: implemented
 
 [状态栏](../../../../src/renderer/src/components/AgentStatusBar.vue)显示本机 Agent、执行状态和真实剩余比例，详情保留原生模型组和重置时间。[额度适配](../../../../src/service/agents/usage.ts)通过原生只读命令／接口读取，[缓存](../../../../src/service/agent-usage.ts)留在后台内存，凭据和原始账号响应不返回界面。[Manager](../../../../src/service/manager.ts)沿用[会话固定账号](2026-12-06-agent-profiles-and-installs.md)，按程序、版本、账号配置与修订隔离样本，账号变化取消旧读取。
 
+状态栏与设置页的 Agent 拖动共用本地顺序。设置页在各个检测分组内排序，项目菜单读取同一顺序。保存后仍随会话更新活动标记。额度订阅依据实际读取目标更新，拖动只更新显示顺序。
+
 Codex／Claude API 配置、未提供接口、登录不可读和读取失败均有明确状态，不使用零或满额度代替。刷新失败可显示附带原更新时间的“上次额度”；离线不继续显示当前额度。Codex 使用真实窗口长度，Antigravity 按模型组保留 5h／每周窗口，Claude 仅使用可读的原生 OAuth，不刷新或替换原生登录。Antigravity 的 `/usage` 被识别为模型回合时停读，不能以回复内容宣布额度接入。
 
 旧桌面 preload 缺少具名方法或旧后台尚无额度接口时，显示“需重启”并说明恢复步骤；等待安全升级与供应商读取失败分开。`pnpm dev` 监视 main／preload 模块，界面 HMR 不再是唯一更新路径。验收包含已运行窗口的版本检查，避免只用新启动的独立测试程序代表用户当前窗口。

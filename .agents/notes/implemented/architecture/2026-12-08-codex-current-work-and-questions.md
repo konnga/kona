@@ -12,8 +12,8 @@ Status: implemented
 
 - [共享问答结构](../../../../src/shared/conversation-questions.ts)保存问题身份、选项、回答和解决状态。显示状态与操作能力分开；只读历史没有 requestId，不从日志恢复审批权限。
 - [Codex 问答转换](../../../../src/service/agents/codex-async-questions.ts)仅接受完整、已知、限长的回答包装，按 questionItemId 与原问题核对。原始正文继续保留；普通阅读使用问答卡片，逐条记录保留原文。与卡片完全重复的助手替代文本不重复展示。
-- [当前轮次读取](../../../../src/service/agents/codex-current-work.ts)按 turnId 单独查询条目，独立返回 currentWork；展示分页仍为最新 50 条。问题在会话尾部显示，不要求用户加载旧页；回答到达后更新回执并撤下未回答卡片。最近公开思考摘要／工具摘要与运行计时分别呈现，不把已完成工具称为正在执行。
-- 当前轮次读取采用条目 anchor 接续，按 command、cwd、CODEX_HOME、nativeId、turnId 隔离内存检查点；最多保留 16 个检查点，空闲 5 分钟后重新读取。每次最多 20 页、每页 100 条，有时间、问题数量及问答序列化总长度上限；未读完和接口不可用分别返回 partial／unavailable。只缓存问题、回执和最近回复，不持久复制全部原生正文。
+- [当前轮次读取](../../../../src/service/agents/codex-current-work.ts)按 turnId 单独查询条目，独立返回 currentWork；最新页为 50 条。活动轮次另保留最近六段公开回复的起始身份，阅读器按需补读前面的连续分页，同时保留正文和工具的原始顺序。问题在会话尾部显示，不要求用户加载旧页；回答到达后更新回执并撤下未回答卡片。最近公开思考摘要／工具摘要与运行计时分别呈现，不把已完成工具称为正在执行。
+- 当前轮次读取采用条目 anchor 接续，按 command、cwd、CODEX_HOME、nativeId、turnId 隔离内存检查点；最多保留 16 个检查点，空闲 5 分钟后重新读取。每次最多 20 页、每页 100 条，有时间、问题数量及问答序列化总长度上限；未读完和接口不可用分别返回 partial／unavailable。只缓存问题、回执、最近回复、近期回复身份和轻量活动，不持久复制全部原生正文。
 - [NativeTranscript](../../../../src/renderer/src/native-transcript.ts)仅让最新页更新 currentWork；旧分页不覆盖它，切换会话／运行来源清空，失败明确降级。UI 不将问题的显示资格等同于可回答资格。
 - Kona 自己持有连接的 [CodexDriver](../../../../src/service/agents/codex.ts)识别 delivery=async，保存当前轮次有效问题，并通过 `turn/steer` 携带 expectedTurnId 和 clientUserMessageId 提交。异步问题与 running 共存；重复提交受保护，响应拒绝可重试，确认丢失不自动重发。用户回答回送按 clientId 合并为同一界面条目。停止、轮次结束、进程退出或问题内容改变会使当前操作失效。
 - 当前有效问题与审批固定在会话尾部，不受时间线可见条数限制。异步问题不覆盖正在执行的工具活动，也不将 session.state 改为 awaiting；阻塞式请求保留原有语义。
