@@ -1337,7 +1337,8 @@ export class Manager {
   }
   gitLog(id: string, input: GitLogInput) { return gitHistory.gitLog(this.store.workspace(id).cwd, input) }
   gitCommitDetail(id: string, oid: string) { return gitHistory.gitCommitDetail(this.store.workspace(id).cwd, oid) }
-  gitComparison(id: string, from: string | null, to: string) { return gitHistory.gitComparison(this.store.workspace(id).cwd, from, to) }
+  gitComparison(id: string, from: string | null, to: string) { return gitHistory.gitComparison(this.store.workspace(id).cwd, from, to, true) }
+  gitBranchComparison(id: string, base: string, tip: string) { return gitHistory.gitBranchComparison(this.store.workspace(id).cwd, base, tip) }
   gitHistoryPatch(id: string, from: string | null, to: string, path: string) { return gitHistory.gitHistoryPatch(this.store.workspace(id).cwd, from, to, path) }
   gitPreview(id: string, path: string, side: GitSide, revision: string) { return gitWorkspace.gitPreview(this.store.workspace(id).cwd, path, side, revision) }
   private gitWrite<T>(id: string, action: (cwd: string) => Promise<T>): Promise<T> {
@@ -1358,6 +1359,8 @@ export class Manager {
     this.gitWrites.add(job); return job
   }
   gitStage(id: string, path: string, revision: string, unstage = false) { return this.gitWrite(id, cwd => gitWorkspace.gitStage(cwd, path, revision, unstage)) }
+  gitStageAll(id: string, side: GitSide, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitStageAll(cwd, side, revision)) }
+  gitRestoreUnstaged(id: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitRestoreUnstaged(cwd, revision)) }
   gitApplyHunk(id: string, path: string, side: GitSide, revision: string, hunkId: string) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyHunk(cwd, path, side, revision, hunkId)) }
   gitApplyLines(id: string, path: string, side: GitSide, revision: string, lineIds: string[]) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyLines(cwd, path, side, revision, lineIds)) }
   gitCommit(id: string, message: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitCommit(cwd, message, revision)) }

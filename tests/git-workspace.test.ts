@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { gitState, gitPreview, gitStage, gitCommit, gitApplyHunk, gitApplyLines } from '../src/service/git-workspace.ts'
+import { gitState, gitPreview, gitStage, gitStageAll, gitRestoreUnstaged, gitCommit, gitApplyHunk, gitApplyLines } from '../src/service/git-workspace.ts'
 import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
 import { gitChangeSummary, gitFileStatus, gitGroupStats } from '../src/renderer/src/git-changes.ts'
@@ -16,6 +16,57 @@ function setup(initial = true) {
   return { home, root, git, clean: () => rmSync(home, { recursive: true, force: true }) }
 }
 async function until(check: () => boolean) { for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 20)) }; assert.fail('Git test timed out') }
+
+test('batch staging uses the reviewed revision and preserves literal paths and the worktree', async () => {
+  const f = setup()
+  try {
+    const unusual = 'new\tfile\nname.txt'
+    writeFileSync(join(f.root, 'a.txt'), 'modified\n')
+    rmSync(join(f.root, 'b.txt'))
+    const previous = await gitState(f.root)
+    writeFileSync(join(f.root, unusual), 'new\n')
+    await assert.rejects(gitStageAll(f.root, 'unstaged', previous.revision), /变化/)
+    assert.equal(f.git(['diff', '--cached', '--name-only']), '')
+    await gitStageAll(f.root, 'unstaged', (await gitState(f.root)).revision)
+    assert.deepEqual((await gitState(f.root)).files.map(file => file.index).sort(), ['A', 'D', 'M'])
+    await gitStageAll(f.root, 'staged', (await gitState(f.root)).revision)
+    assert.equal(f.git(['diff', '--cached', '--name-only']), '')
+    assert.equal(readFileSync(join(f.root, unusual), 'utf8'), 'new\n')
+    assert.equal(readFileSync(join(f.root, 'a.txt'), 'utf8'), 'modified\n')
+    assert.equal(existsSync(join(f.root, 'b.txt')), false)
+  } finally { f.clean() }
+})
+
+test('batch staging and unstaging also work on an unborn branch', async () => {
+  const f = setup(false)
+  try {
+    writeFileSync(join(f.root, 'first.txt'), 'content\n')
+    await gitStageAll(f.root, 'unstaged', (await gitState(f.root)).revision)
+    assert.equal((await gitState(f.root)).files[0]?.index, 'A')
+    await gitStageAll(f.root, 'staged', (await gitState(f.root)).revision)
+    assert.equal((await gitState(f.root)).files[0]?.untracked, true)
+  } finally { f.clean() }
+})
+
+test('restore unstaged changes retains the partial index and a stash of tracked and untracked content', async () => {
+  const f = setup()
+  try {
+    writeFileSync(join(f.root, 'a.txt'), 'staged\n'); f.git(['add', 'a.txt'])
+    writeFileSync(join(f.root, 'a.txt'), 'working\n')
+    writeFileSync(join(f.root, 'untracked.txt'), 'new\n')
+    const revision = (await gitState(f.root)).revision
+    writeFileSync(join(f.root, 'untracked.txt'), 'newer\n')
+    await assert.rejects(gitRestoreUnstaged(f.root, revision), /变化/)
+    assert.equal(readFileSync(join(f.root, 'untracked.txt'), 'utf8'), 'newer\n')
+    const index = f.git(['ls-files', '--stage'])
+    const oid = await gitRestoreUnstaged(f.root, (await gitState(f.root)).revision)
+    assert.equal(f.git(['ls-files', '--stage']), index)
+    assert.equal(readFileSync(join(f.root, 'a.txt'), 'utf8'), 'staged\n')
+    assert.equal(existsSync(join(f.root, 'untracked.txt')), false)
+    assert.equal(f.git(['show', `${oid}:a.txt`]), 'working\n')
+    assert.equal(f.git(['show', `${oid}^3:untracked.txt`]), 'newer\n')
+  } finally { f.clean() }
+})
 
 test('Git change counts and line statistics preserve partial staging, literal paths, binary and untracked files', async () => {
   const f = setup()

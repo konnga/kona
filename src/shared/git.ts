@@ -1,5 +1,6 @@
 export type GitSide = 'unstaged' | 'staged'
-export interface GitLineStats { additions: number; deletions: number; binary: boolean }
+export interface GitLineTotals { additions: number; deletions: number }
+export interface GitLineStats extends GitLineTotals { binary: boolean }
 export interface GitFile { path: string; index: string; worktree: string; untracked: boolean; conflict: boolean; submodule: boolean; stats?: Partial<Record<GitSide, GitLineStats>> }
 export interface GitState {
   isGit: boolean; root: string; branch: string; head: string | null; revision: string
@@ -14,6 +15,8 @@ export interface GitBridge {
   gitPreview(sessionId: string, path: string, side: GitSide, revision: string): Promise<GitPreview>
   gitStage(sessionId: string, path: string, revision: string): Promise<void>
   gitUnstage(sessionId: string, path: string, revision: string): Promise<void>
+  gitStageAll(sessionId: string, side: GitSide, revision: string): Promise<void>
+  gitRestoreUnstaged(sessionId: string, revision: string): Promise<string>
   gitApplyHunk(sessionId: string, path: string, side: GitSide, revision: string, hunkId: string): Promise<void>
   gitApplyLines(sessionId: string, path: string, side: GitSide, revision: string, lineIds: string[]): Promise<void>
   gitCommit(sessionId: string, message: string, revision: string): Promise<GitCommitResult>

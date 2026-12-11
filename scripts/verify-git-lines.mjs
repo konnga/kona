@@ -1,4 +1,4 @@
-import { openWorkspace } from './workspace-ui.mjs'
+import { changeScope, changedFile, openGitCommit, openWorkspace } from './workspace-ui.mjs'
 // Actual Electron/preload/backend and temporary Git; no model or remote requests.
 import { _electron, expect } from '@playwright/test'
 import { createRequire } from 'node:module'
@@ -28,8 +28,9 @@ try {
   await page.getByRole('button', { name: '单行暂存验证', exact: true }).click()
   const panel = await openWorkspace(page, '提交'), diff = panel.getByRole('region', { name: '提交差异', exact: true })
   const checkbox = (kind, n) => diff.getByRole('checkbox', { name: `选择${kind}行 ${n}`, exact: true })
-  const ready = () => expect(panel.getByRole('button', { name: '刷新', exact: true })).toBeEnabled()
-  await panel.getByRole('button', { name: '未暂存 main.ts', exact: true }).click(); await expect(checkbox('删除', 2)).toBeEnabled()
+  const ready = () => expect(panel.getByRole('button', { name: '刷新变更', exact: true })).toBeEnabled()
+  const fileInTree = changedFile(panel, 'main.ts')
+  await fileInTree.click(); await expect(checkbox('删除', 2)).toBeEnabled()
   await checkbox('删除', 2).focus(); await page.keyboard.press('Space'); await expect(checkbox('删除', 2)).toBeChecked()
   await checkbox('新增', 2).check(); await expect(panel.getByRole('button', { name: '暂存所选行（2）', exact: true })).toBeEnabled()
   await page.setViewportSize({ width: 1180, height: 800 }); await page.emulateMedia({ colorScheme: 'light' })
@@ -46,16 +47,17 @@ try {
   await expect(checkbox('删除', 4)).toBeEnabled(); assert.equal(git(['show', ':main.ts']), chosen); assert.equal(git(['show', ':other.txt']), 'already staged\n'); assert.equal(readFileSync(file, 'utf8'), work)
   await expect(panel.getByRole('button', { name: '暂存所选行（0）', exact: true })).toBeDisabled()
   // Selection belongs to the current preview and is cleared on file/side changes.
-  await checkbox('删除', 4).check(); await panel.getByRole('button', { name: '已暂存 main.ts', exact: true }).click(); await expect(checkbox('删除', 25)).toBeEnabled(); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await checkbox('删除', 4).check(); await changeScope(panel, '已暂存'); await fileInTree.click(); await expect(checkbox('删除', 25)).toBeEnabled(); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await checkbox('删除', 25).check(); await checkbox('新增', 25).click({ modifiers: ['Shift'] }); await panel.getByRole('button', { name: '取消暂存所选行（2）', exact: true }).click(); await ready(); await expect(checkbox('删除', 2)).toBeEnabled(); assert.equal(git(['show', ':main.ts']), first); assert.equal(readFileSync(file, 'utf8'), work)
-  await panel.getByRole('button', { name: '未暂存 main.ts', exact: true }).click(); await expect(checkbox('删除', 4)).toBeEnabled(); await checkbox('删除', 4).check(); await checkbox('新增', 4).check()
+  await changeScope(panel, '未暂存'); await fileInTree.click(); await expect(checkbox('删除', 4)).toBeEnabled(); await checkbox('删除', 4).check(); await checkbox('新增', 4).check()
   // An external edit cannot reinterpret already selected rows.
   writeFileSync(file, work.replace('item_4 = 104', 'item_4 = 204'))
   await panel.getByRole('button', { name: '暂存所选行（2）', exact: true }).click(); await expect(panel.getByRole('alert')).toContainText('已变化'); assert.equal(git(['show', ':main.ts']), first)
   await expect(panel.getByRole('button', { name: '暂存所选行（2）', exact: true })).toBeDisabled(); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(2)
-  await panel.getByRole('button', { name: '刷新', exact: true }).click(); await expect(diff).toContainText('+export const item_4 = 204'); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await panel.getByRole('button', { name: '刷新变更', exact: true }).click(); await expect(diff).toContainText('+export const item_4 = 204'); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await checkbox('删除', 4).check(); await panel.getByRole('button', { name: '清除选择', exact: true }).click(); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
-  await panel.getByRole('textbox', { name: '提交信息', exact: true }).fill('仅提交已选择的行和既有暂存内容'); await panel.getByRole('button', { name: '提交已暂存内容（2）', exact: true }).click()
+  const commit = await openGitCommit(panel)
+  await commit.getByRole('textbox', { name: '提交信息', exact: true }).fill('仅提交已选择的行和既有暂存内容'); await commit.getByRole('button', { name: '提交已暂存内容（2）', exact: true }).click()
   await expect(panel.getByRole('status').filter({ hasText: '已提交暂存区内容' })).toBeVisible(); await ready()
   assert.equal(git(['show', 'HEAD:main.ts']), first); assert.equal(git(['show', 'HEAD:other.txt']), 'already staged\n'); assert.equal(readFileSync(file, 'utf8'), work.replace('item_4 = 104', 'item_4 = 204')); assert.equal(git(['diff', '--cached']), '')
   assert.equal((await page.evaluate(id => window.desktop.session(id), session.id)).session.baseCommit, baseline)

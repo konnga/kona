@@ -3,6 +3,7 @@ export { reviewLocation } from '../../shared/code-reviews'
 
 export type DiffSide = 'old' | 'new'
 export interface DiffRow { index: number; text: string; kind: 'meta' | 'range' | 'context' | 'add' | 'remove'; hunk: number; oldLine: number | null; newLine: number | null }
+export interface DiffDisplayRow { key: number; cells: { row: DiffRow | undefined; side: DiffSide | null }[] }
 export interface DiffAnchor { index: number; side: DiffSide }
 export interface DiffSelection { side: DiffSide; hunk: number; start: number; end: number; rows: DiffRow[] }
 export interface ReviewNote { id: string; path: string; side: DiffSide; start: number; end: number; code: string; comment: string; patch: string; stale: boolean }
@@ -10,6 +11,29 @@ export interface ReviewDraftReference { note: ReviewNote; quote: string }
 export interface ReviewFeedback { sessionId: string; text: string; references?: ReviewDraftReference[] }
 
 const diffRowLimit = 5000
+
+export function diffDisplayRows(rows: readonly DiffRow[], split: boolean): DiffDisplayRow[] {
+  if (!split) return rows.map(row => ({ key: row.index, cells: [{ row, side: null }] }))
+  const result: DiffDisplayRow[] = []
+  let removed: DiffRow[] = [], added: DiffRow[] = []
+  function flush() {
+    for (let index = 0; index < Math.max(removed.length, added.length); index++) {
+      const before = removed[index], after = added[index]
+      result.push({ key: (before ?? after)!.index, cells: [{ row: before, side: 'old' }, { row: after, side: 'new' }] })
+    }
+    removed = []; added = []
+  }
+  for (const row of rows) {
+    if (row.kind === 'remove') removed.push(row)
+    else if (row.kind === 'add') added.push(row)
+    else {
+      flush()
+      result.push({ key: row.index, cells: row.kind === 'context' ? [{ row, side: 'old' }, { row, side: 'new' }] : [{ row, side: null }] })
+    }
+  }
+  flush()
+  return result
+}
 
 // Number only complete, structurally valid unified hunks. A truncated hunk may
 // still be displayed, but must not manufacture file line coordinates.

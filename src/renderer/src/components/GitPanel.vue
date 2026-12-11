@@ -1,29 +1,33 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BButton, BCheckbox, BScrollArea, BSpinner, BTextArea } from '@buddy-ui/vue'
-import { ChevronDown, ChevronRight, File, FileCheck, GitBranch, RefreshCw } from '@lucide/vue'
-import PanelFrame from './PanelFrame.vue'
+import { BAlertDialog, BButton, BCheckbox, BSheet, BSpinner, BTextArea } from '@buddy-ui/vue'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
+import type { ChangeScope } from '../change-workspace'
+import { conversationWorkspacePath } from '../conversation-workspace'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitChangeLine, GitFile, GitHunk, GitSide, GitState } from '../../../shared/git'
 import GitConflictPanel from './GitConflictPanel.vue'
 import GitOperationPanel from './GitOperationPanel.vue'
+import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { GitOperationAction, GitOperationResult } from '../../../shared/git-operations'
-import { conflictDrafts, dirtyConflictDraft } from '../file-drafts'
+import { conflictDrafts, dirtyConflictDraft, workspaceDirtyFiles } from '../file-drafts'
 import { parseUnifiedDiff } from '../diff-review'
-import { gitChangeSummary, gitFileStatus, gitGroupStats, gitStatusLabels } from '../git-changes'
-const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; embedded?: boolean }>()
-const emit = defineEmits<{ 'update:open': [value: boolean]; workspaceChanged: [root: string] }>()
+import { gitFileStatus, gitGroupStats } from '../git-changes'
+const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; scope: GitSide | 'conflict'; turnAvailable: boolean }>()
+const treeOpen = defineModel<boolean>('treeOpen', { required: true })
+const emit = defineEmits<{ scope: [value: ChangeScope]; workspaceChanged: [root: string]; history: []; openFile: [path: string]; reviewFile: [path: string] }>()
 const state = ref<GitState | null>(null), selected = ref<{ path: string; side: GitSide | 'conflict' } | null>(null)
 const patch = ref(''), truncated = ref(false), error = ref(''), notice = ref(''), stale = ref(false)
 const hunks = ref<GitHunk[]>([]), hunkUnavailable = ref<string | null>(null)
 const lines = ref<GitChangeLine[]>([]), chosen = ref(new Set<string>())
 const lineRows = computed(() => new Map(lines.value.map(line => [line.patchLine, line.id])))
+const selectedRows = computed(() => new Set([...lineRows.value].filter(([, id]) => chosen.value.has(id)).map(([row]) => row)))
 let anchor: number | null = null, lineShift = false
 const loading = ref(false), reading = ref(false), writing = ref(false), previewRevision = ref('')
 const messages = ref<Record<string, string>>({})
-const collapsed = ref<Record<string, boolean>>({})
-const summary = computed(() => gitChangeSummary(state.value?.files ?? []))
+const commitOpen = ref(false), restoreOpen = ref(false), restoreRevision = ref('')
 const message = computed({ get: () => messages.value[props.session?.id ?? ''] ?? '', set: value => { if (props.session) messages.value[props.session.id] = value } })
 const staged = computed(() => state.value?.files.filter(file => !file.conflict && file.index !== ' ') ?? [])
 const unstaged = computed(() => state.value?.files.filter(file => !file.conflict && file.worktree !== ' ') ?? [])
@@ -38,21 +42,45 @@ const operationDisabled = computed(() => loading.value || reading.value || writi
 function beginOperation(action: GitOperationAction) { if (operationDisabled.value) return; operationAction.value = action; operationOpen.value = true }
 async function operationFinished(result: GitOperationResult) { emit('workspaceChanged', result.root); notice.value = result.message; await refresh() }
 async function conflictChanged(root: string) { emit('workspaceChanged', root); notice.value = '冲突结果已更新。'; await refresh() }
-const groups = computed(() => [...(conflicts.value.length ? [{ side: 'conflict' as const, label: '冲突', files: conflicts.value }] : []), { side: 'unstaged' as const, label: '未暂存', files: unstaged.value }, { side: 'staged' as const, label: '已暂存', files: staged.value }].map(group => ({ ...group, stats: gitGroupStats(group.files, group.side) })))
+const files = computed(() => props.scope === 'conflict' ? conflicts.value : props.scope === 'staged' ? staged.value : unstaged.value)
+const treeFiles = computed(() => files.value.map(file => ({ path: file.path, status: gitFileStatus(file, props.scope), stats: props.scope === 'conflict' ? undefined : file.stats?.[props.scope] })))
+const totals = computed(() => gitGroupStats(files.value, props.scope))
+const fileIndex = computed(() => files.value.findIndex(file => file.path === selected.value?.path))
 const rows = computed(() => parseUnifiedDiff(patch.value))
 const hunkRows = computed(() => new Map(hunks.value.map((hunk, index) => [hunk.headerLine, { ...hunk, number: index + 1 }])))
 const active = computed(() => !!props.session && ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
 const disabled = computed(() => loading.value || reading.value || writing.value || conflictBusy.value || operationBusy.value || stale.value || active.value || !!state.value?.blocked || !!props.session?.archived)
 const selectedFile = computed(() => state.value?.files.find(file => file.path === selected.value?.path))
+const selectedStats = computed(() => props.scope === 'conflict' ? undefined : selectedFile.value?.stats?.[props.scope])
 const canStage = computed(() => !disabled.value && !!selected.value && !selectedFile.value?.submodule && previewRevision.value === state.value?.revision)
+const canStageAll = computed(() => !disabled.value && props.scope !== 'conflict' && !!files.value.length && !files.value.some(file => file.submodule))
+const dirty = computed(() => !!state.value && !!workspaceDirtyFiles(state.value.root, props.sessions).length)
+const canRestore = computed(() => canStageAll.value && props.scope === 'unstaged' && !!state.value?.head && !dirty.value)
 let generation = 0, previewGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined
 function api() { if (!window.desktop) throw new Error('请在桌面应用中操作 Git。'); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Git 操作失败。' }
-function directory(path: string) { const at = path.lastIndexOf('/'); return at < 0 ? '' : path.slice(0, at) }
-function stats(file: GitFile, side: GitSide | 'conflict') { return side === 'conflict' ? undefined : file.stats?.[side] }
-function fileTitle(file: GitFile, side: GitSide | 'conflict') {
-  const value = stats(file, side)
-  return `${file.path} · ${gitStatusLabels[gitFileStatus(file, side)]}${value ? value.binary ? ' · 二进制文件' : ` · 新增 ${value.additions} 行，删除 ${value.deletions} 行` : ''}`
+function editorPath(path: string) {
+  return state.value && props.session ? conversationWorkspacePath(`${state.value.root}/${path}`, props.session.cwd) : null
+}
+function openFile(path: string, review = false) {
+  const file = editorPath(path)
+  if (file) {
+    if (review) emit('reviewFile', file)
+    else emit('openFile', file)
+  }
+}
+function adjacent(step: number) {
+  const file = files.value[fileIndex.value + step]
+  if (file) void select(file.path, props.scope)
+}
+function askRestore() {
+  if (!canRestore.value || !state.value) return
+  restoreRevision.value = state.value.revision
+  restoreOpen.value = true
+}
+function confirmRestore() {
+  if (canRestore.value && restoreRevision.value === state.value?.revision) void mutate('restore')
+  restoreRevision.value = ''
 }
 function clearLines() { chosen.value = new Set(); anchor = null; lineShift = false }
 function chooseLine(at: number, checked: boolean) {
@@ -79,12 +107,10 @@ async function refresh() {
   try {
     const next = await api().gitState(id); if (seq !== generation) return
     state.value = next; stale.value = false
-    const target = selected.value, file = target && next.files.find(file => file.path === target.path)
-    if (target?.side === 'conflict' && conflicts.value.some(file => file.path === target.path)) await select(target.path, 'conflict')
-    else if (target && file?.conflict) await select(target.path, 'conflict')
-    else if (target && file && (target.side === 'staged' ? file.index !== ' ' : file.worktree !== ' ')) await select(target.path, target.side === 'conflict' ? 'staged' : target.side)
-    else if (target && file) await select(target.path, target.side === 'staged' ? 'unstaged' : 'staged')
-    else { selected.value = null; patch.value = '' }
+    const target = selected.value?.path
+    const file = files.value.find(file => file.path === target) ?? files.value[0]
+    if (file) await select(file.path, props.scope)
+    else { selected.value = null; patch.value = ''; hunks.value = []; hunkUnavailable.value = null }
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
   finally { if (seq === generation) loading.value = false }
 }
@@ -95,7 +121,7 @@ async function check() {
   catch { if (seq === generation && props.open) stale.value = true }
   finally { checking = false }
 }
-async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines', hunkId?: string) {
+async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines' | 'all' | 'restore', hunkId?: string) {
   const id = props.session?.id, revision = state.value?.revision, target = selected.value, seq = generation
   if (!id || !revision || disabled.value) return
   writing.value = true; error.value = ''; notice.value = ''
@@ -103,7 +129,16 @@ async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines', hunkId?: stri
     if (kind === 'commit') {
       const result = await api().gitCommit(id, message.value, revision)
       if (seq !== generation) return
-      message.value = ''; notice.value = `${result.message} ${result.oid.slice(0, 12)}`
+      message.value = ''; commitOpen.value = false; notice.value = `${result.message} ${result.oid.slice(0, 12)}`
+    } else if (kind === 'all' && props.scope !== 'conflict') {
+      const side = props.scope
+      await api().gitStageAll(id, side, revision)
+      if (seq === generation) notice.value = side === 'staged' ? '已取消暂存。' : '已暂存全部变更。'
+    } else if (kind === 'restore') {
+      const root = state.value?.root
+      const saved = await api().gitRestoreUnstaged(id, revision)
+      if (root) emit('workspaceChanged', root)
+      if (seq === generation) notice.value = `已还原未暂存变更。恢复副本保存在 stash ${saved.slice(0, 12)}。`
     } else {
       if (!target || target.side === 'conflict' || previewRevision.value !== revision) return
       if (kind === 'lines') {
@@ -115,85 +150,124 @@ async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines', hunkId?: stri
       } else if (target.side === 'unstaged') await api().gitStage(id, target.path, revision)
       else await api().gitUnstage(id, target.path, revision)
       if (seq !== generation) return
-      if (kind === 'stage') selected.value = { path: target.path, side: target.side === 'staged' ? 'unstaged' : 'staged' }
     }
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
   finally { if (seq === generation) { writing.value = false; if (!error.value) await refresh() } }
 }
 watch([() => props.open, () => props.session?.id], () => {
   if (!operationBusy.value) operationOpen.value = false
+  commitOpen.value = false; restoreOpen.value = false
   generation++; previewGeneration++; loading.value = false; reading.value = false; writing.value = false
   state.value = null; selected.value = null; patch.value = ''; error.value = ''; notice.value = ''; stale.value = false
   hunks.value = []; lines.value = []; clearLines(); hunkUnavailable.value = null
-  collapsed.value = {}
   if (props.open) void refresh()
 }, { immediate: true })
+watch(() => props.scope, () => { if (props.open) void refresh() })
 onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEventListener('focus', check) })
 onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check) })
 </script>
 <template>
-  <PanelFrame :embedded="embedded" :open="open" title="提交" description="" side="right" class="git-panel" @update:open="emit('update:open', $event)">
-    <div class="git-workspace">
-      <div class="git-toolbar"><div class="workspace-location"><strong class="git-branch" :title="state?.root || session?.cwd"><GitBranch aria-hidden="true" />{{ state?.branch || 'Git' }}</strong><code v-if="!embedded" :title="state?.root || session?.cwd">{{ state?.root || session?.cwd }}</code></div><ActionButton size="sm" variant="ghost" icon-only label="刷新" hint="刷新 Git 状态" :disabled="loading || writing || conflictBusy || operationBusy" @click="refresh"><RefreshCw aria-hidden="true" /></ActionButton></div>
-      <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
-      <p v-if="notice" role="status" class="git-notice">{{ notice }}</p>
-      <p v-if="stale" class="git-notice">文件或暂存区已变化，请刷新后继续。</p>
-      <div v-else-if="state?.operation" class="git-operation-actions"><strong>正在{{ state.operation }}</strong><BButton size="sm" :disabled="operationDisabled" @click="beginOperation('continue')">继续{{ state.operation }}</BButton><BButton size="sm" :disabled="operationDisabled" @click="beginOperation('abort')">中止{{ state.operation }}</BButton></div>
-      <p v-else-if="state?.blocked" class="git-notice">{{ state.blocked }}</p>
-      <p v-if="active" class="muted">Agent 仍在运行，可查看差异；结束后才能暂存或提交。</p>
-      <BSpinner v-if="loading && !state" label="读取 Git 状态" />
-      <p v-else-if="state && !state.isGit" class="muted">当前工作目录不属于 Git 仓库。</p>
-      <template v-else-if="state?.isGit">
-        <div class="git-summary" aria-label="Git 变更统计">
-          <strong>{{ state.files.length }} 个变更文件</strong>
-          <span v-for="item in summary" :key="item.code" class="git-summary-item" :data-status="item.code">{{ item.label }} {{ item.count }}</span>
+  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" :scope="scope" :selected="selected?.path ?? ''" :files="treeFiles"
+    :disabled="writing || conflictBusy || operationBusy" :conflicts="!!conflicts.length" :turn-available="turnAvailable"
+    :totals="state?.isGit && scope !== 'conflict' ? totals : undefined" :refresh-disabled="loading || writing || conflictBusy || operationBusy"
+    @scope="emit('scope', $event)" @select="select($event, scope)" @open-file="openFile($event)" @refresh="refresh" @history="emit('history')">
+    <template #menu="{ close }">
+      <span v-if="state?.branch" class="change-menu-branch muted">{{ state.branch }}</span>
+      <BButton variant="ghost" size="sm" :disabled="disabled || !state?.isGit" @click="close(); commitOpen = true">提交…</BButton>
+    </template>
+    <template #status>
+      <div v-if="error || notice || stale || state?.operation || state?.blocked || active" class="change-status">
+        <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <p v-if="stale">文件或暂存区已变化，请刷新后继续。</p>
+        <div v-else-if="state?.operation" class="git-operation-actions">
+          <strong>正在{{ state.operation }}</strong>
+          <BButton size="sm" :disabled="operationDisabled" @click="beginOperation('continue')">继续{{ state.operation }}</BButton>
+          <BButton size="sm" :disabled="operationDisabled" @click="beginOperation('abort')">中止{{ state.operation }}</BButton>
         </div>
-        <div v-if="!state.files.length" class="git-clean"><FileCheck aria-hidden="true" /><span>工作目录干净</span></div>
-        <div v-if="state.files.length || conflicts.length" class="git-layout">
-          <BScrollArea label="Git 改动文件" class="git-files">
-            <section v-for="group in groups" :key="group.side" class="git-file-group" :aria-label="group.label">
-              <BButton variant="ghost" size="sm" class="git-group-heading" :aria-label="`${group.label} ${group.files.length} 个文件`" :aria-expanded="!collapsed[group.side]" @click="collapsed[group.side] = !collapsed[group.side]">
-                <component :is="collapsed[group.side] ? ChevronRight : ChevronDown" aria-hidden="true" /><strong>{{ group.label }}</strong><span class="git-count">{{ group.files.length }}</span>
-                <span v-if="group.stats.additions || group.stats.deletions" class="git-line-stats" :title="`${group.label}文本行数，不含二进制文件`"><span class="git-additions">+{{ group.stats.additions }}</span><span class="git-deletions">−{{ group.stats.deletions }}</span></span>
-              </BButton>
-              <div v-if="!collapsed[group.side]">
-                <p v-if="!group.files.length" class="muted git-empty">无{{ group.label }}改动</p>
-                <BButton v-for="file in group.files" :key="file.path" variant="ghost" class="git-file" :disabled="loading || writing || conflictBusy || operationBusy" :aria-label="`${group.label} ${file.path}`" :aria-description="fileTitle(file, group.side)" :title="fileTitle(file, group.side)" :data-status="gitFileStatus(file, group.side)" :data-selected="selected?.path === file.path && selected.side === group.side || undefined" @click="select(file.path, group.side)">
-                  <File class="git-file-icon" aria-hidden="true" />
-                  <span class="git-file-name">{{ file.path.slice(file.path.lastIndexOf('/') + 1) }}</span><span v-if="directory(file.path)" class="git-file-directory">{{ directory(file.path) }}</span>
-                  <span v-if="stats(file, group.side)?.binary" class="git-file-binary">二进制</span>
-                  <span v-else-if="stats(file, group.side)" class="git-line-stats"><span class="git-additions">+{{ stats(file, group.side)!.additions }}</span><span class="git-deletions">−{{ stats(file, group.side)!.deletions }}</span></span>
-                  <span class="git-status" :title="gitStatusLabels[gitFileStatus(file, group.side)]">{{ gitFileStatus(file, group.side) }}</span>
-                </BButton>
-              </div>
-            </section>
-          </BScrollArea>
-          <GitConflictPanel v-if="selected?.side === 'conflict' && session" :session="session" :sessions="sessions" :path="selected.path" :revision="state.revision" :refresh-token="conflictRefresh" :stale="stale" :disabled="loading || writing || operationBusy || active || session.archived" @busy="conflictBusy = $event" @changed="conflictChanged" />
-          <div v-else class="git-preview">
-            <div v-if="selected" class="git-preview-heading"><code>{{ selected.path }}</code><BButton size="sm" :disabled="!canStage" @click="mutate('stage')">{{ selected.side === 'staged' ? '取消暂存文件' : '暂存整个文件' }}</BButton></div>
-            <p v-if="selected" class="muted">{{ selected.side === 'staged' ? 'HEAD → 暂存区' : '暂存区 → 工作目录' }}</p>
-            <div v-if="lines.length" class="git-line-actions"><BButton size="sm" variant="primary" :disabled="!canStage || !chosen.size" @click="mutate('lines')">{{ selected?.side === 'staged' ? '取消暂存所选行' : '暂存所选行' }}（{{ chosen.size }}）</BButton><BButton v-if="chosen.size" size="sm" variant="ghost" :disabled="writing" @click="clearLines">清除选择</BButton></div>
-            <p v-if="lines.length" class="muted git-line-help">完整替换需同时选择删除行与新增行；Shift 可连续选择。</p>
-            <BSpinner v-if="reading" label="读取 Git 差异" />
-            <BScrollArea v-else-if="patch" label="提交差异" orientation="both" class="git-diff-scroll">
-              <div class="diff-content" :data-line-selection="lines.length ? true : undefined">
-                <template v-for="row in rows" :key="row.index">
-                  <div v-if="row.kind === 'range'" class="git-hunk">
-                    <code>{{ row.text }}</code>
-                    <BButton v-if="hunkRows.has(row.index)" size="sm" :disabled="!canStage" :aria-label="`${selected?.side === 'staged' ? '取消暂存' : '暂存'}第 ${hunkRows.get(row.index)!.number} 块`" @click="mutate('hunk', hunkRows.get(row.index)!.id)">{{ selected?.side === 'staged' ? '取消暂存此块' : '暂存此块' }}</BButton>
-                  </div>
-                  <div v-else class="diff-line" :data-change="row.kind" :data-selected="lineRows.has(row.index) && chosen.has(lineRows.get(row.index)!) || undefined"><div v-if="lines.length" class="git-line-choice"><BCheckbox v-if="lineRows.has(row.index)" size="sm" :model-value="chosen.has(lineRows.get(row.index)!)" :disabled="!canStage" :label="`选择${row.kind === 'remove' ? '删除' : '新增'}行 ${row.kind === 'remove' ? row.oldLine : row.newLine}`" @click="lineShift = $event.shiftKey" @update:model-value="chooseLine(row.index, $event)" /></div><span class="git-line-number">{{ row.oldLine }}</span><span class="git-line-number">{{ row.newLine }}</span><code>{{ row.text || ' ' }}</code></div>
-                </template>
-              </div>
-            </BScrollArea>
-            <p v-else-if="!selected" class="muted">选择文件查看差异。</p>
-            <p v-if="patch && hunkUnavailable && !selectedFile?.submodule" class="muted">{{ truncated ? '差异过长，已截断；暂存操作包含整个文件。' : hunkUnavailable }}</p>
-          </div>
+        <p v-else-if="state?.blocked">{{ state.blocked }}</p>
+        <p v-else-if="active">Agent 运行中</p>
+      </div>
+    </template>
+    <BSpinner v-if="loading && !state" label="读取 Git 状态" />
+    <p v-else-if="state && !state.isGit" class="change-empty">当前工作目录不属于 Git 仓库。</p>
+    <template v-else-if="state?.isGit">
+      <p v-if="files.length > 50 || totals.additions + totals.deletions > 5000" class="change-large-diff">变更较大，每次显示一个文件</p>
+      <GitConflictPanel v-if="selected?.side === 'conflict' && session" :session="session" :sessions="sessions" :path="selected.path"
+        :revision="state.revision" :refresh-token="conflictRefresh" :stale="stale"
+        :disabled="loading || writing || operationBusy || active || session.archived" @busy="conflictBusy = $event" @changed="conflictChanged" />
+      <section v-else-if="selected" class="change-git-preview" :aria-label="selected.path">
+        <header class="change-diff-heading">
+          <BButton :title="selected.path" :aria-label="`打开文件 ${selected.path}`" variant="ghost" size="sm" class="change-diff-name"
+            :disabled="!editorPath(selected.path) || !!selectedFile && gitFileStatus(selectedFile, scope) === 'D'" @click="openFile(selected.path)">
+            <span>{{ selected.path }}</span>
+          </BButton>
+          <span v-if="selectedStats?.binary" class="change-summary-count">二进制</span>
+          <span v-else-if="selectedStats" class="change-amounts">
+            <span v-if="selectedStats.additions" class="git-additions">+{{ selectedStats.additions }}</span>
+            <span v-if="selectedStats.deletions" class="git-deletions">−{{ selectedStats.deletions }}</span>
+          </span>
+          <ActionButton variant="ghost" size="sm" icon-only label="上一个变更文件" :disabled="fileIndex <= 0 || writing" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="下一个变更文件" :disabled="fileIndex < 0 || fileIndex >= files.length - 1 || writing" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
+        </header>
+        <div class="change-file-actions">
+          <BButton size="sm" :disabled="!canStage" @click="mutate('stage')">{{ selected.side === 'staged' ? '取消暂存文件' : '暂存整个文件' }}</BButton>
+          <BButton v-if="lines.length" size="sm" variant="ghost" :disabled="!canStage || !chosen.size" @click="mutate('lines')">
+            {{ selected.side === 'staged' ? '取消暂存所选行' : '暂存所选行' }}（{{ chosen.size }}）
+          </BButton>
+          <BButton v-if="editorPath(selected.path)" size="sm" variant="ghost" @click="openFile(selected.path, true)">批注</BButton>
+          <BButton v-if="chosen.size" size="sm" variant="ghost" :disabled="writing" @click="clearLines">清除选择</BButton>
         </div>
-        <BTextArea v-model="message" label="提交信息" :rows="3" :maxlength="10000" :disabled="writing" placeholder="说明本次改动" />
-      </template>
-    </div>
-    <template #footer><BButton variant="primary" :disabled="disabled || !state?.isGit || !staged.length || !message.trim()" @click="mutate('commit')">{{ writing ? '正在处理…' : `提交已暂存内容（${staged.length}）` }}</BButton></template>
-  </PanelFrame>
+        <BSpinner v-if="reading" label="读取 Git 差异" />
+        <WorkspaceReviewDiff v-else-if="patch" label="提交差异" class="change-git-diff git-diff-scroll"
+          :rows="rows" :selected-rows="selectedRows" :reviewable="false">
+          <template #range="{ row }">
+            <div class="git-hunk">
+              <code>{{ row.text }}</code>
+              <BButton v-if="hunkRows.has(row.index)" size="sm" :disabled="!canStage"
+                :aria-label="`${selected.side === 'staged' ? '取消暂存' : '暂存'}第 ${hunkRows.get(row.index)!.number} 块`"
+                @click="mutate('hunk', hunkRows.get(row.index)!.id)">{{ selected.side === 'staged' ? '取消暂存此块' : '暂存此块' }}</BButton>
+            </div>
+          </template>
+          <template v-if="lines.length" #lineTools="{ row }">
+            <div class="git-line-choice">
+              <BCheckbox v-if="lineRows.has(row.index)" size="sm" :model-value="chosen.has(lineRows.get(row.index)!)" :disabled="!canStage"
+                :label="`选择${row.kind === 'remove' ? '删除' : '新增'}行 ${row.kind === 'remove' ? row.oldLine : row.newLine}`"
+                @click="lineShift = $event.shiftKey" @update:model-value="chooseLine(row.index, $event)" />
+            </div>
+          </template>
+        </WorkspaceReviewDiff>
+        <p v-if="patch && hunkUnavailable && !selectedFile?.submodule" class="change-empty">{{ truncated ? '差异过长，已截断。' : hunkUnavailable }}</p>
+      </section>
+      <div v-else class="change-empty">
+        {{ scope === 'unstaged' ? '没有未暂存变更' : scope === 'staged' ? '没有已暂存变更' : '没有冲突文件' }}
+        <BButton v-if="scope !== 'conflict' && conflicts.length" variant="ghost" size="sm" @click="emit('scope', 'conflict')">查看冲突</BButton>
+      </div>
+    </template>
+    <template #footer v-if="scope !== 'conflict'">
+      <BButton v-if="scope === 'unstaged'" variant="ghost" size="sm" :disabled="!canRestore" @click="askRestore">还原全部</BButton>
+      <BButton size="sm" :disabled="!canStageAll" @click="mutate('all')">{{ scope === 'staged' ? '取消暂存全部' : '暂存全部' }}</BButton>
+    </template>
+  </ChangeWorkspaceLayout>
+  <BSheet v-model:open="commitOpen" title="提交" description="" side="right">
+    <BTextArea v-model="message" label="提交信息" :rows="4" :maxlength="10000" :disabled="writing" placeholder="说明本次变更" />
+    <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+    <template #footer><BButton variant="primary" :disabled="disabled || !staged.length || !message.trim()" @click="mutate('commit')">{{ writing ? '正在处理…' : `提交已暂存内容（${staged.length}）` }}</BButton></template>
+  </BSheet>
+  <BAlertDialog v-model:open="restoreOpen" title="还原全部未暂存变更？"
+    :description="`将还原 ${files.length} 个文件的未暂存变更。改动会保存到 Git stash，已有暂存内容会保留。`"
+    confirm-label="还原全部" cancel-label="取消" danger @confirm="confirmRestore" @cancel="restoreRevision = ''" />
   <GitOperationPanel v-if="session && state" v-model:open="operationOpen" :session="session" :sessions="sessions" :action="operationAction" :revision="state.revision" :disabled="loading || writing || conflictBusy || active || session.archived" @busy="operationBusy = $event" @finished="operationFinished" />
 </template>
+
+<style scoped>
+.change-amounts { display: flex; gap: 5px; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.change-menu-branch { padding: 3px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.change-status { padding: 5px 10px; border-bottom: 1px solid var(--au-line); min-width: 0; }
+.change-status p { margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
+.change-large-diff { margin: 8px; padding: 8px 10px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); color: var(--au-text-secondary); font-size: 12px; }
+.change-file-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 7px; }
+.change-git-preview { min-width: 0; }
+.change-git-diff.git-diff-scroll { width: 100%; min-width: 0; height: auto; border: 0; border-radius: 0; }
+.change-git-diff :deep(.diff-content) { padding: 0; }
+</style>

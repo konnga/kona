@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import { git as command } from './git-command'
+import { gitLineTotals, parseGitNumstat } from './git-statistics'
 import type { GitBranch, GitCommit, GitComparison, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository } from '../shared/git-history'
 
 // Reading a commit ID must mean that exact object, independent of replace refs.
@@ -127,11 +128,14 @@ export async function readGitCommits(cwd: string, ids: string[]): Promise<GitCom
   if (ids.length > 50) throw new Error('一次最多读取 50 个提交。')
   return commits(await root(cwd), ids.map(oid))
 }
-const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--line-prefix=', '--unified=3', '--inter-hunk-context=0', '--no-indent-heuristic', '--diff-algorithm=myers', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ']
-async function comparison(directory: string, from: string | null, to: string): Promise<GitComparison> {
+const comparisonOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--no-color']
+const diffOptions = [...comparisonOptions, '--src-prefix=a/', '--dst-prefix=b/', '--line-prefix=', '--unified=3', '--inter-hunk-context=0', '--no-indent-heuristic', '--diff-algorithm=myers', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ']
+async function comparison(directory: string, from: string | null, to: string, includeTotals = false): Promise<GitComparison> {
   const values = await commits(directory, from ? [oid(from), oid(to)] : [oid(to)])
   if (from === null && values[0]!.parents.length) throw new Error('仅根提交可以与空版本比较，请选择明确的父提交。')
-  const bytes = await git(directory, ['diff-tree', '--no-commit-id', '-r', ...diffOptions, '--name-status', '-z', ...(from ? [from, to] : ['--root', to]), '--'])
+  const args = ['diff-tree', '--no-commit-id', '-r', ...comparisonOptions]
+  const bounds = [...(from ? [from, to] : ['--root', to]), '--']
+  const bytes = await git(directory, [...args, '--name-status', '-z', ...bounds])
   const fields = utf8(bytes).split('\0'); if (fields.pop() !== '' || fields.length % 2) throw new Error('版本差异列表无法解析。')
   const files: GitComparison['files'] = []
   for (let index = 0; index < fields.length; index += 2) {
@@ -140,9 +144,18 @@ async function comparison(directory: string, from: string | null, to: string): P
     files.push({ path, status })
   }
   if (files.length > 2000) throw new Error('版本差异超过 2000 个文件，请在原 Git 工具中筛选。')
-  return { from, to, files }
+  const totals = includeTotals
+    ? await git(directory, [...args, '--numstat', '-z', ...bounds]).then(output => gitLineTotals(parseGitNumstat(utf8(output)).values())).catch(() => undefined)
+    : undefined
+  return { from, to, files, ...(totals ? { totals } : {}) }
 }
-export async function gitComparison(cwd: string, from: string | null, to: string) { return comparison(await root(cwd), from, to) }
+export async function gitComparison(cwd: string, from: string | null, to: string, includeTotals = false) { return comparison(await root(cwd), from, to, includeTotals) }
+export async function gitBranchComparison(cwd: string, base: string, tip: string): Promise<GitComparison> {
+  const directory = await root(cwd)
+  if (base === tip) return comparison(directory, oid(base), oid(tip), true)
+  const ancestor = await git(directory, ['--no-replace-objects', 'merge-base', oid(base), oid(tip)])
+  return comparison(directory, oid(utf8(ancestor).trim()), oid(tip), true)
+}
 export async function gitHistoryPatch(cwd: string, from: string | null, to: string, path: string): Promise<GitHistoryPatch> {
   filePath(path)
   const directory = await root(cwd), value = await comparison(directory, from, to)

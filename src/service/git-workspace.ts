@@ -5,6 +5,7 @@ import { lstat, open, readFile, readlink, realpath, rename, unlink, utimes, writ
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { GitCommitResult, GitFile, GitHunk, GitLineStats, GitPreview, GitSide, GitState } from '../shared/git'
 import { changeLines, selectedContent } from './git-line-selection'
+import { addedLines, parseGitNumstat } from './git-statistics'
 
 const MAX_FILE = 32 * 1024 * 1024, MAX_TOTAL = 128 * 1024 * 1024
 interface Context { root: string; index: string; gitDir: string }
@@ -43,12 +44,6 @@ function parseStatus(bytes: Buffer): GitFile[] {
   if (files.length > 1000) throw new Error('改动文件超过 1000 个，请在 Git 工具中分批处理。')
   return files
 }
-function addedLines(bytes: Buffer): GitLineStats {
-  const binary = bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)
-  let additions = 0
-  if (!binary) { for (const byte of bytes) if (byte === 10) additions++; if (bytes.length && bytes[bytes.length - 1] !== 10) additions++ }
-  return { additions, deletions: 0, binary }
-}
 async function workingDigest(root: string, path: string, countLines = false): Promise<{ hash: string; size: number; directory: boolean; stats?: GitLineStats }> {
   const full = join(root, path)
   let meta
@@ -73,15 +68,7 @@ async function boundedRead(file: Awaited<ReturnType<typeof open>>, max: number):
 async function lineStats(root: string, side: GitSide): Promise<Map<string, GitLineStats>> {
   // `git diff` can refresh index stat data even on a read; keep the reviewed index bytes intact.
   const output = await git(root, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-relative', '--ignore-submodules=none', ...(side === 'staged' ? ['--cached'] : [])])
-  const result = new Map<string, GitLineStats>()
-  // NUL records preserve tabs, newlines, Unicode and literal pathspec characters in filenames.
-  for (const record of output.toString('utf8').split('\0').filter(Boolean)) {
-    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(record)
-    if (!match) throw new Error('Git 行数统计格式不兼容。')
-    const binary = match[1] === '-' || match[2] === '-'
-    result.set(match[3]!, { additions: binary ? 0 : Number(match[1]), deletions: binary ? 0 : Number(match[2]), binary })
-  }
-  return result
+  return parseGitNumstat(output.toString('utf8'))
 }
 async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
   const [before, tip, symbolic, op] = await Promise.all([indexBytes(ctx.index), head(ctx.root), git(ctx.root, ['symbolic-ref', '-q', 'HEAD']).then(b => b.toString().trim()).catch(() => ''), operation(ctx)])
@@ -221,6 +208,58 @@ export async function gitStage(cwd: string, path: string, revision: string, unst
     changed(await snapshot(ctx), revision)
   })
 }
+export async function gitStageAll(cwd: string, side: GitSide, revision: string): Promise<void> {
+  await transaction(cwd, revision, async (ctx, index, state) => {
+    const files = state.files.filter(file => (side === 'staged' ? file.index : file.worktree) !== ' ')
+    if (!files.length || files.some(file => file.submodule)) throw new Error('当前范围没有可批量处理的文件，或包含需在原 Git 工具处理的子模块。')
+    const input = (paths: string[]) => Buffer.from(paths.join('\0') + '\0')
+    const paths = [...new Set(files.map(file => file.path))]
+    const pathOptions = ['--pathspec-from-file=-', '--pathspec-file-nul']
+    if (side === 'staged') {
+      const command = state.head ? ['reset', '-q', state.head, ...pathOptions] : ['update-index', '--force-remove', '-z', '--stdin']
+      await git(ctx.root, command, index, 30000, input(paths))
+    } else {
+      const ordinary = new Set(files.filter(file => file.untracked || file.worktree === 'D').map(file => file.path))
+      const tracked = paths.filter(path => !ordinary.has(path))
+      if (tracked.length) await git(ctx.root, ['add', '--renormalize', ...pathOptions], index, 30000, input(tracked))
+      if (ordinary.size) await git(ctx.root, ['add', '-A', ...pathOptions], index, 30000, input([...ordinary]))
+    }
+    changed(await snapshot(ctx), revision)
+  })
+}
+
+export async function gitRestoreUnstaged(cwd: string, revision: string): Promise<string> {
+  const ctx = await context(cwd)
+  if (!ctx) throw new Error('当前目录不属于 Git 仓库。')
+  const before = await snapshot(ctx)
+  changed(before, revision)
+  if (!before.head || before.blocked || before.files.some(file => file.submodule)) {
+    throw new Error(before.blocked ?? '批量还原需要已有提交且变更中没有子模块。')
+  }
+  if (!before.files.some(file => file.worktree !== ' ')) throw new Error('没有未暂存变更。')
+  const indexEntries = await git(ctx.root, ['ls-files', '--stage', '-z'])
+  const stashHead = () => git(ctx.root, ['rev-parse', '--verify', 'refs/stash']).then(value => value.toString().trim()).catch(() => '')
+  const previous = await stashHead()
+  changed(await snapshot(ctx), revision)
+  try {
+    // Stash supplies its own root pathspec to Git. This command takes no user paths.
+    await git(ctx.root, ['-c', 'submodule.recurse=false', 'stash', 'push', '--keep-index', '--include-untracked', '-m', 'Kona 还原未暂存变更'], undefined, 60000, undefined, true, { nativePathspecs: true })
+  } catch (cause) {
+    const recovery = await stashHead()
+    if (recovery && recovery !== previous) throw new Error(`Git 未确认还原完成。恢复副本已保存到 stash ${recovery.slice(0, 12)}，请刷新检查。`)
+    throw cause
+  }
+  const recovery = await stashHead()
+  const after = await snapshot(ctx)
+  if (!recovery || recovery === previous || after.head !== before.head || after.branch !== before.branch
+    || after.files.some(file => file.worktree !== ' ') || !indexEntries.equals(await git(ctx.root, ['ls-files', '--stage', '-z']))) {
+    throw new Error(recovery && recovery !== previous
+      ? `恢复副本已保存到 stash ${recovery.slice(0, 12)}。当前仓库状态有变化，请刷新核对。`
+      : 'Git 未返回新的恢复副本，请刷新核对仓库状态。')
+  }
+  return recovery
+}
+
 export async function gitApplyHunk(cwd: string, path: string, side: GitSide, revision: string, hunkId: string): Promise<void> {
   await transaction(cwd, revision, async (ctx, index, state) => {
     // The caller supplies a handle, never patch text. Rebuild from the real index

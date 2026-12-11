@@ -62,7 +62,9 @@ test('root/parent/version diffs use exact historical content, literal paths and 
   const f = fixture(), name = ':(glob)*\n文件\t".txt'
   try {
     const initial = f.git(['rev-parse', 'HEAD']).trim()
-    const rootFiles = await gitComparison(f.cwd, null, initial); assert.deepEqual(rootFiles.files, [{ path: 'a.txt', status: 'A' }])
+    const rootFiles = await gitComparison(f.cwd, null, initial, true)
+    assert.deepEqual(rootFiles.files, [{ path: 'a.txt', status: 'A' }])
+    assert.deepEqual(rootFiles.totals, { additions: 1, deletions: 0 })
     assert.match((await gitHistoryPatch(f.cwd, null, initial, 'a.txt')).patch, /\+base/)
     writeFileSync(join(f.cwd, name), 'old\r\nlast'); writeFileSync(join(f.cwd, 'binary'), Buffer.from([0,1,2])); f.git(['add', '.']); f.git(['commit', '-qm', 'add special'])
     const added = f.git(['rev-parse', 'HEAD']).trim()
@@ -70,7 +72,8 @@ test('root/parent/version diffs use exact historical content, literal paths and 
     const edited = f.git(['rev-parse', 'HEAD']).trim()
     writeFileSync(join(f.cwd, name), 'staged'); f.git(['add', '--', name]); writeFileSync(join(f.cwd, name), 'unstaged')
     const index = readFileSync(join(f.cwd, '.git/index')), state = f.git(['status', '--porcelain=v1', '-z'])
-    const diff = await gitComparison(f.cwd, added, edited)
+    const diff = await gitComparison(f.cwd, added, edited, true)
+    assert.deepEqual(diff.totals, { additions: 2, deletions: 2 })
     assert.equal(diff.files.find(file => file.path === 'a.txt')?.status, 'D'); assert.equal(diff.files.find(file => file.path === 'moved.txt')?.status, 'A')
     const patch = await gitHistoryPatch(f.cwd, added, edited, name)
     assert.match(patch.patch, /\+new\r\n/); assert.match(patch.patch, /No newline at end of file/); assert(!patch.patch.includes('unstaged'))

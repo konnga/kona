@@ -70,7 +70,7 @@ export interface Snapshot {
 }
 export interface SessionDetail { session: Session; items: ChatItem[]; codexThread?: import('./native-history').CodexThreadState; nativeTurnControl?: import('./native-history').NativeTurnControl; codexSelection?: import('./agent-models').CodexModelSelection }
 export interface CreateSession { projectId: string; agentId: AgentId; model?: string; isolated?: boolean; historyMode?: HistoryMode }
-export interface WorkspaceChanges { isGit: boolean; cwd: string; branch: string; files: { path: string; status: string }[]; note: string }
+export interface WorkspaceChanges { isGit: boolean; cwd: string; branch: string; files: { path: string; status: string }[]; note: string; totals?: import('./git').GitLineTotals }
 export interface PermissionAnswer { sessionId: string; requestId: string; allowed: boolean; answers?: Record<string, string>; formValues?: Record<string, import('./input-form').FormValue> }
 export interface ServiceNotice { sessionId?: string; reason?: string }
 export interface ServiceDescriptor { port: number; token: string; pid: number; version: 1 }

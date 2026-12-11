@@ -10,10 +10,10 @@ function env(index?: string, nonInteractive = false, network = false): NodeJS.Pr
   for (const key of Object.keys(value)) if (key.startsWith('GIT_')) delete value[key]
   return { ...value, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(index ? { GIT_INDEX_FILE: index } : {}), ...(nonInteractive ? { GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'false', GIT_MERGE_AUTOEDIT: 'no' } : {}), ...(network ? { GIT_ASKPASS: 'false', SSH_ASKPASS: 'false', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never' } : {}) }
 }
-export async function git(root: string, args: string[], index?: string, timeout = 15000, input?: Buffer, nonInteractive = false, options: { signal?: AbortSignal; network?: boolean } = {}): Promise<Buffer> {
+export async function git(root: string, args: string[], index?: string, timeout = 15000, input?: Buffer, nonInteractive = false, options: { signal?: AbortSignal; network?: boolean; nativePathspecs?: boolean } = {}): Promise<Buffer> {
   if (options.signal?.aborted) throw new Error('Git 检查已取消。')
   return new Promise((resolve, reject) => {
-    const child = spawn('git', ['--no-pager', '--literal-pathspecs', '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], { cwd: root, env: env(index, nonInteractive, options.network), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true })
+    const child = spawn('git', ['--no-pager', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']), '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], { cwd: root, env: env(index, nonInteractive, options.network), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true })
     const chunks: Buffer[] = []; let size = 0, stderr = '', fault = '', killTimer: ReturnType<typeof setTimeout> | undefined
     const kill = (signal: NodeJS.Signals) => { try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal); else child.kill(signal) } catch {} }
     const stop = (reason: string) => { if (fault) return; fault = reason; kill('SIGTERM'); killTimer = setTimeout(() => kill('SIGKILL'), 1000) }

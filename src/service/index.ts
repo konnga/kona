@@ -205,9 +205,12 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('git.log'), id: short, input: z.object({ ref: z.string().min(1).max(4096), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950), search: z.string().max(200), path: z.string().max(4096) }) }),
   z.object({ method: z.literal('git.commit-detail'), id: short, oid: commitId }),
   z.object({ method: z.literal('git.comparison'), id: short, from: commitId.nullable(), to: commitId }),
+  z.object({ method: z.literal('git.branch-comparison'), id: short, base: commitId, tip: commitId }),
   z.object({ method: z.literal('git.history-patch'), id: short, from: commitId.nullable(), to: commitId, path: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('git.preview'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.enum(['git.stage', 'git.unstage']), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.stage-all'), id: short, side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.restore-unstaged'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.hunk'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), hunkId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.lines'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), lineIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(2000) }),
   z.object({ method: z.literal('git.commit'), id: short, message: z.string().min(1).max(10000), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
@@ -364,9 +367,12 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.log': return manager.gitLog(p.id, p.input)
     case 'git.commit-detail': return manager.gitCommitDetail(p.id, p.oid)
     case 'git.comparison': return manager.gitComparison(p.id, p.from, p.to)
+    case 'git.branch-comparison': return manager.gitBranchComparison(p.id, p.base, p.tip)
     case 'git.history-patch': return manager.gitHistoryPatch(p.id, p.from, p.to, p.path)
     case 'git.preview': return manager.gitPreview(p.id, p.path, p.side, p.revision)
     case 'git.stage': case 'git.unstage': return manager.gitStage(p.id, p.path, p.revision, p.method === 'git.unstage')
+    case 'git.stage-all': return manager.gitStageAll(p.id, p.side, p.revision)
+    case 'git.restore-unstaged': return manager.gitRestoreUnstaged(p.id, p.revision)
     case 'git.hunk': return manager.gitApplyHunk(p.id, p.path, p.side, p.revision, p.hunkId)
     case 'git.lines': return manager.gitApplyLines(p.id, p.path, p.side, p.revision, p.lineIds)
     case 'git.commit': return manager.gitCommit(p.id, p.message, p.revision)

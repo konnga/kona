@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import { BButton, BPopover, BSelectButton, BSplitView } from '@buddy-ui/vue'
+import { ChevronsDownUp, ChevronsUpDown, Columns2, Ellipsis, FileSearch, Folders, RefreshCw, TextWrap } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import type { GitLineTotals } from '../../../shared/git'
+import { changeDiffDisplay, changeScopes, type ChangeFile, type ChangeScope } from '../change-workspace'
+import ActionButton from './ActionButton.vue'
+import ChangeFileTree from './ChangeFileTree.vue'
+
+const props = defineProps<{
+  scope: ChangeScope
+  files: readonly ChangeFile[]
+  selected: string
+  totals?: GitLineTotals | undefined
+  summaryHint?: string | undefined
+  disabled?: boolean
+  conflicts?: boolean
+  turnAvailable?: boolean
+  refreshDisabled?: boolean | undefined
+}>()
+const treeOpen = defineModel<boolean>('treeOpen', { required: true })
+const emit = defineEmits<{ scope: [scope: ChangeScope]; select: [path: string]; openFile: [path: string]; refresh: []; history: [] }>()
+const treeWidth = ref(32)
+const fileTree = ref<InstanceType<typeof ChangeFileTree>>()
+const menuOpen = ref(false)
+const textToolsDisabled = computed(() => props.scope === 'conflict' || !props.selected)
+const conflictScope = { value: 'conflict', label: '冲突' } as const
+const options = computed(() => [
+  ...changeScopes.filter(scope => scope.value !== 'turn' || props.turnAvailable || props.scope === 'turn'),
+  ...(props.conflicts || props.scope === 'conflict' ? [conflictScope] : []),
+])
+function changeScope(value: string) {
+  const option = options.value.find(scope => scope.value === value)
+  if (option) emit('scope', option.value)
+}
+function closeMenu() { menuOpen.value = false }
+async function searchFiles() {
+  treeOpen.value = true
+  await nextTick()
+  fileTree.value?.focusSearch()
+}
+</script>
+
+<template>
+  <section class="change-workbench" :data-tree-open="treeOpen || undefined" aria-label="变更工作区">
+    <header class="change-toolbar">
+      <div class="change-scope-pill">
+        <BSelectButton class="change-scope-select" :model-value="scope" :options="options"
+          label="变更范围" :disabled="disabled ?? false" @update:model-value="changeScope" />
+        <div v-if="totals" class="change-scope-stats" role="group" aria-label="Git 变更统计" :title="summaryHint">
+          <span class="git-additions">+{{ totals.additions.toLocaleString() }}</span>
+          <span class="git-deletions">−{{ totals.deletions.toLocaleString() }}</span>
+        </div>
+        <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} 个文件</span>
+      </div>
+      <div class="change-toolbar-actions">
+        <div class="change-tools-pill" role="group" aria-label="变更操作">
+          <BPopover v-model:open="menuOpen" label="Git 操作" side="bottom" align="end">
+            <template #trigger>
+              <BButton variant="ghost" size="sm" icon-only aria-label="Git 操作" title="Git 操作"><Ellipsis aria-hidden="true" /></BButton>
+            </template>
+            <div class="change-toolbar-menu">
+              <slot name="menu" :close="closeMenu" />
+              <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">分支与提交历史</BButton>
+            </div>
+          </BPopover>
+          <ActionButton variant="ghost" size="sm" icon-only label="筛选变更文件" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="刷新变更" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="自动换行" :disabled="textToolsDisabled"
+            :aria-pressed="changeDiffDisplay.wrap" @click="changeDiffDisplay.wrap = !changeDiffDisplay.wrap"><TextWrap aria-hidden="true" /></ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="折叠未修改的行" :disabled="textToolsDisabled"
+            :aria-pressed="changeDiffDisplay.hideContext" @click="changeDiffDisplay.hideContext = !changeDiffDisplay.hideContext">
+            <ChevronsUpDown v-if="changeDiffDisplay.hideContext" aria-hidden="true" />
+            <ChevronsDownUp v-else aria-hidden="true" />
+          </ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="并排显示差异" :disabled="textToolsDisabled"
+            :aria-pressed="changeDiffDisplay.split" @click="changeDiffDisplay.split = !changeDiffDisplay.split">
+            <Columns2 class="change-split-icon" aria-hidden="true" />
+          </ActionButton>
+        </div>
+        <ActionButton class="change-tree-button" variant="ghost" size="sm" icon-only
+          :label="treeOpen ? '隐藏已更改的文件' : '显示已更改的文件'"
+          :aria-pressed="treeOpen" @click="treeOpen = !treeOpen"><Folders aria-hidden="true" /></ActionButton>
+      </div>
+    </header>
+    <slot name="status" />
+    <BSplitView v-model="treeWidth" label="变更浏览" primary-label="已更改的文件列表" secondary-label="变更详情"
+      :min="24" :max="56" :responsive="false" :disabled="!treeOpen" class="change-split">
+      <template #primary>
+        <ChangeFileTree ref="fileTree" :files="files" :selected="selected" :disabled="disabled ?? false" @select="emit('select', $event)" @open-file="emit('openFile', $event)" />
+      </template>
+      <template #secondary><slot /></template>
+    </BSplitView>
+    <footer v-if="$slots.footer" class="change-footer"><slot name="footer" /></footer>
+  </section>
+</template>
+
+<style scoped>
+.change-workbench { display: flex; flex: 1; flex-direction: column; height: 100%; min-width: 0; min-height: 0; container: change-workbench / inline-size; }
+.change-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 49px; flex: none; min-width: 0; padding: 6px 8px; border-bottom: 1px solid var(--au-line); }
+.change-scope-pill, .change-tools-pill { display: inline-flex; align-items: center; min-height: 34px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); }
+.change-scope-pill { min-width: 0; max-width: 100%; padding-inline: 3px; gap: 2px; }
+.change-scope-pill :deep(.change-scope-select.au-button) { min-height: 32px; min-width: 0; padding: 0 7px; gap: 5px; border: 0; border-radius: 999px; box-shadow: none; background: transparent; font-size: 14px; font-weight: 500; color: var(--au-text); }
+.change-scope-pill :deep(.change-scope-select .au-select-chevron) { width: 12px; height: 12px; }
+.change-scope-stats { display: flex; flex: none; gap: 5px; padding-inline-end: 6px; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.change-toolbar-actions { display: flex; align-items: center; flex: none; gap: 5px; margin-inline-start: auto; }
+.change-tools-pill { padding-inline: 4px; }
+.change-toolbar-actions :deep(.au-button) { width: 30px; min-width: 30px; min-height: 32px; height: 32px; padding: 0; gap: 0; border: 0; border-radius: 999px; box-shadow: none; background: transparent; color: var(--au-text-tertiary); }
+.change-toolbar-actions :deep(.change-tree-button.au-button) { width: 34px; min-width: 34px; height: 34px; border: 1px solid var(--au-line); background: var(--au-surface); color: var(--au-text-tertiary); }
+.change-toolbar-actions :deep(.au-button:not(:disabled):hover) { background: var(--au-bg); color: var(--au-text); }
+.change-tools-pill :deep(.au-button[aria-pressed='true']) { background: var(--au-selection-surface); color: var(--au-text); }
+.change-toolbar :deep(.au-button:focus-visible) { outline: 2px solid var(--au-focus); outline-offset: -2px; }
+.change-toolbar-actions :deep(.au-button .lucide) { width: 15px; height: 15px; stroke-width: 1.65; }
+.change-split-icon { background: linear-gradient(90deg, color-mix(in srgb, var(--au-danger) 35%, transparent) 0 40%, transparent 40% 60%, color-mix(in srgb, var(--au-success-text) 35%, transparent) 60%) center / 9px 8px no-repeat; }
+.change-toolbar-menu { display: grid; gap: 4px; }
+.change-toolbar-menu > :deep(.au-button) { justify-content: flex-start; }
+.change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }
+.change-split > :deep(.au-split-primary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
+.change-split > :deep(.au-split-secondary) { min-width: 0; }
+.change-split > :deep(.au-split-handle) { flex-basis: 5px; background: linear-gradient(to right, transparent 2px, var(--au-line) 2px 3px, transparent 3px); }
+.change-split > :deep(.au-split-handle:not(:hover, :focus-visible) > span) { opacity: 0; }
+.change-split > :deep(.au-split-primary > .au-scroll-area-viewport) { overflow: hidden !important; }
+.change-split > :deep(.au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content) { width: 100%; height: 100%; min-width: 0; }
+.change-split > :deep(.au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 100%; }
+.change-workbench:not([data-tree-open]) .change-split > :deep(:is(.au-split-primary, .au-split-handle)) { display: none; }
+.change-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--au-line); flex: none; }
+@container change-workbench (max-width: 380px) {
+  .change-toolbar { gap: 4px; padding-inline: 5px; }
+}
+</style>

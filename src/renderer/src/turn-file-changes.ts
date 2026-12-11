@@ -2,6 +2,7 @@ import type { ChatItem } from '../../shared/protocol'
 import type { RunFileChangeSummary } from '../../shared/run-results'
 import { conversationWorkspacePath } from './conversation-workspace'
 import { unifiedDiffLineCounts } from './diff-review'
+import type { ChangeFile } from './change-workspace'
 
 type LineCounts = { additions: number; deletions: number }
 type FileChange = RunFileChangeSummary['files'][number]['change']
@@ -62,4 +63,31 @@ export function turnFileChanges(item: ChatItem, records: readonly ChatItem[], cw
     ? files.reduce((counts, file) => addCounts(counts, file.counts!), { additions: 0, deletions: 0 })
     : undefined
   return { total, files, counts, observed: !!saved, partial: !saved && !complete }
+}
+
+export interface RecordedChangeFile extends ChangeFile { patches: string[] }
+
+export function recentTurnChanges(items: readonly ChatItem[], cwd: string): RecordedChangeFile[] {
+  const end = [...items].reverse().find(item => item.presentation === 'turn-end' && item.turn)
+  if (!end || end.turn?.partial || end.turn?.status === 'unknown') return []
+  const files = new Map<string, RecordedChangeFile>(), seen = new Set<string>()
+  for (const item of items) {
+    const tool = item.tool
+    if (item.sessionId !== end.sessionId || (item.turnId ?? item.runId) !== (end.turnId ?? end.runId)
+      || item.nativeType !== 'fileChange' || item.state !== 'done' || tool?.phase !== 'complete'
+      || (tool.status && tool.status !== 'done') || seen.has(item.id)) continue
+    seen.add(item.id)
+    if (tool.outputDeferred || !tool.diffs?.length || tool.files?.some(file => !tool.diffs?.some(diff => diff.path === file.path && diff.diff))) return []
+    for (const diff of tool.diffs) {
+      const path = conversationWorkspacePath(diff.path, cwd)
+      if (!path || !diff.diff) return []
+      const previous = files.get(path), counts = unifiedDiffLineCounts(diff.diff)
+      const totals = previous ? previous.stats && counts && addCounts(previous.stats, counts) : counts
+      const status = diff.change === 'add' ? 'A' : diff.change === 'delete' ? 'D' : 'M'
+      files.set(path, { path, status, stats: totals ? { ...totals, binary: false } : undefined, patches: [...previous?.patches ?? [], diff.diff] })
+    }
+  }
+  const saved = end.turn?.fileChanges
+  if (saved && (saved.total !== files.size || saved.files.some(file => !files.has(file.path)))) return []
+  return [...files.values()]
 }
