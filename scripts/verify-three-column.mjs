@@ -109,7 +109,7 @@ try {
   await expect.poll(() => page.evaluate(async id => (await window.desktop.session(id)).session.state, session.id)).toBe('idle')
   await input.fill('继续核对窄屏布局，保留这段草稿。')
   const panel = await openWorkspace(page, '提交')
-  await panel.getByRole('button', { name: '未暂存 src/layout.ts', exact: true }).click()
+  await panel.getByRole('treeitem', { name: 'src/layout.ts', exact: true }).click()
   await expect(panel.getByRole('region', { name: '提交差异', exact: true })).toContainText('+export const columns = 3')
   const geometry = async () => {
     const nav = await page.locator('.navigation').boundingBox(), chat = await page.locator('.conversation-primary').boundingBox(), dock = await page.locator('.session-workspace').boundingBox()
@@ -138,7 +138,7 @@ try {
   await geometry(); await verifyToggle('dark'); await shot('dark')
   await page.setViewportSize({ width: 900, height: 800 })
   await expect(page.locator('.navigation')).not.toBeVisible(); await expect(input).toBeVisible(); await expect(panel).toBeVisible(); await verifyToggle('tablet'); await overflow(); await shot('tablet')
-  await page.getByRole('tab', { name: '改动', exact: true }).focus()
+  await page.getByRole('tab', { name: '变更', exact: true }).focus()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(panel).toBeVisible(); await expect(input).not.toBeVisible(); await verifyToggle('narrow'); await overflow(); await shot('narrow-workspace')
   await page.getByRole('button', { name: '关闭工作区', exact: true }).click()

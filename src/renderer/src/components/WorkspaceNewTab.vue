@@ -14,7 +14,7 @@ const possibleURL = computed(() => explicitURL.value || /^[^\s/]+\.[a-z]{2,}(?::
 const choices = computed(() => [
   { id: 'terminal', label: '终端', icon: Terminal },
   { id: 'files', label: '文件', icon: FolderOpen },
-  { id: 'changes', label: '改动', icon: GitCompare },
+  { id: 'changes', label: '变更', icon: GitCompare },
   { id: 'browser', label: '网页', icon: Globe },
   { id: 'history', label: '历史', icon: History },
   { id: 'results', label: '结果', icon: ClipboardCheck },

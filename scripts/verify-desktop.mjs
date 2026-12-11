@@ -117,7 +117,7 @@ try {
   }, created.projectId)
   await page.getByRole('button', { name: /^批注隔离验证/ }).click()
   await openWorkspace(page, '改动')
-  await page.getByRole('tabpanel', { name: '改动', exact: true }).waitFor()
+  await page.getByRole('tabpanel', { name: '变更', exact: true }).waitFor()
   assert.equal(await page.locator('.review-note').count(), 0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /^验证审批与历史恢复/ }).click()

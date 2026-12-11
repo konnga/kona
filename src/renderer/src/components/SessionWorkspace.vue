@@ -3,7 +3,7 @@ import ActionButton from './ActionButton.vue'
 import type { PlanDraftReference, PlanFeedback } from '../plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from '../diff-review'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { BButton, BMenu, BScrollArea, BSegmentedControl } from '@buddy-ui/vue'
+import { BButton, BMenu, BScrollArea } from '@buddy-ui/vue'
 import { Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, PlugZap, Plus, Sparkles, Terminal, X } from '@lucide/vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import WorkspaceNewTab from './WorkspaceNewTab.vue'
@@ -20,6 +20,10 @@ import type { RunResultTarget } from '../../../shared/run-results'
 import FilePanel from './FilePanel.vue'
 import WorkspacePanel from './WorkspacePanel.vue'
 import GitPanel from './GitPanel.vue'
+import GitComparePanel from './GitComparePanel.vue'
+import TurnChangesPanel from './TurnChangesPanel.vue'
+import { gitChangeScope, type ChangeScope } from '../change-workspace'
+import { recentTurnChanges } from '../turn-file-changes'
 import GitHistoryPanel from './GitHistoryPanel.vue'
 import TaskDetails from './TaskDetails.vue'
 import SessionResults from './SessionResults.vue'
@@ -28,21 +32,21 @@ import AgentCapabilitiesPanel from './AgentCapabilitiesPanel.vue'
 import ImageViewer from './ImageViewer.vue'
 import { imageName, imageSource, type ViewerImage } from '../image-viewer'
 
-const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
+const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; turnRefreshing?: boolean; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]; 'update:view': [value: string]; 'update:expanded': [value: boolean]
   feedback: [value: { sessionId: string; text: string }]; openResult: [sessionId: string, runId: string]; browserReference: [text: string]
-  reviewFeedback: [value: ReviewFeedback]; clearReviewReference: []
+  reviewFeedback: [value: ReviewFeedback]; clearReviewReference: []; refreshTurn: []
   openSession: [id: string]; continueSession: [id: string]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; returnToDraft: []; taskFeedback: [value: { sessionId: string; text: string }]
 }>()
 const tabs = ref<WorkspaceTab[]>([]), activeIds = reactive<Record<string, string>>({}), error = ref('')
 const directories = computed(() => [...props.snapshot.sessions, ...props.snapshot.projects.map(projectWorkspace)])
 const directory = computed(() => props.session ?? (props.project ? projectWorkspace(props.project) : null))
 const scope = computed(() => directory.value?.id ?? 'welcome')
+const turnFiles = computed(() => props.session ? recentTurnChanges(props.items, props.session.cwd) : [])
 const visibleTabs = computed(() => tabs.value.filter(tab => tab.scope === scope.value))
 const active = computed(() => visibleTabs.value.find(tab => tab.id === activeIds[scope.value]))
 const activeBrowserId = computed(() => active.value?.kind === 'browser' ? active.value.browserId : null)
-const changeModes = [{ value: 'changes', label: '审阅' }, { value: 'commit', label: '提交' }]
 const tabScroll = ref<InstanceType<typeof BScrollArea>>()
 let tabObserver: ResizeObserver | undefined, tabFrame = 0, tabWidth = 0
 function revealTab() { document.getElementById(`workspace-tab-${active.value?.id}`)?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
@@ -96,7 +100,7 @@ function searchFiles() {
   if (!launcher) { newTab(true); return }
   select(launcher); focusLauncher(launcher)
 }
-function viewFor(tab: WorkspaceTab) { return tab.kind === 'changes' ? tab.mode : tab.kind }
+function viewFor(tab: WorkspaceTab) { return tab.kind === 'changes' && tab.mode !== 'session' ? 'commit' : tab.kind }
 function select(tab: WorkspaceTab, focus = false) {
   activeIds[tab.scope] = tab.id
   lastViews.set(`${tab.scope}:${tab.kind}`, tab.id)
@@ -141,7 +145,7 @@ function content(view: string, target?: WorkspaceTab, path?: string, source?: 'r
     const separate = tabs.value.some(item => item.id !== empty.id && item.scope === empty.scope && item.kind === 'files')
     value = { ...base, kind, title: workspaceFolderName(directory.value!.cwd), fileTarget: path ? { path, source } : null, storageKey: separate ? `${empty.scope}:${empty.id}` : empty.scope }
   } else if (kind === 'browser') value = { ...base, kind, browserId: null }
-  else if (kind === 'changes') value = { ...base, kind, mode: view === 'commit' ? 'commit' : 'changes', changeTarget: null }
+  else if (kind === 'changes') value = { ...base, kind, mode: view === 'commit' ? 'unstaged' : 'session', treeOpen: true, changeTarget: null }
   else if (kind === 'skills' || kind === 'mcp') value = { ...base, kind }
   else value = { ...base, kind }
   const tab = replaceTab(empty, value)
@@ -203,17 +207,29 @@ watch(() => props.available, available => {
     if (tab.kind === 'terminal' && terminalState(tab).status === 'idle') void terminals.connect(tab.id)
   }
 })
+function lastTab(kind: string) {
+  return visibleTabs.value.find(tab => tab.kind === kind && tab.id === lastViews.get(`${scope.value}:${kind}`)) ?? visibleTabs.value.find(tab => tab.kind === kind)
+}
 function openView(view: string) {
   const kind = view === 'commit' ? 'changes' : view
   if (kind === 'new') { if (active.value?.kind !== 'new') newTab(); return }
-  const existing = visibleTabs.value.find(tab => tab.kind === kind && tab.id === lastViews.get(`${scope.value}:${kind}`)) ?? visibleTabs.value.find(tab => tab.kind === kind)
+  const existing = lastTab(kind)
   if (existing) {
-    if (existing.kind === 'changes') existing.mode = view === 'commit' ? 'commit' : 'changes'
+    if (existing.kind === 'changes') existing.mode = view === 'commit' ? 'unstaged' : 'session'
     select(existing)
     return
   }
   if (kind === 'image') return
   void choose(view, active.value?.kind === 'new' ? active.value : undefined)
+}
+function showChanges() {
+  const tab = lastTab('changes')
+  if (tab) select(tab)
+  else openView('commit')
+}
+function changeView(tab: Extract<WorkspaceTab, { kind: 'changes' }>, mode: ChangeScope) {
+  tab.mode = mode
+  select(tab)
 }
 watch(() => props.view, view => { if (!active.value || view !== viewFor(active.value)) openView(view) })
 function openCapabilityTab(kind: 'skills' | 'mcp', page?: 'installed' | 'groups') {
@@ -321,7 +337,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
       </BScrollArea>
       <ActionButton variant="ghost" size="sm" icon-only label="新建标签页" shortcut="newTab" :disabled="visibleTabs.length >= 24" @click="newTab(true)"><Plus aria-hidden="true" /></ActionButton>
       <div class="workspace-tab-actions">
-        <BMenu :items="viewMenu" @select="openView"><ActionButton variant="ghost" size="sm" icon-only label="工作区视图菜单"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
+        <BMenu :items="viewMenu" @select="$event === 'changes' ? showChanges() : openView($event)"><ActionButton variant="ghost" size="sm" icon-only label="工作区视图菜单"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
         <ActionButton v-if="expandable" variant="ghost" size="sm" icon-only class="workspace-expand" :label="expanded ? '还原工作区' : '展开工作区'" @click="emit('update:expanded', !expanded)">
           <Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
         </ActionButton>
@@ -332,7 +348,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
     <template v-for="tab in tabs" :key="tab.id">
       <div v-if="tab.kind !== 'browser'" v-show="tab.id === active?.id" :id="`workspace-pane-${tab.id}`" role="tabpanel" :data-kind="tab.kind" :aria-labelledby="`workspace-tab-${tab.id}`" class="workspace-dock-pane">
         <AgentCapabilitiesPanel :ref="el => { if (el) capabilityPanels.set(tab.id, el as InstanceType<typeof AgentCapabilitiesPanel>); else capabilityPanels.delete(tab.id) }" @resource="openCapabilityTab" v-if="tab.kind === 'skills' || tab.kind === 'mcp'" :key="tab.id" :open="isActive(tab)" :kind="tab.kind==='skills'?'skill':'mcp'" :session="sessionFor(tab)" :sessions="directories" :agents="snapshot.agents" :projects="snapshot.projects" />
-        <WorkspaceNewTab v-else-if="tab.kind === 'new'" :workspace-id="directoryFor(tab)?.id ?? null" :active="isActive(tab)" :task="!!taskFor(tab)" @choose-project="pickProject" @open="choose($event, tab, $event === 'terminal')" @file="content('files', tab, $event)" @url="openBrowser($event, tab)" />
+        <WorkspaceNewTab v-else-if="tab.kind === 'new'" :workspace-id="directoryFor(tab)?.id ?? null" :active="isActive(tab)" :task="!!taskFor(tab)" @choose-project="pickProject" @open="choose($event === 'changes' ? 'commit' : $event, tab, $event === 'terminal')" @file="content('files', tab, $event)" @url="openBrowser($event, tab)" />
         <ImageViewer v-else-if="tab.kind === 'image' && isActive(tab)" :images="[tab.image]" v-slot="{ open: preview }">
           <BScrollArea class="workspace-image" label="图片内容">
             <button type="button" class="image-viewer-trigger" aria-haspopup="dialog" :aria-label="'查看图片 ' + tab.image.alt" @click="preview(tab.image.id, $event)">
@@ -344,23 +360,32 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
         <template v-else-if="directoryFor(tab)">
           <TaskDetails v-if="tab.kind === 'task'" :draft-reference="isActive(tab) ? draftReference : null" :task="taskFor(tab)" :snapshot="snapshot" :available="available" embedded @task-feedback="emit('taskFeedback', $event)" @plan-feedback="emit('planFeedback', $event)" @return-to-draft="emit('returnToDraft')" @open-session="emit('openSession', $event)" @execute="emit('execute', $event)" @review-files="emit('reviewFiles', $event)" />
           <SessionResults v-else-if="tab.kind === 'results'" :session="sessionFor(tab)!" :task="taskFor(tab)?.currentSessionId === tab.scope ? taskFor(tab) : null" :snapshot="snapshot" :items="tab.scope === scope ? items : rememberedItems.get(tab.scope) ?? []" :available="available" :open="isActive(tab)" :target="isActive(tab) ? resultTarget ?? null : null" @files="openFile($event, 'results')" @changes="openView('changes')" @open-session="emit('openSession', $event)" @continue-session="emit('continueSession', $event)" @execute="emit('execute', $event)" @plan-feedback="emit('planFeedback', $event)" @task-feedback="emit('taskFeedback', $event)" />
-          <FilePanel v-else-if="tab.kind === 'files'" :ref="value => { if (value) filePanels.set(tab.id, value as InstanceType<typeof FilePanel>); else filePanels.delete(tab.id) }" :session="directoryFor(tab)" :open="isActive(tab)" :storage-key="tab.storageKey ?? tab.scope" :file-target="tab.fileTarget ?? null" :return-label="tab.fileTarget?.source === 'results' ? '返回结果' : tab.fileTarget?.source === 'changes' ? '返回复审' : ''" embedded hide-heading @update:open="emit('update:open', $event)" @reference="emit('feedback', $event)" @return-to-review="openView(tab.fileTarget?.source ?? 'changes')" />
+          <FilePanel v-else-if="tab.kind === 'files'" :ref="value => { if (value) filePanels.set(tab.id, value as InstanceType<typeof FilePanel>); else filePanels.delete(tab.id) }" :session="directoryFor(tab)" :open="isActive(tab)" :storage-key="tab.storageKey ?? tab.scope" :file-target="tab.fileTarget ?? null" :return-label="tab.fileTarget?.source === 'results' ? '返回结果' : tab.fileTarget?.source === 'changes' ? '返回变更' : ''" embedded hide-heading @update:open="emit('update:open', $event)" @reference="emit('feedback', $event)" @return-to-review="tab.fileTarget?.source === 'results' ? openView('results') : showChanges()" />
           <template v-else-if="tab.kind === 'changes'">
-            <div class="workspace-changes-switch">
-              <BSegmentedControl label="改动视图" :options="changeModes" :model-value="tab.mode" @update:model-value="openView" />
-            </div>
-            <div v-show="tab.mode === 'changes'" class="workspace-changes-pane">
-              <WorkspacePanel :file-target="tab.changeTarget" :session="directoryFor(tab)!"
-                :open="isActive(tab) && tab.mode === 'changes'" :available="available"
-                :reference="isActive(tab) && tab.mode === 'changes' ? reviewReference : null"
-                :sent-review-target="isActive(tab) && tab.mode === 'changes' ? sentReviewTarget : null" embedded
+            <div v-show="tab.mode === 'session'" class="workspace-changes-pane">
+              <WorkspacePanel v-model:tree-open="tab.treeOpen" :file-target="tab.changeTarget" :session="directoryFor(tab)!"
+                :open="isActive(tab) && tab.mode === 'session'" :available="available" :turn-available="tab.scope === scope && !!turnFiles.length"
+                :reference="isActive(tab) && tab.mode === 'session' ? reviewReference : null"
+                :sent-review-target="isActive(tab) && tab.mode === 'session' ? sentReviewTarget : null"
                 @update:open="emit('update:open', $event)" @feedback="emit('reviewFeedback', $event)"
                 @clear-reference="emit('clearReviewReference')" @return-to-draft="emit('returnToDraft')"
-                @open-file="(path, line) => openFile(path, 'changes', line)" @history="openView('history')" />
+                @open-file="(path, line) => openFile(path, 'changes', line)" @scope="changeView(tab, $event)" @history="openView('history')" />
             </div>
-            <div v-show="tab.mode === 'commit'" class="workspace-changes-pane">
-              <GitPanel :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab) && tab.mode === 'commit'"
-                embedded @update:open="emit('update:open', $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
+            <div v-show="gitChangeScope(tab.mode)" class="workspace-changes-pane">
+              <GitPanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :sessions="directories"
+                :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="gitChangeScope(tab.mode) ? tab.mode : 'unstaged'"
+                :turn-available="tab.scope === scope && !!turnFiles.length"
+                @scope="changeView(tab, $event)" @history="openView('history')" @open-file="openFile($event, 'changes')"
+                @review-file="openChanges" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
+            </div>
+            <div v-if="tab.mode === 'commit' || tab.mode === 'branch'" class="workspace-changes-pane">
+              <GitComparePanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :open="isActive(tab)" :scope="tab.mode"
+                :turn-available="tab.scope === scope && !!turnFiles.length"
+                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @history="openView('history')" />
+            </div>
+            <div v-if="tab.mode === 'turn'" class="workspace-changes-pane">
+              <TurnChangesPanel v-model:tree-open="tab.treeOpen" :files="tab.scope === scope ? turnFiles : []" :refreshing="turnRefreshing"
+                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @refresh="emit('refreshTurn')" @history="openView('history')" />
             </div>
           </template>
           <GitHistoryPanel v-else-if="tab.kind === 'history'" :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)" embedded @update:open="emit('update:open', $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />

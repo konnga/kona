@@ -8,6 +8,7 @@ export interface ConversationWorkspace {
   openChanges: (path?: string) => void
 }
 export const conversationWorkspaceKey: InjectionKey<Ref<ConversationWorkspace | undefined>> = Symbol('conversation-workspace')
+export const conversationAgentKey: InjectionKey<Ref<string | undefined>> = Symbol('conversation-agent')
 
 /** Convert a recorded filesystem path without interpreting URL escapes or line suffixes. */
 export function conversationWorkspacePath(value: string, cwd: string): string | null {

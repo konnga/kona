@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onUnmounted, ref, shallowReactive, watch } from 'vue'
-import { BButton, BDisclosureGroup, BPopover, BSpinner, BTextArea } from '@buddy-ui/vue'
-import { ChevronDown, ChevronRight, ChevronUp, File, GitBranch, RefreshCw } from '@lucide/vue'
-import PanelFrame from './PanelFrame.vue'
+import { BButton, BDisclosureGroup, BSpinner, BTextArea } from '@buddy-ui/vue'
+import { ChevronLeft, ChevronRight, File } from '@lucide/vue'
+import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
+import type { ChangeScope } from '../change-workspace'
 import CodeReviews from './CodeReviews.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { WorkspaceChanges } from '../../../shared/protocol'
@@ -11,8 +12,9 @@ import { workspaceProjectId, type WorkspaceContext } from '../../../shared/works
 import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedbackBatch, reviewLocation, reviewReferenceRows, unifiedDiffLineCounts, type DiffAnchor, type DiffRow, type DiffSide, type DiffSelection, type ReviewDraftReference, type ReviewFeedback } from '../diff-review'
 import { reviewDrafts } from '../review-drafts'
 
-const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; fileTarget?: { path: string } | null; reference: ReviewDraftReference | null; available: boolean; sentReviewTarget: { id: string } | null }>()
-const emit = defineEmits<{ 'update:open': [open: boolean]; feedback: [value: ReviewFeedback]; clearReference: []; returnToDraft: []; openFile: [path: string, line?: number]; history: [] }>()
+const props = defineProps<{ open: boolean; session: WorkspaceContext | null; fileTarget?: { path: string } | null; reference: ReviewDraftReference | null; available: boolean; sentReviewTarget: { id: string } | null; turnAvailable: boolean }>()
+const treeOpen = defineModel<boolean>('treeOpen', { required: true })
+const emit = defineEmits<{ 'update:open': [open: boolean]; scope: [scope: ChangeScope]; feedback: [value: ReviewFeedback]; clearReference: []; returnToDraft: []; openFile: [path: string, line?: number]; history: [] }>()
 
 type FileDiff =
   | { state: 'loading' }
@@ -23,10 +25,15 @@ const inspector = ref<HTMLElement>()
 const projectScope = computed(() => !!props.session && workspaceProjectId(props.session.id) !== null)
 const changes = ref<WorkspaceChanges | null>(null), selected = ref(''), error = ref('')
 const loading = ref(false)
-const scopeOpen = ref(false)
 const expanded = shallowReactive(new Set<string>())
 const diffs = shallowReactive(new Map<string, FileDiff>())
 const files = computed(() => (changes.value?.files ?? []).map(file => ({ ...file, diff: diffs.get(file.path) })))
+const large = computed(() => files.value.length > 50)
+const previewFiles = computed(() => files.value.filter(file => expanded.has(file.path) && (!large.value || file.path === selected.value)))
+const treeFiles = computed(() => files.value.map(file => {
+  const counts = file.diff?.state === 'ready' ? file.diff.counts : undefined
+  return { path: file.path, status: file.status, stats: counts ? { ...counts, binary: false } : undefined }
+}))
 const selectedIndex = computed(() => changes.value?.files.findIndex(file => file.path === selected.value) ?? -1)
 function filename(path: string) { return path.split('/').at(-1) ?? path }
 function directory(path: string) { return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '' }
@@ -76,7 +83,7 @@ function revealFile(path: string, focus = false) {
     if (!props.open) return
     const file = inspector.value?.querySelector<HTMLElement>(`[data-review-file="${CSS.escape(path)}"]`)
     file?.scrollIntoView({ block: 'nearest' })
-    if (focus) file?.querySelector<HTMLElement>('.review-file-toggle')?.focus({ preventScroll: true })
+    if (focus) file?.querySelector<HTMLElement>('.review-open-file')?.focus({ preventScroll: true })
   })
 }
 
@@ -98,6 +105,11 @@ async function refresh(): Promise<void> {
       expanded.add(target)
       selected.value = target
     } else if (props.fileTarget?.path) error.value = `当前比较范围内没有 ${props.fileTarget.path} 的差异。`
+    else if (!selected.value && result.files[0] && !referenceNote.value) {
+      selected.value = result.files[0].path
+      expanded.add(selected.value)
+    }
+    if (large.value) for (const path of expanded) if (path !== selected.value) expanded.delete(path)
     const queue = new Set([selected.value, ...expanded])
     loading.value = false
     if (target && expanded.has(target)) revealFile(target)
@@ -124,24 +136,20 @@ watch([() => props.open, () => props.session?.id, () => props.reference, () => p
 }, { immediate: true })
 onUnmounted(() => { revision++; diffs.clear() })
 
-function toggleFile(path: string) {
+function selectFile(path: string, focus = false) {
   emit('clearReference')
-  if (expanded.has(path)) {
-    expanded.delete(path); diffs.delete(path)
-    if (selected.value === path) { selected.value = ''; clearSelection() }
-    return
+  if (selected.value !== path) {
+    clearSelection()
+    selected.value = path
+    if (large.value) { expanded.clear(); diffs.clear() }
   }
-  if (!selection.value) selected.value = path
   expanded.add(path)
   void loadDiff(path)
+  revealFile(path, focus)
 }
 function adjacent(offset: number) {
   const file = changes.value?.files[selectedIndex.value + offset]
-  if (!file) return
-  emit('clearReference')
-  clearSelection(); selected.value = file.path
-  expanded.add(file.path); void loadDiff(file.path)
-  revealFile(file.path, true)
+  if (file) selectFile(file.path, true)
 }
 function pick(path: string, row: DiffRow, side: DiffSide, event: MouseEvent): void {
   if (event.metaKey || event.ctrlKey) {
@@ -183,34 +191,19 @@ function feedback(): void {
 </script>
 
 <template>
-  <PanelFrame :embedded="embedded" :open="open" title="工作目录" description="" side="right" class="review-panel" @update:open="emit('update:open', $event)">
+  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" scope="session" :files="treeFiles" :selected="selected" :turn-available="turnAvailable"
+    :totals="changes?.totals" :summary-hint="changes?.note" :refresh-disabled="loading"
+    @scope="emit('scope', $event)" @select="selectFile" @open-file="emit('openFile', $event)" @refresh="refresh" @history="emit('history')">
     <div ref="inspector" class="workspace-inspector">
-      <div class="review-toolbar">
-        <span class="review-branch" :title="session?.cwd"><GitBranch aria-hidden="true" />{{ changes?.branch || session?.cwd.split('/').at(-1) || '工作目录' }}</span>
-        <span v-if="files.length" class="review-file-count">{{ files.length }} 个文件</span>
-        <BPopover v-model:open="scopeOpen" label="改动比较范围" :width="300" align="end">
-          <template #trigger>
-            <BButton size="sm" variant="ghost" class="review-scope" aria-label="改动比较范围">{{ projectScope ? '工作区改动' : '会话改动' }}<ChevronDown aria-hidden="true" /></BButton>
-          </template>
-          <p class="muted">{{ changes?.note || '读取当前工作目录的改动。' }}</p>
-          <div v-if="embedded" class="review-scope-actions">
-            <BButton variant="ghost" size="sm" @click="scopeOpen = false; emit('history')">分支与提交比较</BButton>
-          </div>
-        </BPopover>
-        <ActionButton size="sm" variant="ghost" icon-only label="刷新改动" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" /></ActionButton>
-      </div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
       <BSpinner v-if="loading" label="读取工作目录" />
       <template v-else-if="changes">
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
         <p v-else-if="!changes.files.length" class="muted">没有文件改动。</p>
-        <div v-else class="review-file-list" role="group" :aria-label="projectScope ? '项目改动文件' : '会话改动文件'">
-          <article v-for="file in files" :key="file.path" class="review-file" :data-review-file="file.path" :aria-label="file.path">
-            <header class="review-file-header" :data-expanded="expanded.has(file.path) || undefined" @click="toggleFile(file.path)">
-              <BButton variant="ghost" size="sm" icon-only class="review-file-toggle" :aria-label="file.path"
-                :title="expanded.has(file.path) ? '收起差异' : '展开差异'" :aria-expanded="expanded.has(file.path)" @click.stop="toggleFile(file.path)">
-                <component :is="expanded.has(file.path) ? ChevronDown : ChevronRight" aria-hidden="true" />
-              </BButton>
+        <div v-else class="review-file-list">
+          <p v-if="large" class="change-empty">变更较大，每次显示一个文件</p>
+          <article v-for="file in previewFiles" :key="file.path" class="review-file" :data-review-file="file.path" :aria-label="file.path">
+            <header class="review-file-header" data-expanded>
               <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="`打开文件 ${file.path}`" :title="file.path"
                 :disabled="file.status.startsWith('D')" @click.stop="emit('openFile', file.path)">
                 <File aria-hidden="true" /><span>{{ filename(file.path) }}</span>
@@ -221,12 +214,12 @@ function feedback(): void {
                 <span v-if="file.diff.counts.deletions" class="git-deletions">−{{ file.diff.counts.deletions }}</span>
               </span>
               <span v-else class="git-status">{{ file.status }}</span>
-              <template v-if="selected === file.path && expanded.has(file.path) && files.length > 1">
-                <ActionButton variant="ghost" size="sm" icon-only label="上一个改动文件" :disabled="selectedIndex <= 0" @click.stop="adjacent(-1)"><ChevronUp aria-hidden="true" /></ActionButton>
-                <ActionButton variant="ghost" size="sm" icon-only label="下一个改动文件" :disabled="selectedIndex >= files.length - 1" @click.stop="adjacent(1)"><ChevronDown aria-hidden="true" /></ActionButton>
+              <template v-if="selected === file.path && files.length > 1">
+                <ActionButton variant="ghost" size="sm" icon-only label="上一个变更文件" :disabled="selectedIndex <= 0" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
+                <ActionButton variant="ghost" size="sm" icon-only label="下一个变更文件" :disabled="selectedIndex >= files.length - 1" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
               </template>
             </header>
-            <div v-if="expanded.has(file.path)" class="review-file-body">
+            <div class="review-file-body">
               <BSpinner v-if="!file.diff || file.diff.state === 'loading'" label="读取差异" />
               <div v-else-if="file.diff.state === 'error'" class="review-file-error">
                 <p role="alert" class="inspection-error">{{ file.diff.message }}</p>
@@ -266,5 +259,5 @@ function feedback(): void {
       <BButton v-if="referenceNote" size="sm" @click="emit('returnToDraft')">返回草稿</BButton>
       <BButton v-if="!referenceNote || notes.length || selection" :disabled="loading || loadingDiff || (!notes.length && !changes?.files.length)" @click="feedback">{{ notes.length || selection && comment.trim() ? `加入反馈草稿${notes.length ? `（${notes.length}）` : ''}` : '反馈给 Agent' }}</BButton>
     </template>
-  </PanelFrame>
+  </ChangeWorkspaceLayout>
 </template>

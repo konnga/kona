@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { fileWorkspace, openWorkspace } from './workspace-ui.mjs'
+import { changeScope, changedFile, fileWorkspace, openWorkspace } from './workspace-ui.mjs'
 const root = process.cwd(), require = createRequire(import.meta.url), home = mkdtempSync(join(tmpdir(), 'kona-workspace-tabs-')), project = join(home, 'project'), command = join(home, 'claude-fixture')
 mkdirSync(join(project, 'src'), { recursive: true }); mkdirSync(join(root, '.verification'), { recursive: true })
 copyFileSync(join(root, 'tests/fixtures/claude-agent.mjs'), command); chmodSync(command, 0o755)
@@ -71,7 +71,7 @@ try {
   await expect(workTabs).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: '搜索文件或输入 URL', exact: true })).toBeFocused()
   const choices = page.locator('.workspace-launcher-actions:visible')
-  const choiceLabels = ['终端', '文件', '改动', '网页', '历史', '结果', '任务']
+  const choiceLabels = ['终端', '文件', '变更', '网页', '历史', '结果', '任务']
   await expect(choices.getByRole('button')).toHaveText(choiceLabels)
   for (const label of choiceLabels.filter(label => label !== '任务')) await expect(choices.getByRole('button', { name: label, exact: true })).toBeEnabled()
   await expect(choices.getByRole('button', { name: '任务', exact: true })).toBeDisabled()
@@ -124,21 +124,26 @@ try {
   await expect(projectSearch).toHaveValue('src/main')
   await page.getByRole('button', { name: 'src/main.ts', exact: true }).click()
   await expect(fileWorkspace(page)).toContainText('answer = 43')
-  for (const label of ['改动', '历史', '结果', '终端']) {
+  for (const label of ['变更', '历史', '结果', '终端']) {
     await add()
     await choices.getByRole('button', { name: label, exact: true }).click()
     const panel = page.getByRole('tabpanel', { name: label, exact: true })
-    if (label === '改动') {
-      await panel.getByRole('button', { name: 'src/main.ts', exact: true }).click()
+    if (label === '变更') {
+      await changeScope(panel, '会话变更')
+      await changedFile(panel, 'src/main.ts').click()
       await expect(panel.getByRole('region', { name: '文件差异', exact: true })).toContainText('answer = 43')
       const panelId = await panel.getAttribute('id')
-      await panel.getByRole('radio', { name: '提交', exact: true }).click()
+      await changeScope(panel, '未暂存')
       await expect(panel).toHaveAttribute('id', panelId)
-      await panel.getByRole('button', { name: '未暂存 src/main.ts', exact: true }).click()
+      await changedFile(panel, 'src/main.ts').click()
       await panel.getByRole('button', { name: '暂存整个文件', exact: true }).click()
-      await panel.getByRole('button', { name: '已暂存 src/main.ts', exact: true }).click()
+      await expect(changedFile(panel, 'src/main.ts')).toHaveCount(0)
+      await changeScope(panel, '已暂存')
+      await changedFile(panel, 'src/main.ts').click()
       await panel.getByRole('button', { name: '取消暂存文件', exact: true }).click()
-      await expect(panel.getByRole('button', { name: '未暂存 src/main.ts', exact: true })).toBeVisible()
+      await expect(changedFile(panel, 'src/main.ts')).toHaveCount(0)
+      await changeScope(panel, '未暂存')
+      await expect(changedFile(panel, 'src/main.ts')).toBeVisible()
     } else if (label === '历史') {
       await expect(panel.getByRole('button', { name: /查看提交 .* baseline/ })).toBeVisible()
     } else if (label === '结果') {
@@ -166,11 +171,10 @@ try {
   await page.getByRole('button', { name: '标签页验证', exact: true }).click()
   for (const label of choiceLabels) { if (label === '任务') await expect(choices.getByRole('button', { name: label, exact: true })).toBeDisabled(); else await expect(choices.getByRole('button', { name: label, exact: true })).toBeEnabled() }
   await shot('launcher-light'); await overflow()
-  for (const label of ['改动', '历史', '结果']) {
+  for (const label of ['变更', '历史', '结果']) {
     await choices.getByRole('button', { name: label, exact: true }).click()
     const panel = page.getByRole('tabpanel', { name: label, exact: true })
     await expect(panel).toBeVisible()
-    if (label === '改动') await panel.getByRole('radio', { name: '提交', exact: true }).click()
     await page.getByRole('button', { name: `关闭标签 ${label}`, exact: true }).click()
     await reopenAfterLastTab()
     await expect(choices.getByRole('button')).toHaveText(choiceLabels)
@@ -185,8 +189,8 @@ try {
   await expect(file.getByRole('region', { name: '文件编辑', exact: true })).toContainText('answer = 43')
   await file.getByRole('treeitem', { name: 'README.md', exact: true }).click(); await expect(folderTab).toHaveText('project'); await add(); await folderTab.click(); await expect(file.getByRole('region', { name: '文件编辑', exact: true })).toContainText('Workspace tabs'); await file.getByRole('tab', { name: 'src/main.ts', exact: true }).click()
   await file.getByRole('textbox', { name: '代码编辑器', exact: true }).fill('export const unsaved = true\n')
-  await add(); await page.locator('.workspace-launcher-actions').getByRole('button', { name: '改动', exact: true }).click()
-  await expect(page.getByRole('tabpanel', { name: '改动', exact: true })).toBeVisible()
+  await add(); await page.locator('.workspace-launcher-actions').getByRole('button', { name: '变更', exact: true }).click()
+  await expect(page.getByRole('tabpanel', { name: '变更', exact: true })).toBeVisible()
   await folderTab.click(); await expect(file.getByRole('textbox', { name: '代码编辑器', exact: true })).toContainText('unsaved')
   await nativeShortcut('W'); await expect(page.locator('.workspace-tab-error')).toContainText('未保存修改'); await expect(file).toBeVisible()
   await file.getByRole('button', { name: '放弃修改', exact: true }).click(); await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改', exact: true }).click()
