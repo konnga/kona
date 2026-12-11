@@ -22,7 +22,7 @@ const entries = computed(() => {
   // Keep the keyed row mounted when a scan or install moves it to another group.
   return groups.filter(group => group.agents.length).flatMap(({ title, agents }) => [
     { key: title, kind: 'heading' as const, title },
-    ...agents.map(agent => ({ key: agent.id, kind: 'agent' as const, agent, status: setupStatus(agent), group: title, sortable: agents.length > 1 })),
+    ...agents.map((agent, index) => ({ key: agent.id, kind: 'agent' as const, agent, status: setupStatus(agent), group: title, sortable: agents.length > 1, first: index === 0, last: index === agents.length - 1 })),
   ])
 })
 function setupStatus(agent: AgentInfo) {
@@ -63,7 +63,7 @@ function reorder(source: string, target: string, after: boolean) {
     <div class="agent-detection-result muted" role="status"><template v-if="detectedCount !== null">{{ detectedCount === 0 ? '检测完成，未找到本机 Agent 程序' : `检测完成，找到 ${detectedCount} 个 Agent` }}</template></div>
     <template v-for="entry in entries" :key="entry.key">
       <h3 v-if="entry.kind === 'heading'">{{ entry.title }}</h3>
-      <div v-else class="agent-setting" data-sort-item :data-sort-source="draggedId === entry.agent.id || undefined">
+      <div v-else class="agent-setting" data-sort-item :data-group-first="entry.first || undefined" :data-group-last="entry.last || undefined" :data-sort-source="draggedId === entry.agent.id || undefined">
         <div class="agent-setting-summary">
           <div class="agent-setting-identity">
             <strong class="agent-brand" :data-sort-id="entry.sortable ? entry.agent.id : undefined"

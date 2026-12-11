@@ -7,13 +7,13 @@ import type { RuntimeStatus } from '../../../shared/runtime'
 import AgentSettings from './AgentSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import KeyboardShortcuts from './KeyboardShortcuts.vue'
-import type { AppearancePreferences } from '../appearance'
+import type { AppearanceMode, AppearancePreferences } from '../appearance'
 const UsagePricingSettings = defineAsyncComponent(() => import('./UsagePricingSettings.vue'))
 import { useCurrency } from '../currency'
 declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
 const currency = useCurrency()
-const props = defineProps<{ agents: AgentInfo[]; detectingAgents: boolean; detectedAgentCount: number | null; projects: Project[]; runtime: RuntimeStatus; available: boolean; error: string }>()
+const props = defineProps<{ effectiveTheme: AppearanceMode; agents: AgentInfo[]; detectingAgents: boolean; detectedAgentCount: number | null; projects: Project[]; runtime: RuntimeStatus; available: boolean; error: string }>()
 const theme = defineModel<'system' | 'light' | 'dark'>('theme', { required: true })
 const appearance = defineModel<AppearancePreferences>('appearance', { required: true })
 const workspaceOpen = defineModel<boolean>('workspaceOpen', { required: true })
@@ -73,31 +73,44 @@ defineExpose({ select })
         </div>
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
         <template v-if="section === 'general'">
-          <div class="settings-row"><span>费用换算货币</span><BSelectButton v-model="currency.preference.value" label="费用换算货币" :options="currency.options.value" :disabled="currency.saving.value" /></div>
+          <div class="settings-card">
+            <div class="settings-row"><span>费用换算货币</span><BSelectButton v-model="currency.preference.value" label="费用换算货币" :options="currency.options.value" :disabled="currency.saving.value" /></div>
+            <div class="settings-row"><span>新会话历史保存</span><BSelectButton v-model="historyMode" label="新会话历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" /></div>
+            <div class="settings-row"><span>新会话使用独立工作副本</span><BSwitch v-model="isolated" label="新会话使用独立工作副本" /></div>
+          </div>
           <p v-if="currency.error.value" role="alert" class="inspection-error">{{ currency.error.value }}</p>
-          <div class="settings-row"><span>新会话历史保存</span><BSelectButton v-model="historyMode" label="新会话历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" /></div>
-          <div class="settings-row"><span>新会话使用独立工作副本</span><BSwitch v-model="isolated" label="新会话使用独立工作副本" /></div>
         </template>
-        <AppearanceSettings v-else-if="section === 'appearance'" v-model:theme="theme" v-model:preferences="appearance" />
+        <AppearanceSettings v-else-if="section === 'appearance'" v-model:theme="theme" v-model:preferences="appearance" :effective-theme="effectiveTheme" />
         <KeyboardShortcuts v-else-if="section === 'shortcuts'" />
         <template v-else-if="section === 'workspace'">
-          <div class="settings-row"><span>展开会话导航</span><BSwitch :model-value="!navigationCollapsed" label="展开会话导航" @update:model-value="navigationCollapsed = !$event" /></div>
-          <div class="settings-row"><span>展开桌面工作区</span><BSwitch v-model="workspaceOpen" label="展开桌面工作区" /></div>
-          <div class="settings-row settings-row-slider"><BSlider v-model="split" label="对话栏宽度" :min="30" :max="75" :step="1" :value-text="`${Math.round(split)}%`" /></div>
+          <div class="settings-card">
+            <div class="settings-row"><span>展开会话导航</span><BSwitch :model-value="!navigationCollapsed" label="展开会话导航" @update:model-value="navigationCollapsed = !$event" /></div>
+            <div class="settings-row"><span>展开桌面工作区</span><BSwitch v-model="workspaceOpen" label="展开桌面工作区" /></div>
+            <div class="settings-row settings-row-slider"><BSlider v-model="split" label="对话栏宽度" :min="30" :max="75" :step="1" :value-text="`${Math.round(split)}%`" /></div>
+          </div>
           <BButton size="sm" class="settings-reset" @click="resetLayout">恢复默认布局</BButton>
         </template>
         <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" @reorder-agents="emit('reorderAgents', $event)" />
         <template v-else-if="section === 'projects'">
           <div class="settings-project-actions"><BButton size="sm" :disabled="!available" @click="emit('addProject')"><Plus aria-hidden="true" />添加项目</BButton></div>
-          <div v-for="project in projects" :key="project.id" class="settings-row settings-project"><div><strong>{{ project.name }}</strong><span>{{ project.path }}</span></div><BButton variant="ghost" size="sm" :disabled="!available" @click="emit('native', project.id)">原生会话</BButton></div>
-          <p v-if="!projects.length" class="muted">尚未添加项目。</p>
+          <div v-if="projects.length" class="settings-card">
+            <div v-for="project in projects" :key="project.id" class="settings-row settings-project"><div><strong>{{ project.name }}</strong><span>{{ project.path }}</span></div><BButton variant="ghost" size="sm" :disabled="!available" @click="emit('native', project.id)">原生会话</BButton></div>
+          </div>
+          <p v-else class="muted">尚未添加项目。</p>
         </template>
         <UsagePricingSettings v-else-if="section === 'usage'" :available="available" />
         <template v-else-if="section === 'about'">
-          <div class="settings-about-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><span>{{ version }}</span></div>
-          <div class="settings-row"><span>后台连接</span><span role="status">{{ runtimeLabel }}</span></div>
-          <p v-if="runtime.detail" class="muted">{{ runtime.detail }}</p>
-          <BButton size="sm" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
+          <div class="settings-card">
+            <div class="settings-row settings-about-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><span>{{ version }}</span></div>
+            <div class="settings-row">
+              <div class="settings-row-copy">
+                <span>后台连接</span>
+                <p v-if="runtime.detail" class="muted">{{ runtime.detail }}</p>
+              </div>
+              <span role="status">{{ runtimeLabel }}</span>
+            </div>
+          </div>
+          <BButton size="sm" class="settings-reset" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
         </template>
       </div>
     </BScrollArea>

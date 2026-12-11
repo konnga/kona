@@ -80,7 +80,7 @@ try {
   await bar.getByRole('button', { name: '查看执行时长', exact: true }).click(); await expect(page.getByRole('dialog', { name: '执行时长', exact: true })).toContainText('排除轮次之间的空闲'); await page.keyboard.press('Escape')
   await bar.getByRole('button', { name: '查看 Git 状态', exact: true }).click()
   await page.getByRole('dialog', { name: '工作目录 Git', exact: true }).getByRole('button', { name: '查看改动', exact: true }).click()
-  await expect(page.getByRole('tabpanel', { name: '改动', exact: true }).getByRole('radio', { name: '提交', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('tabpanel', { name: '变更', exact: true }).getByRole('combobox', { name: '变更范围', exact: true })).toHaveText('未暂存')
   assert.deepEqual(readFileSync(join(project, '.git/index')), before)
   await page.getByRole('button', { name: '空会话', exact: true }).click(); await expect(bar.locator('.session-context-value')).toHaveText('—'); await expect(bar.locator('.session-context-fill')).toHaveCount(0); await expect(bar).toContainText('— tok'); await expect(bar).not.toContainText('62.0k')
   await page.getByRole('button', { name: '状态栏验证', exact: true }).click(); await expect(bar).toContainText('62.0k tok')

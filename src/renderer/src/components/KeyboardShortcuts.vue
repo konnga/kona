@@ -20,9 +20,14 @@ const groups = [...new Set(rows.map(row => row.group))].map(label => ({
 </template>
 
 <style scoped>
-.shortcut-group + .shortcut-group { margin-top: 28px; }
-h2 { margin: 0 0 6px; font-size: var(--au-type-caption); color: var(--au-text-secondary); }
+.shortcut-group + .shortcut-group { margin-top: 24px; }
+h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--au-text-secondary); }
 dl, dd { margin: 0; }
-dl > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--au-line); }
+dl { overflow: hidden; border: 1px solid var(--au-line); border-radius: 12px; }
+dl > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; padding: 10px 14px; border-bottom: 1px solid var(--au-line); }
+dl > div:last-child { border-bottom: 0; }
 kbd { display: inline-block; padding: 2px 7px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); background: var(--au-surface-muted); font: var(--au-type-caption)/1.5 var(--au-font); white-space: nowrap; }
+@media (max-width: 767px) {
+  dl > div { padding: 10px 12px; }
+}
 </style>

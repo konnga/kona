@@ -87,7 +87,7 @@ try{
  await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeHidden()
  await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=globalThis.editorOriginalDialog})
  const saved=await page.evaluate(()=>localStorage.getItem('kona.files'));assert(!saved.includes('merged from my draft'));assert.equal((await page.evaluate(id=>window.desktop.session(id),sessions.one.id)).items.length,0)
- await page.keyboard.press('Escape');await openWorkspace(page, '改动');await page.getByRole('tabpanel', { name: '改动', exact: true }).getByRole('button',{name:/^main.ts/}).click();await expect(page.getByRole('region',{name:'文件差异',exact:true})).toContainText('merged from my draft')
+ await page.keyboard.press('Escape');await openWorkspace(page, '改动');await page.getByRole('tabpanel', { name: '变更', exact: true }).getByRole('treeitem',{name:'main.ts',exact:true}).click();await expect(page.getByRole('region',{name:'文件差异',exact:true})).toContainText('merged from my draft')
  assert.deepEqual(errors,[])
  report.checks=['direct editing and syntax highlighting','Cmd+S writes actual file without touching Git index','CRLF BOM and no-final-newline survive actual editor save','6001-line file saves without truncation','undo redo and file search','draft survives tabs sessions and docking','dirty tab close cancel','external conflict retains disk and draft','explicit merge/rebase then save','native window close canceled with dirty draft','discard only affects draft','no body storage or model call','saved edit visible in task diff','desktop/dark/narrow'];report.passed=true
 }catch(cause){console.error(errors);if(page)await page.screenshot({path:join(root,'.verification/editor-failure.png')}).catch(()=>{});throw cause}

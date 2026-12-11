@@ -14,9 +14,11 @@ onMounted(load)
 </script>
 <template>
   <section aria-label="用量与价格" class="usage-pricing-settings">
-    <div class="settings-row"><div><strong>模型计价规则</strong><p class="usage-detail-muted">模型别名与自定义单价用于预估费用。</p></div><BButton size="sm" :disabled="!available" @click="edit()"><Plus aria-hidden="true" />添加规则</BButton></div>
+    <div class="settings-card">
+      <div class="settings-row"><div><strong>模型计价规则</strong><p class="usage-detail-muted">模型别名与自定义单价用于预估费用。</p></div><BButton size="sm" :disabled="!available" @click="edit()"><Plus aria-hidden="true" />添加规则</BButton></div>
+      <div v-for="rule in settings?.rules ?? []" :key="JSON.stringify([rule.source,rule.model])" class="settings-row usage-price-rule"><div><strong>{{ rule.model }}</strong><p>{{ rule.source ? USAGE_AGENT_LABELS[rule.source] ?? rule.source : '所有来源' }} · {{ rule.target ? `→ ${rule.target}` : '自定义单价' }}</p></div><BButton size="sm" variant="ghost" :disabled="!available" @click="edit(rule)">编辑</BButton></div>
+    </div>
     <BSpinner v-if="!settings && !error" label="正在读取价格设置" />
-    <div v-for="rule in settings?.rules ?? []" :key="JSON.stringify([rule.source,rule.model])" class="settings-row usage-price-rule"><div><strong>{{ rule.model }}</strong><p>{{ rule.source ? USAGE_AGENT_LABELS[rule.source] ?? rule.source : '所有来源' }} · {{ rule.target ? `→ ${rule.target}` : '自定义单价' }}</p></div><BButton size="sm" variant="ghost" :disabled="!available" @click="edit(rule)">编辑</BButton></div>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
     <UsagePriceEditor v-if="mounted" v-model:open="open" :seed="seed" :query="query" @saved="load" />
   </section>
