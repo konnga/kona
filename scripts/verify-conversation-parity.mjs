@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { Store } from '../src/service/store.ts'
+import { changeScope } from './workspace-ui.mjs'
 const root=process.cwd(), require=createRequire(import.meta.url), home=mkdtempSync(join(tmpdir(),'kona-native-parity-'))
 const project=join(home,'project'), data=join(home,'data'), command=join(home,'codex'), image=join(home,'photo.png')
 mkdirSync(join(project,'src'),{recursive:true});mkdirSync('.verification',{recursive:true})
@@ -75,9 +76,18 @@ try{
  }
  await page.setViewportSize({ width: 1440, height: 960 })
  await card.getByRole('button', { name: '查看变更', exact: true }).click()
- const review = page.getByRole('tabpanel', { name: '改动', exact: true })
- await review.getByRole('button', { name: 'src/a.ts', exact: true }).click()
+ const review = page.getByRole('tabpanel', { name: '变更', exact: true })
+ await review.getByRole('treeitem', { name: 'src/a.ts', exact: true }).click()
  await expect(review.getByRole('region', { name: '文件差异', exact: true })).toContainText('+const value = 99')
+ await changeScope(review, '最近一轮')
+ await review.getByRole('treeitem', { name: 'src/a.ts', exact: true }).click()
+ const turnTotals = review.getByRole('group', { name: 'Git 变更统计', exact: true })
+ await expect(turnTotals).toHaveText('+5−1')
+ const refreshTurn = review.getByRole('button', { name: '刷新变更', exact: true })
+ await refreshTurn.click()
+ await expect(refreshTurn).toBeEnabled()
+ await expect(review.getByRole('region', { name: '文件差异', exact: true })).toContainText('+const value = 2')
+ await expect(review.getByRole('region', { name: '文件差异', exact: true })).not.toContainText('value = 99')
  await page.getByRole('button', { name: '关闭工作区', exact: true }).click()
  await transcript.getByRole('figure', { name: 'photo.png', exact: true }).first().scrollIntoViewIfNeeded()
  await expect(transcript.locator('.conversation-images img').first()).toBeVisible()

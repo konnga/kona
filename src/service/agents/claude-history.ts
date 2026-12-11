@@ -44,7 +44,7 @@ export class ClaudeHistory implements NativeHistoryReader {
     const info = infoSchema.parse(raw.info)
     if (info.sessionId !== id || !info.cwd || !await this.matches(info.cwd)) throw new Error('原生会话不属于所选目录。')
     const thread = toThread(info)
-    const messages = z.array(z.object({ type: z.enum(['user', 'assistant', 'system']), uuid: z.string(), session_id: z.string(), message: z.unknown() })).max(20000).parse(raw.messages)
+    const messages = z.array(z.object({ type: z.enum(['user', 'assistant', 'system']), uuid: z.string(), session_id: z.string(), message: z.unknown().optional(), timestamp: z.string().optional() })).max(20000).parse(raw.messages)
     if (messages.some(message => message.session_id !== id)) throw new Error('Claude 历史包含不匹配的会话标识。')
     return historyPage(thread, messages.flatMap(message => claudeHistoryItems(thread, message)), cursor)
   }
@@ -56,10 +56,14 @@ export class ClaudeHistory implements NativeHistoryReader {
   }
 }
 
-export function claudeHistoryItems(thread: NativeThread, input: { type: 'user' | 'assistant' | 'system'; uuid: string; message: unknown }): ChatItem[] {
+export function claudeHistoryItems(thread: NativeThread, input: { type: 'user' | 'assistant' | 'system'; uuid: string; message?: unknown; timestamp?: string | undefined }): ChatItem[] {
   const message = record(input.message), content = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : Array.isArray(message.content) ? message.content : []
-  const base = { sessionId: thread.id, runId: '', createdAt: thread.updatedAt, state: 'done' as const }
-  if (input.type === 'system') return [{ ...base, id: `native:${input.uuid}`, kind: 'notice', title: '原生系统记录', text: textOf(message.content) || String(message.subtype ?? '') }]
+  const parsedTime = typeof input.timestamp === 'string' ? Date.parse(input.timestamp) : NaN
+  const base = { sessionId: thread.id, runId: '', createdAt: Number.isFinite(parsedTime) ? parsedTime : thread.updatedAt, state: 'done' as const }
+  if (input.type === 'system') {
+    const text = textOf(message.content) || String(message.subtype ?? '')
+    return text ? [{ ...base, id: `native:${input.uuid}`, kind: 'notice', title: '原生系统记录', text }] : []
+  }
   const role = input.type
   return content.map((raw, index) => {
     const block = record(raw), item: ChatItem = { ...base, id: `native:${input.uuid}:${index}`, kind: role, title: '', text: '' }

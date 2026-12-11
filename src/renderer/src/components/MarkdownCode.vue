@@ -1,19 +1,56 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
+import { Check, Copy } from '@lucide/vue'
 import { codePreview, highlightCode } from '../code-highlight'
-const props = defineProps<{ text: string; language: string }>()
-const expanded = ref(false), notice = ref('')
+import { formatCodeLanguage } from '../code-language'
+
+const props = withDefaults(defineProps<{ text: string; language: string; streaming?: boolean }>(), { streaming: false })
+const expanded = ref(false), copied = ref(false), copying = ref(false), error = ref('')
+let generation = 0
+let reset: ReturnType<typeof setTimeout> | undefined
+function clearCopyState() {
+  generation++; copied.value = false; copying.value = false; error.value = ''
+  clearTimeout(reset)
+}
+watch(() => props.text, () => { if (copied.value || error.value) clearCopyState() })
+onBeforeUnmount(clearCopyState)
+
+const languageLabel = computed(() => formatCodeLanguage(props.language))
 const preview = computed(() => codePreview(props.text))
 const folded = computed(() => preview.value.length < props.text.length)
-const parts = computed(() => highlightCode(folded.value && !expanded.value ? preview.value : props.text, props.language))
-async function copy() { try { await navigator.clipboard.writeText(props.text); notice.value = '代码已复制。' } catch { notice.value = '复制失败，请手动选择代码。' } }
+const displayed = computed(() => folded.value && !expanded.value ? preview.value : props.text)
+const lineCount = computed(() => props.text.split('\n').length)
+const parts = computed(() => props.streaming ? [{ text: displayed.value }] : highlightCode(displayed.value, props.language))
+
+async function copy() {
+  if (copying.value) return
+  const seq = ++generation, text = props.text
+  copying.value = true; error.value = ''; copied.value = false; clearTimeout(reset)
+  try {
+    await navigator.clipboard.writeText(text)
+    if (seq !== generation) return
+    copied.value = true
+    reset = setTimeout(() => { copied.value = false }, 2000)
+  } catch {
+    if (seq === generation) error.value = '复制失败，请手动选择代码。'
+  } finally {
+    if (seq === generation) copying.value = false
+  }
+}
 </script>
 <template>
   <div class="markdown-code">
-    <div class="markdown-code-heading"><span>{{ language.slice(0, 60) }}</span><BButton size="sm" variant="ghost" aria-label="复制代码" @click="copy">复制</BButton></div>
+    <div class="markdown-code-heading">
+      <span class="markdown-code-lang">{{ languageLabel }}</span>
+      <BButton size="sm" variant="ghost" class="markdown-code-copy" aria-label="复制代码" :disabled="copying" @click="copy">
+        <Check v-if="copied" aria-hidden="true" /><Copy v-else aria-hidden="true" />
+        <span>{{ copied ? '已复制' : '复制' }}</span>
+      </BButton>
+    </div>
     <BScrollArea label="代码块" orientation="horizontal"><pre><code><template v-for="(part, index) in parts" :key="index"><span v-if="part.class" :class="part.class">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></code></pre></BScrollArea>
-    <BButton v-if="folded" size="sm" variant="ghost" class="markdown-code-expand" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起代码' : `展开完整代码（${text.split('\n').length} 行）` }}</BButton>
-    <span v-if="notice" class="markdown-copy-notice" role="status">{{ notice }}</span>
+    <BButton v-if="folded" size="sm" variant="ghost" class="markdown-code-expand" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起代码' : `展开完整代码（${lineCount} 行）` }}</BButton>
+    <span v-if="copied" class="markdown-copy-status" role="status">代码已复制。</span>
+    <span v-if="error" class="markdown-copy-error" role="alert">{{ error }}</span>
   </div>
 </template>

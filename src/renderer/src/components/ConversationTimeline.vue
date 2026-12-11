@@ -3,7 +3,7 @@ import { computed, nextTick, provide, ref, toRef, watch } from 'vue'
 import { nativeImageContextKey } from '../native-image-context'
 import type { NativeReadInput } from '../../../shared/native-history'
 import { BButton } from '@buddy-ui/vue'
-import { conversationWorkspaceKey, type ConversationWorkspace } from '../conversation-workspace'
+import { conversationAgentKey, conversationWorkspaceKey, type ConversationWorkspace } from '../conversation-workspace'
 import { captureConversationScroll, restoreConversationScroll } from '../conversation-scroll'
 import { conversationWindow } from '../conversation-window'
 import type { ChatItem, PermissionAnswer } from '../../../shared/protocol'
@@ -14,9 +14,10 @@ import ConversationItem from './ConversationItem.vue'
 import ConversationTool from './ConversationTool.vue'
 import ConversationProcess from './ConversationProcess.vue'
 import ConversationTurn from './ConversationTurn.vue'
-const props = withDefaults(defineProps<{ items: ChatItem[]; scope: string; liveTurnId?: string | undefined; pinnedQuestions?: string[] | undefined; nativeContext?: Omit<NativeReadInput, 'cursor'> | undefined; ungrouped?: boolean; workspace?: ConversationWorkspace | undefined; highlightId?: string }>(), { ungrouped: false })
+const props = withDefaults(defineProps<{ items: ChatItem[]; scope: string; agentId?: string | undefined; liveTurnId?: string | undefined; pinnedQuestions?: string[] | undefined; nativeContext?: Omit<NativeReadInput, 'cursor'> | undefined; ungrouped?: boolean; workspace?: ConversationWorkspace | undefined; highlightId?: string }>(), { ungrouped: false })
 const emit = defineEmits<{ answer: [input: PermissionAnswer]; reference: [text: string] }>()
 provide(conversationWorkspaceKey, toRef(props, 'workspace'))
+provide(conversationAgentKey, computed(() => props.agentId || props.nativeContext?.agentId))
 provide(nativeImageContextKey, toRef(props, 'nativeContext'))
 provide(conversationDisclosureKey, toRef(props, 'scope'))
 provide(conversationExpandedKey, toRef(props, 'ungrouped'))

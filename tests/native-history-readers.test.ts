@@ -15,6 +15,11 @@ test('official Claude SDK reads a scoped transcript in a separate worker; snapsh
   for (let index = 0; index < 62; index++) {
     const uuid = randomUUID(), type = index % 2 ? 'assistant' : 'user'
     entries.push({ type, sessionId: id, cwd, uuid, parentUuid, timestamp: new Date(1796227200000 + index * 1000).toISOString(), message: { role: type, content: [{ type: 'text', text: `Native history ${index}` }] } }); parentUuid = uuid
+    if (index === 5) {
+      const sysUuid = randomUUID()
+      entries.push({ type: 'system', subtype: 'turn_duration', durationMs: 1200, sessionId: id, cwd, uuid: sysUuid, parentUuid, timestamp: new Date(1796227200000 + index * 1000 + 500).toISOString() })
+      parentUuid = sysUuid
+    }
   }
   writeFileSync(path, entries.map(value => JSON.stringify(value)).join('\n') + '\n')
   const reader = new ClaudeHistory(cwd, { CLAUDE_CONFIG_DIR: config })

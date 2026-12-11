@@ -3,7 +3,7 @@ import { BDisclosureGroup } from '@buddy-ui/vue'
 import { computed, inject } from 'vue'
 import { conversationDuration } from '../conversation-format'
 import { conversationIdentity, type ConversationEntry, type ConversationUnit } from '../conversation-presentation'
-import { useConversationDisclosure } from '../conversation-disclosure'
+import { conversationDisclosureKey, hasExpandedConversationDisclosure, useConversationDisclosure } from '../conversation-disclosure'
 import { conversationWorkspaceKey } from '../conversation-workspace'
 import { turnFileChanges } from '../turn-file-changes'
 import ConversationProcess from './ConversationProcess.vue'
@@ -14,10 +14,17 @@ import TurnFileChangesCard from './TurnFileChangesCard.vue'
 import type { PermissionAnswer } from '../../../shared/protocol'
 const props = defineProps<{ entry: Extract<ConversationEntry, { turn: unknown }> }>()
 const emit = defineEmits<{ answer: [value: PermissionAnswer]; reference: [text: string] }>()
-const expanded = useConversationDisclosure(() => props.entry.id)
-const workspace = inject(conversationWorkspaceKey, undefined)
+const scope = inject(conversationDisclosureKey, undefined)
 // One work disclosure, without nesting the adjacent-run summary inside it.
 const flat = (units: ConversationUnit[]) => units.flatMap(unit => 'process' in unit ? unit.process : [unit])
+const workDisclosureKeys = computed(() => props.entry.work.flatMap(unit => {
+  if ('process' in unit) {
+    return [`process:${conversationIdentity(unit.process[0]!.item)}`, ...unit.process.map(row => row.item.kind === 'tool' ? `tool:${conversationIdentity(row.item)}` : conversationIdentity(row.item))]
+  }
+  return [unit.item.kind === 'tool' ? `tool:${conversationIdentity(unit.item)}` : conversationIdentity(unit.item)]
+}))
+const expanded = useConversationDisclosure(() => props.entry.id, () => hasExpandedConversationDisclosure(scope?.value ?? '', workDisclosureKeys.value))
+const workspace = inject(conversationWorkspaceKey, undefined)
 const failures = computed(() => flat(props.entry.work).filter(row => row.item.kind === 'tool' && row.item.state === 'error').length)
 const fileChanges = computed(() => turnFileChanges(props.entry.turn, flat([...props.entry.work, ...props.entry.visible]).flatMap(row => row.records), workspace?.value?.cwd))
 const fileChangesReply = computed(() => fileChanges.value && props.entry.visible

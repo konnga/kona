@@ -29,7 +29,7 @@ async function copy() {
 }
 </script>
 <template>
-  <div class="message-actions" role="group" aria-label="消息操作">
+  <div class="message-actions" :data-active="copied || !!error || undefined" role="group" aria-label="消息操作">
     <ActionButton variant="ghost" size="sm" icon-only label="复制此消息" :hint="copied ? '已复制' : '复制消息'" :disabled="copying" @click="copy">
       <Check v-if="copied" aria-hidden="true" /><Copy v-else aria-hidden="true" />
     </ActionButton>
