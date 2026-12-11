@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BCheckbox, BScrollArea, BSpinner, BTextArea } from '@buddy-ui/vue'
 import { ChevronDown, ChevronRight, File, FileCheck, GitBranch, RefreshCw } from '@lucide/vue'
 import PanelFrame from './PanelFrame.vue'
-import type { Session } from '../../../shared/protocol'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitChangeLine, GitFile, GitHunk, GitSide, GitState } from '../../../shared/git'
 import GitConflictPanel from './GitConflictPanel.vue'
 import GitOperationPanel from './GitOperationPanel.vue'
@@ -11,7 +12,7 @@ import type { GitOperationAction, GitOperationResult } from '../../../shared/git
 import { conflictDrafts, dirtyConflictDraft } from '../file-drafts'
 import { parseUnifiedDiff } from '../diff-review'
 import { gitChangeSummary, gitFileStatus, gitGroupStats, gitStatusLabels } from '../git-changes'
-const props = defineProps<{ session: Session | null; sessions: Session[]; open: boolean; embedded?: boolean }>()
+const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; embedded?: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; workspaceChanged: [root: string] }>()
 const state = ref<GitState | null>(null), selected = ref<{ path: string; side: GitSide | 'conflict' } | null>(null)
 const patch = ref(''), truncated = ref(false), error = ref(''), notice = ref(''), stale = ref(false)
@@ -131,9 +132,9 @@ onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEvent
 onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check) })
 </script>
 <template>
-  <PanelFrame :embedded="embedded" :inline="embedded" :open="open" title="提交" description="" side="right" class="git-panel" @update:open="emit('update:open', $event)">
+  <PanelFrame :embedded="embedded" :open="open" title="提交" description="" side="right" class="git-panel" @update:open="emit('update:open', $event)">
     <div class="git-workspace">
-      <div class="git-toolbar"><div class="workspace-location"><strong class="git-branch" :title="state?.root || session?.cwd"><GitBranch aria-hidden="true" />{{ state?.branch || 'Git' }}</strong><code v-if="!embedded" :title="state?.root || session?.cwd">{{ state?.root || session?.cwd }}</code></div><BButton size="sm" variant="ghost" icon-only aria-label="刷新" title="刷新 Git 状态" :disabled="loading || writing || conflictBusy || operationBusy" @click="refresh"><RefreshCw aria-hidden="true" /></BButton></div>
+      <div class="git-toolbar"><div class="workspace-location"><strong class="git-branch" :title="state?.root || session?.cwd"><GitBranch aria-hidden="true" />{{ state?.branch || 'Git' }}</strong><code v-if="!embedded" :title="state?.root || session?.cwd">{{ state?.root || session?.cwd }}</code></div><ActionButton size="sm" variant="ghost" icon-only label="刷新" hint="刷新 Git 状态" :disabled="loading || writing || conflictBusy || operationBusy" @click="refresh"><RefreshCw aria-hidden="true" /></ActionButton></div>
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status" class="git-notice">{{ notice }}</p>
       <p v-if="stale" class="git-notice">文件或暂存区已变化，请刷新后继续。</p>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSheet, BSpinner } from '@buddy-ui/vue'
-import type { Session } from '../../../shared/protocol'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitOperationAction, GitOperationPlan, GitOperationResult } from '../../../shared/git-operations'
 import { workspaceDirtyFiles } from '../file-drafts'
-const props = defineProps<{ open: boolean; session: Session; sessions: Session[]; action: GitOperationAction; revision: string; disabled: boolean }>()
+const props = defineProps<{ open: boolean; session: WorkspaceContext; sessions: WorkspaceContext[]; action: GitOperationAction; revision: string; disabled: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; busy: [value: boolean]; finished: [result: GitOperationResult] }>()
 const plan = ref<GitOperationPlan | null>(null), result = ref<GitOperationResult | null>(null), error = ref(''), loading = ref(false), writing = ref(false), messageOpen = ref(false)
 const planOwner = ref('')

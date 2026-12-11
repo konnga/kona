@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path'
 import type { Plugin } from 'vite'
 
 export function ptyAssetsPlugin(root: string): Plugin {
-  return { name: 'kona-pty-assets', async closeBundle() {
+  let output = join(root, 'out/main')
+  return { name: 'kona-pty-assets', configResolved(config) { output = config.build.outDir }, async closeBundle() {
     const require = createRequire(import.meta.url), source = dirname(require.resolve('node-pty/package.json'))
-    const target = join(root, 'out/main/native/node-pty')
+    const target = join(output, 'native/node-pty')
     await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true })
     await cp(join(source, 'package.json'), join(target, 'package.json'))
     await cp(join(source, 'lib'), join(target, 'lib'), { recursive: true, filter: path => !/\.test\.|\.map$/.test(path) })

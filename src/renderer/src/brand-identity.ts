@@ -1,11 +1,12 @@
 import type { BrandId } from './brand-icons'
+import { USAGE_SOURCE_LABELS } from '../../shared/usage-sources'
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_]+/g, '-')
 const lookup = (map: Readonly<Record<string, BrandId>>, key: string): BrandId | undefined => Object.hasOwn(map, key) ? map[key] : undefined
 
 const agentBrands: Readonly<Record<string, BrandId>> = {
-  claude: 'claude', 'claude-code': 'claude',
-  codex: 'openai', 'openai-codex': 'openai', chatgpt: 'openai',
+  claude: 'claudecode', 'claude-code': 'claudecode',
+  codex: 'codex', 'openai-codex': 'codex', chatgpt: 'openai',
   antigravity: 'antigravity', doubao: 'doubao',
   pi: 'pi', 'pi-desktop': 'pi', 'pi-coding-agent': 'pi',
   workbuddy: 'workbuddy', 'workbuddy-ai': 'workbuddy', 'work-buddy': 'workbuddy',
@@ -14,11 +15,13 @@ const agentBrands: Readonly<Record<string, BrandId>> = {
   qoder: 'qoder', trae: 'trae',
   gemini: 'geminicli', 'gemini-cli': 'geminicli',
   openclaw: 'openclaw', 'open-claw': 'openclaw',
+  autoclaw: 'zhipu', 'auto-claw': 'zhipu',
+  deveco: 'huawei', 'deveco-code': 'huawei', 'codearts-agent': 'huaweicloud',
   hermes: 'hermesagent', 'hermes-agent': 'hermesagent',
   kimi: 'kimi', 'kimi-code': 'kimi', 'kimi-cli': 'kimi',
   roocode: 'roocode', 'roo-code': 'roocode',
   kiro: 'kiro', cline: 'cline', amp: 'amp',
-  qwen: 'qwen', 'qwen-code': 'qwen',
+  qwen: 'qwen', 'qwen-code': 'qwen', qwenwork: 'qwen', 'qwen-work': 'qwen',
   codebuddy: 'codebuddy', 'code-buddy': 'codebuddy',
   'minimax-code': 'minimax', 'minimax-code-global': 'minimax', mcode: 'minimax',
   cursor: 'cursor', opencode: 'opencode', 'open-code': 'opencode',
@@ -31,6 +34,14 @@ const agentBrands: Readonly<Record<string, BrandId>> = {
 
 export function agentBrand(agent: string): BrandId | undefined {
   return lookup(agentBrands, normalize(agent))
+}
+
+// Sources without a LobeHub mark get their own neutral initials.
+export function agentInitials(agent: string): string | undefined {
+  const key = normalize(agent)
+  if (!Object.hasOwn(USAGE_SOURCE_LABELS, key)) return undefined
+  const [first, ...rest] = USAGE_SOURCE_LABELS[key]!.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[\s-]+/)
+  return ((first?.charAt(0) ?? '') + (rest.at(-1)?.charAt(0) ?? '')).toUpperCase()
 }
 
 const modelNamespaces: Readonly<Record<string, BrandId>> = {

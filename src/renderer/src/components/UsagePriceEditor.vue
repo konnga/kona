@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { BButton, BSelectButton, BSheet, BTextField, BSpinner } from '@buddy-ui/vue'
+import { BButton, BSelectButton, BSheet, BTextField, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import type { UsagePricePreview, UsagePriceRule, UsagePriceSettings, UsageQuery } from '../../../shared/usage-dashboard'
 import { USAGE_AGENT_LABELS } from '../../../shared/usage-dashboard'
 import { usageDollars, usageNumber } from '../usage-presentation'
@@ -52,7 +52,7 @@ onUnmounted(() => { revision++ })
       <BSelectButton v-model="mode" label="计价方式" :disabled="busy" :options="[{ value: 'alias', label: '映射到已有模型' }, { value: 'custom', label: '自定义单价' }]" />
       <template v-if="mode === 'alias'">
         <BTextField v-model="target" label="价格表型号" :disabled="busy" placeholder="搜索或输入型号" />
-        <div v-if="candidates.length && !candidates.includes(target)" class="usage-price-matches"><BButton v-for="item in candidates" :key="item" variant="ghost" size="sm" :disabled="busy" @click="target = item">{{ item }}</BButton></div>
+        <BScrollArea v-if="candidates.length && !candidates.includes(target)" class="usage-price-matches" label="匹配的模型"><BButton v-for="item in candidates" :key="item" variant="ghost" size="sm" :disabled="busy" @click="target = item">{{ item }}</BButton></BScrollArea>
       </template>
       <template v-else>
         <p class="usage-detail-muted">美元 / 百万 Token</p>
@@ -74,12 +74,12 @@ onUnmounted(() => { revision++ })
   </BSheet>
 </template>
 <style>
-.au-sheet.usage-price-sheet[data-side='right'] { width: min(480px, 100vw); }
+.au-sheet.usage-price-sheet[data-side='right'] { --au-drawer-width: 480px; }
 .usage-price-sheet > .au-sheet-footer { display: flex; justify-content: flex-end; gap: 8px; }
 .usage-price-form { display: grid; gap: 16px; min-width: 0; }
 .usage-price-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.usage-price-matches { display: grid; max-height: 220px; overflow: auto; }
-.usage-price-matches .au-button { justify-content: flex-start; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.usage-price-matches { max-height: 220px; }
+.usage-price-matches .au-button { width: 100%; justify-content: flex-start; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .usage-price-preview { padding: 14px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .usage-price-preview p { margin: 8px 0 0; }
 .usage-detail-muted { margin: 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }

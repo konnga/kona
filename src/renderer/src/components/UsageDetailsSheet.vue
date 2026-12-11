@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, ExternalLink } from '@lucide/vue'
 import { BButton, BSheet, BSpinner, BSegmentedControl } from '@buddy-ui/vue'
@@ -63,7 +64,7 @@ onUnmounted(() => { revision++ })
 </script>
 <template>
   <BSheet v-model:open="open" title="用量明细" description="" side="right" class="usage-details-sheet" @close-auto-focus="restoreFocus">
-    <div class="usage-detail-head"><BButton v-if="selected || trail.length" variant="ghost" size="sm" icon-only aria-label="返回上级明细" @click="back"><ArrowLeft aria-hidden="true" /></BButton><div><strong>{{ selected ? stamp(selected.at) : title }}</strong><p>{{ period }} · {{ current.timeZone }}</p></div></div>
+    <div class="usage-detail-head"><ActionButton v-if="selected || trail.length" variant="ghost" size="sm" icon-only label="返回上级明细" @click="back"><ArrowLeft aria-hidden="true" /></ActionButton><div><strong>{{ selected ? stamp(selected.at) : title }}</strong><p>{{ period }} · {{ current.timeZone }}</p></div></div>
     <div v-if="result" class="usage-detail-summary"><strong>{{ usageNumber(selected?.tokens ?? result.totals.tokens) }} <small>Token</small></strong><span>{{ selected ? selected.pricing.costUsd === null ? '—' : usageDollars(selected.pricing.costUsd) : usageMoney(result.totals) }}</span></div>
     <p v-if="error" class="inspection-error" role="alert">{{ error }} <BButton size="sm" variant="ghost" @click="load()">重新读取</BButton></p>
     <BSpinner v-if="busy" label="正在读取用量明细" size="sm" />
@@ -94,7 +95,7 @@ onUnmounted(() => { revision++ })
   </BSheet>
 </template>
 <style>
-.au-sheet.usage-details-sheet[data-side='right'] { width: min(620px, 100vw); }
+.au-sheet.usage-details-sheet[data-side='right'] { --au-drawer-width: 620px; }
 .usage-detail-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 16px; }
 .usage-detail-head > div { min-width: 0; overflow-wrap: anywhere; }
 .usage-detail-head strong { font-size: 14px; font-weight: 550; }

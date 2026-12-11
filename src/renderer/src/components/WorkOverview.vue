@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { Menu } from '@lucide/vue'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
 import { sessionActive, type PendingWork } from '../../../shared/tasks'
 import { canHandoff, searchWork, workEntries, type WorkEntry } from '../work-overview'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; connectionError: string }>()
 const emit = defineEmits<{
@@ -39,6 +41,8 @@ const groups = computed(() => [
   { key: 'attention', title: '需要处理' }, { key: 'running', title: '正在执行' },
   { key: 'queued', title: '等待执行' }, { key: 'recent', title: '最近工作' },
 ].map(group => ({ ...group, entries: entries.value.filter(entry => entry.group === group.key) })).filter(group => group.entries.length))
+const hasFilters = computed(() => !!query.value.trim() || project.value !== 'all' || agent.value !== 'all')
+const showEmptyIllustration = computed(() => props.available && !props.connectionError && !hasFilters.value && !groups.value.length)
 const agents = computed(() => props.snapshot.agents.filter(agent => props.snapshot.sessions.some(session => !session.archived && session.agentId === agent.id)))
 async function stop(id: string) {
   if (!props.available || busy.has(id) || !window.desktop) return
@@ -68,7 +72,7 @@ function summary(entry: WorkEntry) {
 <template>
   <section ref="root" class="work-overview" aria-label="工作总览" tabindex="-1" @click.capture="remember">
     <header class="overview-heading">
-      <BButton class="mobile-only" variant="ghost" aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton>
+      <ActionButton class="mobile-only" variant="ghost" label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
       <h1>总览</h1>
       <BButton @click="emit('create', project === 'all' ? '' : project)">新会话</BButton>
     </header>
@@ -78,8 +82,11 @@ function summary(entry: WorkEntry) {
       <BSelectButton v-model="agent" label="总览 Agent" :options="[{ value: 'all', label: '所有 Agent' }, ...agents.map(agent => ({ value: agent.id, label: agent.name }))]" />
       <BSearchField v-model="query" label="搜索工作" hidden-label placeholder="搜索任务、会话或项目" />
     </div>
-    <BScrollArea ref="scroll" label="各 Agent 的工作" class="overview-scroll">
-      <p v-if="!groups.length" class="muted overview-empty">{{ query || project !== 'all' || agent !== 'all' ? '没有匹配的工作。' : '选择项目和 Agent，开始第一项工作。' }}</p>
+    <BScrollArea ref="scroll" label="各 Agent 的工作" class="overview-scroll" :class="{ 'overview-scroll-illustrated': showEmptyIllustration }">
+      <div v-if="!groups.length" :class="showEmptyIllustration ? 'illustrated-empty-state' : 'muted overview-empty'">
+        <EmptyStateIllustration v-if="showEmptyIllustration" scene="workOverview" />
+        <p>{{ hasFilters ? '没有匹配的工作。' : '选择项目和 Agent，开始第一项工作。' }}</p>
+      </div>
       <section v-for="group in groups" :key="group.key" class="overview-group" :aria-label="group.title">
         <h2>{{ group.title }}<span>{{ group.entries.length }}</span></h2>
         <div class="overview-cards">
@@ -115,6 +122,8 @@ function summary(entry: WorkEntry) {
 .overview-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .overview-filters .au-search-field { flex: 1; min-width: 180px; }
 .overview-scroll { flex: 1; min-height: 0; }
+.overview-scroll-illustrated > .au-scroll-area-viewport { height: 100%; }
+.overview-scroll-illustrated > .au-scroll-area-viewport > .au-scroll-area-content { display: grid; min-height: 100%; }
 .overview-group { margin-bottom: 26px; }
 .overview-group h2 { font-size: 14px; display: flex; gap: 10px; align-items: baseline; margin: 0 0 12px; }
 .overview-group h2 span { font-size: 12px; font-weight: 400; color: var(--au-text-secondary); }
@@ -131,6 +140,7 @@ function summary(entry: WorkEntry) {
 .overview-request > span { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 .overview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .overview-empty { padding: 24px 0; }
+.overview-empty p { margin: 0; }
 @media (max-width: 767px) {
   .work-overview { padding: 18px 14px; gap: 18px; }
   .overview-card { padding: 14px; }

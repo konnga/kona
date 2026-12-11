@@ -9,7 +9,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "pnpm skillbuddy:build && electron-vite dev --watch",
+    "dev": "pnpm skillbuddy:build && node scripts/dev.mjs",
     "dev:renderer": "vite --config vite.renderer.config.ts",
     "buddy:check": "node scripts/check-buddy.mjs",
     "verify:buddy-hmr": "node scripts/verify-buddy-hmr.mjs",
@@ -101,6 +101,8 @@
     "verify:capabilities": "node scripts/verify-capabilities.mjs",
     "verify:mcp-configuration": "node scripts/verify-mcp-configuration.mjs",
     "verify:mcp-config-native": "node --import tsx scripts/verify-mcp-config-native.mjs",
+    "verify:capability-market": "node --import tsx scripts/verify-capability-market.mjs",
+    "verify:capability-workbench": "node scripts/verify-capability-workbench.mjs",
     "verify:capability-management": "node scripts/verify-capability-management.mjs",
     "verify:capability-runtime": "node --import tsx scripts/verify-capability-runtime.mjs",
     "verify:agent-setup": "node scripts/verify-agent-setup.mjs",
@@ -167,6 +169,7 @@
     "electron": "45.6.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "6.0.0",
+    "material-icon-theme": "5.39.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3",

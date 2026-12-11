@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
 import { BButton, BDisclosureGroup, BPopover } from '@buddy-ui/vue'
-import { Database, File, GitCompare } from '@lucide/vue'
-import { conversationFile, conversationWorkspaceKey } from '../conversation-workspace'
+import { Database } from '@lucide/vue'
+import { conversationWorkspaceKey } from '../conversation-workspace'
 import type { ChatItem } from '../../../shared/protocol'
 import { useConversationDisclosure } from '../conversation-disclosure'
 import { conversationIdentity } from '../conversation-presentation'
-const props = defineProps<{ item: ChatItem }>()
+import { turnFileChanges, type TurnFileChanges } from '../turn-file-changes'
+import TurnFileChangesCard from './TurnFileChangesCard.vue'
+const props = defineProps<{ item: ChatItem; changes?: TurnFileChanges | null }>()
 const expanded = useConversationDisclosure(() => conversationIdentity(props.item))
 const usageOpen = ref(false)
-const filesOpen = useConversationDisclosure(() => `files:${conversationIdentity(props.item)}`)
 const workspace = inject(conversationWorkspaceKey, undefined)
-const fileChanges = computed(() => props.item.turn?.fileChanges)
-const changes = { added: '新增', modified: '修改', deleted: '删除', reported: '文件记录' }
-const files = computed(() => (fileChanges.value?.files ?? []).map(file => ({ ...file, target: workspace?.value ? conversationFile(file.path, workspace.value.cwd) : null })))
+const fileChanges = computed(() => props.changes === undefined ? turnFileChanges(props.item, [], workspace?.value?.cwd) : props.changes)
 const usage = computed(() => props.item.turn?.tokens)
 const endedAt = computed(() => { const time = props.item.turn?.endedAt ?? props.item.createdAt; const date = Number.isFinite(time) && time > 0 ? new Date(time) : null; return date && Number.isFinite(date.getTime()) ? date : null })
 const endedTime = computed(() => endedAt.value?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) ?? '时间未提供')
@@ -29,12 +28,7 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
 </script>
 <template>
   <div class="conversation-turn-end" :data-error="item.state === 'error' || undefined" role="group" :aria-label="`${item.title || '本轮结束'}统计`">
-    <section v-if="fileChanges" class="turn-file-changes" aria-label="本轮文件修改概要">
-      <BDisclosureGroup v-model:open="filesOpen" variant="plain" :label="`本轮 ${fileChanges.total} 个文件`">
-        <ul><li v-for="file in files" :key="file.path"><BButton v-if="file.target && file.change !== 'deleted'" variant="ghost" size="sm" :title="file.path" :aria-label="`打开文件 ${file.path}`" @click="workspace?.openFile(file.target)"><File aria-hidden="true" /><span>{{ file.path }}</span></BButton><span v-else class="turn-file-path">{{ file.path }}</span><span class="turn-file-kind">{{ changes[file.change] }}</span><BButton v-if="file.target" variant="ghost" size="sm" icon-only :aria-label="`查看当前差异 ${file.path}`" @click="workspace?.openChanges(file.path)"><GitCompare aria-hidden="true" /></BButton></li></ul>
-        <p>执行期间观察到的目录变化，可能包含外部修改。{{ fileChanges.total > files.length ? `这里只列出前 ${files.length} 项，完整记录见工作区结果。` : '' }}</p>
-      </BDisclosureGroup>
-    </section>
+    <TurnFileChangesCard v-if="fileChanges" :summary="fileChanges" :identity="conversationIdentity(item)" />
     <p v-else-if="item.turn?.fileChangesUnavailable" class="turn-files-unavailable">DSH 的文件修改概要保存在原客户端进程中，原生历史未保存文件列表与增删行数。</p>
     <div v-if="showStatus" class="turn-completion-state">
       <BDisclosureGroup v-if="item.text" variant="plain" v-model:open="expanded" :label="item.title"><p>{{ item.text }}</p></BDisclosureGroup>
@@ -53,15 +47,7 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
 <style>
 .conversation-turn-end { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--au-text-secondary); font-size: 12px; padding-block: 4px; padding-inline-start: 38px; }
 .turn-completion-state { width: 100%; min-width: 0; }
-.turn-file-changes { align-self: stretch; min-width: 0; border: 1px solid var(--au-line); border-radius: var(--au-radius-card); padding: 10px 12px; }
-.turn-file-changes ul { list-style: none; margin: 8px 0; padding: 0; }
-.turn-file-changes li { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.turn-file-changes li > .au-button:first-child { flex: 1; min-width: 0; justify-content: flex-start; }
-.turn-file-changes li > .au-button:first-child span, .turn-file-path { overflow-wrap: anywhere; }
-.turn-file-path { flex: 1; min-width: 0; }
-.turn-file-kind { flex: none; font-size: 12px; }
-.turn-file-changes .lucide { width: 14px; height: 14px; flex: none; }
-.turn-file-changes p, .turn-files-unavailable { margin: 6px 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }
+.turn-files-unavailable { margin: 6px 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }
 .turn-completion-state p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-turn-end[data-error] .turn-completion-state { color: var(--au-danger); }
 .turn-completion-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; font-variant-numeric: tabular-nums; }

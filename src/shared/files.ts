@@ -4,6 +4,7 @@ export interface FileSearch { paths: string[]; truncated: boolean }
 export type FilePreview = { path: string; size: number; revision: string } & (
   { kind: 'text'; text: string; saveRevision: string | null; readOnlyReason: string | null } | { kind: 'image'; mime: string; data: string } | { kind: 'unsupported'; reason: string }
 )
+export type ImageFilePreview = Extract<FilePreview, { kind: 'image' }>
 export interface FileBridge {
   searchFiles(sessionId: string, query: string): Promise<FileSearch>
   listFiles(sessionId: string, path: string, hidden: boolean): Promise<DirectoryListing>

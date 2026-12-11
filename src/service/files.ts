@@ -3,6 +3,7 @@ import { lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import type { DirectoryListing, FileEntry, FilePreview, FileSearch } from '../shared/files'
+import { MAX_PREVIEW_IMAGE_BYTES, rasterImageMime } from '../shared/image-actions'
 
 async function resolvePath(cwd: string, path: string, directory = false) {
   if (path.length > 4096 || path.includes('\0') || isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.split('/').some(part => part === '..' || part === '.' || part.toLowerCase() === '.git' || (part === '' && path !== '')) || (process.platform === 'win32' && path.includes('\\')) || (!directory && !path)) throw new Error('文件路径无效。')
@@ -53,13 +54,6 @@ export async function searchFiles(cwd: string, query: string): Promise<FileSearc
   }
   return { paths: paths.sort((a, b) => a.length - b.length || a.localeCompare(b)), truncated: truncated || queue.length > 0 }
 }
-function imageMime(bytes: Buffer): string | null {
-  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png'
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg'
-  if (['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString())) return 'image/gif'
-  if (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP') return 'image/webp'
-  return null
-}
 async function readSnapshot(cwd: string, path: string, maximum = 5 * 1024 * 1024) {
   const { full, meta } = await resolvePath(cwd, path)
   if (!meta.isFile() || meta.size > maximum) throw new Error(`仅支持普通文件，文件大小不能超过 ${maximum / 1024 / 1024} MB。`)
@@ -89,7 +83,7 @@ function editRevision(value: Awaited<ReturnType<typeof readSnapshot>>): string {
 }
 function preview(path: string, value: Awaited<ReturnType<typeof readSnapshot>>): FilePreview {
   const { bytes, meta } = value
-  const base = { path, size: bytes.length, revision: createHash('sha256').update(bytes).digest('hex') }, mime = imageMime(bytes)
+  const base = { path, size: bytes.length, revision: digest(bytes) }, mime = rasterImageMime(bytes)
   if (mime) return { ...base, kind: 'image', mime, data: bytes.toString('base64') }
   const text = bytes.toString('utf8')
   if (bytes.length > 1024 * 1024) return { ...base, kind: 'unsupported', reason: '文本超过 1 MB，请在原编辑器中查看。' }
@@ -100,14 +94,20 @@ function preview(path: string, value: Awaited<ReturnType<typeof readSnapshot>>):
 }
 export async function readWorkspaceFile(cwd: string, path: string): Promise<FilePreview> { return preview(path, await readSnapshot(cwd, path)) }
 
+export async function verifiedImagePath(cwd: string, path: string, revision: string): Promise<string> {
+  const { full, bytes } = await readSnapshot(cwd, path, MAX_PREVIEW_IMAGE_BYTES)
+  if (!rasterImageMime(bytes) || digest(bytes) !== revision) throw new Error('图片文件已变化，请重新打开图片。')
+  return full
+}
+
 export async function workspaceFileSnapshot(cwd: string, path: string) {
   const value = await readSnapshot(cwd, path, 32 * 1024 * 1024)
   if (value.meta.nlink !== 1) throw new Error('硬链接文件不自动保存结果快照。')
   return { version: { path, hash: digest(value.bytes), size: value.bytes.length, mode: value.meta.mode & 0o777 }, bytes: value.bytes }
 }
 export function artifactPreview(path: string, bytes: Buffer): FilePreview {
-  const base = { path, size: bytes.length, revision: digest(bytes) }, mime = imageMime(bytes)
-  if (mime && bytes.length > 5 * 1024 * 1024) return { ...base, kind: 'unsupported', reason: '图片超过预览上限，快照可保存为副本。' }
+  const base = { path, size: bytes.length, revision: digest(bytes) }, mime = rasterImageMime(bytes)
+  if (mime && bytes.length > MAX_PREVIEW_IMAGE_BYTES) return { ...base, kind: 'unsupported', reason: '图片超过预览上限，快照可保存为副本。' }
   if (mime) return { ...base, kind: 'image', mime, data: bytes.toString('base64') }
   const text = bytes.toString('utf8')
   if (bytes.length > 1024 * 1024 || bytes.includes(0) || !Buffer.from(text).equals(bytes)) return { ...base, kind: 'unsupported', reason: '此快照为二进制文件或超过文本预览上限。' }

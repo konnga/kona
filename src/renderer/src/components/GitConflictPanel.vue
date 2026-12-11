@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSpinner } from '@buddy-ui/vue'
-import type { Session } from '../../../shared/protocol'
+import { BButton, BDisclosureGroup, BSpinner, BScrollArea } from '@buddy-ui/vue'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitConflict } from '../../../shared/git-conflicts'
 import { conflictBlocks, conflictMarkers } from '../../../shared/git-conflicts'
 import { conflictDrafts, conflictText, dirtyConflictDraft, draftKey, openConflictDraft, workspaceDirtyFiles } from '../file-drafts'
 import CodeEditor from './CodeEditor.vue'
-const props = defineProps<{ session: Session; sessions: Session[]; path: string; revision: string; refreshToken: number; stale: boolean; disabled: boolean }>()
+const props = defineProps<{ session: WorkspaceContext; sessions: WorkspaceContext[]; path: string; revision: string; refreshToken: number; stale: boolean; disabled: boolean }>()
 const emit = defineEmits<{ changed: [root: string]; busy: [value: boolean] }>()
 const current = ref<GitConflict | null>(null), error = ref(''), notice = ref(''), loading = ref(false), writing = ref(false), baseOpen = ref(false), diskOpen = ref(false), confirmDiscard = ref(false)
 const key = computed(() => draftKey(props.session.id, props.path)), draft = computed(() => conflictDrafts.get(key.value))
@@ -92,11 +92,11 @@ onUnmounted(() => { generation++ })
       <div class="conflict-result-heading"><h3>合并结果<span v-if="dirty"> · 未保存</span></h3><span v-if="markers" class="muted">{{ blocks.length ? `${blocks.length} 处冲突` : '仍有冲突标记' }}</span></div>
       <div v-if="editable" class="conflict-result-code"><CodeEditor :key="key" :text="text" :path="path" :editable="true" :disabled="writing || loading" @change="change" @save="mutate('save')" /></div>
       <p v-else-if="view.missing" class="muted">工作文件已删除。标记已解决会暂存此删除。</p>
-      <div v-if="editable && blocks.length" class="conflict-choices">
+      <BScrollArea v-if="editable && blocks.length" class="conflict-choices" label="冲突处理选项">
         <div v-for="(block, index) in blocks" :key="block.from" class="conflict-block">
           <span>第 {{ block.line }} 行</span><BButton size="sm" :disabled="writing || loading" :aria-label="`第 ${block.line} 行采用左侧`" @click="chooseBlock(index, 'ours')">采用左侧</BButton><BButton size="sm" :disabled="writing || loading" :aria-label="`第 ${block.line} 行采用右侧`" @click="chooseBlock(index, 'theirs')">采用右侧</BButton><BButton size="sm" :disabled="writing || loading" :aria-label="`第 ${block.line} 行保留双方`" @click="chooseBlock(index, 'both')">保留双方</BButton>
         </div>
-      </div>
+      </BScrollArea>
       <template v-if="outdated && current">
         <p class="git-notice">磁盘或冲突版本已变化。草稿已保留，请比较后更新保存基准。</p>
         <BDisclosureGroup v-model:open="diskOpen" label="新的磁盘结果"><div class="conflict-source-code"><CodeEditor :text="conflictText(current)" :path="path" :editable="false" /></div></BDisclosureGroup>

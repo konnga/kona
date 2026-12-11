@@ -19,6 +19,7 @@ const accountTargets: Readonly<Record<string, AccountTarget>> = {
   'sessions.handoff': 'selected-agent',
   'tasks.create': 'selected-agent',
   'sessions.send': 'session',
+  'sessions.models': 'session',
   'agents.profile-select': 'profile-selection',
   'tasks.queue-apply': 'queue',
   'tasks.queue-control': 'queue',

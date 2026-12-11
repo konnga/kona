@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings } from '@lucide/vue'
 import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
@@ -148,11 +149,11 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 <template>
   <section class="usage-dashboard" aria-label="用量看板" :aria-busy="loading || refreshing || heatmapLoading">
     <header class="usage-heading overview-heading">
-      <BButton class="mobile-only" variant="ghost" icon-only aria-label="打开会话导航" @click="emit('navigation')"><Menu aria-hidden="true" /></BButton>
+      <ActionButton class="mobile-only" variant="ghost" icon-only label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
       <h1>用量</h1>
       <span v-if="collected" class="usage-updated">{{ collected }} 更新</span>
-      <BButton variant="ghost" size="sm" icon-only aria-label="查看用量明细" title="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></BButton>
-      <BButton variant="ghost" size="sm" icon-only aria-label="用量与价格设置" title="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></BButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="查看用量明细" hint="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
       <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
       <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" aria-label="刷新用量" @click="collect(true)"><BSpinner v-if="loading || refreshing" label="正在更新用量" size="sm" /><RefreshCw v-else aria-hidden="true" />刷新</BButton>
     </header>
@@ -162,7 +163,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
         <BSelectButton v-model="scope" label="统计范围" :options="[{ value: 'all', label: '本机用量' }, { value: 'kona', label: 'Kona 会话' }]" />
         <BPopover v-model:open="agentsOpen" label="筛选 Agent" :width="240">
           <template #trigger><BButton role="combobox" aria-label="用量 Agent" :aria-expanded="agentsOpen">{{ selectedAgents.length ? `${selectedAgents.length} 个 Agent` : '所有 Agent' }}<ChevronDown aria-hidden="true" /></BButton></template>
-          <div class="usage-agent-options"><BSearchField v-model="agentSearch" label="搜索 Agent 来源" hidden-label placeholder="搜索来源" /><BButton size="sm" variant="ghost" class="usage-agent-all" @click="selectedAgents = []; agent = 'all'">所有 Agent</BButton><div class="usage-agent-list"><BButton v-for="option in filteredAgents" :key="option.value" variant="ghost" class="usage-agent-option" role="checkbox" :aria-checked="selectedAgents.includes(option.value)" :data-selected="selectedAgents.includes(option.value) || undefined" @click="toggleAgent(option.value, !selectedAgents.includes(option.value))"><AgentIcon :agent="option.value" /><span>{{ option.label }}</span><Check v-if="selectedAgents.includes(option.value)" class="usage-agent-check" aria-hidden="true" /></BButton></div></div>
+          <div class="usage-agent-options"><BSearchField v-model="agentSearch" label="搜索 Agent 来源" hidden-label placeholder="搜索来源" /><BButton size="sm" variant="ghost" class="usage-agent-all" @click="selectedAgents = []; agent = 'all'">所有 Agent</BButton><BScrollArea class="usage-agent-list" label="Agent 来源选项"><BButton v-for="option in filteredAgents" :key="option.value" variant="ghost" class="usage-agent-option" role="checkbox" :aria-checked="selectedAgents.includes(option.value)" :data-selected="selectedAgents.includes(option.value) || undefined" @click="toggleAgent(option.value, !selectedAgents.includes(option.value))"><AgentIcon :agent="option.value" /><span>{{ option.label }}</span><Check v-if="selectedAgents.includes(option.value)" class="usage-agent-check" aria-hidden="true" /></BButton></BScrollArea></div>
         </BPopover>
         <BSelectButton v-model="project" label="用量项目" :options="projectOptions" />
       </div>
@@ -257,7 +258,8 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-metric { padding: 13px 15px; min-height: 104px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 .usage-agent-options { display: grid; gap: 8px; }
 .usage-agent-all.au-button { justify-content: center; min-height: 40px; background: var(--au-selection-surface); }
-.usage-agent-list { display: grid; gap: 4px; max-height: min(60dvh, 480px); overflow: auto; }
+.usage-agent-list { max-height: min(60dvh, 480px); }
+.usage-agent-list > .au-scroll-area-viewport > .au-scroll-area-content { display: grid; gap: 4px; }
 .usage-agent-option.au-button { display: flex; justify-content: flex-start; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border-radius: 8px; gap: 10px; text-align: left; }
 .usage-agent-option[data-selected] { background: var(--au-selection-surface); }
 .usage-agent-option > .agent-icon, .usage-agent-option > .agent-icon-fallback { width: 20px; height: 20px; }

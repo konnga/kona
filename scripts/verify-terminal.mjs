@@ -1,4 +1,4 @@
-import { openWorkspace } from './workspace-ui.mjs'
+import { fileWorkspace, openWorkspace } from './workspace-ui.mjs'
 // Real Electron, native PTY, user's default shell and isolated temporary files. No model calls.
 import { _electron, expect } from '@playwright/test'
 import { createRequire } from 'node:module'
@@ -25,7 +25,13 @@ async function launch() {
   await expect.poll(()=>page.evaluate(async()=>{try{return (await window.desktop.snapshot()).agents.length}catch{return 0}}),{timeout:30000}).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME,'service.json'),'utf8')).pid
 }
-async function type(value) { await page.locator('.terminal-screen .xterm-helper-textarea').focus(); await page.keyboard.type(value, { delay: 1 }); await page.keyboard.press('Enter') }
+async function type(value) {
+  const input = page.locator('.terminal-screen .xterm-helper-textarea')
+  await expect(input).toBeEditable()
+  await input.focus()
+  await page.keyboard.type(value, { delay: 1 })
+  await page.keyboard.press('Enter')
+}
 async function terminalData(sessionId, terminalId) { return page.evaluate(({sessionId,terminalId})=>window.desktop.readTerminal(sessionId,terminalId),{sessionId,terminalId}) }
 try {
   if (process.env.KONA_VERIFY_DEV === '1') { vite = await createViteServer({ configFile: join(root, 'vite.renderer.config.ts'), server: { host: '127.0.0.1', port: 0 } }); await vite.listen(); env.ELECTRON_RENDERER_URL = `http://127.0.0.1:${vite.httpServer.address().port}/` }
@@ -42,16 +48,36 @@ try {
   await type('stty -echo; printf "%s" "$PWD" > actual-cwd; printf "\\033[32mKONA_PTY_READY\\033[0m\\n"')
   await expect.poll(()=>fileText('actual-cwd')).toBe(project)
   await expect.poll(async()=> (await terminalData(session.id,info.id)).data).toContain('KONA_PTY_READY')
+  await type('for n in $(seq 1 180); do printf "KONA_SCROLLBACK_%s\\n" "$n"; done')
+  const terminalScreen = page.locator('.terminal-screen')
+  const renderedRows = terminalScreen.locator('.xterm-accessibility-tree')
+  const track = terminalScreen.locator(':scope > .au-scroll-area-bar[data-orientation="vertical"]')
+  const thumb = track.locator('.au-scroll-area-thumb')
+  await expect(renderedRows).toContainText('KONA_SCROLLBACK_180')
+  await expect(terminalScreen.locator('.xterm-scrollable-element > .scrollbar.vertical')).toHaveCSS('display', 'none')
+  await terminalScreen.locator('.xterm-screen').hover()
+  await page.mouse.wheel(0, -480)
+  await thumb.hover()
+  await expect(renderedRows).not.toContainText('KONA_SCROLLBACK_180')
+  const rail = await track.boundingBox(), handle = await thumb.boundingBox()
+  assert(rail && handle)
+  const handleX = handle.x + handle.width / 2
+  await page.mouse.move(handleX, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handleX, rail.y + rail.height - 1, { steps: 5 })
+  await page.mouse.up()
+  await expect(renderedRows).toContainText('KONA_SCROLLBACK_180')
+  await expect(terminalScreen.locator('.xterm-helper-textarea')).toBeFocused()
   await type('sleep 30; printf bad > should-not-exist')
   await page.locator('.terminal-screen .xterm-helper-textarea').focus(); await page.keyboard.press('Control+c')
   await type('printf done > interrupted.txt')
   await expect.poll(()=>fileText('interrupted.txt')).toBe('done'); assert(!existsSync(join(project,'should-not-exist')))
   await openWorkspace(page, '文件')
-  const filePanel=page.getByRole('tabpanel', { name: '文件', exact: true }), tree=filePanel.getByRole('tree',{name:'工作目录文件',exact:true})
+  const filePanel=fileWorkspace(page), tree=filePanel.getByRole('tree',{name:'工作目录文件',exact:true})
   await tree.getByRole('treeitem',{name:'src',exact:true}).focus(); await page.keyboard.press('ArrowRight'); await tree.getByRole('treeitem',{name:'check.txt',exact:true}).click()
-  await expect(filePanel.getByRole('region',{name:'文件预览',exact:true})).toContainText('terminal and file preview')
+  await expect(filePanel.getByRole('region',{name:'文件编辑',exact:true})).toContainText('terminal and file preview')
 
-  await expect(page.getByRole('region',{name:'文件预览',exact:true})).toContainText('terminal and file preview')
+  await expect(page.getByRole('region',{name:'文件编辑',exact:true})).toContainText('terminal and file preview')
   const separator=page.getByRole('separator',{name:'对话工作区 / 任务与文件工作区',exact:true})
   const splitBefore=Number(await separator.getAttribute('aria-valuenow'))
   await separator.focus(); await page.keyboard.press('ArrowLeft'); await expect(separator).toHaveAttribute('aria-valuenow',String(splitBefore-2))
@@ -95,7 +121,7 @@ try {
   await page.getByRole('button',{name:'关闭标签 终端',exact:true}).click()
   await expect.poll(async()=> (await page.evaluate(id=>window.desktop.terminals(id),session.id)).filter(value=>value.state==='running').length).toBe(0)
   assert.deepEqual(errors,[])
-  report.checks=['terminal icon immediately starts a native PTY and focuses input','native PTY starts at session cwd','real shell typed input and file writes','Ctrl+C interrupts foreground job','ANSI screen replay','PTY dimensions follow viewport','Buddy split keyboard resizing and responsive stacking','file tabs survive docking','hidden terminal continues until explicit close','Agent admission blocked during terminal','window restart reconnects same PTY without duplication','opening after shell exit establishes a new PTY','closing a terminal tab ends its shell and ordinary foreground job', 'no redundant terminal toolbar','desktop/dark/narrow']
+  report.checks=['terminal icon immediately starts a native PTY and focuses input','native PTY starts at session cwd','real shell typed input and file writes','Buddy scrollbar follows xterm wheel scrolling and seeks scrollback on drag','Ctrl+C interrupts foreground job','ANSI screen replay','PTY dimensions follow viewport','Buddy split keyboard resizing and responsive stacking','file tabs survive docking','hidden terminal continues until explicit close','Agent admission blocked during terminal','window restart reconnects same PTY without duplication','opening after shell exit establishes a new PTY','closing a terminal tab ends its shell and ordinary foreground job', 'no redundant terminal toolbar','desktop/dark/narrow']
   report.passed=true
 } catch (cause) {
   console.error('Renderer errors:',errors)

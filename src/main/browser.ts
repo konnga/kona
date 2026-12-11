@@ -1,6 +1,7 @@
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { attachBrowserShortcuts } from './window-shortcuts'
 import { z } from 'zod'
 import { browserURL, type BrowserAction, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
 
@@ -57,6 +58,7 @@ class BrowserController {
     } })
     view.setVisible(false)
     const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null } }
+    attachBrowserShortcuts(this.window, view, tab.state.id)
     this.tabs.set(tab.state.id, tab)
     this.window.contentView.addChildView(view)
     const contents = view.webContents

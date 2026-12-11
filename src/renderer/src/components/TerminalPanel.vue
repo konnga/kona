@@ -1,20 +1,24 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { openBrowserKey } from '../browser-context'
-import { BButton, BSpinner } from '@buddy-ui/vue'
+import { BButton, BScrollArea, BSpinner, type BScrollAreaExpose } from '@buddy-ui/vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 const openBrowser = inject(openBrowserKey, undefined)
-import type { Session } from '../../../shared/protocol'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { TerminalInfo } from '../../../shared/terminal'
-const props = withDefaults(defineProps<{ session: Session; available: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string }>(), { active: true })
+const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string }>(), { active: true })
 const emit = defineEmits<{ retry: [] }>()
 const selected = computed(() => props.terminalId ?? ''), current = ref<TerminalInfo>(), error = ref(''), inputFailed = ref(false)
 const mount = ref<HTMLElement>()
+const scroll = ref<BScrollAreaExpose>()
+const scrollViewport = ref<HTMLElement>()
+const scrollContent = ref<HTMLElement>()
 let terminal: Terminal | undefined, fit: FitAddon | undefined, observer: ResizeObserver | undefined, themeObserver: MutationObserver | undefined
 let generation = 0, after: number | undefined, timer: ReturnType<typeof setTimeout> | undefined, inputTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false, polling = false, input = '', writing = false, resizing = false
+let scrollFrame: number | undefined, syncedScrollTop = 0
 const media = matchMedia('(prefers-color-scheme: dark)')
 function api() { if (!window.desktop) throw new Error('请在桌面应用中使用终端。'); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '终端操作失败。' }
@@ -22,6 +26,39 @@ function theme() {
   if (!terminal || !mount.value) return
   const style = getComputedStyle(mount.value), token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   terminal.options.theme = { background: token('--au-surface', '#ffffff'), foreground: token('--au-text', '#202020'), cursor: token('--au-text', '#202020'), selectionBackground: '#709ee766' }
+  terminal.options.fontFamily = token('--au-font-mono', 'Menlo, Monaco, monospace')
+  terminal.options.fontSize = Number.parseFloat(token('--kona-code-font-size', '12px')) || 12
+}
+function syncScroll() {
+  const viewport = scrollViewport.value
+  const content = scrollContent.value
+  if (!terminal || !viewport || !content || !props.active || !viewport.clientHeight) return
+
+  const height = viewport.clientHeight
+  const { baseY, viewportY } = terminal.buffer.active
+  const range = Math.round(baseY * height / terminal.rows)
+  const extent = `${height + range}px`
+  if (content.style.height !== extent) {
+    content.style.height = extent
+    scroll.value?.refresh()
+  }
+  viewport.scrollTop = baseY ? viewportY * range / baseY : 0
+  syncedScrollTop = viewport.scrollTop
+}
+function scheduleScrollSync() {
+  if (disposed || scrollFrame !== undefined) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = undefined
+    syncScroll()
+  })
+}
+function scrollTerminal() {
+  const viewport = scrollViewport.value
+  if (!terminal || !viewport || !props.active || !viewport.clientHeight || viewport.scrollTop === syncedScrollTop) return
+
+  const range = viewport.scrollHeight - viewport.clientHeight
+  if (range > 0) terminal.scrollToLine(Math.round(viewport.scrollTop / range * terminal.buffer.active.baseY))
+  scheduleScrollSync()
 }
 async function resize() {
   if (props.closing || !props.active || !terminal || !fit || !selected.value || current.value?.state !== 'running' || !props.available || resizing || !mount.value?.clientWidth) return
@@ -63,7 +100,7 @@ async function flush() {
 function reconnect() { input = ''; inputFailed.value = false; error.value = ''; after = undefined; if (!selected.value) emit('retry'); else if (props.active) terminal?.focus() }
 watch(selected, () => { generation++; after = undefined; input = ''; error.value = ''; inputFailed.value = false; current.value = undefined; terminal?.reset(); if (props.active) terminal?.focus() })
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
-watch(() => props.active, async active => { if (active) { await nextTick(); await resize(); terminal?.focus() } })
+watch(() => props.active, async active => { if (active) { await nextTick(); scheduleScrollSync(); await resize(); terminal?.focus() } })
 onMounted(async () => {
   await nextTick(); if (!mount.value) return
   terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000, fontSize: 12, fontFamily: 'Menlo, Monaco, monospace', allowProposedApi: true, screenReaderMode: true, disableStdin: true, linkHandler: { activate: (_event, text) => { try { const url = new URL(text); if (['https:', 'http:'].includes(url.protocol)) void (openBrowser ? openBrowser(url.href) : api().openExternal(url.href)) } catch {} } } })
@@ -75,19 +112,23 @@ onMounted(async () => {
   terminal.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, () => true)
   terminal.parser.registerOscHandler(52, () => true)
   terminal.open(mount.value); theme()
+  terminal.onScroll(scheduleScrollSync)
+  terminal.onResize(scheduleScrollSync)
+  terminal.onWriteParsed(scheduleScrollSync)
+  terminal.buffer.onBufferChange(scheduleScrollSync)
   terminal.onData(data => {
     if (props.closing || !props.available || inputFailed.value || current.value?.state !== 'running') return
     if (input.length + data.length > 65536) { error.value = '输入过长，请分批粘贴。'; return }
     input += data
     inputTimer ??= setTimeout(() => { inputTimer = undefined; void flush() }, 8)
   })
-  observer = new ResizeObserver(() => { void resize(); theme() }); observer.observe(mount.value)
+  observer = new ResizeObserver(() => { void resize(); theme(); scheduleScrollSync() }); observer.observe(mount.value)
   themeObserver = new MutationObserver(theme); let element: HTMLElement | null = mount.value
   while (element) { themeObserver.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] }); element = element.parentElement }
   media.addEventListener('change', theme)
   void poll(); if (props.active) terminal.focus()
 })
-onUnmounted(() => { disposed = true; generation++; if (timer) clearTimeout(timer); if (inputTimer) clearTimeout(inputTimer); observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); terminal?.dispose() })
+onUnmounted(() => { disposed = true; generation++; if (timer) clearTimeout(timer); if (inputTimer) clearTimeout(inputTimer); if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame); observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); terminal?.dispose() })
 </script>
 <template>
   <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :data-terminal-id="terminalId || undefined" aria-label="终端工作区">
@@ -96,7 +137,19 @@ onUnmounted(() => { disposed = true; generation++; if (timer) clearTimeout(timer
     <p v-if="!current && !opening && !closing && !error && !connectionError && !available" class="muted terminal-empty">等待后台就绪。</p>
     <p v-else-if="!current && !opening && !closing && !error && !connectionError && session.archived" class="muted terminal-empty">先恢复会话，再打开终端。</p>
     <BSpinner v-if="opening || closing" :label="closing ? '正在关闭终端' : '正在连接终端'" size="sm" />
-    <div ref="mount" class="terminal-screen" :class="{ 'terminal-screen-empty': !current }" aria-label="终端输入与输出" />
+    <BScrollArea
+      ref="scroll"
+      class="terminal-screen"
+      :class="{ 'terminal-screen-empty': !current }"
+      label="终端历史"
+      :scroll-target="scrollViewport ?? null"
+      @scroll="scrollTerminal"
+    >
+      <div ref="mount" class="terminal-emulator" aria-label="终端输入与输出" />
+      <div ref="scrollViewport" class="terminal-scroll-viewport" inert aria-hidden="true">
+        <div ref="scrollContent" />
+      </div>
+    </BScrollArea>
     <p v-if="current?.state === 'exited'" role="status" class="muted">终端已结束{{ current.exitCode === null ? '' : `，退出码 ${current.exitCode}` }}。</p>
   </section>
 </template>

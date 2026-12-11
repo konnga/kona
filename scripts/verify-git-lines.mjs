@@ -25,8 +25,8 @@ try {
   app = await _electron.launch({ executablePath: process.env.KONA_EXECUTABLE || require('electron'), args: process.env.KONA_EXECUTABLE ? [] : [root], env }); page = await app.firstWindow({ timeout: 20000 }); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message))
   await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0); pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
   const session = await page.evaluate(async ({ command, project }) => { await window.desktop.configureAgent('claude', command); const p = await window.desktop.addProject(project); const s = await window.desktop.createSession({ projectId: p.id, agentId: 'claude', historyMode: 'local' }); await window.desktop.rename(s.id, '单行暂存验证'); return s }, { command, project })
-  await page.getByRole('button', { name: '单行暂存验证', exact: true }).click(); await openWorkspace(page, '提交')
-  const panel = page.getByRole('tabpanel', { name: '提交', exact: true }), diff = panel.getByRole('region', { name: '提交差异', exact: true })
+  await page.getByRole('button', { name: '单行暂存验证', exact: true }).click()
+  const panel = await openWorkspace(page, '提交'), diff = panel.getByRole('region', { name: '提交差异', exact: true })
   const checkbox = (kind, n) => diff.getByRole('checkbox', { name: `选择${kind}行 ${n}`, exact: true })
   const ready = () => expect(panel.getByRole('button', { name: '刷新', exact: true })).toBeEnabled()
   await panel.getByRole('button', { name: '未暂存 main.ts', exact: true }).click(); await expect(checkbox('删除', 2)).toBeEnabled()

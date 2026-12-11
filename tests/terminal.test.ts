@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { projectWorkspace } from '../src/shared/workspace.ts'
 import { spawn, execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -74,8 +75,15 @@ test('terminal admission counts against upgrades and excludes Agent/Git/acceptan
     const state = await manager.gitState(id)
     await assert.rejects(() => manager.gitStage(id, 'file', state.revision), /终端/)
     await manager.closeTerminal(id, terminal.id); assert.equal(manager.activeCount(), 0)
+    const workspaceId = projectWorkspace(project).id
+    const projectTerminal = await manager.openTerminal(workspaceId, randomUUID(), 80, 24)
+    assert.equal(projectTerminal.cwd, cwd)
+    assert.throws(() => manager.send(id, 'cannot race project terminal'), /终端/)
+    await assert.rejects(() => manager.readTerminal(id, projectTerminal.id), /不存在/)
+    await manager.closeTerminal(workspaceId, projectTerminal.id)
     manager.send(id, 'approval test'); await until(() => store.session(id).state === 'awaiting')
     await assert.rejects(() => manager.openTerminal(id, randomUUID(), 80, 24), /Agent 运行/)
+    await assert.rejects(() => manager.openTerminal(workspaceId, randomUUID(), 80, 24), /Agent 运行/)
     await manager.stop(id); await until(() => store.session(id).state === 'idle')
     const next = await manager.openTerminal(id, randomUUID(), 80, 24); await manager.closeTerminal(id, next.id)
   } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }

@@ -1,3 +1,4 @@
+import { workspaceProjectId } from '../shared/workspace'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import type { Task, TaskAction, TaskContent, TaskDetail, TaskEvent, TaskRun } from '../shared/tasks'
@@ -123,20 +124,23 @@ export class TaskStore {
     this.db.prepare('UPDATE tasks SET revision=revision+1,updated_at=? WHERE id=?').run(Date.now(), task.id)
     this.event(task.id, status, sessionId)
   }
+  private workspaceEvent(id: string, kind: TaskEvent['kind'], workspaceId: string, note: string) {
+    this.event(id, kind, workspaceProjectId(workspaceId) === null ? workspaceId : null, note)
+  }
   fileSaved(id: string, sessionId: string, path: string): void {
     const result = this.db.prepare("UPDATE tasks SET status='in_progress',review_run_id=NULL,review_revision=NULL,revision=revision+1,updated_at=? WHERE id=? AND status='review'").run(Date.now(), id)
-    if (result.changes) this.event(id, 'file_saved', sessionId, path)
+    if (result.changes) this.workspaceEvent(id, 'file_saved', sessionId, path)
   }
   branchChanged(id: string, sessionId: string, ref: string): void {
     const result = this.db.prepare("UPDATE tasks SET status='in_progress',review_run_id=NULL,review_revision=NULL,revision=revision+1,updated_at=? WHERE id=? AND status='review'").run(Date.now(), id)
-    if (result.changes) this.event(id, 'branch_switched', sessionId, ref)
+    if (result.changes) this.workspaceEvent(id, 'branch_switched', sessionId, ref)
   }
   gitOperationChanged(id: string, sessionId: string, note: string): void {
     const result = this.db.prepare("UPDATE tasks SET status=CASE WHEN status='review' THEN 'in_progress' ELSE status END,review_run_id=NULL,review_revision=NULL,revision=revision+1,updated_at=? WHERE id=? AND status<>'accepted'").run(Date.now(), id)
-    if (result.changes) this.event(id, 'git_operation', sessionId, note)
+    if (result.changes) this.workspaceEvent(id, 'git_operation', sessionId, note)
   }
   gitPushChanged(id: string, sessionId: string): void {
     const result = this.db.prepare("UPDATE tasks SET status='in_progress',review_run_id=NULL,review_revision=NULL,accepted_at=NULL,revision=revision+1,updated_at=? WHERE id=? AND status IN ('review','accepted')").run(Date.now(), id)
-    if (result.changes) this.event(id, 'git_operation', sessionId, '推送期间本地文件、暂存区或 HEAD 发生变化，请重新验收。')
+    if (result.changes) this.workspaceEvent(id, 'git_operation', sessionId, '推送期间本地文件、暂存区或 HEAD 发生变化，请重新验收。')
   }
 }

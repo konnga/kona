@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSheet, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BSheet, BSpinner, BTextArea, BTextField, BScrollArea } from '@buddy-ui/vue'
 import { WORKBUDDY_CALLBACK, type WorkBuddyStatus } from '../../../shared/workbuddy'
 import { WorkBuddyFeed, emptyWorkBuddyFeed } from '../workbuddy-feed'
 
@@ -11,7 +11,7 @@ const clientId = ref(''), secret = ref(''), redirectUri = ref(WORKBUDDY_CALLBACK
 const error = ref(''), notice = ref(''), busy = ref(false), loaded = ref(false), configOpen = ref(true), forgetting = ref(false)
 const draft = ref(''), visible = ref(!document.hidden)
 const feed = reactive(emptyWorkBuddyFeed())
-const messageView = ref<HTMLElement>(), followMessages = ref(true)
+const messageView = ref<InstanceType<typeof BScrollArea>>(), followMessages = ref(true)
 const inbox = new WorkBuddyFeed(feed, { workbuddyMessages: input => api().workbuddyMessages(input) })
 let generation = 0, statusSequence = 0
 const label = computed(() => !status.value?.secretSet ? '待配置' : status.value.authorizing ? '等待浏览器授权' : !status.value.authorized ? '待授权' : status.value.online === true ? '本机助手在线' : status.value.online === false ? '本机助手离线' : '已授权，尚未检查连接')
@@ -22,14 +22,15 @@ watch(() => status.value?.authorized, value => { if (!value) inbox.reset() })
 watch(() => feed.messages, async () => {
   if (!followMessages.value) return
   await nextTick()
-  if (messageView.value) messageView.value.scrollTop = messageView.value.scrollHeight
+  const view = messageView.value?.viewport
+  if (view) view.scrollTop = view.scrollHeight
 })
 function onMessageScroll(): void {
-  const element = messageView.value
+  const element = messageView.value?.viewport
   if (element) followMessages.value = element.scrollHeight - element.scrollTop - element.clientHeight < 80
 }
 async function earlierMessages(): Promise<void> {
-  const element = messageView.value, height = element?.scrollHeight ?? 0, top = element?.scrollTop ?? 0
+  const element = messageView.value?.viewport, height = element?.scrollHeight ?? 0, top = element?.scrollTop ?? 0
   followMessages.value = false
   await inbox.earlier(); await nextTick()
   if (element) element.scrollTop = top + element.scrollHeight - height
@@ -116,9 +117,9 @@ async function forget(): Promise<void> {
         <p v-if="feed.error" class="inspection-error" role="alert">{{ feed.error }}</p>
         <p v-if="feed.truncated" class="muted">历史超过显示上限，当前保留最近消息。更早内容可在 WorkBuddy 查看。</p>
         <BButton v-if="feed.nextOffset !== null" size="sm" :disabled="busy || feed.loading || dirty" @click="earlierMessages">加载更早消息</BButton>
-        <div ref="messageView" class="workbuddy-messages" role="log" aria-label="WorkBuddy 消息" @scroll="onMessageScroll">
+        <BScrollArea ref="messageView" class="workbuddy-message-scroll" label="WorkBuddy 消息" :viewport-attrs="{ role: 'log', class: 'workbuddy-messages' }" @scroll="onMessageScroll">
           <article v-for="message in feed.messages" :key="message.id" class="workbuddy-message" :data-role="message.role"><span class="muted">{{ message.role === 'user' ? '用户' : 'WorkBuddy' }}<template v-if="message.type !== 'text'"> · {{ message.type }}</template></span><p>{{ message.text }}</p></article>
-        </div>
+        </BScrollArea>
         <form class="workbuddy-form" @submit.prevent="send"><BTextArea v-model="draft" label="发送给 WorkBuddy" :disabled="busy || status.authorizing" /><div class="workbuddy-actions"><BButton type="submit" variant="primary" :disabled="busy || dirty || status.authorizing || status.online !== true || !draft.trim()">发送</BButton></div></form>
       </template>
       <template v-if="status?.secretSet">

@@ -7,7 +7,7 @@ import { WebSocket } from 'ws'
 import type { ServiceDescriptor, ServiceNotice } from '../shared/protocol'
 import { readServiceHealth, RUNTIME_BUILD, RuntimeUpdateRequiredError, type RuntimeStatus, type ServiceHealth } from '../shared/runtime'
 
-const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.write', 'terminal.resize', 'terminal.close'])
+const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'native.stop', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.write', 'terminal.resize', 'terminal.close'])
 // These stable v1 read requests can be attempted against older builds. An absent interface defers only that read.
 const OLD_SERVICE_READS = new Set(['native.list', 'native.read', 'sessions.metrics', 'sessions.gitSummary', 'git.state'])
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))

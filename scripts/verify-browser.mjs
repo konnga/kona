@@ -100,7 +100,7 @@ try {
   await page.locator('.navigation-footer').getByRole('button', { name: '设置', exact: true }).click()
   await expect(page.getByRole('region', { name: '设置', exact: true })).toBeVisible()
   await expect.poll(visible).toBe(0)
-  await page.getByRole('button', { name: '返回工作台', exact: true }).click()
+  await page.getByRole('button', { name: '返回应用', exact: true }).click()
   await expect.poll(visible).toBe(1)
   assert.equal(await native("document.getElementById('draft').value"), '切换后仍保留')
   const forbidden = ['file:///etc/passwd', 'javascript:alert(1)', 'https://user:pass@example.com', 'data:text/html,test']

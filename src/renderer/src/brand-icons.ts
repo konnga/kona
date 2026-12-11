@@ -1,4 +1,8 @@
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg?url'
+import claudecode from '@lobehub/icons-static-svg/icons/claudecode-color.svg?url'
+import codex from '@lobehub/icons-static-svg/icons/codex-color.svg?url'
+import huawei from '@lobehub/icons-static-svg/icons/huawei-color.svg?url'
+import huaweicloud from '@lobehub/icons-static-svg/icons/huaweicloud-color.svg?url'
 import antigravity from '@lobehub/icons-static-svg/icons/antigravity-color.svg?url'
 import doubao from '@lobehub/icons-static-svg/icons/doubao-color.svg?url'
 import workbuddy from '@lobehub/icons-static-svg/icons/workbuddy-color.svg?url'
@@ -62,6 +66,10 @@ import windsurf from '@lobehub/icons-static-svg/icons/windsurf.svg?url'
 export interface BrandAsset { src: string; monochrome?: boolean }
 export const BRAND_ICONS = {
   claude: { src: claude },
+  claudecode: { src: claudecode },
+  codex: { src: codex },
+  huawei: { src: huawei },
+  huaweicloud: { src: huaweicloud },
   antigravity: { src: antigravity },
   doubao: { src: doubao },
   workbuddy: { src: workbuddy },

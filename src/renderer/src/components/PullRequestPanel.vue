@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BCheckbox, BDisclosureGroup, BSelectButton, BSheet, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
 import type { Session } from '../../../shared/protocol'
 import type { PullRequest, PullRequestContext, PullRequestPlan, PullRequestResult } from '../../../shared/pull-requests'
-const props = defineProps<{ open: boolean; session: Session; initialRef?: string }>()
+const props = defineProps<{ open: boolean; session: Pick<Session, 'id'>; initialRef?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; changed: [] }>()
 const context = ref<PullRequestContext | null>(null), mode = ref<'create' | 'link'>('create'), localRef = ref(''), headRemote = ref(''), baseRemote = ref(''), headBranch = ref(''), baseBranch = ref(''), title = ref(''), body = ref(''), draft = ref(true), url = ref('')
 const command = ref('gh'), configOpen = ref(false), account = ref(''), plan = ref<PullRequestPlan | null>(null), result = ref<PullRequestResult | null>(null), error = ref(''), loading = ref(false), checking = ref(false), writing = ref(false), acknowledged = ref(false), now = ref(Date.now())

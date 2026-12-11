@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { UsageCollector, readUsageFile } from '../src/service/usage-collector.ts
 import { UsageParser } from '../src/service/usage-parsers.ts'
 import { readUsageDatabase } from '../src/service/usage-database.ts'
 import { aggregateDashboard } from '../src/service/usage-dashboard.ts'
-import { UsagePricing, usageCost, lookupRate, validatePricing, builtinPricing } from '../src/service/usage-pricing.ts'
+import { UsagePricing, usageCost, lookupRate, validatePricing, modelsDevPricing, builtinPricing } from '../src/service/usage-pricing.ts'
 import type { UsageRoot } from '../src/service/usage-store.ts'
 const now = Date.now()-10000, date=new Date(now).toISOString().slice(0,10)
 const base: UsageRoot={id:'test',agent:'workbuddy',profileId:'',label:'WorkBuddy',path:'/logs'}
@@ -90,16 +90,24 @@ test('partial trailing JSON never advances a persisted cursor',async()=>{
  const home=mkdtempSync(join(tmpdir(),'kona-usage-tail-'));const root={...base,path:home},path=join(home,'native.jsonl')
  try{const first=JSON.stringify(entry())+'\n';writeFileSync(path,first+'{"id":');const a=await readUsageFile(path,root,new AbortController().signal);assert.equal(a.file.cursor!.offset,Buffer.byteLength(first));appendFileSync(path,'"skip"}\n'+JSON.stringify(entry('two'))+'\n');const b=await readUsageFile(path,root,new AbortController().signal,a.file);assert.equal(b.file.facts.length,2);assert(b.file.cursor!.complete)}finally{rmSync(home,{recursive:true,force:true})}
 })
-test('full pricing table, validated overlay, offline cache and invalid-response fallback',async()=>{
+test('curated Models.dev pricing refresh, scoped rates, offline cache and legacy cache rejection',async()=>{
  assert.equal(Object.keys(builtinPricing.exact).length,506)
  assert(lookupRate('workbuddy/glm-5.3-flash'));assert(lookupRate('claude-sonnet-4.5','claude'));assert.equal(lookupRate('__proto__'),null)
  assert.throws(()=>validatePricing({exact:{model:{input:-1}}}))
- const home=mkdtempSync(join(tmpdir(),'kona-pricing-'));const overlay={exact:{'custom/model':{input:2,output:4,cache_read:.2,cache_write:2}}}
+ const home=mkdtempSync(join(tmpdir(),'kona-pricing-')),legacyHome=mkdtempSync(join(tmpdir(),'kona-pricing-legacy-'))
+ const catalog={openai:{models:{...Object.fromEntries(Array.from({length:100},(_,i)=>[`catalog-${i}`,{cost:{input:1,output:2}}])),'custom-model':{cost:{input:2,output:4,cache_read:.2,cache_write:2}},'ambiguous-model':{cost:{input:3,output:5}}}},anthropic:{models:{'ambiguous-model':{cost:{input:4,output:6}}}},gateway:{models:{'gateway-model':{cost:{input:.01,output:.02}}}}}
  try{
-  const live=new UsagePricing(home,async()=>new Response(JSON.stringify(overlay),{status:200}));await live.refresh();assert.equal(lookupRate('custom/model','',live.data)!.input,2);await live.close()
-  const offline=new UsagePricing(home,async()=>{throw new Error('offline')});await offline.refresh();assert.equal(lookupRate('custom/model','',offline.data)!.output,4);await offline.close()
-  const invalid=new UsagePricing(home,async()=>new Response('{"exact":{"model":{"input":-1}}}'));await invalid.refresh();assert.equal(lookupRate('custom/model','',invalid.data)!.input,2);await invalid.close()
- }finally{rmSync(home,{recursive:true,force:true})}
+  const overlay=modelsDevPricing(catalog)
+  assert.equal(lookupRate('custom-model','',overlay)!.input,2)
+  assert.equal(lookupRate('ambiguous-model','',overlay),null,'ambiguous model IDs are not priced from an arbitrary provider')
+  assert.equal(lookupRate('gateway-model','',overlay),null,'unlisted gateway providers are excluded')
+  const live=new UsagePricing(home,async input=>{assert.equal(input,'https://models.dev/api.json');return new Response(JSON.stringify(catalog),{status:200})});await live.refresh();assert.equal(lookupRate('custom-model','',live.data)!.output,4);assert.match(live.version,/^models\.dev · 更新 /);await live.close()
+  const cached=JSON.parse(readFileSync(join(home,'usage-pricing.json'),'utf8'));assert.equal(cached.source,'models.dev')
+  const offline=new UsagePricing(home,async()=>{throw new Error('offline')});await offline.refresh();assert.equal(lookupRate('custom-model','',offline.data)!.output,4);await offline.close()
+  const invalid=new UsagePricing(home,async()=>new Response(JSON.stringify({openai:{models:{broken:{cost:{input:-1,output:2}}}}})));await invalid.refresh();assert.equal(lookupRate('custom-model','',invalid.data)!.input,2);await invalid.close()
+  writeFileSync(join(legacyHome,'usage-pricing.json'),JSON.stringify({at:Date.now(),data:{exact:{'legacy/model':{input:1,output:1}}}}))
+  const legacy=new UsagePricing(legacyHome,async()=>{throw new Error('offline')});await legacy.refresh();assert.equal(legacy.data,null);assert.equal(lookupRate('legacy/model','',legacy.data),null);await legacy.close()
+ }finally{rmSync(home,{recursive:true,force:true});rmSync(legacyHome,{recursive:true,force:true})}
 })
 test('WorkBuddy HY4 Flash compact IDs use the model rate and track explicit remote prices', () => {
  const canonical = lookupRate('tencent/hy4-flash')

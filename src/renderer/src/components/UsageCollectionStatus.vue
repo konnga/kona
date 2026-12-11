@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, ref } from 'vue'
 import { CircleAlert, Check, RefreshCw } from '@lucide/vue'
-import { BButton, BPopover } from '@buddy-ui/vue'
+import { BButton, BPopover, BScrollArea } from '@buddy-ui/vue'
 import type { UsageSourceStatus } from '../../../shared/usage-dashboard'
 import AgentIcon from './AgentIcon.vue'
 const props = defineProps<{ sources: UsageSourceStatus[]; available: boolean }>()
@@ -20,14 +21,35 @@ async function retry(row: UsageSourceStatus) {
 </script>
 <template>
   <BPopover v-model:open="open" title="采集状态" label="采集状态" :width="380" align="end">
-    <template #trigger><BButton variant="ghost" size="sm" icon-only :aria-label="issues.length ? `${issues.length} 个来源更新未完成，查看采集状态` : '查看采集状态'" :title="issues.length ? '部分来源更新未完成' : '采集状态'"><CircleAlert v-if="issues.length" class="usage-collection-warning" aria-hidden="true" /><Check v-else aria-hidden="true" /></BButton></template>
-    <div class="usage-collection-list">
-      <div v-for="row in rows" :key="row.id ?? row.label" class="usage-collection-row"><AgentIcon :agent="row.agent" /><div><strong>{{ row.label }}</strong><span>{{ labels[row.state ?? 'pending'] }}</span><small>成功 {{ time(row.succeededAt) }} · 尝试 {{ time(row.attemptedAt) }}</small><p v-if="row.issues.length">{{ row.issues.join('；') }}</p></div><BButton v-if="row.state !== 'absent'" variant="ghost" size="sm" icon-only :aria-label="`重试 ${row.label}`" :disabled="!available || !!busy" @click="retry(row)"><RefreshCw aria-hidden="true" :class="{ 'usage-collection-spinning': busy === row.id }" /></BButton></div>
-    </div>
+    <template #trigger><ActionButton variant="ghost" size="sm" icon-only :label="issues.length ? `${issues.length} 个来源更新未完成，查看采集状态` : '查看采集状态'" :hint="issues.length ? '部分来源更新未完成' : '采集状态'"><CircleAlert v-if="issues.length" class="usage-collection-warning" aria-hidden="true" /><Check v-else aria-hidden="true" /></ActionButton></template>
+    <BScrollArea class="usage-collection-list" label="采集来源">
+      <div v-for="row in rows" :key="row.id ?? row.label" class="usage-collection-row">
+        <AgentIcon :agent="row.agent" />
+        <div>
+          <strong>{{ row.label }}</strong><span class="usage-collection-state">{{ labels[row.state ?? 'pending'] }}</span>
+          <small>成功 {{ time(row.succeededAt) }} · 尝试 {{ time(row.attemptedAt) }}</small>
+          <p v-if="row.issues.length">{{ row.issues.join('；') }}</p>
+        </div>
+        <ActionButton v-if="row.state !== 'absent'" variant="ghost" size="sm" icon-only :label="`重试 ${row.label}`" :disabled="!available || !!busy" @click="retry(row)">
+          <RefreshCw aria-hidden="true" :class="{ 'usage-collection-spinning': busy === row.id }" />
+        </ActionButton>
+      </div>
+    </BScrollArea>
     <BButton size="sm" variant="ghost" @click="all = !all">{{ all ? '收起未发现来源' : `全部来源（${sources.length}）` }}</BButton>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
   </BPopover>
 </template>
-<style>
-.usage-collection-list { max-height: min(60vh,480px); overflow-y: auto; }.usage-collection-row { display: flex; align-items: flex-start; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--au-line); }.usage-collection-row > .agent-icon { width: 18px; height: 18px; margin-top: 2px; flex: none; }.usage-collection-row > div { flex: 1; min-width: 0; }.usage-collection-row strong { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }.usage-collection-row span { margin-left: 8px; font-size: 11px; color: var(--au-text-secondary); }.usage-collection-row small { display: block; font-size: 10px; margin-top: 5px; color: var(--au-text-secondary); }.usage-collection-row p { margin: 5px 0 0; font-size: 11px; line-height: 1.5; color: var(--au-text-secondary); }.usage-collection-warning { color: var(--au-warning); }.usage-collection-spinning { animation: usage-spin 1s linear infinite; }@keyframes usage-spin { to { transform: rotate(360deg); } }@media(prefers-reduced-motion:reduce){.usage-collection-spinning{animation:none}}
+<style scoped>
+.usage-collection-list { max-height: min(60dvh, 480px); }
+.usage-collection-row { display: flex; align-items: flex-start; gap: 8px; padding: 12px var(--au-scrollbar-size) 12px 0; border-bottom: 1px solid var(--au-line); }
+.usage-collection-row > :is(.agent-icon, .agent-icon-fallback) { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.usage-collection-row > div { flex: 1; min-width: 0; }
+.usage-collection-row strong { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
+.usage-collection-state { margin-left: 8px; font-size: 11px; color: var(--au-text-secondary); }
+.usage-collection-row small { display: block; font-size: 10px; margin-top: 5px; color: var(--au-text-secondary); }
+.usage-collection-row p { margin: 5px 0 0; font-size: 11px; line-height: 1.5; color: var(--au-text-secondary); }
+.usage-collection-warning { color: var(--au-warning); }
+.usage-collection-spinning { animation: usage-spin 1s linear infinite; }
+@keyframes usage-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .usage-collection-spinning { animation: none; } }
 </style>

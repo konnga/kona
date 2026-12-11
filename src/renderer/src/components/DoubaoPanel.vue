@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSheet, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BSheet, BSpinner, BTextArea, BTextField, BScrollArea } from '@buddy-ui/vue'
 import { DOUBAO_CALLBACK, type DoubaoMessage, type DoubaoSession, type DoubaoStatus } from '../../../shared/doubao'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -8,7 +8,7 @@ const status = ref<DoubaoStatus | null>(null), clientId = ref(''), secret = ref(
 const busy = ref(false), refreshing = ref(false), error = ref(''), notice = ref(''), configOpen = ref(true), removing = ref(false)
 const sessions = ref<DoubaoSession[]>([]), selected = ref<DoubaoSession | null>(null), messages = ref<DoubaoMessage[]>([])
 const listCursor = ref<string | null>(null), messageCursor = ref<string | null>(null), draft = ref(''), name = ref('')
-const creating = ref(false), visible = ref(!document.hidden), scroll = ref<HTMLElement>(), follow = ref(true)
+const creating = ref(false), visible = ref(!document.hidden), scroll = ref<InstanceType<typeof BScrollArea>>(), follow = ref(true)
 const sessionPages = new Set<string>(), messagePages = new Set<string>()
 let generation = 0, timer: ReturnType<typeof setTimeout> | undefined, polling: Promise<void> | null = null, failures = 0
 function api() { if (!window.desktop) throw new Error('请在 Kona 桌面应用中连接豆包。'); return window.desktop }
@@ -25,8 +25,13 @@ function schedule(): void { clearTimer(); if (canPoll.value && !polling) timer =
 watch(canPoll, value => { if (value) schedule(); else clearTimer() })
 function visibility(): void { visible.value = !document.hidden }
 document.addEventListener('visibilitychange', visibility)
-watch(messages, async () => { if (follow.value) { await nextTick(); if (scroll.value) scroll.value.scrollTop = scroll.value.scrollHeight } })
-function onScroll(): void { const e = scroll.value; if (e) follow.value = e.scrollHeight - e.scrollTop - e.clientHeight < 80 }
+watch(messages, async () => {
+  if (!follow.value) return
+  await nextTick()
+  const view = scroll.value?.viewport
+  if (view) view.scrollTop = view.scrollHeight
+})
+function onScroll(): void { const e = scroll.value?.viewport; if (e) follow.value = e.scrollHeight - e.scrollTop - e.clientHeight < 80 }
 async function readStatus(): Promise<void> {
   const current = generation, value = await api().doubaoStatus()
   if (!open.value || current !== generation) return
@@ -113,7 +118,7 @@ function refreshMessages(): Promise<void> {
   return polling
 }
 async function earlier(): Promise<void> {
-  const id = selected.value?.id, cursor = messageCursor.value, element = scroll.value, before = element?.scrollHeight ?? 0, top = element?.scrollTop ?? 0
+  const id = selected.value?.id, cursor = messageCursor.value, element = scroll.value?.viewport, before = element?.scrollHeight ?? 0, top = element?.scrollTop ?? 0
   if (!id || !cursor) return
   follow.value = false
   await action(async () => { if (messagePages.has(cursor)) throw new Error('豆包历史分页重复，请重新打开会话。'); return api().doubaoMessages(id, cursor) }, page => { messagePages.add(cursor); messageCursor.value = page.nextCursor; mergeMessages(page.messages) })
@@ -167,9 +172,9 @@ async function interrupt(): Promise<void> {
         <p class="muted" role="status">{{ sessionLabels[selected.status] }}</p>
         <p v-if="selected.status === 'requires_action'" class="muted">请在豆包客户端处理授权，再刷新此会话。</p>
         <BButton v-if="messageCursor" size="sm" :disabled="busy || refreshing" @click="earlier">加载更早消息</BButton>
-        <div ref="scroll" class="doubao-messages" role="log" aria-label="豆包消息" @scroll="onScroll">
+        <BScrollArea ref="scroll" class="doubao-message-scroll" label="豆包消息" :viewport-attrs="{ role: 'log', class: 'doubao-messages' }" @scroll="onScroll">
           <article v-for="message in messages" :key="message.id" class="doubao-message" :data-role="message.role"><span class="muted">{{ message.role === 'user' ? '你' : '豆包' }}<template v-if="messageLabels[message.status]"> · {{ messageLabels[message.status] }}</template></span><template v-for="item in message.items" :key="item.id"><BDisclosureGroup v-if="item.kind === 'reasoning'" label="思考摘要"><p>{{ item.text }}</p></BDisclosureGroup><p v-else :class="item.kind === 'artifact' ? 'doubao-artifact' : ''">{{ item.text }}</p></template></article>
-        </div>
+        </BScrollArea>
         <form class="doubao-form" @submit.prevent="send"><BTextArea v-model="draft" label="发送给豆包" :disabled="busy || selected.status !== 'idle'" /><div class="doubao-actions"><BButton v-if="runningMessage" :disabled="busy" @click="interrupt">停止回复</BButton><BButton type="submit" variant="primary" :disabled="busy || waiting || selected.status !== 'idle' || !draft.trim()">发送</BButton></div></form>
       </template>
       <BSpinner v-if="busy || refreshing" size="sm" label="正在连接豆包" />

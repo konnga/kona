@@ -3,6 +3,7 @@
 let viewportSequence = 0
 </script>
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Globe, Link, RotateCw, X } from '@lucide/vue'
@@ -64,13 +65,13 @@ onUnmounted(() => { frame(true); disposed = true; stop?.(); cancelAnimationFrame
 <template>
   <aside class="browser-panel" aria-label="内置浏览器">
     <form class="browser-toolbar" @submit.prevent="navigate">
-      <BButton variant="ghost" size="sm" icon-only aria-label="网页后退" title="后退" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></BButton>
-      <BButton variant="ghost" size="sm" icon-only aria-label="网页前进" title="前进" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></BButton>
-      <BButton variant="ghost" size="sm" icon-only :aria-label="tab?.loading ? '停止加载网页' : '刷新网页'" :title="tab?.loading ? '停止' : '刷新'" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></BButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="网页后退" hint="后退" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="网页前进" hint="前进" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="tab?.loading ? '停止加载网页' : '刷新网页'" :hint="tab?.loading ? '停止' : '刷新'" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></ActionButton>
       <BTextField ref="field" v-model="address" label="网址" hidden-label placeholder="输入网址或 localhost:端口" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
-      <BButton variant="ghost" size="sm" icon-only type="submit" aria-label="打开网址" title="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></BButton>
-      <BButton variant="ghost" size="sm" icon-only aria-label="引用网页链接" title="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></BButton>
-      <BButton variant="ghost" size="sm" icon-only aria-label="在系统浏览器打开" title="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></BButton>
+      <ActionButton variant="ghost" size="sm" icon-only type="submit" label="打开网址" hint="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
     </form>
     <p v-if="error" role="alert" class="browser-error">{{ error }}</p>
     <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || '网页内容'">

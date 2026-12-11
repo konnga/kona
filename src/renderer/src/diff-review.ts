@@ -9,6 +9,8 @@ export interface ReviewNote { id: string; path: string; side: DiffSide; start: n
 export interface ReviewDraftReference { note: ReviewNote; quote: string }
 export interface ReviewFeedback { sessionId: string; text: string; references?: ReviewDraftReference[] }
 
+const diffRowLimit = 5000
+
 // Number only complete, structurally valid unified hunks. A truncated hunk may
 // still be displayed, but must not manufacture file line coordinates.
 export function parseUnifiedDiff(patch: string): DiffRow[] {
@@ -40,8 +42,28 @@ export function parseUnifiedDiff(patch: string): DiffRow[] {
     rows.push(row)
   }
   finish()
-  if (rows.length > 5000) return [...rows.slice(0, 5000), { index: 5000, text: '…当前显示前 5000 行差异。', kind: 'meta', hunk: -1, oldLine: null, newLine: null }]
+  if (rows.length > diffRowLimit) return [...rows.slice(0, diffRowLimit), { index: diffRowLimit, text: '…当前显示前 5000 行差异。', kind: 'meta', hunk: -1, oldLine: null, newLine: null }]
   return rows
+}
+
+export function unifiedDiffLineCounts(patch: string) {
+  if (!patch || patch.length > 200000) return undefined
+  const rows = parseUnifiedDiff(patch)
+  if (rows.length > diffRowLimit) return undefined
+  const emptyHunks = new Set<number>()
+  const counts = { additions: 0, deletions: 0 }
+  for (const row of rows) {
+    if (row.kind === 'meta') continue
+    if (row.kind === 'range') {
+      emptyHunks.add(row.hunk)
+      continue
+    }
+    if (row.oldLine === null && row.newLine === null) return undefined
+    emptyHunks.delete(row.hunk)
+    if (row.kind === 'add') counts.additions++
+    if (row.kind === 'remove') counts.deletions++
+  }
+  if (!emptyHunks.size && (counts.additions || counts.deletions)) return counts
 }
 export function selectDiffLines(rows: DiffRow[], anchor: DiffAnchor, focus: DiffAnchor = anchor): DiffSelection {
   const first = rows.find(row => row.index === anchor.index), last = rows.find(row => row.index === focus.index)

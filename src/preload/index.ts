@@ -17,6 +17,13 @@ window.addEventListener('DOMContentLoaded', () => {
 })
 
 const desktop: DesktopBridge = {
+  isMac: process.platform === 'darwin',
+  setWorkspaceTabsVisible: visible => ipcRenderer.send('window:workspace-tabs-visible', visible),
+  onBrowserShortcut: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, action: Parameters<typeof listener>[0], tabId: string) => listener(action, tabId)
+    ipcRenderer.on('window:browser-shortcut', handler)
+    return () => ipcRenderer.removeListener('window:browser-shortcut', handler)
+  },
   currencyState: refresh => ipcRenderer.invoke('currency:read', refresh),
   setCurrency: currency => ipcRenderer.invoke('currency:set', currency),
   onCurrencyChange: listener => {
@@ -70,6 +77,11 @@ const desktop: DesktopBridge = {
   signInNativeAccount: id => runtimeCall({ method: 'agents.account-signin', id }),
   cancelNativeAccountSignIn: id => runtimeCall({ method: 'agents.account-cancel', id }),
   capabilityEdit: (id, revision, kind, itemId) => runtimeCall({ method: 'capabilities.edit', id, revision, kind, itemId }),
+  skillGroups: () => runtimeCall({method:'capabilities.groups'}),
+  saveSkillGroups: (revision, groups) => runtimeCall({method:'capabilities.groups-save',revision,groups}),
+  capabilityContext: (agentId, projectId) => runtimeCall({ method: 'capabilities.context', agentId, projectId }),
+  prepareSkillImport: (id,requestId,revision,targetId,drafts) => runtimeCall({method:'capabilities.skill-import',id,requestId,revision,targetId,drafts}),
+  prepareCapabilityBatch: (id, requestId, revision, input) => runtimeCall({ method: 'capabilities.batch-prepare', id, requestId, revision, input }),
   prepareCapabilityChange: (id, requestId, revision, mutation) => runtimeCall({ method: 'capabilities.change-prepare', id, requestId, revision, mutation }),
   applyCapabilityChange: (id, planId) => runtimeCall({ method: 'capabilities.change-apply', id, planId }),
   discardCapabilityChange: (id, planId) => runtimeCall({ method: 'capabilities.change-discard', id, planId }),
@@ -81,9 +93,15 @@ const desktop: DesktopBridge = {
   applyMcpConfiguration: (id, planId) => runtimeCall({ method: 'capabilities.apply', id, planId }),
   discardMcpConfiguration: (id, planId) => runtimeCall({ method: 'capabilities.discard', id, planId }),
   mcpConfigurationRecoveries: id => runtimeCall({ method: 'capabilities.recoveries', id }),
-  inspectAgentCapabilities: id => runtimeCall({ method: 'capabilities.inspect', id }),
+  inspectAgentCapabilities: (id, includeResources) => runtimeCall({ method: 'capabilities.inspect', id, includeResources }),
   cancelCapabilityInspection: id => runtimeCall({ method: 'capabilities.cancel', id }),
+  readCapabilitySkillBundle: (id, revision, skillId) => runtimeCall({ method: 'capabilities.skill-bundle', id, revision, skillId }),
   readCapabilitySkill: (id, revision, skillId) => runtimeCall({ method: 'capabilities.skill', id, revision, skillId }),
+  searchSkillMarket: (source, query, page) => runtimeCall({ method: 'capabilities.skill-market-search', source, query, page }),
+  inspectMarketSkill: (item,choice) => runtimeCall({ method: 'capabilities.skill-market-fetch', item, choice }),
+  discoverLocalMcpPackages: () => runtimeCall({ method: 'capabilities.packages' }),
+  searchMcpMarket: (query, page, source) => runtimeCall({ method: 'capabilities.mcp-market-search', query, page, source }),
+  fetchMcpMarketCandidates: item => runtimeCall({ method: 'capabilities.mcp-market-fetch', item }),
   terminals: id => runtimeCall({ method: 'terminal.list', id }),
   openTerminal: (id, requestId, cols, rows) => runtimeCall({ method: 'terminal.open', id, requestId, cols, rows }),
   readTerminal: (id, terminalId, after) => runtimeCall({ method: 'terminal.read', id, terminalId, after }),
@@ -174,6 +192,8 @@ const desktop: DesktopBridge = {
   nativeItem: input => runtimeCall({ method: 'native.item', ...input }),
   nativeImage: input => runtimeCall({ method: 'native.image', ...input }),
   linkNativeSession: input => runtimeCall({ method: 'native.link', ...input }),
+  takeOverNativeTurn: (sessionId, turnId) => runtimeCall({ method: 'native.takeover', sessionId, turnId }),
+  stopNativeTurn: (sessionId, turnId) => runtimeCall({ method: 'native.stop', sessionId, turnId }),
   workbuddyStatus: () => ipcRenderer.invoke('workbuddy:status'),
   configureWorkbuddy: input => ipcRenderer.invoke('workbuddy:configure', input),
   authorizeWorkbuddy: () => ipcRenderer.invoke('workbuddy:authorize'),
@@ -189,6 +209,8 @@ const desktop: DesktopBridge = {
   },
   chooseProject: () => ipcRenderer.invoke('project:choose') as Promise<string | null>,
   saveRunArtifact: (id, runId, path) => ipcRenderer.invoke('artifact:save', { kind: 'run', id, runId, path }),
+  revealImage: input => ipcRenderer.invoke('image:reveal', input),
+  saveImageCopy: input => ipcRenderer.invoke('image:save-copy', input),
   saveTaskArtifact: (id, receiptId, path) => ipcRenderer.invoke('artifact:save', { kind: 'task', id, receiptId, path }),
   openExternal: url => ipcRenderer.invoke('link:open', url),
   runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
@@ -200,10 +222,11 @@ const desktop: DesktopBridge = {
   checkAgentModel: id => runtimeCall({ method: 'agents.check-model', id }),
   cancelAgentModelCheck: id => runtimeCall({ method: 'agents.cancel-model-check', id }),
   agentModels: (projectId, agentId) => runtimeCall({ method: 'agents.models', projectId, agentId }),
+  sessionModels: id => runtimeCall({ method: 'sessions.models', id }),
   addProject: path => runtimeCall({ method: 'projects.add', path }),
   createSession: input => runtimeCall({ method: 'sessions.create', ...input }),
   session: id => runtimeCall({ method: 'sessions.get', id }),
-  send: (id, text, attachmentIds, reviews) => runtimeCall({ method: 'sessions.send', id, text, attachmentIds, reviews }),
+  send: (id, text, attachmentIds, reviews, codexSelection) => runtimeCall({ method: 'sessions.send', id, text, attachmentIds, reviews, codexSelection }),
   codeReviews: (id, before) => runtimeCall({ method: 'reviews.list', id, before }),
   codeReview: (id, reviewId) => runtimeCall({ method: 'reviews.get', id, reviewId }),
   resolveCodeReview: (id, reviewId, resolved) => runtimeCall({ method: 'reviews.resolve', id, reviewId, resolved }),

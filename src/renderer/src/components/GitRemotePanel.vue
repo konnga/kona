@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
-import type { Session } from '../../../shared/protocol'
+import { workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
 import type { GitCommit } from '../../../shared/git-history'
 import type { GitOutgoingPage, GitRemoteState } from '../../../shared/git-remotes'
 import GitPushPanel from './GitPushPanel.vue'
 import PullRequestPanel from './PullRequestPanel.vue'
-const props = defineProps<{ open: boolean; session: Session; initialRef: string }>()
+const props = defineProps<{ open: boolean; session: WorkspaceContext; initialRef: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; inspect: [ref: string, commit: GitCommit] }>()
 const state = ref<GitRemoteState | null>(null), selectedRef = ref(''), page = ref<GitOutgoingPage | null>(null), commits = ref<GitCommit[]>([])
 const loading = ref(false), reading = ref(false), error = ref(''), stale = ref(false)
@@ -94,8 +94,8 @@ onUnmounted(() => { generation++; readGeneration++; if (timer) clearInterval(tim
         </section>
       </div>
     </div>
-    <template #footer><BButton v-if="branch && state?.remotes.length" variant="primary" :disabled="loading || reading || stale || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)" @click="pushOpen = true">检查推送</BButton><BButton v-if="branch" :disabled="loading || reading || session.archived" @click="prOpen = true">Pull Request</BButton><BButton @click="emit('update:open', false)">关闭</BButton></template>
+    <template #footer><BButton v-if="branch && state?.remotes.length" variant="primary" :disabled="loading || reading || stale || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)" @click="pushOpen = true">检查推送</BButton><BButton v-if="branch && workspaceProjectId(session.id) === null" :disabled="loading || reading || session.archived" @click="prOpen = true">Pull Request</BButton><BButton @click="emit('update:open', false)">关闭</BButton></template>
   </BSheet>
   <GitPushPanel v-if="state" v-model:open="pushOpen" :session="session" :state="state" :source-ref="selectedRef" :initial-remote="page?.target?.remote || page?.pushRemote || ''" :initial-target="page?.target?.remoteRef || selectedRef" />
-  <PullRequestPanel v-model:open="prOpen" :session="session" :initial-ref="selectedRef" />
+  <PullRequestPanel v-if="workspaceProjectId(session.id) === null" v-model:open="prOpen" :session="session" :initial-ref="selectedRef" />
 </template>

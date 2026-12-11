@@ -1,5 +1,6 @@
 import { usageQuerySchema, usageDetailSchema, usagePriceRuleSchema } from './usage-query-schema'
-import { capabilityMutationSchema } from './capability-mutation-schema'
+import { capabilityMutationSchema, capabilityBatchSchema, skillImportSchema } from './capability-mutation-schema'
+import { fetchMcpMarketCandidates, searchMcpMarket, searchSkillMarket } from './capability-market'
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync } from 'node:fs'
@@ -15,6 +16,8 @@ import { ServiceLifecycle } from './lifecycle'
 import { sessionForClient, supportsPrivateInput } from './client-capabilities'
 import { profileSchema } from './agent-profiles'
 import { workbuddyCredentialSchema } from './agents/workbuddy'
+import { codexModelSelectionSchema } from './agents/model-catalog'
+import { imageLocationSchema } from './image-location-schema'
 
 const home = process.env.KONA_HOME
 if (!home) throw new Error('KONA_HOME is required')
@@ -80,11 +83,17 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('usage.retry-source'), id: z.string().min(1).max(200) }).strict(),
   z.object({ method: z.literal('internal.profile-add'), profile: profileSchema }),
   z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
+  z.strictObject({ method: z.literal('internal.image-path'), input: imageLocationSchema }),
   z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
   z.object({ method: z.literal('agents.install'), id: short, planId: z.string().uuid() }),
   z.object({ method: z.enum(['agents.profile-select', 'agents.profile-remove']), id: short, profileId: z.string().max(100) }),
   z.object({ method: z.enum(['agents.account-status', 'agents.account-signin', 'agents.account-cancel']), id: z.enum(['codex', 'claude']) }),
   z.object({ method: z.literal('capabilities.edit'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['skill','mcp']), itemId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('capabilities.groups') }).strict(),
+  z.object({ method: z.literal('capabilities.groups-save'), revision: z.number().int().nonnegative(), groups: z.array(z.object({name:z.string().trim().min(1).max(120), description:z.string().max(200).optional(), skills:z.array(z.string().trim().min(1).max(200)).max(250)}).strict()).max(100) }).strict(),
+  z.object({ method: z.literal('capabilities.context'), agentId: short, projectId: short.nullable() }).strict(),
+  z.object({method:z.literal('capabilities.skill-import'), id:short, requestId:z.string().uuid(), revision:z.string().regex(/^[a-f0-9]{64}$/), targetId:z.string().regex(/^[a-f0-9]{64}$/), drafts:skillImportSchema}).strict(),
+  z.object({ method: z.literal('capabilities.batch-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), input: capabilityBatchSchema }).strict(),
   z.object({ method: z.literal('capabilities.change-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), mutation: capabilityMutationSchema }),
   z.object({ method: z.enum(['capabilities.change-apply','capabilities.change-discard']), id: short, planId: z.string().uuid() }),
   z.object({ method: z.literal('capabilities.change-restore'), id: short, requestId: z.string().uuid(), recoveryId: z.string().uuid() }),
@@ -93,8 +102,14 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('capabilities.restore-prepare'), id: short, requestId: z.string().uuid(), recoveryId: z.string().uuid() }),
   z.object({ method: z.enum(['capabilities.apply', 'capabilities.discard']), id: short, planId: z.string().uuid() }),
   z.object({ method: z.literal('capabilities.recoveries'), id: short }),
-  z.object({ method: z.enum(['capabilities.inspect', 'capabilities.cancel']), id: short }),
-  z.object({ method: z.literal('capabilities.skill'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), skillId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('capabilities.inspect'), id: short, includeResources: z.boolean().optional() }).strict(),
+  z.object({ method: z.literal('capabilities.cancel'), id: short }).strict(),
+  z.object({ method: z.enum(['capabilities.skill','capabilities.skill-bundle']), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), skillId: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('capabilities.skill-market-search'), source: z.enum(['skills-sh', 'skillhub', 'github']), query: z.string().max(120), page: z.number().int().min(1).max(40) }).strict(),
+  z.object({ method: z.literal('capabilities.skill-market-fetch'), choice: z.object({path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/)}).strict().optional(), item: z.object({ key: z.string().min(1).max(500), source: z.enum(['skills-sh', 'skillhub', 'github']), id: z.string().min(1).max(240), name: z.string().min(1).max(200), description: z.string().max(1200), repository: z.string().max(201), installs: z.number().int().nonnegative(), stars: z.number().int().nonnegative().nullable(), slug: z.string().max(120).optional(), namespace: z.string().max(120).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('capabilities.packages') }).strict(),
+  z.object({ method: z.literal('capabilities.mcp-market-search'), query: z.string().max(200), page: z.number().int().min(1).max(40), source: z.enum(['modelscope','mcpso']).optional() }).strict(),
+  z.object({ method: z.literal('capabilities.mcp-market-fetch'), item: z.object({ source: z.enum(['modelscope','mcpso']).optional(), key: z.string().min(1).max(300), id: z.string().min(1).max(242), name: z.string().min(1).max(200), description: z.string().max(1500), publisher: z.string().max(200), tags: z.array(z.string().max(160)).max(16) }).strict() }).strict(),
   z.object({ method: z.literal('presets.list') }),
   z.object({ method: z.literal('presets.role-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), instructions: z.string().min(1).max(12000), capabilities: z.object({ skills: z.array(z.string().min(1).max(128)).max(30), mcp: z.array(z.string().min(1).max(128)).max(30) }).optional() }).strict() }),
   z.object({ method: z.literal('presets.template-save'), id: z.string().uuid().nullable(), revision: z.number().int().positive().nullable(), input: z.object({ ...presetDefaults, name: z.string().min(1).max(100), title: z.string().min(1).max(200), goal: z.string().min(1).max(20000), plan: z.string().max(20000), isolated: z.boolean(), roleId: z.string().uuid().nullable() }).strict() }),
@@ -105,12 +120,14 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('native.image'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short, index: z.number().int().min(0).max(19) }).strict(),
   z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), sessionId: short.optional(), cursor: z.string().min(1).max(10000).optional() }),
   z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
+  z.object({ method: z.enum(['native.takeover', 'native.stop']), sessionId: short, turnId: short }).strict(),
   z.object({ method: z.literal('snapshot') }), z.object({ method: z.literal('agents.refresh') }),
   z.object({ method: z.literal('agents.configure'), id: short, command: z.string().max(2000) }),
   z.object({ method: z.literal('agents.probe'), id: short }),
   z.object({ method: z.literal('agents.usage'), id: short, sessionId: short.optional(), refresh: z.boolean().optional(), mode: z.enum(['cached', 'activation', 'poll']).optional() }),
   z.object({ method: z.enum(['agents.check-model', 'agents.cancel-model-check']), id: short }),
   z.object({ method: z.literal('agents.models'), projectId: short, agentId: short }),
+  z.object({ method: z.literal('sessions.models'), id: short }),
   z.object({ method: z.literal('projects.add'), path: short }),
   z.object({ method: z.literal('sessions.create'), projectId: short, agentId: short, model: z.string().max(4096).optional(), isolated: z.boolean().optional(), historyMode: z.enum(['native', 'local']).optional() }),
   z.object({ method: z.literal('sessions.get'), id: short }),
@@ -141,7 +158,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('tasks.transition'), id: short, revision: z.number().int().positive(), action: z.enum(['review', 'accept', 'reopen']), note: z.string().max(4000).optional() }),
   z.object({ method: z.literal('attachments.read'), id: short, attachmentId: short }),
   z.object({ method: z.literal('attachments.import'), name: z.string().min(1).max(255), data: z.string().max(13981016) }),
-  z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional() }),
+  z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional(), codexSelection: codexModelSelectionSchema.optional() }),
   z.object({ method: z.literal('reviews.list'), id: short, before: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }),
   z.object({ method: z.literal('reviews.get'), id: short, reviewId: z.string().uuid() }),
   z.object({ method: z.literal('reviews.resolve'), id: short, reviewId: z.string().uuid(), resolved: z.boolean() }),
@@ -201,6 +218,11 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
   const p = requestSchema.parse(value)
   switch (p.method) {
     case 'capabilities.edit': return manager.capabilityEdit(p.id, p.revision, p.kind, p.itemId)
+    case 'capabilities.groups': return manager.skillGroups()
+    case 'capabilities.groups-save': return manager.saveSkillGroups(p.revision,p.groups)
+    case 'capabilities.context': return manager.capabilityContext(agentId(p.agentId), p.projectId)
+    case 'capabilities.skill-import': return manager.prepareSkillImport(p.id,p.requestId,p.revision,p.targetId,p.drafts)
+    case 'capabilities.batch-prepare': return manager.prepareCapabilityBatch(p.id, p.requestId, p.revision, p.input)
     case 'capabilities.change-prepare': return manager.prepareCapabilityChange(p.id, p.requestId, p.revision, p.mutation)
     case 'capabilities.change-apply': return manager.applyCapabilityChange(p.id, p.planId)
     case 'capabilities.change-discard': return manager.discardCapabilityChange(p.id, p.planId)
@@ -212,9 +234,15 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'capabilities.apply': return manager.applyMcpConfiguration(p.id, p.planId)
     case 'capabilities.discard': return manager.discardMcpConfiguration(p.id, p.planId)
     case 'capabilities.recoveries': return manager.mcpConfigurationRecoveries(p.id)
-    case 'capabilities.inspect': return manager.inspectAgentCapabilities(p.id)
+    case 'capabilities.inspect': return manager.inspectAgentCapabilities(p.id, p.includeResources)
     case 'capabilities.cancel': return manager.cancelCapabilityInspection(p.id)
+    case 'capabilities.skill-bundle': return manager.readCapabilitySkillBundle(p.id,p.revision,p.skillId)
     case 'capabilities.skill': return manager.readCapabilitySkill(p.id, p.revision, p.skillId)
+    case 'capabilities.skill-market-search': return searchSkillMarket(p.source, p.query, p.page)
+    case 'capabilities.skill-market-fetch': return manager.inspectMarketSkill(p.item,p.choice)
+    case 'capabilities.packages': return manager.discoverLocalMcpPackages()
+    case 'capabilities.mcp-market-search': return searchMcpMarket(p.query, p.page, p.source)
+    case 'capabilities.mcp-market-fetch': return fetchMcpMarketCandidates(p.item)
     case 'presets.list': return manager.taskPresets()
     case 'presets.role-save': return manager.saveAgentRole(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
     case 'presets.template-save': return manager.saveTaskTemplate(p.id, p.revision, { ...p.input, agentId: agentId(p.input.agentId) })
@@ -225,11 +253,18 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'native.image': return manager.nativeImage({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, turnId: p.turnId, itemId: p.itemId, index: p.index, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
     case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.sessionId ? { sessionId: p.sessionId } : {}), ...(p.cursor ? { cursor: p.cursor } : {}) })
     case 'native.link': return manager.linkNativeSession({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId })
+    case 'native.takeover': return manager.takeOverNativeTurn(p.sessionId, p.turnId)
+    case 'native.stop': return manager.stopNativeTurn(p.sessionId, p.turnId)
     case 'agents.account-status': return manager.nativeAccountStatus(p.id)
     case 'agents.account-signin': return manager.signInNativeAccount(p.id)
     case 'agents.account-cancel': return manager.cancelNativeAccountSignIn(p.id)
     case 'internal.profile-add': return manager.addAgentProfile(p.profile)
     case 'internal.profile-secrets': for (const profile of manager.profiles.all()) if (profile.kind === 'api' && p.secrets[profile.id]) manager.profiles.secret(profile.id, p.secrets[profile.id]!); return
+    case 'internal.image-path': {
+      if (p.input.kind !== 'native') return manager.imagePath(p.input)
+      const { sessionId, ...image } = p.input
+      return manager.imagePath({ ...image, ...(sessionId ? { sessionId } : {}) })
+    }
     case 'agents.profiles': return manager.profiles.list(agentId(p.id))
     case 'agents.profile-select': return manager.selectAgentProfile(agentId(p.id), p.profileId)
     case 'agents.profile-remove': return manager.removeAgentProfile(agentId(p.id), p.profileId)
@@ -244,6 +279,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'agents.check-model': return manager.checkAgentModel(p.id)
     case 'agents.cancel-model-check': return manager.cancelAgentModelCheck(p.id)
     case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId))
+    case 'sessions.models': return manager.sessionModels(p.id)
     case 'projects.add': return manager.addProject(p.path)
     case 'sessions.create': return manager.createSession({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.model ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
     case 'sessions.get': return sessionForClient(manager.detail(p.id), privateInput)
@@ -266,7 +302,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'tasks.edit': return manager.editTask(p.id, p.revision, p.content)
     case 'tasks.link': return manager.linkTaskSession(p.id, p.revision, p.sessionId)
     case 'tasks.transition': return manager.transitionTask(p.id, p.revision, p.action, p.note)
-    case 'sessions.send': return manager.send(p.id, p.text, p.attachmentIds, p.reviews)
+    case 'sessions.send': return manager.send(p.id, p.text, p.attachmentIds, p.reviews, p.codexSelection)
     case 'reviews.list': return manager.codeReviews(p.id, p.before)
     case 'reviews.get': return manager.codeReview(p.id, p.reviewId)
     case 'reviews.resolve': return manager.resolveCodeReview(p.id, p.reviewId, p.resolved)

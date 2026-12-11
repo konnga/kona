@@ -3,12 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner, BTextField } from '@buddy-ui/vue'
 import PanelFrame from './PanelFrame.vue'
 import GitRemotePanel from './GitRemotePanel.vue'
-import type { Session } from '../../../shared/protocol'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitCommit, GitComparison, GitHistoryPatch, GitLogPage, GitRepository } from '../../../shared/git-history'
 import type { GitBranchAction, GitBranchPlan } from '../../../shared/git-branches'
 import { workspaceDirtyFiles } from '../file-drafts'
 import { parseUnifiedDiff } from '../diff-review'
-const props = defineProps<{ open: boolean; session: Session | null; sessions: Session[]; embedded?: boolean }>()
+const props = defineProps<{ open: boolean; session: WorkspaceContext | null; sessions: WorkspaceContext[]; embedded?: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; workspaceChanged: [root: string] }>()
 const repository = ref<GitRepository | null>(null), selectedRef = ref('HEAD'), branchSearch = ref('')
 const query = ref(''), path = ref(''), applied = ref({ search: '', path: '' })

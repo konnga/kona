@@ -1,4 +1,4 @@
-import { openWorkspace } from './workspace-ui.mjs'
+import { fileWorkspace, openWorkspace } from './workspace-ui.mjs'
 // Actual Electron/preload/service/Git/files. No model requests.
 import { _electron, expect } from '@playwright/test'
 import { createRequire } from 'node:module'
@@ -23,29 +23,39 @@ const prefix=process.env.KONA_EXECUTABLE?'packaged-editor':'editor',errors=[]
 const report={date:new Date().toISOString(),packaged:!!process.env.KONA_EXECUTABLE,evidence:'real Electron/CodeMirror/preload/service/Git; no model requests',passed:false,checks:[]}
 let app,page,pid
 async function launch(){app=await _electron.launch({executablePath:process.env.KONA_EXECUTABLE||require('electron'),args:process.env.KONA_EXECUTABLE?[]:[root],env});page=await app.firstWindow({timeout:20000});page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));await expect.poll(()=>page.evaluate(async()=>{try{return(await window.desktop.snapshot()).agents.length}catch{return 0}}),{timeout:30000}).toBeGreaterThan(0);pid=JSON.parse(readFileSync(join(env.KONA_HOME,'service.json'),'utf8')).pid}
-async function selectFile(){await openWorkspace(page, '文件');const panel=page.getByRole('tabpanel', { name: '文件', exact: true });await panel.getByRole('treeitem',{name:'main.ts',exact:true}).click();return panel}
+async function selectFile(){await openWorkspace(page, '文件');const panel=fileWorkspace(page);await panel.getByRole('treeitem',{name:'main.ts',exact:true}).click();return panel}
 try{
  await launch()
  const sessions=await page.evaluate(async({command,project})=>{await window.desktop.configureAgent('claude',command);const p=await window.desktop.addProject(project);const one=await window.desktop.createSession({projectId:p.id,agentId:'claude',historyMode:'local'}),two=await window.desktop.createSession({projectId:p.id,agentId:'claude',historyMode:'local'});await window.desktop.rename(one.id,'编辑器验证');await window.desktop.rename(two.id,'另一个会话');return{one,two}},{command,project})
  await page.getByRole('button',{name:'编辑器验证',exact:true}).click()
  let panel=await selectFile()
- await expect(panel.getByRole('region',{name:'文件预览',exact:true})).toContainText('count = 3')
+ await expect(panel.getByRole('region',{name:'文件编辑',exact:true})).toContainText('count = 3')
  await expect.poll(()=>panel.locator('.cm-line span[style], .cm-line span[class]').count()).toBeGreaterThan(0)
- await panel.getByRole('button',{name:'编辑',exact:true}).click()
  const editor=()=>page.getByRole('textbox',{name:'代码编辑器',exact:true})
+ await expect(editor()).toBeFocused()
+ await expect(editor()).toHaveAttribute('contenteditable','true')
+ await expect(panel.getByRole('button',{name:'编辑',exact:true})).toHaveCount(0)
  await editor().fill(source.replace('= 1','= 4'))
  await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeEnabled()
  assert.equal(readFileSync(path,'utf8'),source.replace('= 1','= 3'))
  await editor().press('Meta+s')
  await expect.poll(()=>readFileSync(path,'utf8')).toBe(source.replace('= 1','= 4'))
- await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeDisabled()
+ await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeHidden()
  assert.equal(git(['show',':main.ts']),source.replace('= 1','= 2'));assert.equal(git(['show','HEAD:main.ts']),source)
  await editor().click();await editor().press('Meta+ArrowDown');await page.keyboard.type('// unsaved')
  await editor().press('Meta+z');await expect(editor()).not.toContainText('// unsaved');await editor().press('Meta+Shift+z');await expect(editor()).toContainText('// unsaved')
- await panel.getByRole('treeitem',{name:'README.md',exact:true}).click();await panel.getByRole('tab',{name:'main.ts',exact:true}).click();await expect(editor()).toContainText('// unsaved')
+ await panel.getByRole('treeitem',{name:'README.md',exact:true}).click()
+ await expect(editor()).toBeFocused()
+ await editor().fill('# Markdown 草稿')
+ await panel.getByRole('button',{name:'预览 Markdown',exact:true}).click()
+ await expect(panel.getByRole('heading',{name:'Markdown 草稿',exact:true})).toBeVisible()
+ assert.equal(readFileSync(join(project,'README.md'),'utf8'),'# Test\n')
+ await panel.getByRole('button',{name:'查看源码',exact:true}).click()
+ await editor().press('Meta+z');await expect(editor()).toContainText('# Test')
+ await panel.getByRole('tab',{name:'main.ts',exact:true}).click();await expect(editor()).toContainText('// unsaved')
  await panel.getByRole('button',{name:'关闭文件 main.ts',exact:true}).click()
  await page.getByRole('alertdialog',{name:'放弃未保存的修改？',exact:true}).getByRole('button',{name:'继续编辑',exact:true}).click();await expect(editor()).toContainText('// unsaved')
- await page.keyboard.press('Escape');await page.getByRole('button',{name:'另一个会话',exact:true}).click();await selectFile();await expect(page.getByRole('region',{name:'文件预览',exact:true})).not.toContainText('// unsaved')
+ await page.keyboard.press('Escape');await page.getByRole('button',{name:'另一个会话',exact:true}).click();await selectFile();await expect(page.getByRole('region',{name:'文件编辑',exact:true})).not.toContainText('// unsaved')
  await page.keyboard.press('Escape');await page.getByRole('button',{name:'编辑器验证',exact:true}).click();panel=await selectFile();await expect(editor()).toContainText('// unsaved')
  await expect(editor()).toContainText('// unsaved')
  await page.getByRole('button',{name:'关闭工作区',exact:true}).click();panel=await selectFile();await expect(editor()).toContainText('// unsaved')
@@ -67,19 +77,19 @@ try{
  await expect(editor()).toContainText('unsaved close test')
  assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().length),1)
  await panel.getByRole('button',{name:'放弃修改',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'放弃修改',exact:true}).click()
- await expect(panel.getByRole('region',{name:'文件预览',exact:true})).toContainText('merged from my draft');assert.equal(readFileSync(path,'utf8'),merged)
- await panel.getByRole('treeitem',{name:'crlf.ts',exact:true}).click();await panel.getByRole('button',{name:'编辑',exact:true}).click()
+ await expect(panel.getByRole('region',{name:'文件编辑',exact:true})).toContainText('merged from my draft');assert.equal(readFileSync(path,'utf8'),merged)
+ await panel.getByRole('treeitem',{name:'crlf.ts',exact:true}).click()
  await editor().click();await editor().press('Meta+ArrowDown');await page.keyboard.type('0');await editor().press('Meta+s')
  await expect.poll(()=>readFileSync(join(project,'crlf.ts'),'utf8')).toBe(crlf+'0')
- await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeDisabled()
- await panel.getByRole('treeitem',{name:'many.txt',exact:true}).click();await panel.getByRole('button',{name:'编辑',exact:true}).click();await editor().click();await editor().press('Meta+ArrowDown');await page.keyboard.type('_edited');await editor().press('Meta+s')
+ await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeHidden()
+ await panel.getByRole('treeitem',{name:'many.txt',exact:true}).click();await editor().click();await editor().press('Meta+ArrowDown');await page.keyboard.type('_edited');await editor().press('Meta+s')
  await expect.poll(()=>readFileSync(join(project,'many.txt'),'utf8')).toBe(many+'_edited')
- await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeDisabled()
+ await expect(panel.getByRole('button',{name:'保存文件',exact:true})).toBeHidden()
  await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=globalThis.editorOriginalDialog})
  const saved=await page.evaluate(()=>localStorage.getItem('kona.files'));assert(!saved.includes('merged from my draft'));assert.equal((await page.evaluate(id=>window.desktop.session(id),sessions.one.id)).items.length,0)
  await page.keyboard.press('Escape');await openWorkspace(page, '改动');await page.getByRole('tabpanel', { name: '改动', exact: true }).getByRole('button',{name:/^main.ts/}).click();await expect(page.getByRole('region',{name:'文件差异',exact:true})).toContainText('merged from my draft')
  assert.deepEqual(errors,[])
- report.checks=['syntax highlighting and explicit edit','Cmd+S writes actual file without touching Git index','CRLF BOM and no-final-newline survive actual editor save','6001-line file saves without truncation','undo redo and file search','draft survives tabs sessions and docking','dirty tab close cancel','external conflict retains disk and draft','explicit merge/rebase then save','native window close canceled with dirty draft','discard only affects draft','no body storage or model call','saved edit visible in task diff','desktop/dark/narrow'];report.passed=true
+ report.checks=['direct editing and syntax highlighting','Cmd+S writes actual file without touching Git index','CRLF BOM and no-final-newline survive actual editor save','6001-line file saves without truncation','undo redo and file search','draft survives tabs sessions and docking','dirty tab close cancel','external conflict retains disk and draft','explicit merge/rebase then save','native window close canceled with dirty draft','discard only affects draft','no body storage or model call','saved edit visible in task diff','desktop/dark/narrow'];report.passed=true
 }catch(cause){console.error(errors);if(page)await page.screenshot({path:join(root,'.verification/editor-failure.png')}).catch(()=>{});throw cause}
 finally{
  if(app){await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1}).catch(()=>{});await app.close()}

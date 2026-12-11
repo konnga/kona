@@ -1,4 +1,4 @@
-import { openWorkspace } from './workspace-ui.mjs'
+import { fileWorkspace, openWorkspace } from './workspace-ui.mjs'
 // Actual Electron, preload, backend and isolated Git. No model or remote calls.
 import { _electron, expect } from '@playwright/test'
 import { createRequire } from 'node:module'
@@ -32,8 +32,8 @@ try {
   }, { command, project })
   assert.throws(() => git(['merge', 'feature'])); writeFileSync(join(project, 'keep.txt'), 'already staged\n'); git(['add', 'keep.txt']); writeFileSync(join(project, 'keep.txt'), 'unstaged\n')
   const originalIndex = readFileSync(join(project, '.git/index')), operation = readFileSync(join(project, '.git/MERGE_HEAD')), original = readFileSync(file, 'utf8')
-  await page.getByRole('button', { name: '冲突编辑验证', exact: true }).click(); await openWorkspace(page, '提交')
-  const panel = page.getByRole('tabpanel', { name: '提交', exact: true }), conflict = panel.getByRole('region', { name: '解决冲突', exact: true })
+  await page.getByRole('button', { name: '冲突编辑验证', exact: true }).click()
+  const panel = await openWorkspace(page, '提交'), conflict = panel.getByRole('region', { name: '解决冲突', exact: true })
   const editor = () => conflict.getByRole('textbox', { name: '代码编辑器', exact: true })
   const ready = async () => { await expect(panel.getByRole('button', { name: '刷新', exact: true })).toBeEnabled(); await expect(conflict.getByRole('status').filter({ hasText: '读取冲突版本' })).toHaveCount(0) }
   const refresh = async () => { await panel.getByRole('button', { name: '刷新', exact: true }).click(); await ready() }
@@ -67,7 +67,7 @@ try {
   await conflict.getByRole('button', { name: '放弃草稿', exact: true }).click(); await conflict.getByRole('button', { name: '继续编辑', exact: true }).click(); await expect(editor()).toContainText('my unsaved result')
   await conflict.getByRole('button', { name: '放弃草稿', exact: true }).click(); await conflict.getByRole('button', { name: '确认放弃草稿', exact: true }).click(); await expect(editor()).toContainText('external result'); assert.equal(readFileSync(join(project, 'second.txt'), 'utf8'), 'external result\n')
   // Another ordinary editor's unsaved draft blocks writes to this same file.
-  await page.keyboard.press('Escape'); await openWorkspace(page, '文件'); const files = page.getByRole('tabpanel', { name: '文件', exact: true }); await files.getByRole('treeitem', { name: 'second.txt', exact: true }).click(); await files.getByRole('button', { name: '编辑', exact: true }).click(); await files.getByRole('textbox', { name: '代码编辑器', exact: true }).fill('ordinary editor draft\n'); await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape'); await openWorkspace(page, '文件'); const files = fileWorkspace(page); await files.getByRole('treeitem', { name: 'second.txt', exact: true }).click(); await files.getByRole('textbox', { name: '代码编辑器', exact: true }).fill('ordinary editor draft\n'); await page.keyboard.press('Escape')
   await openWorkspace(page, '提交'); await select('second.txt'); await expect(conflict).toContainText('此文件在其他编辑器中还有未保存草稿'); await expect(conflict.getByRole('button', { name: '标记已解决', exact: true })).toBeDisabled()
   await select('binary.bin'); await expect(conflict.getByRole('alert')).toContainText('不是 UTF-8 文本'); await expect(editor()).toHaveCount(0); await expect(conflict.getByRole('button', { name: '标记已解决', exact: true })).toBeDisabled()
   await page.keyboard.press('Escape'); await openWorkspace(page, '文件'); await files.getByRole('button', { name: '放弃修改', exact: true }).click(); await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click(); await page.keyboard.press('Escape')

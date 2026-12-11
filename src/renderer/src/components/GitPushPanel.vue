@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSelectButton, BSheet, BSpinner, BTextField } from '@buddy-ui/vue'
-import type { Session } from '../../../shared/protocol'
+import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitRemoteState } from '../../../shared/git-remotes'
 import type { GitPushPlan, GitPushResult } from '../../../shared/git-push'
-const props = defineProps<{ open: boolean; session: Session; state: GitRemoteState; sourceRef: string; initialRemote: string; initialTarget: string }>()
+const props = defineProps<{ open: boolean; session: WorkspaceContext; state: GitRemoteState; sourceRef: string; initialRemote: string; initialTarget: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; finished: [value: GitPushResult] }>()
 const remote = ref(''), target = ref(''), plan = ref<GitPushPlan | null>(null), result = ref<GitPushResult | null>(null)
 const checking = ref(false), writing = ref(false), error = ref(''), requestId = ref(''), owner = ref(''), now = ref(Date.now())

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Attachment, AttachmentInput } from '../shared/protocol'
-import { readWorkspaceFile } from './files'
+import { readWorkspaceFile, verifiedImagePath } from './files'
 import type { Store } from './store'
 
 const LIMIT = 10 * 1024 * 1024
@@ -35,12 +35,22 @@ export function attachmentContext(store: Store, sessionId: string, ids: string[]
   }
 }
 
-export async function readAttachment(store: Store, sessionId: string, attachmentId: string) {
+function attachmentLocation(store: Store, sessionId: string, attachmentId: string) {
   store.session(sessionId)
   const file = store.attachment(attachmentId)
   if (file.sessionId !== sessionId) throw new Error('附件不属于此会话。')
   const root = join(store.home, 'attachments'), path = `${file.id}/${file.name}`
   if (file.path !== join(root, path)) throw new Error('附件存储位置无效。')
+  return { root, path, name: file.name }
+}
+
+export async function readAttachment(store: Store, sessionId: string, attachmentId: string) {
+  const { root, path, name } = attachmentLocation(store, sessionId, attachmentId)
   const value = await readWorkspaceFile(root, path)
-  return value.kind === 'text' ? { ...value, path: file.name, saveRevision: null, readOnlyReason: '会话附件仅供查看。' } : { ...value, path: file.name }
+  return value.kind === 'text' ? { ...value, path: name, saveRevision: null, readOnlyReason: '会话附件仅供查看。' } : { ...value, path: name }
+}
+
+export function attachmentImagePath(store: Store, sessionId: string, attachmentId: string, revision: string) {
+  const { root, path } = attachmentLocation(store, sessionId, attachmentId)
+  return verifiedImagePath(root, path, revision)
 }

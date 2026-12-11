@@ -48,8 +48,8 @@ try {
   }, { project, command })
   sessionId = task.currentSessionId; taskId = task.id
   firstRun = await complete('first')
-  await page.locator('.navigation').getByRole('button', { name: '核对报告', exact: true }).click()
-  await page.locator('.task-session-bar').getByRole('button', { name: '检查结果', exact: true }).click()
+  await openWorkspace(page, '结果')
+  await page.getByRole('region', { name: '项目执行结果', exact: true }).getByRole('button', { name: /核对报告/ }).click()
   let result = page.getByRole('region', { name: '执行结果', exact: true })
   await expect(result.getByRole('region', { name: '本轮文件', exact: true })).toContainText('report.md')
   await expect(result).not.toContainText('existing.md')

@@ -2,11 +2,12 @@ import snapshot from './usage-prices.json'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { UsageFact, UsagePriceExplanation, UsagePriceRule, UsageRate } from '../shared/usage-dashboard'
-export const PRICE_VERSION = snapshot.version
+const snapshotDate = typeof snapshot._meta?.generated_at === 'string' ? snapshot._meta.generated_at.slice(0, 10) : null
+export const PRICE_VERSION = `内置价格快照${snapshotDate ? ` · ${snapshotDate}` : ''}`
 export type Rate = UsageRate
 export interface PricingData { exact: Record<string, Rate>; alias?: Record<string, string>; fuzzy?: { match: string; ref: string }[]; sourceAlias?: Record<string, Record<string, string>> }
 export const builtinPricing: PricingData = snapshot
-const PRICING_URL = 'https://api.juejin.cn/aiusage_api/functions/tud-pricing'
+const PRICING_URL = 'https://models.dev/api.json'
 
 export function validatePricing(raw: unknown): PricingData {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('价格表格式无效')
@@ -35,6 +36,46 @@ export function validatePricing(raw: unknown): PricingData {
   return result
 }
 const normalizedBuiltin = validatePricing(builtinPricing)
+const modelDevProviders = new Set(Object.keys(normalizedBuiltin.exact).flatMap(key => {
+  const slash = key.indexOf('/')
+  return slash > 0 ? [key.slice(0, slash)] : []
+}))
+const nonTokenModels = /(?:audio|video|image|embedding|(?:^|[-_/])embed(?:$|[-_/])|tts|stt|transcri(?:be|ption)|moderation|realtime)/i
+/** Project the public Models.dev catalog onto the provider namespaces in Kona's curated snapshot. */
+export function modelsDevPricing(raw: unknown): PricingData {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Models.dev 目录格式无效')
+  const providers = Object.entries(raw as Record<string, unknown>)
+  if (!providers.length || providers.length > 1000) throw new Error('Models.dev 服务商目录无效')
+  const exact: Record<string, Rate> = Object.create(null), bare = new Map<string, Rate | null>()
+  let modelCount = 0, pricedCount = 0
+  for (const [providerId, value] of providers) {
+    if (!modelDevProviders.has(providerId.toLowerCase())) continue
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Models.dev 服务商格式无效')
+    const models = (value as { models?: unknown }).models
+    if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error('Models.dev 型号目录无效')
+    const entries = Object.entries(models as Record<string, unknown>)
+    modelCount += entries.length
+    if (modelCount > 20000) throw new Error('Models.dev 型号数量超出限制')
+    for (const [modelId, value] of entries) {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !modelId || modelId.length > 500) continue
+      const model = value as { name?: unknown; family?: unknown; cost?: unknown }
+      if (nonTokenModels.test(`${modelId} ${typeof model.name === 'string' ? model.name : ''} ${typeof model.family === 'string' ? model.family : ''}`)) continue
+      if (!model.cost || typeof model.cost !== 'object' || Array.isArray(model.cost)) continue
+      const cost = model.cost as Record<string, unknown>
+      if (typeof cost.input !== 'number' || typeof cost.output !== 'number') continue
+      const rate: Rate = { input: cost.input, output: cost.output }
+      if (cost.cache_read !== undefined && cost.cache_read !== null) rate.cache_read = cost.cache_read as number
+      if (cost.cache_write !== undefined && cost.cache_write !== null) rate.cache_write = cost.cache_write as number
+      exact[`${providerId}/${modelId}`] = rate
+      const bareId = modelId.toLowerCase()
+      if (!bareId.includes('/')) bare.set(bareId, bare.has(bareId) ? null : rate)
+      pricedCount++
+    }
+  }
+  if (pricedCount < 100) throw new Error('Models.dev 可计价型号不足')
+  for (const [modelId, rate] of bare) if (rate) exact[modelId] = rate
+  return validatePricing({ exact })
+}
 // WorkBuddy's compact model ID also appears through DSH routing. Keep this
 // explicit alias outside the upstream price snapshot so rate updates still apply.
 const modelAliases: Record<string, string> = {
@@ -54,6 +95,7 @@ export function matchPrice(model: string, source = '', overlay?: PricingData | n
     for (const candidate of [bare, normalized]) {
       if (Object.hasOwn(table.exact, candidate)) return get(candidate)
       const keys = Object.keys(table.exact).filter(key => key.endsWith(`/${candidate}`)).sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
+      if (origin === 'remote' && keys.length > 1) continue
       if (keys[0]) return get(keys[0])
     }
     for (const row of table.fuzzy ?? []) if (name.includes(row.match) && get(row.ref)) return get(row.ref)
@@ -121,10 +163,15 @@ export class UsagePricing {
   constructor(private home: string, private fetcher = fetch) {}
   get active() { return this.pending !== null }
   get data() { return this.overlay }
-  get version() { return this.savedAt ? `${PRICE_VERSION} · 更新 ${new Date(this.savedAt).toISOString().slice(0, 10)}` : PRICE_VERSION }
+  get version() { return this.savedAt ? `models.dev · 更新 ${new Date(this.savedAt).toISOString().slice(0, 10)}` : PRICE_VERSION }
   load() {
     return this.loading ??= (async () => {
-      try { const cached = JSON.parse(await readFile(join(this.home, 'usage-pricing.json'), 'utf8')); this.overlay = validatePricing(cached.data); this.savedAt = cached.at; this.revision++ } catch { /* builtin fallback */ }
+      try {
+        const cached = JSON.parse(await readFile(join(this.home, 'usage-pricing.json'), 'utf8'))
+        // Ignore the legacy Juejin response cache; only direct Models.dev snapshots are current.
+        if (cached.source !== 'models.dev' || !Number.isSafeInteger(cached.at) || cached.at <= 0) return
+        this.overlay = validatePricing(cached.data); this.savedAt = cached.at; this.revision++
+      } catch { /* builtin fallback */ }
     })()
   }
   async refresh() {
@@ -135,13 +182,13 @@ export class UsagePricing {
     this.pending = (async () => {
       try {
         const response = await this.fetcher(PRICING_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(4000)]), redirect: 'error' })
-        if (!response.ok || Number(response.headers.get('content-length')) > 4 * 1024 * 1024) return
+        if (!response.ok || Number(response.headers.get('content-length')) > 8 * 1024 * 1024) return
         const reader = response.body?.getReader(); if (!reader) return
         const parts: Uint8Array[] = []; let size = 0
-        try { for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > 4 * 1024 * 1024) throw new Error('价格表过大'); parts.push(value) } } finally { await reader.cancel().catch(() => {}) }
-        const data = validatePricing(JSON.parse(Buffer.concat(parts).toString('utf8'))), at = Date.now()
+        try { for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > 8 * 1024 * 1024) throw new Error('价格表过大'); parts.push(value) } } finally { await reader.cancel().catch(() => {}) }
+        const data = modelsDevPricing(JSON.parse(Buffer.concat(parts).toString('utf8'))), at = Date.now()
         const path = join(this.home, 'usage-pricing.json')
-        await writeFile(`${path}.tmp`, JSON.stringify({ at, data }), { mode: 0o600 }); await rename(`${path}.tmp`, path)
+        await writeFile(`${path}.tmp`, JSON.stringify({ source: 'models.dev', at, data }), { mode: 0o600 }); await rename(`${path}.tmp`, path)
         this.overlay = data; this.savedAt = at; this.revision++
       } catch { /* Network/validation failure leaves the last valid price snapshot intact. */ }
     })().finally(() => { this.pending = null })
