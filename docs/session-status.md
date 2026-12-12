@@ -23,13 +23,13 @@
 | Agent | 上下文 | 累计 token |
 | --- | --- | --- |
 | Codex | 实时 `thread/tokenUsage/updated` 的 last／modelContextWindow；空闲从绑定 rollout 补读 | 实时事件 total，或原生日志 token_count.info.total_token_usage；恢复时读取旧累计作为本轮基准 |
-| Claude Code | 顶层 assistant 消息 usage 输入量；上限来自对应 modelUsage | result 的 `modelUsage`，跨轮累计快照直接替换；不对快照重复求和 |
+| Claude Code | 顶层 assistant 消息的输入量。实时优先按 `system.init.model` 匹配 `modelUsage` 的窗口上限，原生历史从 `requestedModel` 识别 `[1m]` 规格 | result 的 `modelUsage` 采用跨轮累计快照，原生历史汇总去重后的主会话助手 usage |
 | Pi | assistant message usage 输入量；上限来自 get_state 模型 | get_session_stats 的原生累计 tokens |
 | DeepSeek Harness | ACP `usage_update` 的 used／size | 空闲后经已有只读历史插件汇总 assistant/message 的 usage |
 | Antigravity、WorkBuddy 等 ACP 运行时 | 如原生返回标准 usage_update 就采用 | 当前未收到可验证的累计接口时显示未提供 |
 | ZCode、未接入运行协议的 Agent | 未提供 | 未提供 |
 
-Codex 和 DSH 的已有原生会话可直接补读已持久化用量，不需要先发送消息。Claude、Pi 导入后，未在 Kona 收到统计前显示未知。Codex 通过当前账号的 thread/read 获取精确 rollout 路径，核对文件中的原生 ID、工作目录与 CODEX_HOME；只读取数值，不按最近修改时间猜测会话，也不复制消息正文。统计快照只保存少量数值、时间和原生 ID，不复制原生消息正文；Kona 后台重启后保留已读的最新统计和运行记录。
+Codex、DSH 和 Claude 的已有原生会话可直接补读已持久化用量，无需先发送消息。Claude 历史记录里的 `[1m]` 表示当时选用的模型规格，自定义窗口覆盖值以实时上报为准。Pi 导入后，未在 Kona 收到统计前显示未知。Codex 通过当前账号的 thread/read 获取精确 rollout 路径，核对文件中的原生 ID、工作目录与 CODEX_HOME；只读取数值，不按最近修改时间猜测会话，也不复制消息正文。统计快照只保存少量数值、时间和原生 ID，不复制原生消息正文；Kona 后台重启后保留已读的最新统计和运行记录。
 
 ## 更新
 
@@ -39,7 +39,7 @@ Codex 和 DSH 的已有原生会话可直接补读已持久化用量，不需要
 
 Git 使用有界只读 `git status --porcelain=v2 --branch -z`，执行中每 5 秒、空闲每 15 秒读取，后台同目录合并请求并缓存 5 秒，最多 6 个并发进程、单次 5 秒超时。运行结束使缓存失效，手动刷新绕过缓存。它不会为展示状态遍历文件内容、哈希整个工作区或刷新 index。
 
-Codex／DSH 的原生统计在空闲时读取，成功缓存 60 秒、失败 15 秒；新一轮完成、原生 ID 变化或手动刷新绕过缓存。运行中显示上次已完成统计与最新 ACP 上下文，累计 token 会在原生会话落盘后更新。读取失败保留已知数值并在详情中说明。Pi 的额外统计查询仅在轮次收尾执行，最长 3 秒，失败不会改变任务结果。
+Codex、DSH 和 Claude 的原生统计在空闲时读取，成功缓存 60 秒、失败 15 秒；新一轮完成、原生 ID 变化或手动刷新绕过缓存。运行中显示上次已完成统计与最新的上下文读数，累计 token 会在原生会话落盘后更新。读取失败保留已知数值并在详情中说明。Pi 的额外统计查询仅在轮次收尾执行，最长 3 秒，失败不会改变任务结果。
 
 Codex 的补读采用日志头部元数据校验和从尾部向前的有界读取（最多 8 MB），跳过尚未写完整的末行及仅含额度的事件；取最新累计快照，不叠加历史累计值。读取失败保留已知值并提示，旧日志快照不能覆盖时间更新的实时读数。
 

@@ -14,6 +14,8 @@ Status: implemented
 
 上下文与消费保持独立：Codex／ACP 采用 Agent 的占用读数，Claude／Pi 采用最后一次请求的输入，后台保留口径标记。数据缺失、无上限或字段不合法时保留未知，不用默认模型容量或字数推导。统计不影响审批或执行结果，Pi 的可选读数超时也不会使任务失败。
 
+Claude 的[实时驱动](../../../../src/service/agents/claude.ts)优先按 `system.init.model` 匹配 `result.modelUsage` 的窗口上限。网关回传的 `message.model` 可能省去 `[1m]` 或使用另一模型标识。[原生历史](../../../../src/service/agents/claude-jsonl.ts)从同一条助手记录的 `requestedModel` 识别 `[1m]` 规格，窗口覆盖值以实时上报为准。
+
 [Manager](../../../../src/service/manager.ts)将经过校验的数字快照、更新时间与 nativeId 按会话保存为元数据，不复制原生正文、不改变[原生历史保存边界](2026-12-03-native-history-retention.md)。切换会话清理显示，迟到结果按代次丢弃；原生 ID 不同的旧统计不可复用。
 
 执行时间使用既有 runs 开始／结束记录的累计值及当前运行起点，包含轮内等待，排除轮间空闲。原生导入前的运行不进入该累计，不按会话创建时间制造长时运行数字。dsh-hud 的参考是从第一轮开始算挂钟时间，本实现选择执行累计并在详情明确区别。
