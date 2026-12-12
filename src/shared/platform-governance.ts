@@ -84,6 +84,46 @@ export interface ScheduledJob {
   nextRunAt: number | null
 }
 
+export interface ProjectWorktreeConfig {
+  includePatterns: string[]
+  setupCommand: string
+  setupEnabled: boolean
+}
+
+export interface AutoReviewConfig {
+  enabled: boolean
+  reviewerAgentId: AgentId | ''
+  onlyWhenGatesPass: boolean
+}
+
+export interface ContextBundle {
+  sessionId: string
+  branch: string
+  changedFiles: string[]
+  diffStat: string
+  gateSummary: string
+  markdown: string
+}
+
+export interface AgentBenchmarkRow {
+  agentId: AgentId
+  sessions: number
+  completedRuns: number
+  failedRuns: number
+  avgDurationSec: number
+  gatesPassed: number
+  gatesTotal: number
+  compareWins: number
+  compareParticipations: number
+  totalSpendUsd: number
+}
+
+export interface ProxySettings {
+  mode: 'system' | 'custom'
+  url: string
+  noProxy: string
+}
+
 export interface PlatformSettings {
   approvalPolicy: ApprovalPolicy
   verificationGates: VerificationGate[]
@@ -91,6 +131,16 @@ export interface PlatformSettings {
   budget: BudgetSettings
   webhook: WebhookSettings
   scheduledJobs: ScheduledJob[]
+  worktreeConfigs: Record<string, ProjectWorktreeConfig>
+  autoReview: AutoReviewConfig
+  autoInjectOrchestrationMcp: boolean
+  autoFailoverProfile: boolean
+  proxy: ProxySettings
+  autoArchiveDays: number | null
+  disabledAgents: AgentId[]
+  isolateNativeMemory: boolean
+  terminalShell: string
+  worktreeBranchPrefix: string
 }
 
 export interface WorktreeRecord {
@@ -252,6 +302,24 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
     notifyOnError: true,
   },
   scheduledJobs: [],
+  worktreeConfigs: {},
+  autoReview: {
+    enabled: false,
+    reviewerAgentId: '',
+    onlyWhenGatesPass: true,
+  },
+  autoInjectOrchestrationMcp: false,
+  autoFailoverProfile: false,
+  proxy: {
+    mode: 'system',
+    url: '',
+    noProxy: 'localhost,127.0.0.1,::1',
+  },
+  autoArchiveDays: null,
+  disabledAgents: [],
+  isolateNativeMemory: false,
+  terminalShell: '',
+  worktreeBranchPrefix: 'kona',
 }
 
 const READONLY_COMMAND_PREFIXES = [
@@ -357,4 +425,6 @@ export interface PlatformBridge {
   platformAuditList(limit?: number, kind?: AuditKind, sessionId?: string): Promise<AuditEntry[]>
   platformRunScheduledJob(jobId: string): Promise<{ sessionId: string }>
   platformPromoteSession(sessionId: string, title: string, goal: string): Promise<import('./tasks').Task>
+  platformContextBundle(sessionId: string): Promise<ContextBundle>
+  platformBenchmarks(): Promise<AgentBenchmarkRow[]>
 }

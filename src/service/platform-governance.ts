@@ -7,18 +7,22 @@ import {
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_PLATFORM_SETTINGS,
   evaluateApprovalPolicy,
+  type AgentBenchmarkRow,
   type ApprovalPolicy,
   type AuditEntry,
   type AuditKind,
+  type AutoReviewConfig,
   type BudgetSettings,
   type BudgetStatus,
   type CompareRun,
+  type ContextBundle,
   type CreateCompareInput,
   type GlobalSearchHit,
   type IntegrateSubtaskResult,
   type PlatformSettings,
   type ProjectRuleFile,
   type ProjectRuleTarget,
+  type ProjectWorktreeConfig,
   type PromptSnippet,
   type ScheduledJob,
   type VerificationGate,
@@ -28,6 +32,8 @@ import {
   type WorktreeRecord,
 } from '../shared/platform-governance'
 import { git } from './git-command'
+import { changes } from './workspace'
+import { parseWorktreeInclude, prepareWorktreeEnvironment, type WorktreeSetupOutcome } from './worktree-setup'
 import type { Store } from './store'
 
 const SETTINGS_KEY = 'platform.governance.v1'
@@ -49,6 +55,10 @@ export interface PlatformManagerHooks {
   isSessionBusy(id: string): boolean
   hasActiveTerminal(cwd: string): boolean
   dailyAndMonthlySpend(): Promise<{ dailyUsd: number; monthlyUsd: number }>
+  agentSpend30d(): Promise<Record<string, number>>
+  dispatchAutoReview(parentSessionId: string, reviewerAgentId: AgentId, title: string, goal: string): Promise<void>
+  isWorkerOrReviewSession(sessionId: string): boolean
+  attachedProjectsMarkdown(sessionId: string): string
   notifyChanged(sessionId?: string): void
 }
 
@@ -199,9 +209,60 @@ function sanitizeJobs(raw: unknown): ScheduledJob[] {
   return result
 }
 
+function sanitizeWorktreeConfigs(raw: unknown): Record<string, ProjectWorktreeConfig> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, ProjectWorktreeConfig> = {}
+  for (const [projectId, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue
+    const r = val as Record<string, unknown>
+    out[projectId] = {
+      includePatterns: parseWorktreeInclude(Array.isArray(r.includePatterns) ? r.includePatterns.map(String).join('\n') : ''),
+      setupCommand: typeof r.setupCommand === 'string' ? r.setupCommand.trim().slice(0, 1000) : '',
+      setupEnabled: Boolean(r.setupEnabled),
+    }
+  }
+  return out
+}
+
+function sanitizeAutoReview(raw: unknown): AutoReviewConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_PLATFORM_SETTINGS.autoReview }
+  const r = raw as Record<string, unknown>
+  const reviewerAgentId = typeof r.reviewerAgentId === 'string' ? r.reviewerAgentId.trim() as AgentId | '' : ''
+  return {
+    enabled: Boolean(r.enabled) && Boolean(reviewerAgentId),
+    reviewerAgentId,
+    onlyWhenGatesPass: r.onlyWhenGatesPass !== false,
+  }
+}
+
+function sanitizeProxy(raw: unknown): PlatformSettings['proxy'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_PLATFORM_SETTINGS.proxy }
+  const r = raw as Record<string, unknown>
+  const url = typeof r.url === 'string' ? r.url.trim().slice(0, 500) : ''
+  const noProxy = typeof r.noProxy === 'string' ? r.noProxy.trim().slice(0, 500) : DEFAULT_PLATFORM_SETTINGS.proxy.noProxy
+  return {
+    mode: r.mode === 'custom' && /^(?:https?|socks5h?):\/\//i.test(url) ? 'custom' : 'system',
+    url,
+    noProxy,
+  }
+}
+
+function sanitizeBranchPrefix(raw: unknown): string {
+  if (typeof raw !== 'string') return 'kona'
+  const clean = raw.trim().replace(/[^a-zA-Z0-9._/-]/g, '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '')
+  return clean ? clean.slice(0, 40) : 'kona'
+}
+
 function sanitizeSettings(raw: unknown): PlatformSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return structuredClone(DEFAULT_PLATFORM_SETTINGS)
   const record = raw as Record<string, unknown>
+  const autoArchiveDays = typeof record.autoArchiveDays === 'number' && Number.isFinite(record.autoArchiveDays) && record.autoArchiveDays >= 1
+    ? Math.min(365, Math.round(record.autoArchiveDays))
+    : null
+  const disabledAgents = Array.isArray(record.disabledAgents)
+    ? [...new Set(record.disabledAgents.filter((v): v is AgentId => typeof v === 'string' && v.trim().length > 0))]
+    : []
+  const terminalShell = typeof record.terminalShell === 'string' ? record.terminalShell.trim().slice(0, 240) : ''
   return {
     approvalPolicy: sanitizeApprovalPolicy(record.approvalPolicy),
     verificationGates: sanitizeGates(record.verificationGates),
@@ -209,6 +270,16 @@ function sanitizeSettings(raw: unknown): PlatformSettings {
     budget: sanitizeBudget(record.budget),
     webhook: sanitizeWebhook(record.webhook),
     scheduledJobs: sanitizeJobs(record.scheduledJobs),
+    worktreeConfigs: sanitizeWorktreeConfigs(record.worktreeConfigs),
+    autoReview: sanitizeAutoReview(record.autoReview),
+    autoInjectOrchestrationMcp: Boolean(record.autoInjectOrchestrationMcp),
+    autoFailoverProfile: Boolean(record.autoFailoverProfile),
+    proxy: sanitizeProxy(record.proxy),
+    autoArchiveDays,
+    disabledAgents,
+    isolateNativeMemory: Boolean(record.isolateNativeMemory),
+    terminalShell,
+    worktreeBranchPrefix: sanitizeBranchPrefix(record.worktreeBranchPrefix),
   }
 }
 
@@ -865,6 +936,22 @@ export class PlatformGovernanceService {
   private async tickScheduler(): Promise<void> {
     if (this.closed) return
     const now = Date.now()
+    // Auto-archive stale idle sessions if configured
+    const archiveDays = this.settingsCache.autoArchiveDays
+    if (archiveDays && archiveDays >= 1) {
+      const cutoff = now - archiveDays * 86_400_000
+      for (const s of this.store.sessions()) {
+        if (!s.archived && s.state === 'idle' && s.updatedAt < cutoff && !this.hooks.isSessionBusy(s.id)) {
+          try {
+            this.hooks.archive(s.id, true)
+            this.recordAudit({
+              sessionId: s.id, sessionTitle: s.title, projectId: s.projectId, agentId: s.agentId,
+              kind: 'tool', action: `闲置超 ${archiveDays} 天自动归档`, target: s.title, outcome: 'info', detail: '可随时在归档列表恢复',
+            })
+          } catch {}
+        }
+      }
+    }
     const due = this.settingsCache.scheduledJobs.filter(job => job.enabled && job.nextRunAt !== null && job.nextRunAt <= now && job.lastStatus !== 'running')
     for (const job of due) {
       try {
@@ -898,6 +985,141 @@ export class PlatformGovernanceService {
     })
     this.hooks.notifyChanged(session.id)
     return task
+  }
+
+  async runWorktreeSetup(projectId: string, projectRoot: string, worktreePath: string): Promise<WorktreeSetupOutcome> {
+    const config = this.settingsCache.worktreeConfigs[projectId]
+    const outcome = await prepareWorktreeEnvironment(projectRoot, worktreePath, config)
+    if (outcome.copiedFiles.length || outcome.setupRan) {
+      this.recordAudit({
+        sessionId: null,
+        sessionTitle: null,
+        projectId,
+        agentId: null,
+        kind: 'worktree',
+        action: 'Worktree 环境初始化',
+        target: worktreePath,
+        outcome: outcome.setupRan && outcome.setupPassed === false ? 'failed' : 'passed',
+        detail: [
+          outcome.copiedFiles.length ? `复制 ${outcome.copiedFiles.length} 项配置（${outcome.copiedFiles.slice(0, 4).join(', ')}）` : '',
+          outcome.setupRan ? `setup 脚本${outcome.setupPassed ? '成功' : '失败'}` : '',
+        ].filter(Boolean).join(' · '),
+      })
+    }
+    return outcome
+  }
+
+  async buildContextBundle(sessionId: string): Promise<ContextBundle> {
+    const session = this.store.session(sessionId)
+    const ws = await changes(session).catch(() => null)
+    const branch = ws?.isGit ? (ws.branch || '(detached)') : ''
+    const changedFiles = ws?.isGit ? ws.files.slice(0, 30).map(f => `${f.status} ${f.path}`) : []
+    let diffStat = ''
+    if (ws?.isGit) {
+      try {
+        diffStat = (await git(session.cwd, ['diff', '--stat', session.baseCommit ?? 'HEAD'], undefined, 6000)).toString('utf8').trim().slice(0, 1800)
+      } catch {}
+    }
+    const gates = this.gateRunsCache[sessionId] ?? []
+    const gateSummary = gates.length
+      ? gates.map(g => `- ${g.name} (\`${g.command}\`): ${g.passed ? `通过 (${g.durationMs}ms)` : `失败 (退出码 ${g.exitCode})`}`).join('\n')
+      : ''
+    const attachedMd = this.hooks.attachedProjectsMarkdown(sessionId)
+    const parts = [
+      `### 结构化工作区上下文（${session.title}）`,
+      `- 工作目录：\`${session.cwd}\`${branch ? ` · 分支：\`${branch}\`` : ''}`,
+      changedFiles.length ? `- 已变更文件（${ws?.files.length ?? changedFiles.length}）：\n${changedFiles.map(f => `  - ${f}`).join('\n')}` : '- 当前工作区无未提交变更',
+      ...(diffStat ? [`- Diff 统计：\n\`\`\`\n${diffStat}\n\`\`\``] : []),
+      ...(gateSummary ? [`- 最近质量门禁：\n${gateSummary}`] : []),
+      ...(attachedMd ? ['', attachedMd] : []),
+    ]
+    return {
+      sessionId,
+      branch,
+      changedFiles,
+      diffStat,
+      gateSummary,
+      markdown: parts.join('\n').slice(0, 6000),
+    }
+  }
+
+  async computeBenchmarks(): Promise<AgentBenchmarkRow[]> {
+    const sessions = this.store.sessions()
+    const spendMap = await this.hooks.agentSpend30d().catch(() => ({} as Record<string, number>))
+    const byAgent = new Map<AgentId, AgentBenchmarkRow>()
+
+    const ensure = (agentId: AgentId): AgentBenchmarkRow => {
+      let row = byAgent.get(agentId)
+      if (!row) {
+        row = {
+          agentId,
+          sessions: 0,
+          completedRuns: 0,
+          failedRuns: 0,
+          avgDurationSec: 0,
+          gatesPassed: 0,
+          gatesTotal: 0,
+          compareWins: 0,
+          compareParticipations: 0,
+          totalSpendUsd: Math.round((spendMap[agentId] ?? 0) * 10000) / 10000,
+        }
+        byAgent.set(agentId, row)
+      }
+      return row
+    }
+
+    const durationTotals = new Map<AgentId, { ms: number; count: number }>()
+    for (const session of sessions) {
+      const row = ensure(session.agentId)
+      row.sessions += 1
+      const runs = this.store.sessionRuns(session.id)
+      for (const run of runs) {
+        if (run.status === 'completed') row.completedRuns += 1
+        else if (run.status === 'failed') row.failedRuns += 1
+        if (run.endedAt && run.endedAt >= run.startedAt) {
+          const d = durationTotals.get(session.agentId) ?? { ms: 0, count: 0 }
+          d.ms += run.endedAt - run.startedAt
+          d.count += 1
+          durationTotals.set(session.agentId, d)
+        }
+      }
+      const gates = this.gateRunsCache[session.id] ?? []
+      for (const gate of gates) {
+        row.gatesTotal += 1
+        if (gate.passed) row.gatesPassed += 1
+      }
+    }
+
+    for (const compare of this.comparesCache) {
+      for (const candidate of compare.candidates) {
+        const row = ensure(candidate.agentId)
+        row.compareParticipations += 1
+        if (compare.winnerSessionId === candidate.sessionId) row.compareWins += 1
+      }
+    }
+
+    for (const [agentId, total] of durationTotals.entries()) {
+      const row = byAgent.get(agentId)
+      if (row && total.count) row.avgDurationSec = Math.round(total.ms / total.count / 1000)
+    }
+
+    return [...byAgent.values()].sort((a, b) => (b.completedRuns + b.sessions) - (a.completedRuns + a.sessions))
+  }
+
+  async maybeTriggerAutoReview(session: Session, gatesPassed: boolean): Promise<void> {
+    const cfg = this.settingsCache.autoReview
+    if (!cfg.enabled || !cfg.reviewerAgentId || cfg.reviewerAgentId === session.agentId) return
+    if (cfg.onlyWhenGatesPass && !gatesPassed) return
+    if (this.hooks.isWorkerOrReviewSession(session.id)) return
+    const bundle = await this.buildContextBundle(session.id).catch(() => null)
+    if (!bundle || !bundle.changedFiles.length) return
+    const goal = [
+      `请作为独立的异构只读代码评审员，对 ${session.agentId} 刚刚完成的改动进行严格 Code Review。`,
+      '请聚焦：逻辑缺陷、边界条件、并发安全、类型与错误处理、以及潜在回归风险，按「文件路径 + 问题说明 + 最小修复建议」列出。若无阻断问题，请明确说明「结论：通过」。',
+      '',
+      bundle.markdown,
+    ].join('\n')
+    await this.hooks.dispatchAutoReview(session.id, cfg.reviewerAgentId, `自动交叉评审 · ${session.title}`, goal)
   }
 
   close(): void {

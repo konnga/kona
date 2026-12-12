@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { BarChart3, RefreshCw, Trophy } from '@lucide/vue'
+import { BButton, BScrollArea } from '@buddy-ui/vue'
+import type { Snapshot } from '../../../shared/protocol'
+import type { AgentBenchmarkRow } from '../../../shared/platform-governance'
+
+const props = defineProps<{ snapshot: Snapshot }>()
+const rows = ref<AgentBenchmarkRow[]>([])
+const loading = ref(false)
+const error = ref('')
+
+async function refresh() {
+  if (!window.desktop?.platformBenchmarks) return
+  loading.value = true
+  error.value = ''
+  try {
+    rows.value = await window.desktop.platformBenchmarks()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法加载 Agent 效能基准。'
+  } finally {
+    loading.value = false
+  }
+}
+
+function agentName(id: string) {
+  return props.snapshot.agents.find(a => a.id === id)?.name ?? id
+}
+
+function ratio(passed: number, total: number) {
+  if (!total) return '—'
+  return `${Math.round((passed / total) * 100)}% (${passed}/${total})`
+}
+
+onMounted(() => { void refresh() })
+</script>
+
+<template>
+  <div class="benchmark-panel">
+    <div class="benchmark-head">
+      <div>
+        <h3>私有项目 Agent 效能基准</h3>
+        <p class="muted">基于你本机的真实运行记录、质量门禁结果、多 Agent 并行对比胜出率与近 30 日预估费用自动聚合。</p>
+      </div>
+      <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
+    </div>
+
+    <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+
+    <BScrollArea label="Agent 效能基准" class="benchmark-scroll">
+      <p v-if="!loading && !rows.length" class="muted">暂无足够的运行记录，开始任务后将自动累计各 Agent 的真实效能指标。</p>
+      <div v-else class="benchmark-grid">
+        <article v-for="row in rows" :key="row.agentId" class="benchmark-card settings-card">
+          <header class="benchmark-card-head">
+            <strong><BarChart3 aria-hidden="true" />{{ agentName(row.agentId) }}</strong>
+            <span class="muted">{{ row.sessions }} 个会话</span>
+          </header>
+          <dl class="benchmark-metrics">
+            <div><dt>运行完成 / 失败</dt><dd>{{ row.completedRuns }} / {{ row.failedRuns }}</dd></div>
+            <div><dt>平均单轮耗时</dt><dd>{{ row.avgDurationSec ? `${row.avgDurationSec}s` : '—' }}</dd></div>
+            <div><dt>质量门禁通过率</dt><dd>{{ ratio(row.gatesPassed, row.gatesTotal) }}</dd></div>
+            <div><dt><Trophy aria-hidden="true" class="bench-icon" />对比胜出率</dt><dd>{{ ratio(row.compareWins, row.compareParticipations) }}</dd></div>
+            <div><dt>近 30 日费用</dt><dd>${{ row.totalSpendUsd.toFixed(2) }}</dd></div>
+          </dl>
+        </article>
+      </div>
+    </BScrollArea>
+  </div>
+</template>
+
+<style scoped>
+.benchmark-panel { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+.benchmark-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.benchmark-head h3 { margin: 0 0 4px; font-size: 15px; }
+.benchmark-head p { margin: 0; font-size: 12px; }
+.benchmark-scroll { flex: 1; min-height: 0; }
+.benchmark-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.benchmark-card { display: grid; gap: 10px; padding: 14px 16px; }
+.benchmark-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.benchmark-card-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.benchmark-metrics { margin: 0; display: grid; gap: 6px; }
+.benchmark-metrics > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; padding-top: 6px; border-top: 1px solid var(--au-line); }
+.benchmark-metrics dt { color: var(--au-text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+.benchmark-metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bench-icon { width: 12px; height: 12px; }
+</style>

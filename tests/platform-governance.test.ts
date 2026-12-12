@@ -8,6 +8,8 @@ import {
   type ApprovalPolicy,
 } from '../src/shared/platform-governance'
 import { parseReviewVerdict } from '../src/shared/orchestration'
+import { parseWorktreeInclude } from '../src/service/worktree-setup'
+import { CompanionServer } from '../src/service/companion-server'
 import type { AgentInfo } from '../src/shared/protocol'
 
 test('evaluateApprovalPolicy respects strict, readonly, balanced, blocked patterns, and project overrides', () => {
@@ -57,4 +59,44 @@ test('parseReviewVerdict parses approve and changes verdicts accurately', () => 
   assert.equal(parseReviewVerdict('整体方案清晰。\n\n结论：通过'), 'approve')
   assert.equal(parseReviewVerdict('边界条件遗漏。\n结论：需修改'), 'changes')
   assert.equal(parseReviewVerdict('无明确结论时默认要求修改'), 'changes')
+})
+
+test('parseWorktreeInclude ignores comments, blank lines, and rejects unsafe paths', () => {
+  const parsed = parseWorktreeInclude(`
+    # local secrets
+    .env
+    /.env.local/
+    ../outside
+    .git/config
+    config/local.json
+    .env
+  `)
+  assert.deepEqual(parsed, ['.env', '.env.local', 'config/local.json'])
+})
+
+test('CompanionServer enforces bearer auth, serves state, and shuts down cleanly', async () => {
+  const srv = new CompanionServer({
+    snapshot: () => ({ projects: [], sessions: [], agents: [] }),
+    answer: () => {},
+    send: async () => {},
+    stop: async () => {},
+    recentAudit: () => [],
+  })
+  assert.equal(srv.status().enabled, false)
+  const started = await srv.configure(true)
+  assert.equal(started.enabled, true)
+  assert.ok(started.port && started.token.length >= 16)
+  try {
+    const unauth = await fetch(`http://127.0.0.1:${started.port}/api/state`)
+    assert.equal(unauth.status, 401)
+    const auth = await fetch(`http://127.0.0.1:${started.port}/api/state`, {
+      headers: { Authorization: `Bearer ${started.token}` },
+    })
+    assert.equal(auth.status, 200)
+    const data = await auth.json() as { sessions: unknown[] }
+    assert.deepEqual(data.sessions, [])
+  } finally {
+    const stopped = await srv.configure(false)
+    assert.equal(stopped.enabled, false)
+  }
 })
