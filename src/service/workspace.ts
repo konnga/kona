@@ -17,13 +17,14 @@ async function git(cwd: string, args: string[]): Promise<string> {
 export async function head(cwd: string): Promise<string | null> {
   try { const sha = (await git(cwd, ['rev-parse', '--verify', 'HEAD'])).trim(); return /^[a-f0-9]{40,64}$/.test(sha) ? sha : null } catch { return null }
 }
-export async function prepareWorkspace(project: string, home: string, isolated: boolean) {
+export async function prepareWorkspace(project: string, home: string, isolated: boolean, branchPrefix = 'kona') {
   const baseCommit = await head(project)
   if (!isolated) return { cwd: project, baseCommit, worktree: false }
   if (!baseCommit) throw new Error('独立工作副本需要已有提交的 Git 仓库')
   const key = randomUUID().slice(0, 12), cwd = join(home, 'worktrees', key)
+  const prefix = branchPrefix.trim().replace(/[^a-zA-Z0-9._/-]/g, '').replace(/^\/+|\/+$/g, '') || 'kona'
   await mkdir(join(home, 'worktrees'), { recursive: true })
-  await git(project, ['worktree', 'add', '-b', `kona/${key}`, cwd, baseCommit])
+  await git(project, ['worktree', 'add', '-b', `${prefix}/${key}`, cwd, baseCommit])
   return { cwd, baseCommit, worktree: true }
 }
 async function readUntracked(root: string, path: string): Promise<Buffer | null> {

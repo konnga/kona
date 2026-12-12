@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { PlugZap, RefreshCw, Sparkles, X } from '@lucide/vue'
+import { PlugZap, RefreshCw, Sparkles, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
 import type { AgentId, AgentInfo, Session } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
-import { usageRemaining, type AgentUsage } from '../../../shared/agent-usage'
+import { usageRemaining, type AgentUsage, type AgentUsageWindow } from '../../../shared/agent-usage'
 import { agentUsageContext, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
 import { nativeMoney } from '../../../shared/currency'
 import { moveNavigationItem } from '../session-navigation'
+import { workbenchPreferences } from '../workbench-preferences'
 
-const props = defineProps<{ activeView: string; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ skills: []; mcp: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const props = defineProps<{ activeView: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ terminal: []; skills: []; mcp: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const agents = props.agents.filter(agent => agent.supported && (agent.installed || agent.id === props.activeAgentId))
   return props.ordered ? agents : agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
@@ -42,10 +43,17 @@ function groups(agent: AgentInfo) {
 function label(agent: AgentInfo) { return props.available ? usageStateLabel(usage(agent), loading(agent)) : connectionLabel.value }
 function accountName(agent: AgentInfo) { return props.session?.agentId === agent.id ? props.session.profileName : agent.selectedProfile?.name }
 function accountId(agent: AgentInfo) { return props.session?.agentId === agent.id ? props.session.profileId ?? '' : agent.selectedProfile?.id ?? '' }
+function quotaPercent(window: AgentUsageWindow) {
+  if (workbenchPreferences.usageDisplayMode === 'used') {
+    return Math.round(Math.max(0, Math.min(100, window.usedPercent)))
+  }
+  return usageRemaining(window)
+}
+const quotaModeLabel = computed(() => workbenchPreferences.usageDisplayMode === 'used' ? '已用' : '剩余')
 function buttonLabel(agent: AgentInfo) {
   const value = usage(agent), windows = headline(agent)
   if (value?.balance) return `${agent.name}，${value.state === 'stale' ? '上次' : ''}账号余额 ${value.balance.amounts.map(amount => nativeMoney(amount.total, amount.currency)).join('，')}，查看详情`
-  return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}剩余额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${usageRemaining(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
+  return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}${quotaModeLabel.value}额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${quotaPercent(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
 }
 function time(value: number) { return new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
 function compactReset(value: number | null) { return value === null ? '' : `${new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 重置` }
@@ -114,7 +122,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
                 <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
               </template>
               <template v-else-if="headline(agent).length">
-                <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ usageRemaining(window) }}%</span><template v-if="agent.id === 'antigravity' && window.resetsAt !== null"><span class="agent-status-reset-separator" aria-hidden="true">·</span><span class="agent-status-reset">{{ compactReset(window.resetsAt) }}</span></template></span>
+                <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ quotaPercent(window) }}%</span><template v-if="agent.id === 'antigravity' && window.resetsAt !== null"><span class="agent-status-reset-separator" aria-hidden="true">·</span><span class="agent-status-reset">{{ compactReset(window.resetsAt) }}</span></template></span>
                 <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
                 <span v-if="groups(agent).length > 1" class="agent-status-state">+{{ groups(agent).length - 1 }}</span>
               </template>
@@ -128,8 +136,15 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
             <div v-for="group in groups(agent)" :key="group.name" class="agent-usage-group">
               <strong v-if="agent.id === 'antigravity' || groups(agent).length > 1">{{ group.name }}</strong>
               <div v-for="window in group.windows" :key="window.id" class="agent-usage-window">
-                <div class="agent-usage-window-heading"><span>{{ window.label }}</span><span class="agent-usage-window-detail"><span class="agent-usage-window-value">{{ usageRemaining(window) }}%</span><span class="agent-usage-reset-separator" aria-hidden="true">·</span><span class="agent-usage-reset">{{ reset(window.resetsAt) }}</span></span></div>
-                <BMeter :value="100 - window.usedPercent" :label="window.label" :show-value="false" :low="20" :high="50" :optimum="100" />
+                <div class="agent-usage-window-heading"><span>{{ window.label }}</span><span class="agent-usage-window-detail"><span class="agent-usage-window-value">{{ quotaModeLabel }} {{ quotaPercent(window) }}%</span><span class="agent-usage-reset-separator" aria-hidden="true">·</span><span class="agent-usage-reset">{{ reset(window.resetsAt) }}</span></span></div>
+                <BMeter
+                  :value="workbenchPreferences.usageDisplayMode === 'used' ? window.usedPercent : 100 - window.usedPercent"
+                  :label="window.label"
+                  :show-value="false"
+                  :low="workbenchPreferences.usageDisplayMode === 'used' ? 50 : 20"
+                  :high="workbenchPreferences.usageDisplayMode === 'used' ? 80 : 50"
+                  :optimum="workbenchPreferences.usageDisplayMode === 'used' ? 0 : 100"
+                />
               </div>
             </div>
             <dl v-for="amount in usage(agent)?.balance?.amounts ?? []" :key="amount.currency" class="agent-balance-amounts"><dt>赠送余额</dt><dd>{{ nativeMoney(amount.granted, amount.currency) }}</dd><dt>充值余额</dt><dd>{{ nativeMoney(amount.toppedUp, amount.currency) }}</dd></dl>
@@ -142,7 +157,8 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
         </template>
       </SortableList>
     </BScrollArea>
-    <div class="agent-status-actions" role="group" aria-label="Skills 与 MCP">
+    <div class="agent-status-actions" role="group" aria-label="终端、Skills 与 MCP">
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" label="终端" :hint="terminalOpen ? '隐藏终端' : '打开终端'" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>终端</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' ? 'page' : undefined" label="Skills" hint="管理 Skills" @click="emit('skills')"><Sparkles aria-hidden="true" /><span>Skills</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'mcp' ? 'page' : undefined" label="MCP" hint="管理 MCP 服务" @click="emit('mcp')"><PlugZap aria-hidden="true" /><span>MCP</span></ActionButton>
     </div>
@@ -150,24 +166,25 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 </template>
 
 <style>
-.agent-status-bar { grid-column: 1 / -1; grid-row: 2; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
+.agent-status-bar { grid-column: 1 / -1; grid-row: 3; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
 .agent-status-scroll { flex: 1; height: 100%; min-width: 0; }
 .agent-status-scroll > .au-scroll-area-viewport { height: 100%; }
 .agent-status-scroll > .au-scroll-area-viewport > .au-scroll-area-content { height: 100%; }
 .agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
 .agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
-.agent-status-item[data-current], .agent-status-action.au-button[aria-current="page"] { color: var(--au-text); background: var(--au-selection-surface); }
+.agent-status-item[data-current], .agent-status-action.au-button[aria-current="page"], .agent-status-action.au-button[aria-pressed="true"] { color: var(--au-text); background: var(--au-selection-surface); }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 .agent-status-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .agent-status-quota > :nth-child(2) { color: var(--au-text); }
-.agent-status-reset, .agent-status-reset-separator { color: var(--au-text-tertiary); font-size: 11px; }
+.agent-status-reset, .agent-status-reset-separator { color: var(--au-text-tertiary); font-size: 12px; }
 .agent-status-quota[data-low] > :nth-child(2) { color: var(--au-danger); }
 .agent-status-item[data-stale] .agent-status-quota { opacity: .65; }
 .agent-status-state, .agent-status-empty { color: var(--au-text-tertiary); font-size: 12px; }
 .agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
 .agent-status-actions { display: flex; align-items: center; flex: none; gap: 2px; height: 100%; }
 .agent-status-action.au-button { height: 100%; min-height: 0; gap: 6px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-count { padding: 0 5px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .agent-usage-popover.au-popover { animation: none; max-height: min(460px, 65dvh, var(--reka-popper-available-height, 100dvh)); }
 .agent-usage-content { display: grid; gap: 16px; }
 .agent-usage-header { display: flex; align-items: center; justify-content: space-between; }

@@ -63,7 +63,7 @@ function insideRoot(root: string, candidate: string): boolean {
   return !!rel && !rel.startsWith('..') && !rel.split(sep).includes('..') && !isAbsolute(rel)
 }
 
-async function readBoundedFile(path: string, root: string, maxBytes: number): Promise<{ content: string; mtimeMs: number; size: number }> {
+async function readBoundedFile(path: string, root: string, maxBytes: number, tailOnOverflow = false): Promise<{ content: string; mtimeMs: number; size: number; truncated: boolean }> {
   const [canonical, meta] = await Promise.all([realpath(path), lstat(path)])
   if (!insideRoot(root, canonical) || !meta.isFile() || meta.isSymbolicLink()) {
     throw new Error('Claude 会话文件路径无效或不属于当前配置目录。')
@@ -74,17 +74,25 @@ async function readBoundedFile(path: string, root: string, maxBytes: number): Pr
     if (!info.isFile() || info.ino !== meta.ino || info.dev !== meta.dev) {
       throw new Error('Claude 会话文件在读取期间被替换，请重试。')
     }
-    if (info.size > maxBytes) {
+    const truncated = info.size > maxBytes
+    if (truncated && !tailOnOverflow) {
       throw new Error(`此 Claude 原生记录超过 ${Math.round(maxBytes / (1024 * 1024))} MB，请先在 Claude Code 中查看。`)
     }
-    const buffer = Buffer.alloc(info.size)
+    const readLen = truncated ? maxBytes : info.size
+    const startPos = truncated ? info.size - readLen : 0
+    const buffer = Buffer.alloc(readLen)
     let offset = 0
-    while (offset < info.size) {
-      const read = await file.read(buffer, offset, info.size - offset, offset)
+    while (offset < readLen) {
+      const read = await file.read(buffer, offset, readLen - offset, startPos + offset)
       if (!read.bytesRead) break
       offset += read.bytesRead
     }
-    return { content: buffer.subarray(0, offset).toString('utf8'), mtimeMs: info.mtimeMs, size: offset }
+    let slice = buffer.subarray(0, offset)
+    if (truncated) {
+      const nl = slice.indexOf(0x0a)
+      slice = nl >= 0 ? slice.subarray(nl + 1) : Buffer.alloc(0)
+    }
+    return { content: slice.toString('utf8'), mtimeMs: info.mtimeMs, size: info.size, truncated }
   } finally {
     await file.close()
   }
@@ -184,7 +192,7 @@ export function computeClaudeMetrics(records: readonly ClaudeRawRecord[], fallba
 export async function readClaudeSessionMetrics(sessionId: string, cwd: string, env?: NodeJS.ProcessEnv): Promise<ClaudeSessionMetrics | null> {
   const location = await locateClaudeSessionFile(sessionId, cwd, env)
   if (!location) return null
-  const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES)
+  const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES, true)
   const records = parseClaudeJsonl(file.content)
   return computeClaudeMetrics(records, file.mtimeMs)
 }
@@ -332,7 +340,7 @@ async function readClaudeSubagentSummaries(subagentsDir: string, projectsRoot: s
     let jsonlMtime = 0
     let hasTranscript = false
     try {
-      const rawJsonl = await readBoundedFile(join(subagentsDir, `agent-${agentId}.jsonl`), projectsRoot, MAX_SUBAGENT_BYTES)
+      const rawJsonl = await readBoundedFile(join(subagentsDir, `agent-${agentId}.jsonl`), projectsRoot, MAX_SUBAGENT_BYTES, true)
       subRecords = parseClaudeJsonl(rawJsonl.content)
       jsonlMtime = rawJsonl.mtimeMs
       hasTranscript = subRecords.length > 0
@@ -633,7 +641,7 @@ export async function readClaudeSessionTranscript(
 ): Promise<ClaudeSessionRead | null> {
   const location = await locateClaudeSessionFile(thread.id, cwd, env)
   if (!location) return null
-  const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES)
+  const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES, true)
   const allRecords = parseClaudeJsonl(file.content)
 
   const seenUuids = new Set<string>()
@@ -704,7 +712,7 @@ export async function readClaudeSubagentTranscript(
   }
 
   const jsonlPath = join(location.subagentsDir, `agent-${subagentId}.jsonl`)
-  const rawJsonl = await readBoundedFile(jsonlPath, location.projectsRoot, MAX_SUBAGENT_BYTES)
+  const rawJsonl = await readBoundedFile(jsonlPath, location.projectsRoot, MAX_SUBAGENT_BYTES, true)
   const allRecords = parseClaudeJsonl(rawJsonl.content)
   const seenUuids = new Set<string>()
   const records: ClaudeRawRecord[] = []

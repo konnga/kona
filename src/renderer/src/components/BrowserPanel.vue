@@ -6,8 +6,8 @@ let viewportSequence = 0
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Bug, Camera, Globe, Link, RotateCw, X } from '@lucide/vue'
-import type { BrowserAction, BrowserCapture, BrowserState } from '../../../shared/browser'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Bug, Camera, Crosshair, Globe, Link, RotateCw, X } from '@lucide/vue'
+import type { BrowserAction, BrowserCapture, BrowserDesignElement, BrowserState } from '../../../shared/browser'
 
 const props = defineProps<{ active: boolean; tabId: string | null }>()
 const emit = defineEmits<{ reference: [text: string]; capture: [image: BrowserCapture] }>()
@@ -15,7 +15,7 @@ const state = ref<BrowserState>({ tabs: [], activeId: null, revision: -1 })
 const tab = computed(() => state.value.tabs.find(tab => tab.id === props.tabId))
 const address = ref(''), error = ref(''), working = ref(false)
 const field = ref<InstanceType<typeof BTextField>>(), host = ref<HTMLElement>()
-let stop: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
+let stop: (() => void) | undefined, stopDesign: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
 function api() { if (!window.desktop) throw new Error('请在桌面应用中使用浏览器。'); return window.desktop }
 function accept(next: BrowserState) { if (!disposed && next.revision >= state.value.revision) state.value = next }
 watch(() => [tab.value?.id, tab.value?.url], () => { address.value = tab.value?.url ?? '' })
@@ -62,6 +62,23 @@ async function capturePage() {
     error.value = cause instanceof Error ? cause.message : '页面截图失败。'
   }
 }
+async function toggleDesignMode() {
+  if (!tab.value?.url) return
+  await run(() => api().browserSetDesignMode(tab.value!.id, !tab.value!.designMode))
+}
+function handleDesignPick(tabId: string, el: BrowserDesignElement) {
+  if (tabId !== props.tabId) return
+  const styleLines = Object.entries(el.styles).map(([k, v]) => `  ${k}: ${v};`).join('\n')
+  const parts = [
+    `网页元素引用（Design Mode · ${el.title || el.url}）：`,
+    `- 页面：${el.url}`,
+    `- 选择器：\`${el.selector}\`（${el.rect.width}×${el.rect.height}px）`,
+    ...(el.text ? [`- 文本内容：${el.text}`] : []),
+    ...(styleLines ? [`- 关键计算样式：\n\`\`\`css\n${styleLines}\n\`\`\``] : []),
+    `- HTML 片段：\n\`\`\`html\n${el.html}\n\`\`\``,
+  ]
+  emit('reference', parts.join('\n') + '\n')
+}
 async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = '无法打开系统浏览器。' } }
 function frame(forceHide = false) {
   if (!window.desktop) return
@@ -84,13 +101,17 @@ watch(() => [props.active, props.tabId] as const, async ([active]) => {
 function visibility() { if (document.hidden) frame(true) }
 function unload() { frame(true) }
 onMounted(async () => {
-  try { stop = api().onBrowserChange(accept); accept(await api().browserState()) } catch (cause) { error.value = String(cause) }
-  if (disposed) { stop?.(); return }
+  try {
+    stop = api().onBrowserChange(accept)
+    stopDesign = api().onBrowserDesignPick?.(handleDesignPick)
+    accept(await api().browserState())
+  } catch (cause) { error.value = String(cause) }
+  if (disposed) { stop?.(); stopDesign?.(); return }
   animation = requestAnimationFrame(tick)
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('beforeunload', unload)
 })
-onUnmounted(() => { frame(true); disposed = true; stop?.(); cancelAnimationFrame(animation); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
+onUnmounted(() => { frame(true); disposed = true; stop?.(); stopDesign?.(); cancelAnimationFrame(animation); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
 </script>
 <template>
   <aside class="browser-panel" aria-label="内置浏览器">
@@ -101,6 +122,7 @@ onUnmounted(() => { frame(true); disposed = true; stop?.(); cancelAnimationFrame
       <BTextField ref="field" v-model="address" label="网址" hidden-label placeholder="输入网址或 localhost:端口" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
       <ActionButton variant="ghost" size="sm" icon-only type="submit" label="打开网址" hint="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :aria-pressed="Boolean(tab?.designMode)" :label="tab?.designMode ? '退出元素拾取（Esc）' : 'Design Mode：点击页面元素引用 HTML 与样式'" :disabled="!tab?.url" @click="toggleDesignMode"><Crosshair aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only class="browser-diag-btn" :label="tab?.issueCount ? `引用页面错误（${tab.issueCount}）` : '引用控制台与网络错误'" :disabled="!tab?.url" @click="referenceDiagnostics"><Bug aria-hidden="true" /><span v-if="tab?.issueCount" class="browser-issue-dot">{{ tab.issueCount > 9 ? '9+' : tab.issueCount }}</span></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="截图引用到对话" :disabled="!tab?.url" @click="capturePage"><Camera aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>

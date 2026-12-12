@@ -14,7 +14,7 @@ import TurnCompletion from './TurnCompletion.vue'
 import TurnFileChangesCard from './TurnFileChangesCard.vue'
 import type { PermissionAnswer } from '../../../shared/protocol'
 const props = defineProps<{ entry: Extract<ConversationEntry, { turn: unknown }> }>()
-const emit = defineEmits<{ answer: [value: PermissionAnswer]; reference: [text: string] }>()
+const emit = defineEmits<{ answer: [value: PermissionAnswer]; reference: [text: string]; fork: [payload: { itemId: string; text: string }] }>()
 const scope = inject(conversationDisclosureKey, undefined)
 // One work disclosure, without nesting the adjacent-run summary inside it.
 const flat = (units: ConversationUnit[]) => units.flatMap(unit => 'process' in unit ? unit.process : [unit])
@@ -51,7 +51,7 @@ const processLabel = computed(() => {
     <template v-for="unit in entry.visible" :key="unit.id">
       <ConversationProcess v-if="'process' in unit" :entry="unit" />
       <ConversationTool v-else-if="unit.item.kind === 'tool'" :row="unit" />
-      <ConversationItem v-else :item="unit.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)">
+      <ConversationItem v-else :item="unit.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" @fork="emit('fork', $event)">
         <template v-if="fileChanges && unit.id === fileChangesReply" #after-message>
           <TurnFileChangesCard class="turn-file-changes-inline" :summary="fileChanges" :identity="conversationIdentity(entry.turn)" />
         </template>

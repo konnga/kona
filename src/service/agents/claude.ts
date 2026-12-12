@@ -17,7 +17,16 @@ export class ClaudeDriver extends Driver {
   private responseModel = ''
   private contextWindow: number | null = null
   constructor(launch: Launch, emit: (event: DriverEvent) => void) {
-    super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default', ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : [])], launch.cwd, emit, launch.env)
+    const mcpArgs = launch.mcpServer && !launch.probe
+      ? ['--mcp-config', JSON.stringify({ mcpServers: { kona_orchestration: launch.mcpServer } })]
+      : []
+    const dirArgs = !launch.probe && launch.extraDirs?.length
+      ? launch.extraDirs.flatMap(dir => ['--add-dir', dir])
+      : []
+    const env = launch.isolateNativeMemory && !launch.probe
+      ? { ...launch.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }
+      : launch.env
+    super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default', ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : []), ...mcpArgs, ...dirArgs], launch.cwd, emit, env)
     this.nativeId = launch.nativeId
   }
   async ready(): Promise<void> { const result = await this.process.request('initialize', {}, 'claude'); this.modelOptions = result.models }
@@ -30,6 +39,10 @@ export class ClaudeDriver extends Driver {
     this.expire(); this.requests.clear(); this.content = new ClaudeContent(item => this.item(item))
     this.lastInput = null
     return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }))
+  }
+  override async steer(text: string): Promise<void> {
+    if (!this.waiting) throw new Error('当前没有正在进行的 Claude 轮次。')
+    this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null })
   }
   async stop(): Promise<void> { await this.process.request('interrupt', {}, 'claude', 5000) }
   protected frame(frame: Frame): void {

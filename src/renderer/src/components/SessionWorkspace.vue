@@ -8,8 +8,6 @@ import { Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maxi
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import WorkspaceNewTab from './WorkspaceNewTab.vue'
 import BrowserPanel from './BrowserPanel.vue'
-import TerminalPanel from './TerminalPanel.vue'
-import { WorkspaceTerminals, type WorkspaceTerminalState } from '../workspace-terminals'
 import { workspaceFolderName, workspaceTabKind, workspaceTabLabels as labels, type WorkspaceTab, type WorkspaceTabKind, type WorkspaceTabBase } from '../workspace-tabs'
 import { WorkspaceBrowsers } from '../workspace-browsers'
 import type { ChatItem, Project, Session, Snapshot } from '../../../shared/protocol'
@@ -36,7 +34,7 @@ const props = defineProps<{ open: boolean; view: string; expandable: boolean; ex
 const emit = defineEmits<{
   'update:open': [value: boolean]; 'update:view': [value: string]; 'update:expanded': [value: boolean]
   feedback: [value: { sessionId: string; text: string }]; openResult: [sessionId: string, runId: string]; browserReference: [text: string]; browserCapture: [image: import('../../../shared/browser').BrowserCapture]
-  reviewFeedback: [value: ReviewFeedback]; clearReviewReference: []; refreshTurn: []
+  reviewFeedback: [value: ReviewFeedback]; clearReviewReference: []; refreshTurn: []; openTerminal: [fresh?: boolean]
   openSession: [id: string]; continueSession: [id: string]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; returnToDraft: []; taskFeedback: [value: { sessionId: string; text: string }]
 }>()
 const tabs = ref<WorkspaceTab[]>([]), activeIds = reactive<Record<string, string>>({}), error = ref('')
@@ -52,28 +50,9 @@ let tabObserver: ResizeObserver | undefined, tabFrame = 0, tabWidth = 0
 function revealTab() { document.getElementById(`workspace-tab-${active.value?.id}`)?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
 const capabilityPanels = new Map<string, InstanceType<typeof AgentCapabilitiesPanel>>()
 const filePanels = new Map<string, InstanceType<typeof FilePanel>>()
-const terminalStates = reactive(new Map<string, WorkspaceTerminalState>())
-const terminals = new WorkspaceTerminals(terminalStates, {
-  bridge: () => { if (!window.desktop) throw new Error('请在桌面应用中使用终端。'); return window.desktop },
-  canCreate: sessionId => {
-    const session = directories.value.find(context => context.id === sessionId) ?? tabs.value.find(tab => tab.scope === sessionId)?.session
-    return props.available && !!session && !session.archived
-  },
-  restore: origin => {
-    const tab = tabs.value.find(tab => tab.id === origin.tabId)
-    if (!tab || tabs.value.filter(item => item.scope === origin.sessionId).length >= 24) return null
-    const id = crypto.randomUUID()
-    tabs.value.push({ id, scope: origin.sessionId, kind: 'terminal', title: labels.terminal, session: tab.session })
-    return id
-  },
-})
-function terminalState(tab: WorkspaceTab): WorkspaceTerminalState { return terminalStates.get(tab.id) ?? { status: 'idle', terminalId: null, error: '' } }
-function terminalError(tab: WorkspaceTab) { const state = terminalState(tab); return state.status === 'error' && state.operation === 'open' ? state.error : '' }
-const closeError = computed(() => {
-  const state = active.value?.kind === 'terminal' ? terminalState(active.value) : null
-  if (active.value?.kind === 'browser') return browserState.errors.get(active.value.id) ?? ''
-  return state?.status === 'error' && state.operation === 'close' ? state.error : ''
-})
+const closeError = computed(() =>
+  active.value?.kind === 'browser' ? browserState.errors.get(active.value.id) ?? '' : '',
+)
 const rememberedItems = new Map<string, ChatItem[]>()
 const lastViews = new Map<string, string>()
 watch(() => props.items, items => { if (props.session) rememberedItems.set(props.session.id, items) }, { immediate: true })
@@ -134,8 +113,9 @@ function replaceTab(tab: WorkspaceTab, value: WorkspaceTab): WorkspaceTab {
   if (index >= 0) tabs.value[index] = value
   return tabs.value[index] ?? value
 }
-function content(view: string, target?: WorkspaceTab, path?: string, source?: 'results' | 'changes', freshTerminal = false) {
+function content(view: string, target?: WorkspaceTab, path?: string, source?: 'results' | 'changes') {
   const kind = view === 'commit' ? 'changes' : view
+  if (kind === 'terminal') { emit('openTerminal', true); return }
   if (!workspaceTabKind(kind) || kind === 'image' || kind === 'task' && !props.task || !directory.value && !['browser', 'new', 'skills', 'mcp'].includes(kind)) return
   const empty = target?.kind === 'new' ? target : newTab()
   if (!empty) return
@@ -149,10 +129,6 @@ function content(view: string, target?: WorkspaceTab, path?: string, source?: 'r
   else if (kind === 'skills' || kind === 'mcp') value = { ...base, kind }
   else value = { ...base, kind }
   const tab = replaceTab(empty, value)
-  if (kind === 'terminal') {
-    terminals.register({ tabId: tab.id, sessionId: tab.scope, fresh: freshTerminal })
-    void terminals.connect(tab.id)
-  }
   select(tab)
   return tab
 }
@@ -194,23 +170,20 @@ async function pickProject() {
   } finally { choosingProject = false }
 }
 async function choose(kind: string, target?: WorkspaceTab, freshTerminal = false) {
+  if (kind === 'terminal') { emit('openTerminal', freshTerminal); return }
   if (kind === 'browser') { await openBrowser(undefined, target); return }
   if (!directory.value && !['skills', 'mcp', 'new'].includes(kind)) {
     const original = active.value?.id
     const project = await pickProject()
     if (!project || disposed || !props.open || props.session || project.id !== props.project?.id || active.value?.id !== original) return
   }
-  content(kind, target, undefined, undefined, freshTerminal)
+  content(kind, target)
 }
-watch(() => props.available, available => {
-  if (available) for (const tab of tabs.value) {
-    if (tab.kind === 'terminal' && terminalState(tab).status === 'idle') void terminals.connect(tab.id)
-  }
-})
 function lastTab(kind: string) {
   return visibleTabs.value.find(tab => tab.kind === kind && tab.id === lastViews.get(`${scope.value}:${kind}`)) ?? visibleTabs.value.find(tab => tab.kind === kind)
 }
 function openView(view: string) {
+  if (view === 'terminal') { emit('openTerminal', false); return }
   const kind = view === 'commit' ? 'changes' : view
   if (kind === 'new') { if (active.value?.kind !== 'new') newTab(); return }
   const existing = lastTab(kind)
@@ -259,17 +232,8 @@ function openChanges(path?: string) {
   if (active.value?.kind === 'changes') active.value.changeTarget = path ? { path } : null
 }
 async function closeTab(tab: WorkspaceTab) {
-  if (terminalState(tab).status === 'closing') return
   if (tab.kind === 'files' && filePanels.get(tab.id)?.canClose() === false) { select(tab, true); error.value = '此标签有未保存修改，请先保存或放弃修改。'; return }
   if (tab.kind === 'browser' && !await browsers.close(tab)) return
-  if (tab.kind === 'terminal') {
-    const closed = await terminals.close(tab.id)
-    if (disposed) return
-    if (!closed) {
-      if (tab.scope === scope.value) { select(tab); error.value = terminalState(tab).error }
-      return
-    }
-  }
   if (disposed || !tabs.value.some(item => item.id === tab.id)) return
   const siblings = tabs.value.filter(item => item.scope === tab.scope), at = siblings.indexOf(tab)
   const wasActive = activeIds[tab.scope] === tab.id
@@ -317,7 +281,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   disposed = true
-  terminals.dispose()
   browsers.dispose()
   tabObserver?.disconnect()
   cancelAnimationFrame(tabFrame)
@@ -331,7 +294,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
         <div role="tablist" aria-label="工作区视图" class="workspace-tab-list">
           <div v-for="(tab, index) in visibleTabs" :key="tab.id" class="workspace-content-tab" :data-kind="tab.kind" :data-active="active?.id === tab.id || undefined">
             <BButton :id="`workspace-tab-${tab.id}`" role="tab" :aria-controls="`workspace-pane-${tab.id}`" :aria-selected="active?.id === tab.id" :tabindex="active?.id === tab.id ? 0 : -1" :aria-label="tab.title" :title="tab.kind === 'files' ? directoryFor(tab)?.cwd ?? tab.title : tab.title" variant="ghost" size="sm" @click="select(tab)" @keydown="tabKey($event, index)"><component :is="icon(tab.kind)" aria-hidden="true" /><span>{{ tab.title }}</span></BButton>
-            <ActionButton variant="ghost" size="sm" icon-only :disabled="terminalState(tab).status === 'closing'" :label="`关闭标签 ${tab.title}`" :shortcut="active?.id === tab.id ? 'closeTab' : undefined" :tabindex="active?.id === tab.id ? 0 : -1" @click="closeTab(tab)"><X aria-hidden="true" /></ActionButton>
+            <ActionButton variant="ghost" size="sm" icon-only :label="`关闭标签 ${tab.title}`" :shortcut="active?.id === tab.id ? 'closeTab' : undefined" :tabindex="active?.id === tab.id ? 0 : -1" @click="closeTab(tab)"><X aria-hidden="true" /></ActionButton>
           </div>
         </div>
       </BScrollArea>
@@ -389,7 +352,6 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
             </div>
           </template>
           <GitHistoryPanel v-else-if="tab.kind === 'history'" :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)" embedded @update:open="emit('update:open', $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
-          <TerminalPanel v-else-if="tab.kind === 'terminal'" :session="directoryFor(tab)!" :available="terminalAvailable ?? available" :can-create="available" :active="isActive(tab)" :terminal-id="terminalState(tab).terminalId ?? ''" :opening="terminalState(tab).status === 'opening'" :closing="terminalState(tab).status === 'closing'" :connection-error="terminalError(tab)" embedded @retry="terminals.connect(tab.id)" @quote="emit('feedback', $event)" />
         </template>
       </div>
     </template>

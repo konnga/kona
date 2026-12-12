@@ -173,7 +173,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('files.search'), id: short, query: z.string().trim().min(1).max(256) }),
   z.object({ method: z.literal('files.read'), id: short, path: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1048576) }),
-  z.object({ method: z.literal('terminal.list'), id: short }),
+  z.object({ method: z.literal('terminal.list'), id: short.optional() }),
   z.object({ method: z.literal('terminal.open'), id: short, requestId: z.string().uuid(), cols, rows }),
   z.object({ method: z.literal('terminal.read'), id: short, terminalId: z.string().uuid(), after: z.number().int().nonnegative().optional() }),
   z.object({ method: z.literal('terminal.write'), id: short, terminalId: z.string().uuid(), inputId: z.string().uuid(), data: z.string().min(1).max(16384) }),
@@ -216,6 +216,8 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('git.lines'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), lineIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(2000) }),
   z.object({ method: z.literal('git.commit'), id: short, message: z.string().min(1).max(10000), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('sessions.handoff'), id: short, agentId: short, instruction: z.string().max(20000) }),
+  z.object({ method: z.literal('sessions.steer'), id: short, text: z.string().min(1).max(20000) }).strict(),
+  z.object({ method: z.literal('sessions.fork'), id: short, beforeItemId: short, editedText: z.string().min(1).max(20000) }).strict(),
   z.object({ method: z.literal('sessions.answer'), sessionId: short, requestId: short, allowed: z.boolean(), answers: z.record(z.string(), z.string().max(20000)).optional(), formValues: z.record(z.string().max(128), z.union([z.string().max(20000), z.number().finite(), z.boolean(), z.array(z.string().max(20000)).max(100)])).refine(value => Object.keys(value).length <= 30).optional() }),
   z.object({ method: z.literal('platform.settings') }).strict(),
   z.object({ method: z.literal('platform.settings-save'), settings: z.unknown() }).strict(),
@@ -235,6 +237,8 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('platform.audit'), limit: z.number().int().min(1).max(500).optional(), kind: z.enum(['approval', 'tool', 'gate', 'worktree', 'handoff', 'compare', 'schedule', 'rules']).optional(), sessionId: short.optional() }).strict(),
   z.object({ method: z.literal('platform.job-run'), jobId: short }).strict(),
   z.object({ method: z.literal('platform.promote-session'), sessionId: short, title: z.string().max(200), goal: z.string().max(20000) }).strict(),
+  z.object({ method: z.literal('platform.context-bundle'), sessionId: short }).strict(),
+  z.object({ method: z.literal('platform.benchmarks') }).strict(),
   z.object({ method: z.literal('orchestration.workers'), parentSessionId: short.optional() }).strict(),
   z.object({ method: z.literal('orchestration.dispatch'), input: z.object({ parentSessionId: short, agentId: short, title: z.string().max(120), goal: z.string().min(1).max(16000), mode: z.enum(['readonly', 'worktree']), model: z.string().max(240).optional() }).strict() }).strict(),
   z.object({ method: z.literal('orchestration.stop'), workerId: short }).strict(),
@@ -248,6 +252,21 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('blindReview.create'), input: z.object({ projectId: short, title: z.string().max(120), topic: z.string().min(1).max(12000), mode: z.enum(['roundtable', 'review']), anonymous: z.boolean(), members: z.array(z.object({ agentId: short, model: z.string().max(240).optional(), role: z.enum(['chair', 'author', 'reviewer', 'participant']) }).strict()).min(2).max(5) }).strict() }).strict(),
   z.object({ method: z.literal('blindReview.continue'), id: short, note: z.string().max(4000).optional() }).strict(),
   z.object({ method: z.literal('blindReview.delete'), id: short }).strict(),
+  z.object({ method: z.literal('phase3.attached-list'), sessionId: short }).strict(),
+  z.object({ method: z.literal('phase3.attached-add'), input: z.object({ sessionId: short, projectId: short, mode: z.enum(['readonly', 'worktree']) }).strict() }).strict(),
+  z.object({ method: z.literal('phase3.attached-remove'), sessionId: short, projectId: short }).strict(),
+  z.object({ method: z.literal('phase3.inbox-list'), projectId: short, provider: z.enum(['github', 'linear']) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-comment-gh'), projectId: short, issueNumber: short, body: z.string().min(1).max(12000) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-linear-key'), apiKey: z.string().max(500) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-linear-status') }).strict(),
+  z.object({ method: z.literal('phase3.companion-status') }).strict(),
+  z.object({ method: z.literal('phase3.companion-configure'), enabled: z.boolean(), rotateToken: z.boolean().optional() }).strict(),
+  z.object({ method: z.literal('phase3.remote-list') }).strict(),
+  z.object({ method: z.literal('phase3.remote-save'), input: z.object({ id: short.optional(), name: z.string().min(1).max(80), host: z.string().min(1).max(200), user: z.string().max(80), port: z.number().int().min(1).max(65535), defaultPath: z.string().max(500) }).strict() }).strict(),
+  z.object({ method: z.literal('phase3.remote-remove'), id: short }).strict(),
+  z.object({ method: z.literal('phase3.remote-probe'), id: short }).strict(),
+  z.object({ method: z.literal('phase3.remote-inspect'), hostId: short, remotePath: z.string().max(500).optional() }).strict(),
+  z.object({ method: z.literal('phase3.remote-worktree'), hostId: short, remotePath: z.string().max(500), name: z.string().min(1).max(60) }).strict(),
 ])
 async function dispatch(value: unknown, privateInput: boolean): Promise<unknown> {
   const p = requestSchema.parse(value)
@@ -410,6 +429,8 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.lines': return manager.gitApplyLines(p.id, p.path, p.side, p.revision, p.lineIds)
     case 'git.commit': return manager.gitCommit(p.id, p.message, p.revision)
     case 'sessions.handoff': return manager.handoff(p.id, p.agentId, p.instruction)
+    case 'sessions.steer': return manager.steer(p.id, p.text)
+    case 'sessions.fork': return manager.forkSession(p.id, p.beforeItemId, p.editedText)
     case 'sessions.answer': return manager.answer({ sessionId: p.sessionId, requestId: p.requestId, allowed: p.allowed, ...(p.answers ? { answers: p.answers } : {}), ...(p.formValues ? { formValues: p.formValues } : {}) }, privateInput)
     case 'platform.settings': return manager.governance.getSettings()
     case 'platform.settings-save': return manager.governance.saveSettings(p.settings)
@@ -429,6 +450,8 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'platform.audit': return manager.governance.listAudit(p.limit, p.kind, p.sessionId)
     case 'platform.job-run': return manager.governance.runScheduledJob(p.jobId)
     case 'platform.promote-session': return manager.governance.promoteSessionToTask(p.sessionId, p.title, p.goal)
+    case 'platform.context-bundle': return manager.governance.buildContextBundle(p.sessionId)
+    case 'platform.benchmarks': return manager.governance.computeBenchmarks()
     case 'orchestration.workers': return manager.orchestration.listWorkers(p.parentSessionId)
     case 'orchestration.dispatch': return manager.orchestration.dispatchWorker({ ...p.input, agentId: agentId(p.input.agentId) })
     case 'orchestration.stop': return manager.orchestration.stopWorker(p.workerId)
@@ -442,16 +465,37 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'blindReview.create': return manager.orchestration.createBlindReview({ ...p.input, members: p.input.members.map(m => ({ ...m, agentId: agentId(m.agentId) })) })
     case 'blindReview.continue': return manager.orchestration.continueBlindReview(p.id, p.note)
     case 'blindReview.delete': return manager.orchestration.deleteBlindReview(p.id)
+    case 'phase3.attached-list': return manager.attachedProjects.list(p.sessionId)
+    case 'phase3.attached-add': return manager.attachedProjects.attach(p.input)
+    case 'phase3.attached-remove': return manager.attachedProjects.detach(p.sessionId, p.projectId)
+    case 'phase3.inbox-list': return manager.inbox.list(p.projectId, p.provider)
+    case 'phase3.inbox-comment-gh': return manager.inbox.commentGitHub(p.projectId, p.issueNumber, p.body)
+    case 'phase3.inbox-linear-key': return manager.inbox.saveLinearKey(p.apiKey)
+    case 'phase3.inbox-linear-status': return manager.inbox.linearStatus()
+    case 'phase3.companion-status': return manager.companion.status()
+    case 'phase3.companion-configure': return manager.companion.configure(p.enabled, p.rotateToken)
+    case 'phase3.remote-list': return manager.remoteHosts.list()
+    case 'phase3.remote-save': return manager.remoteHosts.save(p.input)
+    case 'phase3.remote-remove': return manager.remoteHosts.remove(p.id)
+    case 'phase3.remote-probe': return manager.remoteHosts.probe(p.id)
+    case 'phase3.remote-inspect': return manager.remoteHosts.inspectRepo(p.hostId, p.remotePath)
+    case 'phase3.remote-worktree': return manager.remoteHosts.createWorktree(p.hostId, p.remotePath, p.name)
   }
 }
 const server = createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   if (req.headers.origin || !authorized(req.headers.authorization)) { res.writeHead(401); res.end(JSON.stringify({ error: 'Unauthorized' })); return }
-  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), shutdownIfIdle: true })); return }
+  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), activeTerminals: manager.activeTerminalCount(), shutdownIfIdle: true })); return }
   if (req.method === 'POST' && req.url === '/shutdown-if-idle') {
     if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: '后台版本已变化，请重新连接' })); return }
     if (!lifecycle.requestIdleShutdown()) { res.writeHead(409); res.end(JSON.stringify({ error: '任务或操作尚未结束，后台继续运行' })); return }
+    res.once('finish', () => void close())
+    res.end(JSON.stringify({ accepted: true })); return
+  }
+  if (req.method === 'POST' && req.url === '/shutdown-now') {
+    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: '后台版本已变化，请重新连接' })); return }
+    lifecycle.close()
     res.once('finish', () => void close())
     res.end(JSON.stringify({ accepted: true })); return
   }

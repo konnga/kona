@@ -20,6 +20,9 @@ const desktop: DesktopBridge = {
   isMac: process.platform === 'darwin',
   setWorkspaceTabsVisible: visible => ipcRenderer.send('window:workspace-tabs-visible', visible),
   setWindowVibrancy: enabled => ipcRenderer.send('window:vibrancy', enabled),
+  setKeepAwake: enabled => ipcRenderer.send('window:keep-awake', enabled),
+  setZoomFactor: factor => ipcRenderer.send('window:zoom', factor),
+  openDataDirectory: () => ipcRenderer.invoke('app:open-data-dir'),
   onBrowserShortcut: listener => {
     const handler = (_event: Electron.IpcRendererEvent, action: Parameters<typeof listener>[0], tabId: string) => listener(action, tabId)
     ipcRenderer.on('window:browser-shortcut', handler)
@@ -62,6 +65,8 @@ const desktop: DesktopBridge = {
   platformAuditList: (limit, kind, sessionId) => runtimeCall({ method: 'platform.audit', ...(limit !== undefined ? { limit } : {}), ...(kind ? { kind } : {}), ...(sessionId ? { sessionId } : {}) }),
   platformRunScheduledJob: jobId => runtimeCall({ method: 'platform.job-run', jobId }),
   platformPromoteSession: (sessionId, title, goal) => runtimeCall({ method: 'platform.promote-session', sessionId, title, goal }),
+  platformContextBundle: sessionId => runtimeCall({ method: 'platform.context-bundle', sessionId }),
+  platformBenchmarks: () => runtimeCall({ method: 'platform.benchmarks' }),
   orchestrationWorkers: parentSessionId => runtimeCall({ method: 'orchestration.workers', ...(parentSessionId ? { parentSessionId } : {}) }),
   orchestrationDispatch: input => runtimeCall({ method: 'orchestration.dispatch', input }),
   orchestrationStopWorker: workerId => runtimeCall({ method: 'orchestration.stop', workerId }),
@@ -75,6 +80,21 @@ const desktop: DesktopBridge = {
   blindReviewCreate: input => runtimeCall({ method: 'blindReview.create', input }),
   blindReviewContinue: (id, note) => runtimeCall({ method: 'blindReview.continue', id, ...(note ? { note } : {}) }),
   blindReviewDelete: id => runtimeCall({ method: 'blindReview.delete', id }),
+  sessionAttachedProjects: sessionId => runtimeCall({ method: 'phase3.attached-list', sessionId }),
+  attachSessionProject: input => runtimeCall({ method: 'phase3.attached-add', input }),
+  detachSessionProject: (sessionId, projectId) => runtimeCall({ method: 'phase3.attached-remove', sessionId, projectId }),
+  inboxList: (projectId, provider) => runtimeCall({ method: 'phase3.inbox-list', projectId, provider }),
+  inboxCommentGitHub: (projectId, issueNumber, body) => runtimeCall({ method: 'phase3.inbox-comment-gh', projectId, issueNumber, body }),
+  inboxSaveLinearKey: apiKey => runtimeCall({ method: 'phase3.inbox-linear-key', apiKey }),
+  inboxLinearStatus: () => runtimeCall({ method: 'phase3.inbox-linear-status' }),
+  companionStatus: () => runtimeCall({ method: 'phase3.companion-status' }),
+  companionConfigure: (enabled, rotateToken) => runtimeCall({ method: 'phase3.companion-configure', enabled, ...(rotateToken ? { rotateToken } : {}) }),
+  remoteHosts: () => runtimeCall({ method: 'phase3.remote-list' }),
+  saveRemoteHost: input => runtimeCall({ method: 'phase3.remote-save', input }),
+  removeRemoteHost: id => runtimeCall({ method: 'phase3.remote-remove', id }),
+  probeRemoteHost: id => runtimeCall({ method: 'phase3.remote-probe', id }),
+  remoteInspectRepo: (hostId, remotePath) => runtimeCall({ method: 'phase3.remote-inspect', hostId, ...(remotePath ? { remotePath } : {}) }),
+  remoteCreateWorktree: (hostId, remotePath, name) => runtimeCall({ method: 'phase3.remote-worktree', hostId, remotePath, name }),
   sessionMetrics: (id, refresh) => runtimeCall({ method: 'sessions.metrics', id, refresh }),
   sessionGit: (id, refresh) => runtimeCall({ method: 'sessions.gitSummary', id, refresh }),
   agentUsage: (id, sessionId, refresh) => ipcRenderer.invoke('agent-usage:read', { id, sessionId, refresh }),
@@ -94,6 +114,12 @@ const desktop: DesktopBridge = {
   browserViewport: value => ipcRenderer.invoke('browser:viewport', value),
   browserDiagnostics: id => ipcRenderer.invoke('browser:diagnostics', id),
   browserCapture: id => ipcRenderer.invoke('browser:capture', id),
+  browserSetDesignMode: (id, enabled) => ipcRenderer.invoke('browser:design-mode', { id, enabled }),
+  onBrowserDesignPick: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, tabId: string, element: Parameters<typeof listener>[1]) => listener(tabId, element)
+    ipcRenderer.on('browser:design-pick', handler)
+    return () => ipcRenderer.removeListener('browser:design-pick', handler)
+  },
   onBrowserChange: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: Parameters<typeof listener>[0]) => listener(state)
     ipcRenderer.on('browser:changed', handler)
@@ -136,7 +162,7 @@ const desktop: DesktopBridge = {
   discoverLocalMcpPackages: () => runtimeCall({ method: 'capabilities.packages' }),
   searchMcpMarket: (query, page, source) => runtimeCall({ method: 'capabilities.mcp-market-search', query, page, source }),
   fetchMcpMarketCandidates: item => runtimeCall({ method: 'capabilities.mcp-market-fetch', item }),
-  terminals: id => runtimeCall({ method: 'terminal.list', id }),
+  terminals: id => runtimeCall(id === undefined ? { method: 'terminal.list' } : { method: 'terminal.list', id }),
   openTerminal: (id, requestId, cols, rows) => runtimeCall({ method: 'terminal.open', id, requestId, cols, rows }),
   readTerminal: (id, terminalId, after) => runtimeCall({ method: 'terminal.read', id, terminalId, after }),
   writeTerminal: (id, terminalId, inputId, data) => runtimeCall({ method: 'terminal.write', id, terminalId, inputId, data }),
@@ -253,6 +279,7 @@ const desktop: DesktopBridge = {
   openExternal: url => ipcRenderer.invoke('link:open', url),
   runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
   reconnectRuntime: () => ipcRenderer.invoke('runtime:reconnect'),
+  restartRuntime: () => ipcRenderer.invoke('runtime:restart'),
   snapshot: () => runtimeCall({ method: 'snapshot' }),
   refreshAgents: () => runtimeCall({ method: 'agents.refresh' }),
   configureAgent: (id, command) => runtimeCall({ method: 'agents.configure', id, command }),
@@ -284,6 +311,8 @@ const desktop: DesktopBridge = {
   runEvidence: (id, runId, key) => runtimeCall({ method: 'runs.evidence', id, runId, key }),
   diff: (id, path) => runtimeCall({ method: 'sessions.diff', id, path }),
   handoff: (id, agentId, instruction) => runtimeCall({ method: 'sessions.handoff', id, agentId, instruction }),
+  steer: (id, text) => runtimeCall({ method: 'sessions.steer', id, text }),
+  forkSession: (id, beforeItemId, editedText) => runtimeCall({ method: 'sessions.fork', id, beforeItemId, editedText }),
   onChange: listener => {
     const handler = (_event: Electron.IpcRendererEvent, notice: Parameters<typeof listener>[0]) => listener(notice)
     ipcRenderer.on('runtime:changed', handler)

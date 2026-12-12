@@ -217,7 +217,7 @@ function key(event: KeyboardEvent) {
   grid-area: 1 / 1;
   visibility: hidden;
   color: var(--au-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   text-align: start;
@@ -273,7 +273,7 @@ function key(event: KeyboardEvent) {
 .trail-preview-heading .au-button { flex: none; min-width: 20px; min-height: 20px; width: 20px; height: 20px; padding: 2px; }
 .trail-preview-heading svg { width: 14px; height: 14px; }
 .trail-preview-heading [aria-pressed='true'] svg { fill: currentColor; }
-.trail-preview-time { display: block; margin-block-start: 2px; color: var(--au-text-secondary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.trail-preview-time { display: block; margin-block-start: 2px; color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .trail-preview p {
   display: -webkit-box;
   -webkit-line-clamp: 3;

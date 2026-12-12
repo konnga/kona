@@ -3,7 +3,92 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { attachBrowserShortcuts } from './window-shortcuts'
 import { z } from 'zod'
-import { browserURL, type BrowserAction, type BrowserCapture, type BrowserConsoleEntry, type BrowserDiagnostics, type BrowserNetworkFailure, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
+import { browserURL, type BrowserAction, type BrowserCapture, type BrowserConsoleEntry, type BrowserDesignElement, type BrowserDiagnostics, type BrowserNetworkFailure, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
+
+const DESIGN_PICK_PREFIX = '__KONA_DESIGN_PICK__:'
+const DESIGN_CANCEL_MARKER = '__KONA_DESIGN_CANCEL__'
+
+const DESIGN_MODE_ENABLE_SCRIPT = `(() => {
+  if (window.__konaDesignCleanup) window.__konaDesignCleanup();
+  const box = document.createElement('div');
+  box.setAttribute('data-kona-design-ui', '1');
+  Object.assign(box.style, {
+    position: 'fixed', pointerEvents: 'none', zIndex: '2147483646',
+    border: '2px solid #006adc', background: 'rgba(0, 106, 220, 0.12)',
+    borderRadius: '4px', transition: 'all 40ms ease', display: 'none',
+  });
+  const label = document.createElement('div');
+  label.setAttribute('data-kona-design-ui', '1');
+  Object.assign(label.style, {
+    position: 'fixed', pointerEvents: 'none', zIndex: '2147483647',
+    background: '#006adc', color: '#fff', font: '11px/1.4 ui-monospace, Menlo, monospace',
+    padding: '2px 6px', borderRadius: '4px', display: 'none', maxWidth: '320px',
+    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+  });
+  document.documentElement.appendChild(box);
+  document.documentElement.appendChild(label);
+  const selectorOf = (el) => {
+    if (!el || el.nodeType !== 1) return '';
+    if (el.id) return '#' + CSS.escape(el.id);
+    const parts = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1 && parts.length < 4) {
+      let part = cur.tagName.toLowerCase();
+      if (cur.classList && cur.classList.length) {
+        part += '.' + Array.from(cur.classList).slice(0, 2).map(c => CSS.escape(c)).join('.');
+      }
+      parts.unshift(part);
+      if (cur.id) break;
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ');
+  };
+  let current = null;
+  const onMove = (e) => {
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    if (!target || target.hasAttribute('data-kona-design-ui')) return;
+    current = target;
+    const r = target.getBoundingClientRect();
+    Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    label.textContent = selectorOf(target) + ' (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')';
+    Object.assign(label.style, { display: 'block', left: Math.max(4, r.left) + 'px', top: Math.max(4, r.top - 22) + 'px' });
+  };
+  const cleanup = () => {
+    window.removeEventListener('mousemove', onMove, true);
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('keydown', onKey, true);
+    box.remove(); label.remove();
+    delete window.__konaDesignCleanup;
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cleanup(); console.debug('${DESIGN_CANCEL_MARKER}'); }
+  };
+  const onClick = (e) => {
+    if (!current) return;
+    e.preventDefault(); e.stopPropagation();
+    const cs = getComputedStyle(current);
+    const r = current.getBoundingClientRect();
+    const keys = ['display','position','color','backgroundColor','fontSize','fontFamily','fontWeight','padding','margin','border','borderRadius','gap'];
+    const styles = {};
+    for (const k of keys) { const v = cs[k]; if (v && v !== 'none' && v !== '0px' && v !== 'normal' && v !== 'rgba(0, 0, 0, 0)') styles[k] = v; }
+    const payload = {
+      tag: current.tagName.toLowerCase(),
+      selector: selectorOf(current),
+      text: (current.innerText || '').trim().slice(0, 240),
+      html: (current.outerHTML || '').slice(0, 1500),
+      styles,
+      rect: { width: Math.round(r.width), height: Math.round(r.height) },
+    };
+    cleanup();
+    console.debug('${DESIGN_PICK_PREFIX}' + JSON.stringify(payload));
+  };
+  window.addEventListener('mousemove', onMove, true);
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('keydown', onKey, true);
+  window.__konaDesignCleanup = cleanup;
+})();`
+
+const DESIGN_MODE_DISABLE_SCRIPT = `(() => { if (window.__konaDesignCleanup) window.__konaDesignCleanup(); })();`
 
 interface Tab { view: WebContentsView; state: BrowserTab; console: BrowserConsoleEntry[]; network: BrowserNetworkFailure[] }
 const owners = new Map<number, BrowserController>()
@@ -57,7 +142,7 @@ class BrowserController {
       // Remote pages never receive Kona's preload or a native bridge.
     } })
     view.setVisible(false)
-    const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null, issueCount: 0 }, console: [], network: [] }
+    const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null, issueCount: 0, designMode: false }, console: [], network: [] }
     attachBrowserShortcuts(this.window, view, tab.state.id)
     this.tabs.set(tab.state.id, tab)
     this.window.contentView.addChildView(view)
@@ -79,7 +164,7 @@ class BrowserController {
     })
     contents.on('did-start-navigation', (_event, url, inPlace, isMainFrame) => {
       if (isMainFrame) {
-        if (!inPlace) { tab.console.length = 0; tab.network.length = 0; tab.state.issueCount = 0 }
+        if (!inPlace) { tab.console.length = 0; tab.network.length = 0; tab.state.issueCount = 0; tab.state.designMode = false }
         if (allowed(url)) tab.state.url = url; tab.state.error = null; this.update(tab)
       }
     })
@@ -101,6 +186,27 @@ class BrowserController {
         message = String(legacyMessage ?? '')
         line = Number(legacyLine ?? 0) || 0
         source = String(legacySource ?? '')
+      }
+      if (message === DESIGN_CANCEL_MARKER) {
+        tab.state.designMode = false
+        this.publish()
+        return
+      }
+      if (message.startsWith(DESIGN_PICK_PREFIX)) {
+        tab.state.designMode = false
+        this.publish()
+        try {
+          const parsed = JSON.parse(message.slice(DESIGN_PICK_PREFIX.length)) as Omit<BrowserDesignElement, 'url' | 'title'>
+          const element: BrowserDesignElement = {
+            ...parsed,
+            url: tab.state.url,
+            title: tab.state.title,
+          }
+          if (!this.window.webContents.isDestroyed()) {
+            this.window.webContents.send('browser:design-pick', tab.state.id, element)
+          }
+        } catch {}
+        return
       }
       if (!level || !message) return
       tab.console.push({ level, message: message.slice(0, 1200), source: source.slice(0, 400), line, timestamp: Date.now() })
@@ -193,6 +299,22 @@ class BrowserController {
     const host = (() => { try { return new URL(tab.state.url).hostname.replace(/[^a-z0-9.-]/gi, '_') } catch { return 'page' } })()
     return { name: `browser-${host}-${Date.now()}.png`, data: buffer.toString('base64') }
   }
+  async setDesignMode(id: string, enabled: boolean): Promise<BrowserState> {
+    const tab = this.tab(id)
+    if (!tab.state.url || tab.view.webContents.isDestroyed()) {
+      tab.state.designMode = false
+      this.publish()
+      return this.state()
+    }
+    tab.state.designMode = enabled
+    try {
+      await tab.view.webContents.executeJavaScript(enabled ? DESIGN_MODE_ENABLE_SCRIPT : DESIGN_MODE_DISABLE_SCRIPT, true)
+    } catch {
+      tab.state.designMode = false
+    }
+    this.publish()
+    return this.state()
+  }
   dispose() {
     if (this.disposed) return
     this.disposed = true; clearInterval(this.timer); owners.delete(this.ownerId)
@@ -259,4 +381,8 @@ export function registerBrowserIPC() {
   ipcMain.handle('browser:viewport', (event, input: unknown) => owner(event).frame(z.object({ sequence: z.number().int().nonnegative(), tabId: id.nullable(), bounds: z.object({ x: coordinate, y: coordinate, width: coordinate.nonnegative(), height: coordinate.nonnegative() }).strict().nullable() }).strict().parse(input)))
   ipcMain.handle('browser:diagnostics', (event, input: unknown) => owner(event).diagnostics(id.parse(input)))
   ipcMain.handle('browser:capture', (event, input: unknown) => owner(event).capture(id.parse(input)))
+  ipcMain.handle('browser:design-mode', (event, input: unknown) => {
+    const value = z.object({ id, enabled: z.boolean() }).strict().parse(input)
+    return owner(event).setDesignMode(value.id, value.enabled)
+  })
 }

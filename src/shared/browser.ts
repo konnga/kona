@@ -1,6 +1,17 @@
 export interface BrowserTab {
   id: string; title: string; url: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error: string | null
   issueCount?: number
+  designMode?: boolean
+}
+export interface BrowserDesignElement {
+  tag: string
+  selector: string
+  text: string
+  html: string
+  styles: Record<string, string>
+  rect: { width: number; height: number }
+  url: string
+  title: string
 }
 export interface BrowserConsoleEntry {
   level: 'warning' | 'error'
@@ -37,6 +48,8 @@ export interface BrowserBridge {
   browserViewport(viewport: BrowserViewport): Promise<void>
   browserDiagnostics(id: string): Promise<BrowserDiagnostics>
   browserCapture(id: string): Promise<BrowserCapture>
+  browserSetDesignMode(id: string, enabled: boolean): Promise<BrowserState>
+  onBrowserDesignPick(listener: (tabId: string, element: BrowserDesignElement) => void): () => void
   onBrowserChange(listener: (state: BrowserState) => void): () => void
 }
 

@@ -202,8 +202,11 @@ async function copyMcpConfig() {
   }
 }
 
-function openDispatch() {
+function openDispatch(preferredAgentId?: AgentId) {
   dispatchError.value = ''
+  if (preferredAgentId && readyAgents.value.some(a => a.id === preferredAgentId)) {
+    dispatchAgent.value = preferredAgentId
+  }
   dispatchOpen.value = true
 }
 
@@ -364,7 +367,7 @@ defineExpose({ openDispatch })
 .child-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .child-card-badge {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600;
 }
 .child-card-badge svg { width: 12px; height: 12px; }
 .child-card-badge.approval { background: color-mix(in srgb, #d97706 20%, transparent); color: var(--au-text); }
@@ -395,7 +398,7 @@ defineExpose({ openDispatch })
   flex: 1; min-width: 0; padding: 0; border: 0; background: transparent;
   color: var(--au-text); text-align: left; font-size: 12px; cursor: pointer;
 }
-.child-worker-name code { font: 11px var(--au-font-mono); color: var(--au-text-secondary); }
+.child-worker-name code { font: 12px var(--au-font-mono); color: var(--au-text-secondary); }
 .child-worker-btns { display: flex; align-items: center; gap: 2px; flex: none; }
 
 .dispatch-form { display: grid; gap: 12px; }

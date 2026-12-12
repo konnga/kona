@@ -9,7 +9,8 @@ export type DriverItem = Omit<ChatItem, 'id' | 'sessionId' | 'runId' | 'createdA
 export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string }
   | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
   | { type: 'codex-thread-updated' }
-export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean }
+export interface LaunchMcpServer { command: string; args: string[]; env: Record<string, string> }
+export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean; mcpServer?: LaunchMcpServer; extraDirs?: string[]; isolateNativeMemory?: boolean }
 export abstract class Driver {
   readonly process: AgentConnection
   protected waiting: { resolve: () => void; reject: (error: Error) => void } | null = null
@@ -24,6 +25,7 @@ export abstract class Driver {
   abstract ready(): Promise<void>
   models(): Promise<AgentModel[]> { return Promise.reject(new Error('此 Agent 尚未提供模型目录。')) }
   abstract prompt(text: string): Promise<void>
+  steer(_text: string): Promise<void> { return Promise.reject(new Error('当前 Agent 暂不支持回合中插话，请等待本轮结束或停止后发送。')) }
   abstract stop(): Promise<void>
   protected abstract frame(frame: Frame): void
   protected begin(send: () => void): Promise<void> {

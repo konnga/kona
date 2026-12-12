@@ -111,8 +111,8 @@ defineExpose({ focusSearch: () => search.value?.focus() })
 .change-tree-viewport :deep(.au-tree-item) { padding-inline-end: 5px; gap: 3px; --au-tree-indent: 12px; --au-tree-padding-start: 4px; --au-tree-toggle-size: 16px; font-size: 12px; }
 .change-tree-file { display: flex; align-items: center; width: 100%; min-width: 0; gap: 5px; }
 .change-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.change-tree-stats { display: flex; gap: 4px; flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
-.change-tree-status { flex: none; color: var(--au-text-secondary); font-size: 10px; }
+.change-tree-stats { display: flex; gap: 4px; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.change-tree-status { flex: none; color: var(--au-text-secondary); font-size: 12px; }
 .change-tree-file:is([data-status='A'], [data-status='?']) .change-tree-status { color: var(--au-success-text); }
 .change-tree-file:is([data-status='D'], [data-status='U']) .change-tree-status { color: var(--au-danger); }
 @container change-files (max-width: 165px) { .change-tree-stats { display: none; } }

@@ -2,7 +2,7 @@
 import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BAlertDialog, BButton, BCheckbox, BSheet, BSpinner, BTextArea } from '@buddy-ui/vue'
-import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ListMinus, ListPlus, RotateCcw } from '@lucide/vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import type { ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
@@ -175,6 +175,15 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
       <span v-if="state?.branch" class="change-menu-branch muted">{{ state.branch }}</span>
       <BButton variant="ghost" size="sm" :disabled="disabled || !state?.isGit" @click="close(); commitOpen = true">提交…</BButton>
     </template>
+    <template v-if="scope !== 'conflict'" #tools>
+      <ActionButton v-if="scope === 'unstaged'" variant="ghost" size="sm" icon-only label="还原全部" :disabled="!canRestore" @click="askRestore">
+        <RotateCcw aria-hidden="true" />
+      </ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="scope === 'staged' ? '取消暂存全部' : '暂存全部'" :disabled="!canStageAll" @click="mutate('all')">
+        <ListMinus v-if="scope === 'staged'" aria-hidden="true" />
+        <ListPlus v-else aria-hidden="true" />
+      </ActionButton>
+    </template>
     <template #status>
       <div v-if="error || notice || stale || state?.operation || state?.blocked || active" class="change-status">
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
@@ -244,10 +253,8 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
         <BButton v-if="scope !== 'conflict' && conflicts.length" variant="ghost" size="sm" @click="emit('scope', 'conflict')">查看冲突</BButton>
       </div>
     </template>
-    <template #footer v-if="scope !== 'conflict'">
-      <BButton v-if="scope === 'unstaged'" variant="ghost" size="sm" :disabled="!canRestore" @click="askRestore">还原全部</BButton>
-      <BButton size="sm" :disabled="!canStageAll" @click="mutate('all')">{{ scope === 'staged' ? '取消暂存全部' : '暂存全部' }}</BButton>
-      <BButton v-if="staged.length" variant="primary" size="sm" :disabled="disabled || !state?.isGit" @click="commitOpen = true">提交（{{ staged.length }}）</BButton>
+    <template v-if="scope !== 'conflict' && staged.length" #footer>
+      <BButton variant="primary" size="sm" :disabled="disabled || !state?.isGit" @click="commitOpen = true">提交（{{ staged.length }}）</BButton>
     </template>
   </ChangeWorkspaceLayout>
   <BSheet v-model:open="commitOpen" title="提交" description="" side="right">

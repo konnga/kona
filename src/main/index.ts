@@ -9,7 +9,7 @@ import { realpath } from 'node:fs/promises'
 import { registerImageIPC } from './image-ipc'
 import { writeFileCopy } from './file-copy'
 import { randomUUID } from 'node:crypto'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
 import { attachBrowser, registerBrowserIPC } from './browser'
 import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -33,6 +33,18 @@ const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
 let usageMonitor: AgentUsageMonitor | undefined
 let currencyPreferences: CurrencyPreferences | undefined
+let keepAwakeBlockerId: number | null = null
+function applyKeepAwake(enabled: boolean) {
+  if (process.env.KONA_TEST_MODE === '1') return
+  if (enabled) {
+    if (keepAwakeBlockerId === null || !powerSaveBlocker.isStarted(keepAwakeBlockerId)) {
+      keepAwakeBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+    }
+  } else if (keepAwakeBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(keepAwakeBlockerId)) powerSaveBlocker.stop(keepAwakeBlockerId)
+    keepAwakeBlockerId = null
+  }
+}
 const service = new ServiceClient(app.getPath('userData'), notice => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('runtime:changed', notice)
   if (notice.reason === 'connected' || notice.reason === 'disconnected' || notice.reason === 'runtime-status') usageMonitor?.reconnect()
@@ -97,6 +109,16 @@ function createWindow(): void {
     if (event.senderFrame !== window.webContents.mainFrame) return
     if (process.platform !== 'darwin' || process.env.KONA_TEST_MODE === '1') return
     window.setVibrancy(enabled === true ? 'sidebar' : null)
+  })
+  window.webContents.ipc.on('window:keep-awake', (event, enabled: unknown) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    applyKeepAwake(enabled === true)
+  })
+  window.webContents.ipc.on('window:zoom', (event, factor: unknown) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    if (typeof factor === 'number' && Number.isFinite(factor)) {
+      window.webContents.setZoomFactor(Math.min(1.5, Math.max(0.8, factor)))
+    }
   })
   attachWindowShortcuts(window)
   attachBrowser(window)
@@ -176,6 +198,10 @@ void app.whenReady().then(() => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     return service.reconnect()
   })
+  ipcMain.handle('runtime:restart', event => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return service.forceRestart()
+  })
   ipcMain.handle('agent-profile:create', async (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     const value = z.object({ agentId: z.enum(['codex','claude','pi','dsh','workbuddy','workbuddy-ai']), name: z.string().min(1).max(80), kind: z.enum(['native','api']), endpoint: z.string().max(2000), model: z.string().max(200), apiKey: z.string().max(32768).optional() }).strict().parse(input)
@@ -216,6 +242,11 @@ void app.whenReady().then(() => {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持普通 HTTP／HTTPS 链接。')
     await shell.openExternal(url.href)
   })
+  ipcMain.handle('app:open-data-dir', async event => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    await shell.openPath(app.getPath('userData'))
+  })
+  app.on('will-quit', () => applyKeepAwake(false))
   ipcMain.handle('agent:choose-executable', async (event): Promise<string | null> => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window || window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')

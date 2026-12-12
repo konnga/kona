@@ -341,7 +341,7 @@ function toggleExpanded() {
   border-radius: 5px;
   background: var(--au-surface-muted, color-mix(in srgb, var(--au-text) 7%, transparent));
   color: var(--au-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 18px;
 }
@@ -368,7 +368,7 @@ function toggleExpanded() {
   border-radius: 4px;
   background: color-mix(in srgb, var(--au-accent) 12%, transparent);
   color: var(--au-accent);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
 }
 .subagent-chevron {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Folder, FolderOpen, Pin } from "@lucide/vue";
+import { AlertCircle, Folder, FolderOpen, Pin } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
 import AgentIcon from "./AgentIcon.vue";
 import type { NavigationTreeNode } from "../session-navigation";
@@ -122,6 +122,6 @@ const spinnerLabel = computed(() =>
           : undefined
     "
     :title="node.kind === 'scan-error' ? node.agent.scan?.error : undefined"
-    >{{ node.label }}</span
+    ><AlertCircle v-if="node.kind === 'scan-error'" class="navigation-scan-icon" aria-hidden="true" /><span>{{ node.kind === 'scan-error' ? '读取失败' : node.label }}</span></span
   >
 </template>

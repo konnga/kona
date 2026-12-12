@@ -47,14 +47,33 @@ export class ServiceClient {
   private versionStatus(health: ServiceHealth): void {
     this.healthInfo = health
     if (health.buildId === this.buildId) this.setStatus({ state: 'connected', detail: '', canRestart: false })
-    else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: '旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。', canRestart: false })
-    else this.setStatus({ state: 'update-pending', detail: '正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。', canRestart: health.activeRuns === 0 && health.activeOperations === 0 })
+    else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: '旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。', canRestart: false, canForceRestart: true })
+    else {
+      const activeRuns = health.activeRuns ?? 0
+      const activeOperations = health.activeOperations ?? 0
+      const activeTerminals = health.activeTerminals ?? 0
+      const onlyTerminals = activeRuns > 0 && activeTerminals > 0 && activeRuns === activeTerminals && activeOperations === 0
+      const detail = onlyTerminals
+        ? `正在使用上一版本的后台，当前有 ${activeTerminals} 个终端保持旧后台运行。关闭终端后将自动更新，或立即切换新版后台。`
+        : '正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。'
+      this.setStatus({
+        state: 'update-pending',
+        detail,
+        canRestart: activeRuns === 0 && activeOperations === 0,
+        canForceRestart: true,
+        activeRuns,
+        activeTerminals,
+      })
+    }
   }
   private async retire(descriptor: ServiceDescriptor, health: ServiceHealth): Promise<boolean> {
     if (!health.buildId || !health.shutdownIfIdle) return false
     const response = await fetch(`http://127.0.0.1:${descriptor.port}/shutdown-if-idle`, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.token}`, 'X-Kona-Build': health.buildId }, signal: AbortSignal.timeout(5000) })
     if (response.status === 409) return false
     if (!response.ok || (await response.json() as { accepted?: boolean }).accepted !== true) throw new Error('后台没有确认安全退出')
+    return this.awaitRetired(descriptor)
+  }
+  private async awaitRetired(descriptor: ServiceDescriptor): Promise<boolean> {
     this.setStatus({ state: 'updating', detail: '正在切换后台，历史会话已保留。', canRestart: false })
     this.detachSocket()
     this.descriptor = null
@@ -65,6 +84,37 @@ export class ServiceClient {
       await sleep(100)
     }
     throw new Error('后台退出尚未完成，已保留原进程与数据，请稍后重新连接。')
+  }
+  async forceRestart(): Promise<void> {
+    if (this.checking) return this.checking
+    this.checking = this.forceRestartOnce().finally(() => { this.checking = null })
+    return this.checking
+  }
+  private async forceRestartOnce(): Promise<void> {
+    if (this.closed) return
+    if (this.connecting) await this.connecting
+    const old = this.descriptor ?? await this.read()
+    if (!old) { await this.connectOnce(); return }
+    const health = await this.health(old)
+    if (!health) { this.descriptor = null; this.detachSocket(); await this.connectOnce(); return }
+    if (health.buildId === this.buildId) { this.versionStatus(health); return }
+    let accepted = false
+    if (health.buildId) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${old.port}/shutdown-now`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${old.token}`, 'X-Kona-Build': health.buildId },
+          signal: AbortSignal.timeout(5000),
+        })
+        if (response.ok && (await response.json() as { accepted?: boolean }).accepted === true) accepted = true
+      } catch {}
+    }
+    if (!accepted) {
+      try { process.kill(old.pid, 'SIGTERM') }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
+    }
+    await this.awaitRetired(old)
+    await this.connectOnce()
   }
   private async connect(): Promise<ServiceDescriptor> {
     if (this.closed) throw new Error('应用正在退出')

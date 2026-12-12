@@ -9,12 +9,13 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { codeLanguage } from '../code-language'
+import { workbenchPreferences } from '../workbench-preferences'
 const props = withDefaults(defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; showLineNumbers?: boolean; range?: readonly [number, number] | null }>(), { showLineNumbers: true })
 const emit = defineEmits<{ change: [text: string]; save: []; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
 const selectedQuote = ref<{ text: string; startLine: number; endLine: number } | null>(null)
 let editor: EditorView | undefined, pendingLine: number | undefined
-const wrapping = new Compartment(), access = new Compartment(), language = new Compartment(), separator = new Compartment(), markers = new Compartment()
+const wrapping = new Compartment(), access = new Compartment(), language = new Compartment(), separator = new Compartment(), markers = new Compartment(), tabSizeComp = new Compartment()
 const theme = EditorView.theme({
   '&': { minHeight: '100%', color: 'var(--au-text)', backgroundColor: 'var(--au-surface)', fontSize: 'var(--kona-code-font-size, 12px)' },
   '.cm-scroller': { fontFamily: 'var(--au-font-mono)', fontVariantLigatures: 'var(--kona-code-ligatures, normal)', overflow: 'visible', height: 'auto', flex: '1 0 auto', lineHeight: '1.7' },
@@ -72,7 +73,7 @@ defineExpose({ find, revealLine, focus: () => editor?.focus() })
 onMounted(() => {
   if (!host.value) return
   editor = new EditorView({ parent: host.value, state: EditorState.create({ doc: props.text, extensions: [
-    theme, wrapping.of(props.wrap ? EditorView.lineWrapping : []), syntaxHighlighting(highlighting), language.of(codeLanguage(props.path) ?? []), separator.of(EditorState.lineSeparator.of(lineEnding())), access.of(editorAccess()), markers.of(lineGutter()),
+    theme, wrapping.of(props.wrap ? EditorView.lineWrapping : []), tabSizeComp.of(EditorState.tabSize.of(workbenchPreferences.editorTabSize)), syntaxHighlighting(highlighting), language.of(codeLanguage(props.path) ?? []), separator.of(EditorState.lineSeparator.of(lineEnding())), access.of(editorAccess()), markers.of(lineGutter()),
     history(), drawSelection(), bracketMatching(), indentOnInput(), foldGutter(), highlightSelectionMatches(),
     EditorState.phrases.of({ 'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个', 'all': '全选', 'match case': '区分大小写', 'regexp': '正则', 'by word': '整词', 'replace': '替换', 'replace all': '全部替换', 'close': '关闭', 'Fold line': '折叠行', 'Unfold line': '展开行' }),
     keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { if (props.editable && !props.disabled) emit('save'); return true } }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
@@ -96,6 +97,7 @@ watch(() => props.text, text => {
 watch(() => props.wrap, wrap => editor?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) }))
 watch([() => props.editable, () => props.disabled], () => editor?.dispatch({ effects: access.reconfigure(editorAccess()) }))
 watch([() => props.range, () => props.showLineNumbers], () => editor?.dispatch({ effects: markers.reconfigure(lineGutter()) }))
+watch(() => workbenchPreferences.editorTabSize, size => editor?.dispatch({ effects: tabSizeComp.reconfigure(EditorState.tabSize.of(size)) }))
 onUnmounted(() => editor?.destroy())
 </script>
 <template>

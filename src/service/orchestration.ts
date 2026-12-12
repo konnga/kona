@@ -110,7 +110,7 @@ export class OrchestrationService {
     return last?.text.trim() ?? ''
   }
 
-  private buildWorkerPrompt(worker: OrchestrationWorker, extraNote?: string): string {
+  private buildWorkerPrompt(worker: OrchestrationWorker, extraNote?: string, parentContext?: string): string {
     const modeNote = worker.mode === 'worktree'
       ? '你正在独立的 Git Worktree 分支中执行开发任务。完成后请确保代码干净，不要执行 git push 或切换分支。'
       : '你是只读分析与审阅协作者：请仅阅读、分析、排查或评审，不要修改项目文件，也不要运行会改动文件或 Git 状态的命令。'
@@ -119,6 +119,7 @@ export class OrchestrationService {
       `[Kona 协作子任务：${worker.title}]`,
       modeNote,
       askNote,
+      ...(parentContext ? ['', parentContext] : []),
       '',
       '任务目标：',
       worker.goal,
@@ -181,9 +182,10 @@ export class OrchestrationService {
       detail: `子会话 ${childSession.id.slice(0, 8)}`,
     })
 
+    const parentBundle = await this.governance.buildContextBundle(parent.id).catch(() => null)
     // Worktree workers start immediately in parallel; readonly workers wait if parent's cwd is busy.
     if (worker.mode === 'worktree' || !this.host.isSessionBusy(parent.id)) {
-      this.startWorkerRun(worker)
+      this.startWorkerRun(worker, this.buildWorkerPrompt(worker, undefined, parentBundle?.markdown))
     } else {
       this.host.notifyChanged(parent.id)
     }

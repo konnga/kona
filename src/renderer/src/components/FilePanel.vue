@@ -74,6 +74,18 @@ function saveFiles() {
   try { localStorage.setItem('kona.files', JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-20)))) } catch {}
 }
 let generation = 0, readGeneration = 0
+let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+function clearAutoSave() {
+  if (autoSaveTimer !== undefined) { clearTimeout(autoSaveTimer); autoSaveTimer = undefined }
+}
+function scheduleAutoSave() {
+  clearAutoSave()
+  if (workbenchPreferences.editorAutoSave !== 'delay') return
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = undefined
+    if (canSave.value) void save()
+  }, 1000)
+}
 function api() { if (!window.desktop) throw new Error('请在桌面应用中查看文件。'); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '文件读取失败。' }
 async function read(path: string) {
@@ -97,6 +109,7 @@ async function read(path: string) {
 }
 function rangeReset() { anchor.value = null; focus.value = null; markdownPreview.value = false }
 function selectTab(path: string) {
+  clearAutoSave()
   error.value = ''; notice.value = ''
   if (!tabs.value.some(tab => tab.path === path && tab.revision)) return read(path)
   readGeneration++; loading.value = false; rangeReset(); activePath.value = path
@@ -134,10 +147,17 @@ function change(text: string) {
   const draft = fileDraft.value ?? openDraft(props.session.id, file)
   draft.text = text
   anchor.value = null; focus.value = null; notice.value = ''
+  scheduleAutoSave()
 }
 async function save() {
+  clearAutoSave()
   const id = props.session?.id, draft = fileDraft.value; if (!canSave.value || !id || !draft?.base.saveRevision) return
-  draft.saving = true; draft.error = ''; notice.value = ''; const sent = draft.text
+  draft.saving = true; draft.error = ''; notice.value = ''
+  const rawText = draft.text
+  const sent = workbenchPreferences.editorInsertFinalNewline && rawText.length > 0 && !rawText.endsWith('\n')
+    ? rawText + (rawText.includes('\r\n') ? '\r\n' : '\n')
+    : rawText
+  if (sent !== draft.text) draft.text = sent
   try {
     const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision, sent)
     if (saved.kind !== 'text') throw new Error('保存结果无法读取为文本，请核对文件。')
@@ -192,6 +212,7 @@ function quoteSelection(payload: { text: string; startLine: number; endLine: num
 }
 let appliedTarget: typeof props.fileTarget
 watch([() => props.session?.id, () => workspaceFileVersions[props.session?.id ?? '']], ([id]) => {
+  clearAutoSave()
   generation++; readGeneration++; busy.value = false; loading.value = false; error.value = ''; notice.value = ''; rangeReset()
   const saved = id ? savedFiles()[props.storageKey ?? id] : null, paths: string[] = Array.isArray(saved?.paths) ? saved.paths.filter(path => typeof path === 'string' && path.length > 0 && path.length <= 4096).slice(-8) : []
   treeWidth.value = typeof saved?.treeWidth === 'number' && saved.treeWidth >= 20 && saved.treeWidth <= 60 ? saved.treeWidth : 32
@@ -222,7 +243,7 @@ watch([tabs, activePath, wrap], saveFiles, { deep: true, flush: 'post' })
 watch(activePath, () => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { flush: 'post' })
 watch(() => props.fileTarget, target => { if (props.open && target) void openFiles() })
 defineExpose({ canClose: () => !tabs.value.some(tab => isDirty(tab.path) || fileDrafts.get(draftKey(props.session?.id ?? '', tab.path))?.saving) })
-onUnmounted(() => { generation++; readGeneration++ })
+onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
 </script>
 <template>
   <component :is="embedded ? 'section' : BSheet" :open="open" title="文件" description="" side="right" class="file-panel" :class="{ 'file-panel-embedded': embedded }" :data-explorer="explorerOpen || undefined" aria-label="文件工作区" @update:open="emit('update:open', $event)">

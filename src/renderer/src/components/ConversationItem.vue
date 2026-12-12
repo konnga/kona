@@ -18,7 +18,7 @@ import { conversationUserText } from '../conversation-user-text'
 import { conversationIdentity } from '../conversation-presentation'
 import { conversationAgentKey } from '../conversation-workspace'
 const props = defineProps<{ item: ChatItem }>()
-const emit = defineEmits<{ answer: [input: PermissionAnswer]; reference: [text: string] }>()
+const emit = defineEmits<{ answer: [input: PermissionAnswer]; reference: [text: string]; fork: [payload: { itemId: string; text: string }] }>()
 const citationsOpen = ref(false)
 const fullRecord = inject(conversationExpandedKey, undefined)
 const agentId = inject(conversationAgentKey, undefined)
@@ -54,7 +54,7 @@ function answer(allowed: boolean): void {
     <section v-for="(question, index) in item.historicalQuestions" :key="index" class="conversation-historical-question"><strong>{{ question.title }}</strong><ul><li v-for="option in question.options" :key="option">{{ option }}</li></ul></section>
     <BDisclosureGroup v-if="item.memoryCitations?.length" v-model:open="citationsOpen" variant="plain" label="引用的记忆"><ul class="conversation-memory-citations"><li v-for="(citation, index) in item.memoryCitations" :key="index"><code>{{ citation.path }}:{{ citation.lineStart }}–{{ citation.lineEnd }}</code><span v-if="citation.note">{{ citation.note }}</span></li></ul></BDisclosureGroup>
     <slot name="after-message" />
-    <MessageActions v-if="item.state !== 'running' && messageText" :text="messageText" @reference="emit('reference', $event)" />
+    <MessageActions v-if="item.state !== 'running' && messageText" :text="messageText" :editable="item.kind === 'user'" @reference="emit('reference', $event)" @edit="emit('fork', { itemId: item.id, text: $event })" />
   </div>
   <div v-else-if="item.kind === 'thinking' && item.state === 'running'" class="conversation-thinking-live" aria-label="当前思考摘要"><MarkdownMessage :text="item.text" :streaming="true" /></div>
   <BDisclosureGroup variant="plain" v-else-if="item.kind === 'thinking'" v-model:open="expanded" :label="item.title || '思考过程'"><MarkdownMessage :text="item.text" /></BDisclosureGroup>

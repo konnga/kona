@@ -129,36 +129,27 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
 <template>
   <div class="transcript subagent-view">
     <header class="subagent-view-header">
-      <div class="subagent-view-top">
-        <BButton variant="ghost" size="sm" class="subagent-view-back" @click="emit('back')">
-          <ChevronLeft aria-hidden="true" />
-          <span>返回主会话</span>
-        </BButton>
-        <div class="subagent-view-actions">
-          <BButton variant="ghost" size="sm" :disabled="loading" aria-label="刷新子代理会话" @click="load()">
-            <RefreshCw aria-hidden="true" />
-            <span>刷新</span>
-          </BButton>
-        </div>
-      </div>
-
-      <div class="subagent-view-summary">
-        <span class="subagent-view-status" :data-state="activeAgent.status" aria-hidden="true">
-          <BSpinner v-if="running" label="子代理运行中" size="sm" />
-          <CheckCircle2 v-else-if="completed" />
-          <AlertCircle v-else-if="failed" />
-          <CircleSlash v-else-if="interrupted" />
-        </span>
-        <span v-if="activeAgent.agentType" class="subagent-view-type">{{ activeAgent.agentType }}</span>
-        <h2 class="subagent-view-title">{{ title }}</h2>
-      </div>
-
-      <div class="subagent-view-meta">
-        <span v-if="activeAgent.model">{{ activeAgent.model }}</span>
-        <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} 次工具</span>
+      <BButton variant="ghost" size="sm" class="subagent-view-back" aria-label="返回主会话" @click="emit('back')">
+        <ChevronLeft aria-hidden="true" />
+        <span>主会话</span>
+      </BButton>
+      <span class="subagent-view-divider" aria-hidden="true" />
+      <span class="subagent-view-status" :data-state="activeAgent.status" aria-hidden="true">
+        <BSpinner v-if="running" label="子代理运行中" size="sm" />
+        <CheckCircle2 v-else-if="completed" />
+        <AlertCircle v-else-if="failed" />
+        <CircleSlash v-else-if="interrupted" />
+      </span>
+      <span v-if="activeAgent.agentType" class="subagent-view-type">{{ activeAgent.agentType }}</span>
+      <h2 class="subagent-view-title" :title="[title, activeAgent.model].filter(Boolean).join(' · ')">{{ title }}</h2>
+      <div class="subagent-view-meta" :title="activeAgent.model || undefined">
+        <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} 工具</span>
         <span v-if="tokenLabel">{{ tokenLabel }}</span>
         <time v-if="durationLabel">{{ durationLabel }}</time>
       </div>
+      <BButton variant="ghost" size="sm" icon-only class="subagent-view-refresh" :disabled="loading" aria-label="刷新子代理会话" title="刷新" @click="load()">
+        <RefreshCw aria-hidden="true" />
+      </BButton>
     </header>
 
     <div v-if="loading && !items" class="subagent-view-loading">
@@ -193,43 +184,44 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
 
 <style scoped>
 .subagent-view-header {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--au-line);
-  border-radius: var(--au-radius-card);
-  background: var(--au-surface);
-}
-.subagent-view-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.subagent-view-back {
-  margin-inline-start: -6px;
-}
-.subagent-view-actions .lucide {
-  width: 14px;
-  height: 14px;
-}
-.subagent-view-summary {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-card);
+  background: var(--au-surface);
+}
+.subagent-view-back {
+  flex: none;
+  padding-inline: 6px;
+}
+.subagent-view-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: var(--au-line);
+}
+.subagent-view-refresh {
+  flex: none;
+  color: var(--au-text-secondary);
+}
+.subagent-view-refresh .lucide {
+  width: 14px;
+  height: 14px;
 }
 .subagent-view-status {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   color: var(--au-text-secondary);
 }
 .subagent-view-status .lucide {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 .subagent-view-status[data-state='completed'] {
   color: var(--au-success, var(--au-accent));
@@ -240,29 +232,43 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
 }
 .subagent-view-type {
   flex: none;
-  padding: 1px 7px;
+  padding: 1px 6px;
   border-radius: 5px;
   background: var(--au-surface-muted);
   color: var(--au-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 18px;
 }
 .subagent-view-title {
   margin: 0;
+  flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 550;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .subagent-view-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
   color: var(--au-text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .subagent-view-header {
+    flex-wrap: wrap;
+  }
+  .subagent-view-meta {
+    width: 100%;
+    padding-inline-start: 6px;
+  }
 }
 .subagent-view-loading {
   display: flex;

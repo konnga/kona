@@ -17,6 +17,9 @@ export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, Age
   readonly isMac: boolean
   setWorkspaceTabsVisible(visible: boolean): void
   setWindowVibrancy?(enabled: boolean): void
+  setKeepAwake?(enabled: boolean): void
+  setZoomFactor?(factor: number): void
+  openDataDirectory?(): Promise<void>
   onBrowserShortcut(listener: (action: WorkbenchShortcut, tabId: string) => void): () => void
   onWindowVisibility(listener: (visible: boolean) => void): () => void
   chooseProject(): Promise<string | null>
@@ -27,4 +30,5 @@ export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, Age
   openExternal(url: string): Promise<void>
   runtimeStatus(): Promise<RuntimeStatus>
   reconnectRuntime(): Promise<void>
+  restartRuntime?(): Promise<void>
 }

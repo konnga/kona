@@ -325,6 +325,7 @@ export function useWorkbench() {
     }
   }
   async function reconnect(): Promise<void> { await attempt(async () => { await api().reconnectRuntime(); runtime.value = await api().runtimeStatus(); await refresh() }) }
+  async function restartRuntime(): Promise<void> { await attempt(async () => { if (api().restartRuntime) await api().restartRuntime!(); else await api().reconnectRuntime(); runtime.value = await api().runtimeStatus(); await refresh() }) }
   onMounted(() => {
     window.addEventListener('focus', catchUpNative)
     if (window.desktop?.onWindowVisibility) {
@@ -349,5 +350,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

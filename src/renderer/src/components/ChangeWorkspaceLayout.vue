@@ -64,6 +64,7 @@ async function searchFiles() {
               <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">分支与提交历史</BButton>
             </div>
           </BPopover>
+          <slot name="tools" />
           <ActionButton v-if="!treeOpen" variant="ghost" size="sm" icon-only label="筛选变更文件" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
           <ActionButton variant="ghost" size="sm" icon-only label="刷新变更" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
           <span class="change-tools-divider" aria-hidden="true" />

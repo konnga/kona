@@ -41,7 +41,13 @@ export class CodexDriver extends Driver {
   private attached = false
   private readonly shared: boolean
   constructor(private launch: Launch, emit: (event: DriverEvent) => void, connection?: AgentConnection) {
-    super(launch.command, ['app-server'], launch.cwd, emit, launch.env, connection)
+    const mcpArgs = launch.mcpServer && !launch.probe
+      ? ['-c', `mcp_servers.kona_orchestration=${JSON.stringify({ command: launch.mcpServer.command, args: launch.mcpServer.args, env: launch.mcpServer.env })}`]
+      : []
+    const memArgs = launch.isolateNativeMemory && !launch.probe
+      ? ['-c', 'features.memories=false', '-c', 'memories.generate_memories=false', '-c', 'memories.use_memories=false']
+      : []
+    super(launch.command, [...mcpArgs, ...memArgs, 'app-server'], launch.cwd, emit, launch.env, connection)
     this.shared = !!connection
   }
   async ready(): Promise<void> {
@@ -159,6 +165,17 @@ export class CodexDriver extends Driver {
     }
     if (!this.waiting) throw new Error('Codex 当前轮次已结束。')
     return { done }
+  }
+
+  override async steer(text: string): Promise<void> {
+    if (!this.waiting || !this.thread || !this.turn || this.stopping) {
+      throw new Error('当前没有可插话的 Codex 活跃轮次。')
+    }
+    await this.process.request('turn/steer', {
+      threadId: this.thread,
+      expectedTurnId: this.turn,
+      input: [{ type: 'text', text, text_elements: [] }],
+    })
   }
 
   prompt(text: string, selection?: CodexModelSelection): Promise<void> {

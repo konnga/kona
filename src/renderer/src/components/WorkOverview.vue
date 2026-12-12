@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
+import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
 import BlindReviewPanel from './BlindReviewPanel.vue'
+import IssueInboxPanel from './IssueInboxPanel.vue'
 import MultiAgentComparePanel from './MultiAgentComparePanel.vue'
 import WorktreeManagerPanel from './WorktreeManagerPanel.vue'
 import { AlertTriangle, Check, Menu, Send, X } from '@lucide/vue'
@@ -22,13 +24,13 @@ const emit = defineEmits<{
 }>()
 
 const toast = useAppToast()
-const viewMode = ref<'cards' | 'monitor' | 'blind-review' | 'compare' | 'worktrees'>('cards')
+const viewMode = ref<'cards' | 'monitor' | 'inbox' | 'blind-review' | 'compare' | 'worktrees' | 'benchmarks'>('cards')
 const comparePrefill = ref<{ projectId: string; title: string; prompt: string } | null>(null)
 function sendReviewToCompare(payload: { projectId: string; title: string; prompt: string }) {
   comparePrefill.value = payload
   viewMode.value = 'compare'
 }
-function openMode(mode: 'cards' | 'monitor' | 'blind-review' | 'compare' | 'worktrees') {
+function openMode(mode: 'cards' | 'monitor' | 'inbox' | 'blind-review' | 'compare' | 'worktrees' | 'benchmarks') {
   viewMode.value = mode
 }
 const project = ref('all'), agent = ref('all'), query = ref('')
@@ -164,9 +166,11 @@ function summary(entry: WorkEntry) {
         :options="[
           { value: 'cards', label: '工作卡片' },
           { value: 'monitor', label: '并行监控' },
+          { value: 'inbox', label: '收件箱' },
           { value: 'blind-review', label: '盲审讨论' },
           { value: 'compare', label: '多 Agent 对比' },
           { value: 'worktrees', label: 'Worktree' },
+          { value: 'benchmarks', label: '效能基准' },
         ]"
       />
       <BButton @click="emit('create', project === 'all' ? '' : project)">新会话</BButton>
@@ -184,7 +188,11 @@ function summary(entry: WorkEntry) {
 
     <p v-if="connectionError || error" role="alert" class="inspection-error">{{ connectionError || error }}</p>
 
-    <template v-if="viewMode === 'blind-review'">
+    <template v-if="viewMode === 'inbox'">
+      <IssueInboxPanel :snapshot="snapshot" :available="available" @open-task="emit('openTask', $event)" @changed="emit('changed')" />
+    </template>
+
+    <template v-else-if="viewMode === 'blind-review'">
       <BlindReviewPanel :snapshot="snapshot" :available="available" @open-session="emit('openSession', $event)" @open-task="emit('openTask', $event)" @send-to-compare="sendReviewToCompare" @changed="emit('changed')" />
     </template>
 
@@ -194,6 +202,10 @@ function summary(entry: WorkEntry) {
 
     <template v-else-if="viewMode === 'worktrees'">
       <WorktreeManagerPanel :snapshot="snapshot" :available="available" @open-session="emit('openSession', $event)" @changed="emit('changed')" />
+    </template>
+
+    <template v-else-if="viewMode === 'benchmarks'">
+      <AgentBenchmarkPanel :snapshot="snapshot" />
     </template>
 
     <template v-else>

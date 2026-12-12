@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { Check, Copy, Quote } from '@lucide/vue'
+import { Check, Copy, GitBranch, Quote } from '@lucide/vue'
 
-const props = defineProps<{ text: string }>()
-const emit = defineEmits<{ reference: [text: string] }>()
+const props = defineProps<{ text: string; editable?: boolean }>()
+const emit = defineEmits<{ reference: [text: string]; edit: [text: string] }>()
 const copied = ref(false), copying = ref(false), error = ref('')
 let generation = 0
 let reset: ReturnType<typeof setTimeout> | undefined
@@ -35,6 +35,9 @@ async function copy() {
     </ActionButton>
     <ActionButton variant="ghost" size="sm" icon-only label="引用此消息" :hint="text.length > 12000 ? '消息过长，请选择需要的片段' : '引用消息'" :disabled="text.length > 12000" @click="emit('reference', text)">
       <Quote aria-hidden="true" />
+    </ActionButton>
+    <ActionButton v-if="editable" variant="ghost" size="sm" icon-only label="编辑并分叉重发" hint="编辑此消息并从此处分叉会话" @click="emit('edit', text)">
+      <GitBranch aria-hidden="true" />
     </ActionButton>
     <span v-if="copied" class="message-action-status" role="status">消息已复制</span>
     <span v-if="error" class="message-action-error" role="alert">{{ error }}</span>

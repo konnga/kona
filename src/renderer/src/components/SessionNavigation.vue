@@ -2,9 +2,9 @@
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
-import { Ellipsis, FolderOpen, Plus } from '@lucide/vue'
+import { Ellipsis, FolderOpen, Info, Plus, RefreshCw } from '@lucide/vue'
 import { computed, onUnmounted, ref } from 'vue'
-import { BButton, BMenu, BTreeView, type MenuEntry } from '@buddy-ui/vue'
+import { BMenu, BPopover, BTreeView, type MenuEntry } from '@buddy-ui/vue'
 import SessionNavigationLabel from './SessionNavigationLabel.vue'
 import type { AgentId, Snapshot } from '../../../shared/protocol'
 import type { NativeThread, NativeTurnActivity } from '../../../shared/native-history'
@@ -322,16 +322,24 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
             @click="emit('create', node.projectId, node.kind === 'agent' ? node.agent.id : undefined)"
           ><Plus aria-hidden="true" /></ActionButton>
           <template v-if="node.kind === 'scan-error'">
-            <BButton
-              size="sm" variant="ghost"
+            <BPopover v-if="node.agent.scan?.error" label="读取失败详情" side="right" align="start" :width="260" :show-close="false">
+              <template #trigger>
+                <ActionButton
+                  class="project-tree-action navigation-scan-action"
+                  variant="ghost" size="sm" icon-only
+                  label="查看读取失败详情" hint="详情"
+                ><Info aria-hidden="true" /></ActionButton>
+              </template>
+              <p class="navigation-scan-popover">{{ node.agent.scan.error }}</p>
+            </BPopover>
+            <ActionButton
+              class="project-tree-action navigation-scan-action"
+              variant="ghost" size="sm" icon-only
               :disabled="!available || !!node.agent.scan?.loading || !!node.agent.scan?.queued"
-              :aria-label="'重试读取 ' + projectName(node.projectId) + ' 的 ' + node.agent.name + ' 会话'"
+              :label="'重试读取 ' + projectName(node.projectId) + ' 的 ' + node.agent.name + ' 会话'"
+              hint="重试"
               @click="emit('refresh', node.projectId, node.agent.id)"
-            >重试</BButton>
-            <details class="navigation-scan-details">
-              <summary>详情</summary>
-              {{ node.agent.scan?.error }}
-            </details>
+            ><RefreshCw aria-hidden="true" /></ActionButton>
           </template>
         </template>
       </template>
@@ -359,6 +367,9 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
 }
 .session-tree .au-tree-scroll {
   max-height: none;
+}
+.session-tree .au-tree-scroll > .au-scroll-area-viewport {
+  padding-inline: 0;
 }
 .session-tree .au-tree-item {
   gap: 6px;
@@ -442,6 +453,13 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   color: inherit;
   font-weight: 400;
 }
+.session-tree :is(.navigation-session-label, .navigation-more).au-button[data-variant='ghost']:is(:hover, :active):not(:disabled) {
+  background: transparent;
+  transform: none;
+}
+.session-tree .navigation-session-label.au-button[data-variant='ghost']:hover:not(:disabled) {
+  color: inherit;
+}
 .session-tree .navigation-session-label > .agent-icon,
 .session-tree .navigation-session-label > [data-icon-fallback],
 .session-tree .navigation-agent-label > :is(.agent-icon, [data-icon-fallback]) {
@@ -476,29 +494,48 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   background: var(--au-danger);
 }
 .navigation-scan-error {
-  font-size: 12px;
-  color: var(--au-text-secondary);
-  overflow-wrap: anywhere;
-}
-.session-tree .au-tree-item:has(.navigation-scan-error) {
-  flex-wrap: wrap;
-}
-.session-tree .au-tree-item:has(.navigation-scan-error) > .au-tree-label {
-  flex-basis: calc(100% - 24px);
-}
-.session-tree .au-tree-item:has(.navigation-scan-error) > .au-tree-actions {
-  flex-wrap: wrap;
-  flex-shrink: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   max-width: 100%;
-}
-.navigation-scan-details {
   font-size: 12px;
+  color: var(--au-text-tertiary);
+}
+.navigation-scan-error > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.navigation-scan-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--au-danger);
+  opacity: .75;
+}
+.session-tree .navigation-scan-action.au-button {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 3px;
+  color: var(--au-text-tertiary);
+}
+.session-tree .navigation-scan-action.au-button:not(:disabled):hover {
+  color: var(--au-text);
+}
+.session-tree .navigation-scan-action .lucide {
+  width: 13px;
+  height: 13px;
+}
+.navigation-scan-popover {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--au-text-secondary);
   overflow-wrap: anywhere;
-}
-.navigation-scan-details[open] {
-  flex-basis: 100%;
 }
 .session-tree .navigation-more {
   justify-content: flex-start;

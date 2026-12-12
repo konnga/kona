@@ -1,17 +1,33 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, ref } from 'vue'
-import { ArrowLeft, Bot, ChartColumn, FolderOpen, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Settings } from '@lucide/vue'
+import { ArrowLeft, Bot, ChartColumn, Download, FolderOpen, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Settings, Upload, Volume2 } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
+import { DEFAULT_PLATFORM_SETTINGS, type PlatformSettings } from '../../../shared/platform-governance'
 import AgentSettings from './AgentSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import KeyboardShortcuts from './KeyboardShortcuts.vue'
 import PlatformGovernanceSettings from './PlatformGovernanceSettings.vue'
-import type { AppearanceMode, AppearancePreferences } from '../appearance'
+import RuntimeStatusBanner from './RuntimeStatusBanner.vue'
+import { sanitizeAppearance, type AppearanceMode, type AppearancePreferences } from '../appearance'
 import { useCurrency } from '../currency'
 import { useAppToast } from '../toast'
-import { workbenchPreferences, type DefaultWorkspaceView, type DiffViewMode, type SendShortcutMode } from '../workbench-preferences'
+import { playNotificationCue } from '../sound'
+import { platformSettingsState, savePlatformSettings } from '../platform-governance'
+import {
+  sanitizeWorkbenchPreferences,
+  workbenchPreferences,
+  type DefaultWorkspaceView,
+  type DiffViewMode,
+  type EditorAutoSaveMode,
+  type EditorTabSize,
+  type KeepAwakeMode,
+  type LinkRoutingMode,
+  type SendShortcutMode,
+  type TerminalCursorStyle,
+  type TerminalScrollbackLines,
+} from '../workbench-preferences'
 
 const UsagePricingSettings = defineAsyncComponent(() => import('./UsagePricingSettings.vue'))
 
@@ -53,18 +69,19 @@ const emit = defineEmits<{
   addProject: []
   native: [projectId: string]
   reconnect: []
+  restartRuntime: []
   reorderAgents: [ids: readonly AgentId[]]
 }>()
 
 const sections = [
-  { id: 'general', label: '通用', icon: Settings, terms: ['货币', '费用', '历史保存', '工作副本', 'currency', '发送', '回车', '快捷键', '思考', '工具过程', '通知', '提醒', 'worktree', '审批', '策略', 'webhook', '飞书', 'slack', '提示词', '片段'] },
-  { id: 'appearance', label: '外观', icon: Palette, terms: ['主题', '浅色', '深色', '跟随系统', '强调色', '背景', '前景', '界面字体', '代码字体', '字号', '光标', '预设', '密度', '连字', '对比度', '半透明', '侧边栏', '导入', '导出', 'theme', 'light', 'dark', 'font', 'accent', 'preset', 'density', 'ligature'] },
-  { id: 'workspace', label: '工作区', icon: PanelLeft, terms: ['导航', '布局', '宽度', '对话栏', '自动换行', '行号', '差异', 'diff', '分栏', '统一', '终端', '文件', '默认视图'] },
+  { id: 'general', label: '通用', icon: Settings, terms: ['货币', '费用', '历史保存', '工作副本', 'currency', '发送', '回车', '快捷键', '思考', '工具过程', '通知', '提醒', '提示音', '声音', '防休眠', 'caffeinate', 'awake', '链接', '浏览器', '代理', 'proxy', '自动归档', 'archive', 'worktree', '审批', '策略', 'webhook', '飞书', 'slack', '提示词', '片段'] },
+  { id: 'appearance', label: '外观', icon: Palette, terms: ['主题', '浅色', '深色', '跟随系统', '强调色', '背景', '前景', '界面字体', '代码字体', '字号', '光标', '预设', '密度', '缩放', 'zoom', '动画', '动态效果', '额度', '连字', '对比度', '半透明', '侧边栏', '终端配色', '导入', '导出', 'theme', 'light', 'dark', 'font', 'accent', 'preset', 'density', 'ligature'] },
+  { id: 'workspace', label: '工作区', icon: PanelLeft, terms: ['导航', '布局', '宽度', '对话栏', '自动换行', '行号', '差异', 'diff', '分栏', '统一', '终端', '文件', '默认视图', '自动保存', '缩进', 'tab', '换行', 'shell', '光标样式', '回滚', 'scrollback', '分支前缀', 'worktree'] },
   { id: 'shortcuts', label: '键盘快捷键', icon: Keyboard, terms: ['按键', '组合键', '热键', '命令面板', 'keyboard', 'shortcuts'] },
-  { id: 'agents', label: 'Agent', icon: Bot, terms: ['代理', '安装', '账号', '模型', '程序', '连接', 'codex', 'claude'] },
-  { id: 'projects', label: '项目', icon: FolderOpen, terms: ['路径', '原生会话', '添加项目', '门禁', '验证', '规则', '同步', 'agents.md', 'claude.md', '定时', '巡检'] },
-  { id: 'usage', label: '用量与价格', icon: ChartColumn, terms: ['额度', '汇率', '价格', '费用', 'token', '预算', '上限', '预警'] },
-  { id: 'about', label: '关于', icon: Info, terms: ['版本', '后台', '重新连接'] },
+  { id: 'agents', label: 'Agent', icon: Bot, terms: ['代理', '安装', '账号', '模型', '程序', '连接', 'codex', 'claude', '记忆', '隔离', '隐藏', '停用'] },
+  { id: 'projects', label: '项目', icon: FolderOpen, terms: ['路径', '原生会话', '添加项目', '审批', '覆盖', '门禁', '验证', '规则', '同步', 'agents.md', 'claude.md', '定时', '巡检', 'worktree'] },
+  { id: 'usage', label: '用量与价格', icon: ChartColumn, terms: ['额度', '汇率', '价格', '费用', 'token', '预算', '上限', '单会话', '预警'] },
+  { id: 'about', label: '关于', icon: Info, terms: ['版本', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
 ]
 
 interface SettingEntry {
@@ -79,16 +96,23 @@ const settingEntries: SettingEntry[] = [
   { id: 'general-send-shortcut', section: 'general', sectionLabel: '通用', label: '发送消息快捷键', terms: ['enter', 'command', 'ctrl', '发送', '换行', '回车'] },
   { id: 'general-expand-process', section: 'general', sectionLabel: '通用', label: '默认展开思考与工具过程', terms: ['思考', '推理', '工具调用', '展开', '折叠'] },
   { id: 'general-notifications', section: 'general', sectionLabel: '通用', label: '后台会话完成与确认提醒', terms: ['通知', '提醒', '桌面通知', '权限', '后台'] },
+  { id: 'general-sound', section: 'general', sectionLabel: '通用', label: '通知提示音效', terms: ['声音', '音效', '提示音', 'sound', 'audio', '铃声'] },
+  { id: 'general-keep-awake', section: 'general', sectionLabel: '通用', label: '防休眠（Keep Awake）', terms: ['防休眠', '休眠', '睡眠', 'caffeinate', 'awake', '保持唤醒'] },
+  { id: 'general-link-routing', section: 'general', sectionLabel: '通用', label: '外部链接打开方式', terms: ['链接', '浏览器', '内置浏览器', '系统浏览器', 'link'] },
   { id: 'general-currency', section: 'general', sectionLabel: '通用', label: '费用换算货币', terms: ['currency', '货币', '汇率', '人民币', '美元'] },
   { id: 'general-history-mode', section: 'general', sectionLabel: '通用', label: '新会话历史保存', terms: ['历史', '保存', 'native', 'local'] },
   { id: 'general-isolated', section: 'general', sectionLabel: '通用', label: '新会话使用独立工作副本', terms: ['worktree', '独立工作副本', '隔离', 'git'] },
+  { id: 'general-proxy', section: 'general', sectionLabel: '通用', label: 'Agent 网络代理（HTTP / SOCKS）', terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络'] },
+  { id: 'general-auto-archive', section: 'general', sectionLabel: '通用', label: '空闲会话自动归档', terms: ['归档', '自动归档', 'archive', '清理', '过期'] },
   { id: 'general-approval-policy', section: 'general', sectionLabel: '通用', label: '统一审批策略与信任命令规则', terms: ['审批', '策略', '只读', '自动放行', '信任命令', '高危'] },
   { id: 'general-webhook', section: 'general', sectionLabel: '通用', label: '外部通知 Webhook（飞书 / Slack）', terms: ['webhook', '通知', '飞书', 'slack', '推送'] },
   { id: 'general-snippets', section: 'general', sectionLabel: '通用', label: '常用提示词片段', terms: ['提示词', '片段', 'snippet', '模板'] },
+  { id: 'agents-isolate-memory', section: 'agents', sectionLabel: 'Agent', label: '隔离外部 CLI 自动记忆', terms: ['记忆', 'memory', 'claude', 'codex', '隔离', '串味'] },
+  { id: 'projects-approval-override', section: 'projects', sectionLabel: '项目', label: '项目级审批策略覆盖', terms: ['项目审批', '审批覆盖', '权限', '策略'] },
   { id: 'projects-gates', section: 'projects', sectionLabel: '项目', label: '项目质量门禁（Verification Gates）', terms: ['门禁', '验证', 'typecheck', 'test', '自动修复'] },
   { id: 'projects-rules', section: 'projects', sectionLabel: '项目', label: '跨 Agent 项目规则同步', terms: ['agents.md', 'claude.md', 'cursorrules', '规则同步'] },
   { id: 'projects-schedules', section: 'projects', sectionLabel: '项目', label: '定时巡检任务', terms: ['定时', '巡检', 'schedule', 'cron'] },
-  { id: 'usage-budget', section: 'usage', sectionLabel: '用量与价格', label: '费用预算护栏与超限预警', terms: ['预算', '上限', '预警', 'budget'] },
+  { id: 'usage-budget', section: 'usage', sectionLabel: '用量与价格', label: '费用预算护栏与单会话/日/月上限', terms: ['预算', '上限', '单会话', '预警', 'budget'] },
   { id: 'appearance-mode', section: 'appearance', sectionLabel: '外观', label: '主题模式（跟随系统 / 浅色 / 深色）', terms: ['浅色', '深色', '跟随系统', 'theme', 'light', 'dark'] },
   { id: 'appearance-presets', section: 'appearance', sectionLabel: '外观', label: '主题预设与自定义方案', terms: ['预设', '暖纸', '暗夜蓝', 'oled', '高对比', '自定义主题'] },
   { id: 'appearance-accent', section: 'appearance', sectionLabel: '外观', label: '强调色', terms: ['accent', '主色', '颜色', 'hex'] },
@@ -97,11 +121,15 @@ const settingEntries: SettingEntry[] = [
   { id: 'appearance-ui-font', section: 'appearance', sectionLabel: '外观', label: '界面字体', terms: ['ui font', '字体', '自定义字体'] },
   { id: 'appearance-code-font', section: 'appearance', sectionLabel: '外观', label: '代码字体', terms: ['code font', '等宽字体', 'monospace'] },
   { id: 'appearance-code-ligatures', section: 'appearance', sectionLabel: '外观', label: '代码连字', terms: ['ligatures', '连字', '字体'] },
+  { id: 'appearance-terminal-theme', section: 'appearance', sectionLabel: '外观', label: '终端配色', terms: ['terminal theme', '终端配色', '配色'] },
   { id: 'appearance-contrast', section: 'appearance', sectionLabel: '外观', label: '对比度', terms: ['contrast', '层次', '可读性'] },
   { id: 'appearance-translucent-sidebar', section: 'appearance', sectionLabel: '外观', label: '半透明侧边栏', terms: ['vibrancy', '毛玻璃', '半透明', '侧边栏'] },
   { id: 'appearance-density', section: 'appearance', sectionLabel: '外观', label: '界面密度', terms: ['紧凑', '舒适', '宽松', 'density', '间距'] },
+  { id: 'appearance-ui-zoom', section: 'appearance', sectionLabel: '外观', label: '界面缩放', terms: ['zoom', '缩放', '放大', '缩小', '比例'] },
   { id: 'appearance-ui-font-size', section: 'appearance', sectionLabel: '外观', label: '界面字号', terms: ['字号', '字体大小'] },
   { id: 'appearance-code-font-size', section: 'appearance', sectionLabel: '外观', label: '代码字号', terms: ['代码字号', '字体大小'] },
+  { id: 'appearance-usage-display', section: 'appearance', sectionLabel: '外观', label: '状态栏额度显示（剩余 / 已用）', terms: ['额度', '剩余', '已用', 'usage', '百分比'] },
+  { id: 'appearance-reduced-motion', section: 'appearance', sectionLabel: '外观', label: '减少动态效果', terms: ['动画', '动效', 'motion', 'reduced motion', '省电'] },
   { id: 'appearance-pointer-cursors', section: 'appearance', sectionLabel: '外观', label: '交互控件使用指针光标', terms: ['光标', 'cursor', '指针'] },
   { id: 'workspace-nav', section: 'workspace', sectionLabel: '工作区', label: '展开会话导航', terms: ['导航', '侧边栏', '布局'] },
   { id: 'workspace-open', section: 'workspace', sectionLabel: '工作区', label: '展开桌面工作区', terms: ['工作区', '右栏', '布局'] },
@@ -109,7 +137,15 @@ const settingEntries: SettingEntry[] = [
   { id: 'workspace-split', section: 'workspace', sectionLabel: '工作区', label: '对话栏宽度', terms: ['宽度', '分栏', '比例'] },
   { id: 'workspace-code-wrap', section: 'workspace', sectionLabel: '工作区', label: '代码默认自动换行', terms: ['自动换行', 'wrap', '代码'] },
   { id: 'workspace-code-line-numbers', section: 'workspace', sectionLabel: '工作区', label: '代码编辑器显示行号', terms: ['行号', 'line numbers', '编辑器'] },
+  { id: 'workspace-editor-autosave', section: 'workspace', sectionLabel: '工作区', label: '编辑器自动保存', terms: ['自动保存', 'autosave', '编辑器'] },
+  { id: 'workspace-editor-tab-size', section: 'workspace', sectionLabel: '工作区', label: '代码缩进宽度（2 / 4 空格）', terms: ['缩进', 'tab', '空格', 'indent'] },
+  { id: 'workspace-editor-newline', section: 'workspace', sectionLabel: '工作区', label: '保存时自动补末尾换行', terms: ['换行', 'newline', 'eof', '末尾'] },
   { id: 'workspace-diff-mode', section: 'workspace', sectionLabel: '工作区', label: '默认差异视图', terms: ['diff', '差异', '分栏', '统一'] },
+  { id: 'workspace-terminal-cursor', section: 'workspace', sectionLabel: '工作区', label: '内置终端光标样式', terms: ['终端', '光标', 'cursor', '块状', '竖线'] },
+  { id: 'workspace-terminal-scrollback', section: 'workspace', sectionLabel: '工作区', label: '内置终端回滚行数', terms: ['终端', '回滚', 'scrollback', '缓冲'] },
+  { id: 'workspace-terminal-shell', section: 'workspace', sectionLabel: '工作区', label: '自定义默认 Shell 路径', terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
+  { id: 'workspace-worktree-prefix', section: 'workspace', sectionLabel: '工作区', label: 'Worktree 默认分支前缀', terms: ['worktree', '分支前缀', 'branch', 'git'] },
+  { id: 'about-data-backup', section: 'about', sectionLabel: '关于', label: '本地数据目录与全量配置备份导出/导入', terms: ['数据目录', '备份', '导出', '导入', 'backup', 'json', '迁移'] },
 ]
 
 const visibleSections = computed(() => {
@@ -146,6 +182,167 @@ const defaultWorkspaceOptions: { value: DefaultWorkspaceView; label: string }[] 
   { value: 'commit', label: '变更' },
   { value: 'terminal', label: '终端' },
 ]
+
+const keepAwakeOptions: { value: KeepAwakeMode; label: string }[] = [
+  { value: 'off', label: '关闭' },
+  { value: 'running', label: '运行时保持' },
+  { value: 'always', label: '始终唤醒' },
+]
+
+const linkRoutingOptions: { value: LinkRoutingMode; label: string }[] = [
+  { value: 'builtin', label: 'Kona 内置浏览器' },
+  { value: 'system', label: '系统默认浏览器' },
+]
+
+const editorAutoSaveOptions: { value: EditorAutoSaveMode; label: string }[] = [
+  { value: 'off', label: '关闭' },
+  { value: 'delay', label: '停止输入 1 秒后' },
+]
+
+const editorTabSizeOptions: { value: string; label: string }[] = [
+  { value: '2', label: '2 空格' },
+  { value: '4', label: '4 空格' },
+]
+
+const terminalCursorOptions: { value: TerminalCursorStyle; label: string }[] = [
+  { value: 'block', label: '块状' },
+  { value: 'bar', label: '竖线' },
+  { value: 'underline', label: '下划线' },
+]
+
+const terminalScrollbackOptions: { value: string; label: string }[] = [
+  { value: '1000', label: '1000 行' },
+  { value: '5000', label: '5000 行' },
+  { value: '10000', label: '10000 行' },
+]
+
+function updateEditorTabSize(value: string) {
+  const num = Number(value)
+  if (num === 2 || num === 4) workbenchPreferences.editorTabSize = num as EditorTabSize
+}
+
+function updateTerminalScrollback(value: string) {
+  const num = Number(value)
+  if (num === 1000 || num === 5000 || num === 10000) {
+    workbenchPreferences.terminalScrollback = num as TerminalScrollbackLines
+  }
+}
+
+function testNotificationSound() {
+  playNotificationCue('complete')
+}
+
+const backupInput = ref<HTMLInputElement>()
+
+async function openLocalDataDirectory() {
+  try {
+    const dir = await window.desktop?.openDataDirectory?.()
+    if (dir) toast.notify({ title: '已打开本地数据目录', description: dir, duration: 3000 })
+  } catch (cause) {
+    toast.notify({ title: cause instanceof Error ? cause.message : '无法打开本地数据目录', tone: 'error', duration: 3500 })
+  }
+}
+
+function stripProxyCredentials(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    parsed.username = ''
+    parsed.password = ''
+    return parsed.toString().replace(/\/$/, '')
+  } catch {
+    return trimmed.replace(/\/\/[^/@]+@/, '//')
+  }
+}
+
+function exportSettingsBackup() {
+  const sanitizedPlatform = structuredClone(platformSettingsState.value)
+  sanitizedPlatform.webhook.url = ''
+  sanitizedPlatform.proxy.url = stripProxyCredentials(sanitizedPlatform.proxy.url)
+  const payload = {
+    schema: 'kona-settings-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    theme: theme.value,
+    appearance: structuredClone(appearance.value),
+    workbenchPreferences: { ...workbenchPreferences },
+    platformSettings: sanitizedPlatform,
+  }
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `kona-settings-${new Date().toISOString().slice(0, 10)}.json`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  toast.notify({ title: '已导出脱敏配置备份', description: 'Webhook 地址与代理凭据已自动脱敏', tone: 'success', duration: 3500 })
+}
+
+async function importSettingsBackup(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const parsed = JSON.parse(await file.text()) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('无效的 JSON 配置文件。')
+    }
+    const prevTheme = theme.value
+    const prevAppearance = structuredClone(appearance.value)
+    const prevWorkbench = { ...workbenchPreferences }
+    let appliedCount = 0
+    if (parsed.theme === 'system' || parsed.theme === 'light' || parsed.theme === 'dark') {
+      theme.value = parsed.theme
+      appliedCount++
+    }
+    if (parsed.appearance && typeof parsed.appearance === 'object') {
+      appearance.value = sanitizeAppearance(parsed.appearance)
+      appliedCount++
+    }
+    if (parsed.workbenchPreferences && typeof parsed.workbenchPreferences === 'object') {
+      Object.assign(workbenchPreferences, sanitizeWorkbenchPreferences(parsed.workbenchPreferences))
+      appliedCount++
+    }
+    if (parsed.platformSettings && typeof parsed.platformSettings === 'object' && props.available) {
+      const incoming = parsed.platformSettings as Partial<PlatformSettings>
+      const merged: PlatformSettings = {
+        ...structuredClone(DEFAULT_PLATFORM_SETTINGS),
+        ...structuredClone(platformSettingsState.value),
+        ...incoming,
+        webhook: {
+          ...platformSettingsState.value.webhook,
+          ...(incoming.webhook ?? {}),
+          url: incoming.webhook?.url?.trim() ? incoming.webhook.url : platformSettingsState.value.webhook.url,
+        },
+        proxy: {
+          ...platformSettingsState.value.proxy,
+          ...(incoming.proxy ?? {}),
+        },
+      }
+      await savePlatformSettings(merged)
+      appliedCount++
+    }
+    if (!appliedCount) throw new Error('文件中未找到可识别的 Kona 配置字段。')
+    toast.notify({
+      title: '配置备份已导入',
+      description: `已恢复 ${appliedCount} 组配置`,
+      tone: 'success',
+      duration: 5000,
+      action: { label: '撤销', altText: '撤销导入配置备份' },
+      onAction: () => {
+        theme.value = prevTheme
+        appearance.value = prevAppearance
+        Object.assign(workbenchPreferences, prevWorkbench)
+      },
+    })
+  } catch (cause) {
+    toast.notify({ title: '导入配置失败', description: cause instanceof Error ? cause.message : '请检查文件格式', tone: 'error', duration: 4000 })
+  }
+}
 
 const layoutAtDefault = computed(() =>
   workspaceOpen.value === true
@@ -322,6 +519,7 @@ defineExpose({ select })
           </BButton>
         </div>
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+        <RuntimeStatusBanner inset :runtime="runtime" @reconnect="emit('reconnect')" @restart="emit('restartRuntime')" />
 
         <template v-if="section === 'general'">
           <section class="settings-group">
@@ -344,6 +542,34 @@ defineExpose({ select })
                   <p class="muted">非当前会话完成或等待权限时显示提醒</p>
                 </div>
                 <BSwitch v-model="workbenchPreferences.desktopNotifications" label="后台会话完成与确认提醒" />
+              </div>
+              <div class="settings-row" data-setting-id="general-sound">
+                <div class="settings-row-copy">
+                  <span>通知提示音效</span>
+                  <p class="muted">会话完成、等待确认或发生错误时播放柔和提示音</p>
+                </div>
+                <div class="settings-row-inline-controls">
+                  <BButton size="sm" variant="ghost" @click="testNotificationSound"><Volume2 aria-hidden="true" />试听</BButton>
+                  <BSwitch v-model="workbenchPreferences.soundEnabled" label="通知提示音效" />
+                </div>
+              </div>
+              <div v-if="workbenchPreferences.soundEnabled" class="settings-row">
+                <span>仅窗口未聚焦时播放提示音</span>
+                <BSwitch v-model="workbenchPreferences.soundOnlyUnfocused" label="仅窗口未聚焦时播放提示音" />
+              </div>
+              <div class="settings-row" data-setting-id="general-keep-awake">
+                <div class="settings-row-copy">
+                  <span>防休眠（Keep Awake）</span>
+                  <p class="muted">防止长任务或批量 Agent 运行期间系统进入自动休眠</p>
+                </div>
+                <BSegmentedControl v-model="workbenchPreferences.keepAwake" label="防休眠" :options="keepAwakeOptions" />
+              </div>
+              <div class="settings-row" data-setting-id="general-link-routing">
+                <div class="settings-row-copy">
+                  <span>外部链接打开方式</span>
+                  <p class="muted">控制文档或对话中外部链接默认打开位置</p>
+                </div>
+                <BSegmentedControl v-model="workbenchPreferences.linkRouting" label="外部链接打开方式" :options="linkRoutingOptions" />
               </div>
             </div>
           </section>
@@ -369,7 +595,7 @@ defineExpose({ select })
             </div>
           </section>
           <p v-if="currency.error.value" role="alert" class="inspection-error">{{ currency.error.value }}</p>
-          <PlatformGovernanceSettings mode="general" :available="available" />
+          <PlatformGovernanceSettings mode="general" :agents="agents" :available="available" />
         </template>
 
         <AppearanceSettings v-else-if="section === 'appearance'" v-model:theme="theme" v-model:preferences="appearance" :effective-theme="effectiveTheme" />
@@ -413,12 +639,40 @@ defineExpose({ select })
                 <span>代码编辑器显示行号</span>
                 <BSwitch v-model="workbenchPreferences.codeLineNumbers" label="代码编辑器显示行号" />
               </div>
+              <div class="settings-row" data-setting-id="workspace-editor-autosave">
+                <span>编辑器自动保存</span>
+                <BSegmentedControl v-model="workbenchPreferences.editorAutoSave" label="编辑器自动保存" :options="editorAutoSaveOptions" />
+              </div>
+              <div class="settings-row" data-setting-id="workspace-editor-tab-size">
+                <span>代码缩进宽度</span>
+                <BSegmentedControl :model-value="String(workbenchPreferences.editorTabSize)" label="代码缩进宽度" :options="editorTabSizeOptions" @update:model-value="updateEditorTabSize" />
+              </div>
+              <div class="settings-row" data-setting-id="workspace-editor-newline">
+                <span>保存时自动补末尾换行</span>
+                <BSwitch v-model="workbenchPreferences.editorInsertFinalNewline" label="保存时自动补末尾换行" />
+              </div>
               <div class="settings-row" data-setting-id="workspace-diff-mode">
                 <span>默认差异视图</span>
                 <BSegmentedControl v-model="workbenchPreferences.diffViewMode" label="默认差异视图" :options="diffViewOptions" />
               </div>
             </div>
           </section>
+
+          <section class="settings-group">
+            <h2 class="settings-group-title">内置终端</h2>
+            <div class="settings-card">
+              <div class="settings-row" data-setting-id="workspace-terminal-cursor">
+                <span>终端光标样式</span>
+                <BSegmentedControl v-model="workbenchPreferences.terminalCursorStyle" label="终端光标样式" :options="terminalCursorOptions" />
+              </div>
+              <div class="settings-row" data-setting-id="workspace-terminal-scrollback">
+                <span>终端回滚行数</span>
+                <BSegmentedControl :model-value="String(workbenchPreferences.terminalScrollback)" label="终端回滚行数" :options="terminalScrollbackOptions" @update:model-value="updateTerminalScrollback" />
+              </div>
+            </div>
+          </section>
+
+          <PlatformGovernanceSettings mode="workspace" :available="available" />
         </template>
 
         <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" @reorder-agents="emit('reorderAgents', $event)" />
@@ -450,7 +704,34 @@ defineExpose({ select })
               <span role="status">{{ runtimeLabel }}</span>
             </div>
           </div>
-          <BButton size="sm" class="settings-reset" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
+          <div class="settings-runtime-actions">
+            <BButton size="sm" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
+            <BButton v-if="runtime.canForceRestart && !runtime.canRestart && runtime.state !== 'updating'" size="sm" variant="primary" @click="emit('restartRuntime')">立即切换后台</BButton>
+          </div>
+
+          <section class="settings-group" data-setting-id="about-data-backup">
+            <h2 class="settings-group-title">数据与配置迁移</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <span>本地数据目录</span>
+                  <p class="muted">在系统文件管理器中打开 Kona 数据库、日志与配置文件所在目录</p>
+                </div>
+                <BButton size="sm" variant="ghost" @click="openLocalDataDirectory"><FolderOpen aria-hidden="true" />打开目录</BButton>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <span>全量配置备份（脱敏 JSON）</span>
+                  <p class="muted">导出或恢复主题、工作台偏好、审批策略与治理规则（自动剔除 Webhook 与代理凭据）</p>
+                </div>
+                <div class="settings-row-inline-controls">
+                  <input ref="backupInput" type="file" accept="application/json,.json" hidden @change="importSettingsBackup">
+                  <BButton size="sm" variant="ghost" @click="exportSettingsBackup"><Download aria-hidden="true" />导出备份</BButton>
+                  <BButton size="sm" variant="ghost" @click="backupInput?.click()"><Upload aria-hidden="true" />导入备份</BButton>
+                </div>
+              </div>
+            </div>
+          </section>
         </template>
       </div>
     </BScrollArea>

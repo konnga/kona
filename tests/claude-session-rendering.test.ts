@@ -262,3 +262,43 @@ test('Live ClaudeContent enriches tool calls, preserves tool identity on result,
   assert.equal(items.get('tool:write_1')?.tool?.summary, '写入 clitools.go')
   assert.deepEqual(items.get('tool:write_1')?.tool?.files, [{ path: '/repo/engine/clitools.go', change: 'update' }])
 })
+
+test('readClaudeSessionTranscript reads bounded tail when JSONL exceeds 32 MB instead of failing', async () => {
+  const { readClaudeSessionTranscript } = await import('../src/service/agents/claude-jsonl.ts')
+  const { openSync, writeSync, closeSync } = await import('node:fs')
+  const home = mkdtempSync(join(tmpdir(), 'kona-claude-tail-'))
+  try {
+    const cwd = join(home, 'repo')
+    const configDir = join(home, 'claude-config')
+    const sessionId = '11111111-2222-4333-8444-555555555555'
+    mkdirSync(cwd, { recursive: true })
+    const encoded = realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, '-')
+    const dir = join(configDir, 'projects', encoded)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${sessionId}.jsonl`)
+    // Write a 33 MB sparse-padded JSONL file with a valid recent turn at the tail
+    const fd = openSync(file, 'w')
+    const earlyLine = JSON.stringify({ type: 'user', uuid: 'u-old', sessionId, message: { role: 'user', content: 'old turn' } }) + '\n'
+    writeSync(fd, earlyLine, 0)
+    const padOffset = 33 * 1024 * 1024
+    const tail = [
+      JSON.stringify({ type: 'user', uuid: 'u-tail', sessionId, timestamp: '2026-12-12T10:00:00.000Z', message: { role: 'user', content: 'Recent tail prompt' } }),
+      JSON.stringify({ type: 'assistant', uuid: 'a-tail', sessionId, timestamp: '2026-12-12T10:00:02.000Z', message: { id: 'm-tail', role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'Tail answer ok' }] } }),
+    ].join('\n') + '\n'
+    writeSync(fd, '\n' + tail, padOffset)
+    closeSync(fd)
+
+    const result = await readClaudeSessionTranscript(
+      { id: sessionId, agentId: 'claude', title: 'Large Session', cwd: realpathSync(cwd), createdAt: 1, updatedAt: 2, active: false, linkedSessionId: null },
+      cwd,
+      { CLAUDE_CONFIG_DIR: configDir },
+    )
+    assert.ok(result)
+    assert.equal(result.model, 'claude-sonnet-5-5')
+    assert.ok(result.items.some(item => item.kind === 'user' && item.text.includes('Recent tail prompt')))
+    assert.ok(result.items.some(item => item.kind === 'assistant' && item.text.includes('Tail answer ok')))
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+

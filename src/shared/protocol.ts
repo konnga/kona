@@ -88,7 +88,8 @@ import type { RunResultsBridge } from './run-results'
 import type { SessionMetricsBridge } from './session-metrics'
 import type { PlatformBridge } from './platform-governance'
 import type { OrchestrationBridge } from './orchestration'
-export interface RuntimeBridge extends OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+import type { Phase3Bridge } from './phase3'
+export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>
@@ -121,6 +122,8 @@ export interface RuntimeBridge extends OrchestrationBridge, PlatformBridge, Sess
   changes(id: string): Promise<WorkspaceChanges>
   diff(id: string, path: string): Promise<string>
   handoff(id: string, agentId: AgentId, instruction: string): Promise<Session>
+  steer(id: string, text: string): Promise<void>
+  forkSession(id: string, beforeItemId: string, editedText: string): Promise<Session>
   onChange(listener: (notice: ServiceNotice) => void): () => void
 }
 import type { NativeHistoryPage, NativeListInput, NativeReadInput, NativeThreadPage } from './native-history'
