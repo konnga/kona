@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { GitMerge } from '@lucide/vue'
 import { BButton, BDisclosureGroup, BSelectButton, BSheet, BSpinner, BTextArea, BTextField, BScrollArea } from '@buddy-ui/vue'
+import { useAppToast } from '../toast'
 import type { AgentId, HistoryMode, Snapshot } from '../../../shared/protocol'
 import type { Task } from '../../../shared/tasks'
 import { sessionActive, TASK_LABELS } from '../../../shared/tasks'
@@ -16,6 +18,44 @@ const emit = defineEmits<{ changed: []; openSession: [id: string]; execute: [tas
 const presets = ref<PresetSelection>({ role: null, template: null })
 const createOpen = ref(false), returnOpen = ref(false), title = ref(''), goal = ref(''), planText = ref(''), agentId = ref<AgentId>('codex'), model = ref(''), historyMode = ref<HistoryMode>('native'), summary = ref('')
 const plan = ref<DelegatePlan | null>(null), resultPlan = ref<TaskResultPlan | null>(null), busy = ref(false), writing = ref(false), error = ref(''), notice = ref(''), settings = ref(false), modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
+const toast = useAppToast()
+const integrating = reactive<Record<string, boolean>>({})
+const childTokens = reactive<Record<string, number>>({})
+
+async function loadChildMetrics() {
+  if (!window.desktop?.sessionMetrics) return
+  for (const child of props.detail.children) {
+    const sid = child.task.currentSessionId
+    if (!sid) continue
+    void window.desktop.sessionMetrics(sid, false).then(m => {
+      if (m.usage.tokens) childTokens[sid] = m.usage.tokens.total
+    }).catch(() => {})
+  }
+}
+
+async function integrateChild(childTaskId: string, mode: 'cherry-pick' | 'merge') {
+  if (!window.desktop?.platformIntegrateSubtask || integrating[childTaskId]) return
+  integrating[childTaskId] = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const res = await window.desktop.platformIntegrateSubtask(props.task.id, childTaskId, mode)
+    notice.value = res.message
+    toast.notify({
+      title: res.status === 'merged' ? '子任务代码已集成到父分支' : res.status === 'conflicts' ? '集成产生冲突，请在变更面板解决' : '无新增提交可集成',
+      description: res.message,
+      tone: res.status === 'merged' ? 'success' : 'info',
+      duration: 6000,
+    })
+    emit('changed')
+  } catch (cause) {
+    error.value = failure(cause)
+  } finally {
+    integrating[childTaskId] = false
+  }
+}
+
+watch(() => props.detail.children.map(c => c.task.currentSessionId).join(','), () => { void loadChildMetrics() }, { immediate: true })
 const agents = computed(() => props.snapshot.agents.filter(agent => agent.supported && agent.installed && agent.accountConnected !== false)), agent = computed(() => agents.value.find(agent => agent.id === agentId.value))
 const active = computed(() => props.snapshot.sessions.some(session => props.task.sessionIds.includes(session.id) && sessionActive(session.state)))
 const disabled = computed(() => !props.available || busy.value || active.value)
@@ -73,9 +113,14 @@ onUnmounted(() => { generation++; void discard() })
       <TaskQueuePanel v-if="detail.children.length" :parent="task" :children="detail.children" :snapshot="snapshot" :available="available" @changed="emit('changed')" @open-session="emit('openSession', $event)" />
       <article v-for="child in detail.children" :key="child.task.id" class="delegation-child" :aria-label="`子任务 ${child.task.title}`">
         <div class="delegation-heading"><BButton variant="ghost" @click="emit('openSession', child.task.currentSessionId)">{{ child.task.title }}</BButton><span>{{ activity(child.task) }}</span></div>
-        <code>{{ snapshot.sessions.find(s => s.id === child.task.currentSessionId)?.agentId }} · {{ snapshot.sessions.find(s => s.id === child.task.currentSessionId)?.cwd }}</code>
+        <code>{{ snapshot.sessions.find(s => s.id === child.task.currentSessionId)?.agentId }}<template v-if="childTokens[child.task.currentSessionId]"> · {{ childTokens[child.task.currentSessionId]!.toLocaleString() }} tokens</template> · {{ snapshot.sessions.find(s => s.id === child.task.currentSessionId)?.cwd }}</code>
         <p v-if="child.stale" class="git-notice">结果已过期，需重新回传。</p><p v-else-if="child.result">{{ child.result.summary }}</p>
-        <div class="task-actions"><BButton v-if="child.task.status === 'todo'" :disabled="disabled" @click="emit('execute', child.task)">执行子任务</BButton><BButton v-if="child.result" :disabled="disabled || child.stale || task.status === 'accepted'" @click="feedback(child.task.id)">检查并加入父任务草稿</BButton></div>
+        <div class="task-actions">
+          <BButton v-if="child.task.status === 'todo'" :disabled="disabled" @click="emit('execute', child.task)">执行子任务</BButton>
+          <BButton v-if="child.result" :disabled="disabled || child.stale || task.status === 'accepted'" @click="feedback(child.task.id)">检查并加入父任务草稿</BButton>
+          <BButton v-if="child.task.status === 'accepted' && task.status !== 'accepted'" size="sm" variant="ghost" :disabled="disabled || Boolean(integrating[child.task.id])" @click="integrateChild(child.task.id, 'cherry-pick')"><GitMerge aria-hidden="true" />Cherry-pick 到父分支</BButton>
+          <BButton v-if="child.task.status === 'accepted' && task.status !== 'accepted'" size="sm" variant="ghost" :disabled="disabled || Boolean(integrating[child.task.id])" @click="integrateChild(child.task.id, 'merge')">Merge 分支</BButton>
+        </div>
       </article>
     </template>
   </section>

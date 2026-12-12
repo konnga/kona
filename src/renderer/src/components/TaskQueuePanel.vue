@@ -12,6 +12,30 @@ const busy = ref(false), writing = ref(false), error = ref('')
 const batch = computed(() => view.value?.batch), active = computed(() => batch.value && batch.value.status !== 'finished')
 const editableChildren = computed(() => props.children.filter(c => ['todo', 'in_progress'].includes(c.task.status) && !props.snapshot.sessions.some(s => c.task.sessionIds.includes(s.id) && ['starting', 'running', 'awaiting', 'stopping'].includes(s.state))))
 const labels: Record<QueueEntryState, string> = { queued: '待执行', running: '运行中', completed: '本轮结束', failed: '失败', cancelled: '已取消', interrupted: '已中断', blocked: '需重新检查' }
+const dagLayers = computed(() => {
+  const deps = view.value?.dependencies ?? {}
+  const map = new Map(props.children.map(c => [c.task.id, c]))
+  const depth = new Map<string, number>()
+  const visiting = new Set<string>()
+  function levelOf(id: string): number {
+    if (depth.has(id)) return depth.get(id)!
+    if (visiting.has(id)) return 0
+    visiting.add(id)
+    const parents = (deps[id] ?? []).filter(dep => map.has(dep))
+    const val = parents.length ? Math.max(...parents.map(levelOf)) + 1 : 0
+    visiting.delete(id)
+    depth.set(id, val)
+    return val
+  }
+  const buckets = new Map<number, DelegationChild[]>()
+  for (const child of props.children) {
+    const lvl = levelOf(child.task.id)
+    const list = buckets.get(lvl) ?? []
+    list.push(child)
+    buckets.set(lvl, list)
+  }
+  return [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([stage, items]) => ({ stage: stage + 1, items }))
+})
 let generation = 0, loading = false, timer: ReturnType<typeof setInterval> | undefined, opener: HTMLElement | null = null
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '队列操作失败。' }
 function title(id: string) { return props.children.find(c => c.task.id === id)?.task.title ?? id }
@@ -61,6 +85,24 @@ onUnmounted(() => { clearPlan(); if (timer) clearInterval(timer) })
     <p v-if="error && !queueOpen && !depsOpen" role="alert" class="inspection-error">{{ error }}</p>
     <div class="task-actions"><BButton v-if="parent.status !== 'accepted'" size="sm" :disabled="busy || !available || !!active || !editableChildren.length" @click="openQueue">安排执行队列</BButton><BButton v-if="parent.status !== 'accepted'" size="sm" :disabled="busy || !available || !!active || !editableChildren.length" @click="openDependencies">设置任务依赖</BButton></div>
     <div v-for="child in children.filter(c => view?.dependencies[c.task.id]?.length)" :key="child.task.id" class="task-dependency-line"><span>{{ child.task.title }}</span><span>等待 {{ view?.dependencies[child.task.id]?.map(title).join('、') }}</span></div>
+    <div v-if="children.length >= 2" class="task-dag-flow" aria-label="子任务依赖流图">
+      <div v-for="layer in dagLayers" :key="layer.stage" class="task-dag-stage">
+        <span class="task-dag-stage-label">阶段 {{ layer.stage }}</span>
+        <div class="task-dag-nodes">
+          <button
+            v-for="child in layer.items"
+            :key="child.task.id"
+            type="button"
+            class="task-dag-node"
+            :data-status="child.task.status"
+            @click="emit('openSession', child.task.currentSessionId)"
+          >
+            <strong>{{ child.task.title }}</strong>
+            <small>{{ snapshot.sessions.find(s => s.id === child.task.currentSessionId)?.agentId ?? '' }} · {{ child.task.status === 'accepted' ? '已验收' : child.task.status === 'review' ? '待验收' : child.task.status === 'in_progress' ? '进行中' : '待开始' }}</small>
+          </button>
+        </div>
+      </div>
+    </div>
     <section v-if="batch" aria-label="执行队列" class="task-queue-batch">
       <div class="delegation-heading"><strong>{{ batch.status === 'active' ? '正在调度' : batch.status === 'paused' ? '队列已暂停' : '本批调度已结束' }}</strong><span>并发上限 {{ batch.concurrency }}</span></div>
       <p v-if="batch.note" role="status">{{ batch.note }}</p>
