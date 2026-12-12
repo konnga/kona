@@ -1,0 +1,450 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import type {
+  AttachedProject,
+  AttachProjectInput,
+  InboxFetchResult,
+  InboxIssue,
+  InboxProvider,
+  RemoteHost,
+  RemoteHostInput,
+  RemoteRepoInfo,
+} from '../shared/phase3'
+import { prepareWorkspace } from './workspace'
+import type { PlatformGovernanceService } from './platform-governance'
+import type { Store } from './store'
+
+const exec = promisify(execFile)
+const LINEAR_KEY_SETTING = 'phase3.linear.api-key'
+const REMOTE_HOSTS_KEY = 'phase3.remote-hosts.v1'
+
+function attachedKey(sessionId: string) {
+  return `session.${sessionId}.attached-projects`
+}
+
+export class AttachedProjectsService {
+  constructor(
+    private readonly store: Store,
+    private readonly governance: PlatformGovernanceService,
+  ) {}
+
+  list(sessionId: string): AttachedProject[] {
+    this.store.session(sessionId)
+    try {
+      const raw = this.store.setting(attachedKey(sessionId))
+      return raw ? JSON.parse(raw) as AttachedProject[] : []
+    } catch {
+      return []
+    }
+  }
+
+  private save(sessionId: string, list: AttachedProject[]): void {
+    this.store.setSetting(attachedKey(sessionId), JSON.stringify(list))
+  }
+
+  async attach(input: AttachProjectInput): Promise<AttachedProject[]> {
+    const session = this.store.session(input.sessionId)
+    const project = this.store.project(input.projectId)
+    if (project.id === session.projectId) {
+      throw new Error('该项目已是当前会话的主项目。')
+    }
+    const current = this.list(input.sessionId)
+    if (current.some(item => item.projectId === project.id)) {
+      throw new Error('该项目已挂载到当前会话。')
+    }
+    if (current.length >= 6) {
+      throw new Error('单个会话最多附加 6 个关联项目。')
+    }
+
+    let effectivePath = project.path
+    let branch: string | null = null
+    if (input.mode === 'worktree') {
+      const ws = await prepareWorkspace(project.path, this.store.home, true)
+      effectivePath = ws.cwd
+      await this.governance.runWorktreeSetup(project.id, project.path, ws.cwd).catch(() => {})
+      try {
+        const out = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ws.cwd, timeout: 6000, windowsHide: true })
+        branch = out.stdout.trim() || null
+      } catch {}
+    }
+
+    const entry: AttachedProject = {
+      projectId: project.id,
+      name: project.name,
+      sourcePath: project.path,
+      effectivePath,
+      mode: input.mode,
+      branch,
+      attachedAt: Date.now(),
+    }
+    const next = [...current, entry]
+    this.save(input.sessionId, next)
+    this.governance.recordAudit({
+      sessionId: session.id,
+      sessionTitle: session.title,
+      projectId: project.id,
+      agentId: session.agentId,
+      kind: 'worktree',
+      action: input.mode === 'worktree' ? '挂载多仓库联合 Worktree' : '挂载只读参考项目',
+      target: `${project.name} (${effectivePath})`,
+      outcome: 'passed',
+      detail: branch ? `分支 ${branch}` : '只读参考目录（写入将被自动拦截）',
+    })
+    return next
+  }
+
+  detach(sessionId: string, projectId: string): AttachedProject[] {
+    this.store.session(sessionId)
+    const next = this.list(sessionId).filter(item => item.projectId !== projectId)
+    this.save(sessionId, next)
+    return next
+  }
+
+  writableDirs(sessionId: string): string[] {
+    return this.list(sessionId)
+      .filter(item => item.mode === 'worktree')
+      .map(item => item.effectivePath)
+  }
+
+  readOnlyDirs(sessionId: string): string[] {
+    return this.list(sessionId)
+      .filter(item => item.mode === 'readonly')
+      .map(item => item.effectivePath)
+  }
+
+  isBlockedReadOnlyWrite(sessionId: string, targetPath: string): string | null {
+    const clean = targetPath.trim()
+    if (!clean) return null
+    const resolvedTarget = resolve(clean)
+    for (const ro of this.list(sessionId)) {
+      if (ro.mode !== 'readonly') continue
+      const root = resolve(ro.effectivePath)
+      const rel = relative(root, resolvedTarget)
+      if (!rel || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel))) {
+        return ro.name
+      }
+    }
+    return null
+  }
+
+  contextMarkdown(sessionId: string): string {
+    const list = this.list(sessionId)
+    if (!list.length) return ''
+    const lines = list.map(item =>
+      item.mode === 'worktree'
+        ? `- [可写联合 Worktree] ${item.name}：\`${item.effectivePath}\`${item.branch ? `（分支 \`${item.branch}\`）` : ''}`
+        : `- [只读参考目录，严禁修改] ${item.name}：\`${item.effectivePath}\``,
+    )
+    return `### 附加多仓库与只读参考目录\n${lines.join('\n')}`
+  }
+}
+
+export class IssueInboxService {
+  constructor(
+    private readonly store: Store,
+    private readonly governance: PlatformGovernanceService,
+  ) {}
+
+  linearStatus(): { configured: boolean } {
+    return { configured: Boolean(this.store.setting(LINEAR_KEY_SETTING)?.trim()) }
+  }
+
+  saveLinearKey(apiKey: string): { configured: boolean } {
+    const trimmed = apiKey.trim().slice(0, 500)
+    this.store.setSetting(LINEAR_KEY_SETTING, trimmed)
+    return { configured: Boolean(trimmed) }
+  }
+
+  async list(projectId: string, provider: InboxProvider): Promise<InboxFetchResult> {
+    const project = this.store.project(projectId)
+    if (provider === 'github') {
+      const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
+      try {
+        const { stdout } = await exec(
+          ghCmd,
+          ['issue', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,url,labels,state,updatedAt,author'],
+          { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        )
+        const parsed = JSON.parse(stdout) as {
+          number: number
+          title: string
+          body?: string
+          url: string
+          state: string
+          updatedAt: string
+          author?: { login?: string }
+          labels?: { name?: string }[]
+        }[]
+        const issues: InboxIssue[] = parsed.map(item => ({
+          id: `gh-${project.id}-${item.number}`,
+          provider: 'github',
+          number: `#${item.number}`,
+          title: item.title,
+          body: (item.body ?? '').slice(0, 8000),
+          url: item.url,
+          state: item.state,
+          labels: (item.labels ?? []).map(l => l.name ?? '').filter(Boolean),
+          author: item.author?.login ?? '',
+          updatedAt: item.updatedAt,
+          projectId: project.id,
+        }))
+        return { provider: 'github', issues, note: issues.length ? '' : '当前仓库没有未关闭的 GitHub Issues。' }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : '无法读取 GitHub Issues。'
+        return {
+          provider: 'github',
+          issues: [],
+          note: `读取 GitHub Issues 失败（请确认已安装 gh CLI、完成 gh auth login 且该项目关联 GitHub 远端）：${msg.slice(0, 260)}`,
+        }
+      }
+    }
+
+    // Linear GraphQL API
+    const apiKey = this.store.setting(LINEAR_KEY_SETTING)?.trim()
+    if (!apiKey) {
+      return { provider: 'linear', issues: [], note: '尚未配置 Linear API Key，请在下方输入 Personal API Key 后刷新。' }
+    }
+    try {
+      const response = await fetch('https://api.linear.app/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: apiKey },
+        body: JSON.stringify({
+          query: `query {
+            issues(first: 30, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
+              nodes {
+                id identifier title description url updatedAt
+                state { name }
+                assignee { name }
+                labels { nodes { name } }
+              }
+            }
+          }`,
+        }),
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!response.ok) throw new Error(`Linear API HTTP ${response.status}`)
+      const payload = await response.json() as {
+        data?: {
+          issues?: {
+            nodes?: {
+              id: string
+              identifier: string
+              title: string
+              description?: string
+              url: string
+              updatedAt: string
+              state?: { name?: string }
+              assignee?: { name?: string }
+              labels?: { nodes?: { name?: string }[] }
+            }[]
+          }
+        }
+        errors?: { message?: string }[]
+      }
+      if (payload.errors?.length) throw new Error(payload.errors[0]?.message || 'Linear 查询失败')
+      const nodes = payload.data?.issues?.nodes ?? []
+      const issues: InboxIssue[] = nodes.map(item => ({
+        id: `linear-${item.id}`,
+        provider: 'linear',
+        number: item.identifier,
+        title: item.title,
+        body: (item.description ?? '').slice(0, 8000),
+        url: item.url,
+        state: item.state?.name ?? 'Open',
+        labels: (item.labels?.nodes ?? []).map(l => l.name ?? '').filter(Boolean),
+        author: item.assignee?.name ?? '',
+        updatedAt: item.updatedAt,
+        projectId: project.id,
+      }))
+      return { provider: 'linear', issues, note: issues.length ? '' : 'Linear 中没有活跃的未完成事项。' }
+    } catch (error) {
+      return {
+        provider: 'linear',
+        issues: [],
+        note: `读取 Linear 事项失败：${error instanceof Error ? error.message : '网络或凭据异常'}`,
+      }
+    }
+  }
+
+  async commentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }> {
+    const project = this.store.project(projectId)
+    const num = issueNumber.replace(/^#/, '').trim()
+    if (!/^\d+$/.test(num)) throw new Error('无效的 Issue 编号。')
+    const trimmed = body.trim().slice(0, 12000)
+    if (!trimmed) throw new Error('评论内容不能为空。')
+    const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
+    try {
+      await exec(ghCmd, ['issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
+      this.governance.recordAudit({
+        sessionId: null,
+        sessionTitle: null,
+        projectId: project.id,
+        agentId: null,
+        kind: 'tool',
+        action: `回写 GitHub Issue #${num}`,
+        target: `${project.name} #${num}`,
+        outcome: 'passed',
+        detail: trimmed.slice(0, 200),
+      })
+      return { ok: true, message: `已评论到 GitHub Issue #${num}。` }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : '评论写入失败。' }
+    }
+  }
+}
+
+const SAFE_HOST_TOKEN = /^[a-zA-Z0-9._-]+$/
+
+export class RemoteHostsService {
+  constructor(private readonly store: Store) {}
+
+  list(): RemoteHost[] {
+    try {
+      const raw = this.store.setting(REMOTE_HOSTS_KEY)
+      return raw ? JSON.parse(raw) as RemoteHost[] : []
+    } catch {
+      return []
+    }
+  }
+
+  private saveAll(list: RemoteHost[]): void {
+    this.store.setSetting(REMOTE_HOSTS_KEY, JSON.stringify(list))
+  }
+
+  save(input: RemoteHostInput): RemoteHost[] {
+    const name = input.name.trim().slice(0, 80)
+    const host = input.host.trim().slice(0, 200)
+    const user = input.user.trim().slice(0, 80)
+    const port = Math.min(65535, Math.max(1, Math.round(Number(input.port) || 22)))
+    const defaultPath = input.defaultPath.trim().slice(0, 500)
+    if (!name || !host || !SAFE_HOST_TOKEN.test(host)) {
+      throw new Error('请填写有效的主机名称与域名/IP（仅支持字母、数字、点、下划线和连字符）。')
+    }
+    if (user && !SAFE_HOST_TOKEN.test(user)) {
+      throw new Error('SSH 用户名包含非法字符。')
+    }
+    const list = this.list()
+    if (input.id) {
+      const existing = list.find(item => item.id === input.id)
+      if (existing) {
+        existing.name = name
+        existing.host = host
+        existing.user = user
+        existing.port = port
+        existing.defaultPath = defaultPath
+        this.saveAll(list)
+        return list
+      }
+    }
+    const entry: RemoteHost = {
+      id: randomUUID(),
+      name,
+      host,
+      user,
+      port,
+      defaultPath,
+      lastProbe: null,
+    }
+    const next = [...list, entry].slice(0, 20)
+    this.saveAll(next)
+    return next
+  }
+
+  remove(id: string): RemoteHost[] {
+    const next = this.list().filter(item => item.id !== id)
+    this.saveAll(next)
+    return next
+  }
+
+  async probe(id: string): Promise<RemoteHost> {
+    const list = this.list()
+    const target = list.find(item => item.id === id)
+    if (!target) throw new Error('远程主机配置不存在。')
+    const destination = target.user ? `${target.user}@${target.host}` : target.host
+    try {
+      const { stdout } = await exec(
+        'ssh',
+        [
+          '-o', 'BatchMode=yes',
+          '-o', 'ConnectTimeout=6',
+          '-o', 'StrictHostKeyChecking=accept-new',
+          '-p', String(target.port),
+          destination,
+          'uname -srm && (git --version || true)',
+        ],
+        { timeout: 10000, windowsHide: true },
+      )
+      target.lastProbe = {
+        ok: true,
+        detail: stdout.trim().replace(/\s+/g, ' · ').slice(0, 300) || 'SSH 连通成功',
+        checkedAt: Date.now(),
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'SSH 连接失败'
+      target.lastProbe = {
+        ok: false,
+        detail: msg.slice(0, 300),
+        checkedAt: Date.now(),
+      }
+    }
+    this.saveAll(list)
+    return target
+  }
+
+  private quotePosix(value: string): string {
+    return `'${value.replace(/'/g, `'\\''`)}'`
+  }
+
+  private async sshExec(host: RemoteHost, remoteCmd: string, timeout = 12000): Promise<string> {
+    const destination = host.user ? `${host.user}@${host.host}` : host.host
+    const { stdout } = await exec(
+      'ssh',
+      ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'StrictHostKeyChecking=accept-new', '-p', String(host.port), destination, remoteCmd],
+      { timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true },
+    )
+    return stdout
+  }
+
+  async inspectRepo(hostId: string, remotePath?: string): Promise<RemoteRepoInfo> {
+    const target = this.list().find(item => item.id === hostId)
+    if (!target) throw new Error('远程主机配置不存在。')
+    const path = (remotePath?.trim() || target.defaultPath || '.').slice(0, 500)
+    const q = this.quotePosix(path)
+    const cmd = `cd ${q} && echo "BRANCH:$(git rev-parse --abbrev-ref HEAD)" && echo "COMMIT:$(git rev-parse --short HEAD)" && echo "DIRTY:$(git status --porcelain | wc -l)" && echo "WT_START" && git worktree list --porcelain`
+    const out = await this.sshExec(target, cmd)
+    let branch = '', commit = '', dirtyCount = 0
+    const worktrees: { path: string; branch: string; commit: string }[] = []
+    let inWt = false
+    let cur: { path: string; branch: string; commit: string } | null = null
+    for (const line of out.split(/\r?\n/)) {
+      if (line.startsWith('BRANCH:')) branch = line.slice(7).trim()
+      else if (line.startsWith('COMMIT:')) commit = line.slice(7).trim()
+      else if (line.startsWith('DIRTY:')) dirtyCount = Number(line.slice(6).trim()) || 0
+      else if (line === 'WT_START') inWt = true
+      else if (inWt) {
+        if (!line.trim()) { if (cur) { worktrees.push(cur); cur = null } }
+        else if (line.startsWith('worktree ')) { if (cur) worktrees.push(cur); cur = { path: line.slice(9).trim(), branch: '', commit: '' } }
+        else if (cur && line.startsWith('HEAD ')) cur.commit = line.slice(5).trim().slice(0, 8)
+        else if (cur && line.startsWith('branch ')) cur.branch = line.slice(7).trim().replace(/^refs\/heads\//, '')
+      }
+    }
+    if (cur) worktrees.push(cur)
+    return { hostId, path, branch, commit, dirtyCount, worktrees }
+  }
+
+  async createWorktree(hostId: string, remotePath: string, name: string): Promise<{ path: string; branch: string }> {
+    const target = this.list().find(item => item.id === hostId)
+    if (!target) throw new Error('远程主机配置不存在。')
+    const slug = name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+    if (!slug) throw new Error('请输入有效的 Worktree 名称（字母/数字/连字符）。')
+    const repoPath = (remotePath.trim() || target.defaultPath).slice(0, 500)
+    if (!repoPath) throw new Error('请指定远程 Git 仓库路径。')
+    const branch = `kona/${slug}`
+    const dest = `${repoPath.replace(/\/+$/, '')}-wt-${slug}`
+    const cmd = `cd ${this.quotePosix(repoPath)} && git worktree add -b ${this.quotePosix(branch)} ${this.quotePosix(dest)} HEAD`
+    await this.sshExec(target, cmd, 20000)
+    return { path: dest, branch }
+  }
+}
