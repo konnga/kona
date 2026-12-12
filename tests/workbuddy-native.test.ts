@@ -30,6 +30,32 @@ test('WorkBuddy history reads only top-level native transcripts scoped to editio
   } finally { await reader.close(); await rm(home, { recursive: true, force: true }) }
 })
 
+test('WorkBuddy list uses bounded head+tail reads so large foreign projects do not fail listing', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-large-')))
+  const cwd = join(home, 'project'), foreign = join(home, 'foreign'), vendor = join(home, 'native')
+  await mkdir(cwd); await mkdir(foreign); await mkdir(join(vendor, 'projects', 'p1'), { recursive: true }); await mkdir(join(vendor, 'projects', 'p2'), { recursive: true })
+  const pad = 'x'.repeat(200_000)
+  // Foreign project with multi-megabyte transcripts that should be skipped via head-only cwd check
+  for (let i = 0; i < 4; i++) {
+    const fid = randomUUID()
+    const head = JSON.stringify({ type: 'message', role: 'user', cwd: foreign, sessionId: fid, content: [{ type: 'input_text', text: 'foreign' }] })
+    await writeFile(join(vendor, 'projects', 'p1', `${fid}.jsonl`), `${head}\n${JSON.stringify({ type: 'message', role: 'assistant', cwd: foreign, sessionId: fid, content: [{ type: 'output_text', text: pad }] })}\n`)
+  }
+  // Matching project session larger than 128 KB with custom-title appended at the tail
+  const id = randomUUID()
+  const head = JSON.stringify({ type: 'message', role: 'user', cwd, sessionId: id, timestamp: '2026-12-12T00:00:00.000Z', content: [{ type: 'input_text', text: 'first prompt' }] })
+  const body = JSON.stringify({ type: 'message', role: 'assistant', cwd, sessionId: id, content: [{ type: 'output_text', text: pad }] })
+  const tail = JSON.stringify({ type: 'custom-title', customTitle: 'Tail Renamed Session' })
+  await writeFile(join(vendor, 'projects', 'p2', `${id}.jsonl`), `${head}\n${body}\n${tail}\n`)
+  const reader = new WorkbuddyHistory('workbuddy', cwd, vendor)
+  try {
+    const page = await reader.list()
+    assert.equal(page.threads.length, 1)
+    assert.equal(page.threads[0]!.id, id)
+    assert.equal(page.threads[0]!.title, 'Tail Renamed Session')
+  } finally { await reader.close(); await rm(home, { recursive: true, force: true }) }
+})
+
 test('WorkBuddy runtime links vendor sessions without copying auth/settings and rejects conflicting directories', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-home-'))), native = join(home, 'vendor')
   try {

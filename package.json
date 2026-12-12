@@ -63,6 +63,7 @@
     "verify:navigation-width": "node scripts/verify-navigation-width.mjs",
     "verify:three-column": "node scripts/verify-three-column.mjs",
     "verify:settings": "node scripts/verify-settings.mjs",
+    "verify:platform-governance": "node scripts/verify-platform-governance.mjs",
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:run-results": "node scripts/verify-run-results.mjs",
     "verify:work-overview": "node scripts/verify-work-overview.mjs",

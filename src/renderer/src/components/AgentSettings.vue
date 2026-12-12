@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
-import { BButton } from '@buddy-ui/vue'
-import { ChevronDown } from '@lucide/vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
+import { BButton, BSwitch } from '@buddy-ui/vue'
+import { ChevronDown, Eye, EyeOff } from '@lucide/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
 import { INSTALLABLE_AGENTS } from '../../../shared/agent-install'
 import { agentCanStart, agentSetupStep } from '../../../shared/agent-setup'
@@ -10,10 +10,52 @@ import AgentIcon from './AgentIcon.vue'
 import AgentSetupContent from './AgentSetupContent.vue'
 import SortableList from './SortableList.vue'
 import { moveNavigationItem } from '../session-navigation'
+import { platformSettingsSaving, platformSettingsState, refreshPlatformSettings, savePlatformSettings } from '../platform-governance'
+import { useAppToast } from '../toast'
 const props = defineProps<{ agents: AgentInfo[]; available: boolean; detectedCount: number | null }>()
 const emit = defineEmits<{ changed: []; workbuddy: []; doubao: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const toast = useAppToast()
 const expanded = ref<AgentId>()
 const contentId = useId()
+
+onMounted(() => { void refreshPlatformSettings() })
+
+function isAgentDisabled(id: AgentId): boolean {
+  return platformSettingsState.value.disabledAgents.includes(id)
+}
+
+async function toggleAgentDisabled(agent: AgentInfo) {
+  const next = structuredClone(platformSettingsState.value)
+  const exists = next.disabledAgents.includes(agent.id)
+  next.disabledAgents = exists
+    ? next.disabledAgents.filter(id => id !== agent.id)
+    : [...next.disabledAgents, agent.id]
+  try {
+    await savePlatformSettings(next)
+    toast.notify({
+      title: exists ? `已恢复显示 ${agent.name}` : `已在新建选择器中隐藏 ${agent.name}`,
+      tone: 'success',
+      duration: 2500,
+    })
+  } catch (cause) {
+    toast.notify({ title: cause instanceof Error ? cause.message : '更新失败', tone: 'error', duration: 3000 })
+  }
+}
+
+async function toggleIsolateNativeMemory(enabled: boolean) {
+  const next = structuredClone(platformSettingsState.value)
+  next.isolateNativeMemory = enabled
+  try {
+    await savePlatformSettings(next)
+    toast.notify({
+      title: enabled ? '已开启外部 CLI 自动记忆隔离' : '已关闭外部 CLI 自动记忆隔离',
+      tone: 'success',
+      duration: 2500,
+    })
+  } catch (cause) {
+    toast.notify({ title: cause instanceof Error ? cause.message : '保存失败', tone: 'error', duration: 3000 })
+  }
+}
 const entries = computed(() => {
   const groups = [
     { title: '已检测到', agents: props.agents.filter(agent => agent.supported && agent.installed) },
@@ -62,6 +104,20 @@ function reorder(source: string, target: string, after: boolean) {
   <SortableList class="agent-settings" keyboard @reorder="reorder">
     <template #default="{ draggedId }">
     <div class="agent-detection-result muted" role="status"><template v-if="detectedCount !== null">{{ detectedCount === 0 ? '检测完成，未找到本机 Agent 程序' : `检测完成，找到 ${detectedCount} 个 Agent` }}</template></div>
+    <div class="settings-card agent-global-card" data-setting-id="agents-isolate-memory">
+      <div class="settings-row">
+        <div class="settings-row-copy">
+          <span>隔离外部 CLI 自动记忆</span>
+          <p class="muted">启动 Claude Code / Codex 时跳过全局自动记忆写入与读取，避免跨项目上下文串味</p>
+        </div>
+        <BSwitch
+          :model-value="platformSettingsState.isolateNativeMemory"
+          label="隔离外部 CLI 自动记忆"
+          :disabled="!available || platformSettingsSaving"
+          @update:model-value="toggleIsolateNativeMemory"
+        />
+      </div>
+    </div>
     <template v-for="entry in entries" :key="entry.key">
       <h3 v-if="entry.kind === 'heading'">{{ entry.title }}</h3>
       <div v-else class="agent-setting" data-sort-item :data-group-first="entry.first || undefined" :data-group-last="entry.last || undefined" :data-sort-source="draggedId === entry.agent.id || undefined">
@@ -84,6 +140,19 @@ function reorder(source: string, target: string, after: boolean) {
             </div>
           </div>
           <div v-if="entry.agent.supported || entry.agent.id === 'doubao'" class="agent-setting-actions">
+            <BButton
+              v-if="entry.agent.supported && entry.agent.installed"
+              variant="ghost"
+              size="sm"
+              :disabled="!available || platformSettingsSaving"
+              :aria-pressed="isAgentDisabled(entry.agent.id)"
+              :title="isAgentDisabled(entry.agent.id) ? '当前已在新建会话选择器中隐藏，点击恢复' : '在新建会话选择器中隐藏该 Agent'"
+              @click="toggleAgentDisabled(entry.agent)"
+            >
+              <EyeOff v-if="isAgentDisabled(entry.agent.id)" aria-hidden="true" />
+              <Eye v-else aria-hidden="true" />
+              {{ isAgentDisabled(entry.agent.id) ? '已隐藏' : '隐藏' }}
+            </BButton>
             <BButton v-if="entry.agent.supported" size="sm" :disabled="!available && expanded !== entry.agent.id" :aria-expanded="expanded === entry.agent.id" :aria-controls="`${contentId}-${entry.agent.id}`"
               :aria-keyshortcuts="entry.sortable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined" @click="toggleSetup(entry.agent.id, $event)">
               {{ setupAction(entry.agent) }}<ChevronDown aria-hidden="true" />

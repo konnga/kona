@@ -26,17 +26,64 @@ async function action(kind: 'signin' | 'cancel' | 'signout') {
 }
 </script>
 <template>
-  <PanelFrame v-model:open="open" :embedded="embedded" :title="agentId === 'workbuddy' ? 'WorkBuddy 账号' : 'WorkBuddy AI 账号'">
-    <div class="session-options">
-      <p v-if="status?.signedIn">{{ status.name || '已登录' }}<span v-if="status.expiresAt"> · {{ new Date(status.expiresAt).toLocaleDateString() }}</span></p>
-      <p class="muted">通过公开 CodeBuddy CLI 运行，并使用此版本的 WorkBuddy 账号与原生会话。登录兼容官方客户端的非公开接口，可能随供应商更新失效，账号使用风险需自行确认。</p>
-      <p v-if="!embedded" class="muted">先安装 @tencent-ai/codebuddy-code，在 Agent 设置中填写 codebuddy 可执行路径。继续原生会话前，请结束 WorkBuddy 中的同一任务，避免两个客户端同时写入。</p>
-      <div class="inline-actions">
-        <template v-if="status?.signingIn"><BSpinner size="sm" label="等待浏览器登录" /><BButton :disabled="busy" @click="action('cancel')">取消登录</BButton></template>
-        <template v-else><BButton variant="primary" :disabled="busy || !status" @click="action('signin')">{{ status?.signedIn ? '重新登录' : '在浏览器登录' }}</BButton><BButton v-if="status?.signedIn" :disabled="busy" @click="action('signout')">退出账号</BButton></template>
+  <PanelFrame v-model:open="open" :embedded="embedded" :inline="embedded" :title="agentId === 'workbuddy' ? 'WorkBuddy 账号' : 'WorkBuddy AI 账号'">
+    <div :class="embedded ? 'workbuddy-account-embedded' : 'session-options'">
+      <div class="workbuddy-account-copy">
+        <h4 v-if="embedded">
+          {{ agentId === 'workbuddy' ? 'WorkBuddy 账号' : 'WorkBuddy AI 账号' }}
+          <span v-if="status?.signedIn" class="workbuddy-account-badge">{{ status.name || '已登录' }}<template v-if="status.expiresAt"> · {{ new Date(status.expiresAt).toLocaleDateString() }}</template></span>
+        </h4>
+        <p v-else-if="status?.signedIn">{{ status.name || '已登录' }}<span v-if="status.expiresAt"> · {{ new Date(status.expiresAt).toLocaleDateString() }}</span></p>
+        <p class="agent-setup-hint">使用此版本的 WorkBuddy 账号与本地会话目录。登录兼容官方客户端接口，可能随供应商更新失效。</p>
+        <p v-if="!embedded" class="agent-setup-hint">继续原生会话前，请结束 WorkBuddy 中的同一任务，避免两个客户端同时写入。</p>
+        <p v-if="error || status?.error" class="inspection-error" role="alert">{{ error || status?.error }}</p>
       </div>
-      <p v-if="error || status?.error" class="inspection-error" role="alert">{{ error || status?.error }}</p>
-      <BButton v-if="error && !status" :disabled="busy" @click="action('signout')">移除本机登录</BButton>
+      <div :class="embedded ? 'agent-setup-actions' : 'inline-actions'">
+        <template v-if="status?.signingIn">
+          <BSpinner size="sm" label="等待浏览器登录" />
+          <BButton size="sm" variant="ghost" :disabled="busy" @click="action('cancel')">取消登录</BButton>
+        </template>
+        <template v-else>
+          <BButton variant="primary" size="sm" :disabled="busy || !status" @click="action('signin')">{{ status?.signedIn ? '重新登录' : '在浏览器登录' }}</BButton>
+          <BButton v-if="status?.signedIn" size="sm" variant="ghost" :disabled="busy" @click="action('signout')">退出账号</BButton>
+          <BButton v-if="error && !status" size="sm" variant="ghost" :disabled="busy" @click="action('signout')">移除本机登录</BButton>
+        </template>
+      </div>
     </div>
   </PanelFrame>
 </template>
+<style>
+.workbuddy-account-embedded {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+.workbuddy-account-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.workbuddy-account-copy h4 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workbuddy-account-badge {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--au-success-text);
+}
+@container agent-setup (max-width: 520px) {
+  .workbuddy-account-embedded {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .workbuddy-account-copy {
+    flex-basis: auto;
+  }
+}
+</style>

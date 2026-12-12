@@ -30,28 +30,44 @@ function create() {
 </script>
 <template>
   <section class="agent-profiles" aria-label="账号与模型服务">
-    <BSelectButton :model-value="data.selectedId || 'default'" label="账号与模型服务" :options="options" :disabled="busy || !available" @update:model-value="select" />
+    <div class="agent-profiles-header">
+      <div class="agent-setup-copy">
+        <h4>账号与模型服务</h4>
+        <p v-if="data.selectedId" class="agent-setup-hint">新会话使用此配置，已有会话继续使用原配置。</p>
+      </div>
+      <div class="agent-profiles-controls">
+        <BSelectButton size="sm" :model-value="data.selectedId || 'default'" label="账号与模型服务" :options="options" :disabled="busy || !available" @update:model-value="select" />
+        <BButton v-if="data.selectedId" variant="ghost" size="sm" :disabled="busy || !available" @click="remove">移除此配置</BButton>
+      </div>
+    </div>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-    <p v-if="data.selectedId" class="muted">新会话使用此配置，已有会话继续使用原配置。</p>
     <BDisclosureGroup v-model:open="expanded" label="添加账号或模型服务" variant="plain">
       <div class="profile-form">
-        <BTextField v-model="name" label="名称" :maxlength="80" :disabled="busy" />
-        <BSelectButton v-model="kind" label="配置方式" :options="[...(!isWorkbuddy ? [{ value: 'api', label: 'API 服务' }] : []), ...(['codex','claude','workbuddy','workbuddy-ai'].includes(agent.id) ? [{ value: 'native', label: '独立登录账号' }] : [])]" :disabled="busy" />
+        <div class="profile-form-grid">
+          <BTextField v-model="name" label="名称" :maxlength="80" :disabled="busy" />
+          <BSelectButton v-model="kind" label="配置方式" :options="[...(!isWorkbuddy ? [{ value: 'api', label: 'API 服务' }] : []), ...(['codex','claude','workbuddy','workbuddy-ai'].includes(agent.id) ? [{ value: 'native', label: '独立登录账号' }] : [])]" :disabled="busy" />
+        </div>
         <template v-if="kind === 'api'">
-          <p class="muted">{{ protocol }} 协议</p>
+          <p class="agent-setup-hint">{{ protocol }} 协议 · 密钥由系统加密保存，运行时交给所选 Agent。</p>
           <BTextField v-model="endpoint" label="服务地址" placeholder="https://…" :disabled="busy" :maxlength="2000" />
-          <BTextField v-model="model" label="默认模型" :disabled="busy" :maxlength="200" />
-          <BTextField v-model="key" label="API Key" type="password" autocomplete="off" :disabled="busy" :maxlength="32768" />
-          <p class="muted">密钥由系统加密保存，运行时交给所选 Agent。</p>
+          <div class="profile-form-grid">
+            <BTextField v-model="model" label="默认模型" :disabled="busy" :maxlength="200" />
+            <BTextField v-model="key" label="API Key" type="password" autocomplete="off" :disabled="busy" :maxlength="32768" />
+          </div>
         </template>
-        <BButton :disabled="busy || !available || !name.trim() || kind === 'api' && (!endpoint || !model || !key)" @click="create">保存并使用</BButton>
+        <div class="profile-form-actions">
+          <BButton variant="primary" size="sm" :disabled="busy || !available || !name.trim() || kind === 'api' && (!endpoint || !model || !key)" @click="create">保存并使用</BButton>
+        </div>
       </div>
     </BDisclosureGroup>
-    <BButton v-if="data.selectedId" variant="ghost" size="sm" :disabled="busy || !available" @click="remove">移除此配置</BButton>
   </section>
 </template>
 <style>
-.agent-profiles, .profile-form { display: flex; flex-direction: column; gap: 12px; }
-.profile-form { padding-top: 12px; }
+.agent-profiles { display: flex; flex-direction: column; gap: 10px; }
+.agent-profiles-header { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.agent-profiles-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.profile-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--au-line); border-radius: 8px; background: var(--au-surface); }
+.profile-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.profile-form-actions { display: flex; justify-content: flex-end; margin-top: 2px; }
 .agent-profiles p { margin: 0; }
 </style>

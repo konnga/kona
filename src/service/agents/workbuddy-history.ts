@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { open, readdir, realpath, lstat } from 'node:fs/promises'
+import { open, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import type { ChatItem } from '../../shared/protocol'
 import type { WorkbuddyAgent } from '../../shared/workbuddy-account'
@@ -9,6 +9,19 @@ import { record, type Frame } from './json-process'
 import { workbuddyHome } from './workbuddy'
 
 const nativeId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const LIST_HEAD_BYTES = 128 * 1024
+const LIST_TAIL_BYTES = 64 * 1024
+function parseLines(raw: string, dropFirst: boolean, dropLast: boolean): Frame[] {
+  const lines = raw.split('\n')
+  if (dropFirst && lines.length > 1) lines.shift()
+  if (dropLast && lines.length > 1) lines.pop()
+  const rows: Frame[] = []
+  for (const line of lines) {
+    if (!line.trim()) continue
+    try { rows.push(record(JSON.parse(line))) } catch { /* Ignore partial boundary or in-flight line while listing. */ }
+  }
+  return rows
+}
 function inside(root: string, path: string): boolean { const value = relative(root, path); return value !== '..' && !value.startsWith('../') && !isAbsolute(value) }
 function blocks(raw: unknown, type: string): string { return Array.isArray(raw) ? raw.filter(value => record(value).type === type).map(value => typeof record(value).text === 'string' ? record(value).text : '').join('') : typeof raw === 'string' ? raw : '' }
 export function workbuddyItems(id: string, rows: Frame[], fallback: number): ChatItem[] {
@@ -72,13 +85,61 @@ export class WorkbuddyHistory implements NativeHistoryReader {
     const title = typeof custom === 'string' && custom || ai?.aiTitle || ai?.topic || first?.text || '未命名会话'
     return { thread: { id: file.id, agentId: this.id, cwd: this.cwd, title: String(title).slice(0, 200), createdAt: first?.createdAt ?? modified, updatedAt: modified, active: false, linkedSessionId: null }, rows, bytes: Buffer.byteLength(text) }
   }
+  private async inspect(file: { path: string; id: string }, targetCwd: string, cwdCache: Map<string, string>): Promise<{ thread: NativeThread | null; bytes: number }> {
+    if (this.closed) throw new Error('历史读取已关闭。')
+    let handle
+    try { handle = await open(file.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)) }
+    catch { return { thread: null, bytes: 0 } }
+    let bytes = 0
+    try {
+      const meta = await handle.stat()
+      if (!meta.isFile() || meta.size === 0) return { thread: null, bytes: 0 }
+      const headLen = Math.min(meta.size, LIST_HEAD_BYTES)
+      const headBuf = Buffer.allocUnsafe(headLen)
+      const headRead = await handle.read(headBuf, 0, headLen, 0)
+      bytes += headRead.bytesRead
+      const truncatedHead = meta.size > headRead.bytesRead
+      const headRows = parseLines(headBuf.subarray(0, headRead.bytesRead).toString('utf8'), false, truncatedHead)
+      const recordedCwd = headRows.find(row => typeof row.cwd === 'string')?.cwd
+      if (!recordedCwd) return { thread: null, bytes }
+      let resolved = cwdCache.get(recordedCwd)
+      if (resolved === undefined) {
+        resolved = await realpath(recordedCwd).catch(() => '')
+        cwdCache.set(recordedCwd, resolved)
+      }
+      if (resolved !== targetCwd) return { thread: null, bytes }
+      let tailRows: Frame[] = []
+      if (truncatedHead) {
+        const tailLen = Math.min(meta.size - headRead.bytesRead, LIST_TAIL_BYTES)
+        if (tailLen > 0) {
+          const tailBuf = Buffer.allocUnsafe(tailLen)
+          const tailRead = await handle.read(tailBuf, 0, tailLen, meta.size - tailLen)
+          bytes += tailRead.bytesRead
+          tailRows = parseLines(tailBuf.subarray(0, tailRead.bytesRead).toString('utf8'), true, false)
+        }
+      }
+      const allMeta = tailRows.length ? [...headRows, ...tailRows] : headRows
+      if (allMeta.some(row => typeof row.sessionId === 'string' && row.sessionId !== file.id)) return { thread: null, bytes }
+      const custom = allMeta.filter(row => row.type === 'custom-title').at(-1)?.customTitle
+      const ai = allMeta.filter(row => ['ai-title', 'topic'].includes(row.type)).at(-1)
+      const first = workbuddyItems(file.id, headRows.slice(0, 100), meta.mtimeMs).find(item => item.kind === 'user')
+      const title = typeof custom === 'string' && custom || ai?.aiTitle || ai?.topic || first?.text || '未命名会话'
+      return {
+        thread: { id: file.id, agentId: this.id, cwd: this.cwd, title: String(title).slice(0, 200), createdAt: first?.createdAt ?? meta.mtimeMs, updatedAt: meta.mtimeMs, active: false, linkedSessionId: null },
+        bytes,
+      }
+    } finally { await handle.close() }
+  }
   async list(cursor?: string, search?: string): Promise<NativeThreadPage> {
-    const threads: NativeThread[] = []; let size = 0
+    const targetCwd = await realpath(this.cwd).catch(() => this.cwd)
+    const cwdCache = new Map<string, string>()
+    const threads: NativeThread[] = []; let readBytes = 0
     for (const file of await this.files()) {
-      size += (await lstat(file.path)).size; if (size > 64 * 1024 * 1024) throw new Error('WorkBuddy 历史读取量超过当前上限，请在原客户端整理。')
-      const value = await this.load(file)
-      if (!value) continue
-      if (!search || value.thread.title.toLowerCase().includes(search.toLowerCase())) threads.push(value.thread)
+      const { thread, bytes } = await this.inspect(file, targetCwd, cwdCache)
+      readBytes += bytes
+      if (readBytes > 64 * 1024 * 1024) throw new Error('WorkBuddy 历史读取量超过当前上限，请在原客户端整理。')
+      if (!thread) continue
+      if (!search || thread.title.toLowerCase().includes(search.toLowerCase())) threads.push(thread)
     }
     threads.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
     const offset = listOffset(cursor)

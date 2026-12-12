@@ -32,7 +32,7 @@ try {
     await window.desktop.addProject(project)
   }, { project, missing: join(home, 'missing') })
   await page.getByRole('button', { name: '新会话', exact: true }).first().click()
-  await page.getByRole('combobox', { name: 'Agent', exact: true }).click(); await page.getByRole('option', { name: /Codex/ }).click()
+  await page.getByRole('combobox', { name: /^(?:选择 )?Agent$/ }).click(); await page.getByRole('option', { name: /Codex/ }).click()
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('Keep this task draft')
   await page.locator('.agent-setup-prompt').getByRole('button', { name: '选择已有程序', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Codex 设置', exact: true })
