@@ -116,7 +116,8 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('presets.archive'), kind: z.enum(['role', 'template']), id: z.string().uuid(), revision: z.number().int().positive(), archived: z.boolean() }),
   z.object({ method: z.literal('internal.workbuddy-auth'), id: z.enum(['workbuddy', 'workbuddy-ai']), credential: workbuddyCredentialSchema.nullable(), profileId: z.string().uuid().optional() }),
   z.object({ method: z.literal('native.list'), projectId: short, agentId: short, cursor: z.string().min(1).max(10000).optional(), search: z.string().max(200).optional() }),
-  z.object({ method: z.literal('native.item'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short }).strict(),
+  z.object({ method: z.literal('native.item'), projectId: short, agentId: z.enum(['codex', 'claude']), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short }).strict(),
+  z.object({ method: z.literal('native.subagent'), projectId: short, agentId: z.literal('claude'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), subagentId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) }).strict(),
   z.object({ method: z.literal('native.image'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short, index: z.number().int().min(0).max(19) }).strict(),
   z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), sessionId: short.optional(), cursor: z.string().min(1).max(10000).optional() }),
   z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
@@ -216,6 +217,37 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('git.commit'), id: short, message: z.string().min(1).max(10000), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('sessions.handoff'), id: short, agentId: short, instruction: z.string().max(20000) }),
   z.object({ method: z.literal('sessions.answer'), sessionId: short, requestId: short, allowed: z.boolean(), answers: z.record(z.string(), z.string().max(20000)).optional(), formValues: z.record(z.string().max(128), z.union([z.string().max(20000), z.number().finite(), z.boolean(), z.array(z.string().max(20000)).max(100)])).refine(value => Object.keys(value).length <= 30).optional() }),
+  z.object({ method: z.literal('platform.settings') }).strict(),
+  z.object({ method: z.literal('platform.settings-save'), settings: z.unknown() }).strict(),
+  z.object({ method: z.literal('platform.budget') }).strict(),
+  z.object({ method: z.literal('platform.webhook-test'), url: z.string().min(1).max(2000) }).strict(),
+  z.object({ method: z.literal('platform.gates-run'), sessionId: short }).strict(),
+  z.object({ method: z.literal('platform.gates-list'), sessionId: short }).strict(),
+  z.object({ method: z.literal('platform.worktrees') }).strict(),
+  z.object({ method: z.literal('platform.worktree-prune'), projectId: short, path: z.string().min(1).max(4096), deleteBranch: z.boolean() }).strict(),
+  z.object({ method: z.literal('platform.integrate-subtask'), parentTaskId: short, childTaskId: short, mode: z.enum(['cherry-pick', 'merge']) }).strict(),
+  z.object({ method: z.literal('platform.rules-read'), projectId: short }).strict(),
+  z.object({ method: z.literal('platform.rules-sync'), projectId: short, content: z.string().max(64000), targets: z.array(z.enum(['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.codex/instructions.md'])).min(1).max(4) }).strict(),
+  z.object({ method: z.literal('platform.compares') }).strict(),
+  z.object({ method: z.literal('platform.compare-create'), input: z.object({ projectId: short, title: z.string().max(120), prompt: z.string().min(1).max(20000), candidates: z.array(z.object({ agentId: short, model: z.string().max(240).optional() }).strict()).min(2).max(4) }).strict() }).strict(),
+  z.object({ method: z.literal('platform.compare-pick'), compareId: short, sessionId: short, archiveOthers: z.boolean() }).strict(),
+  z.object({ method: z.literal('platform.search'), query: z.string().min(1).max(400), projectId: short.optional(), agentId: short.optional() }).strict(),
+  z.object({ method: z.literal('platform.audit'), limit: z.number().int().min(1).max(500).optional(), kind: z.enum(['approval', 'tool', 'gate', 'worktree', 'handoff', 'compare', 'schedule', 'rules']).optional(), sessionId: short.optional() }).strict(),
+  z.object({ method: z.literal('platform.job-run'), jobId: short }).strict(),
+  z.object({ method: z.literal('platform.promote-session'), sessionId: short, title: z.string().max(200), goal: z.string().max(20000) }).strict(),
+  z.object({ method: z.literal('orchestration.workers'), parentSessionId: short.optional() }).strict(),
+  z.object({ method: z.literal('orchestration.dispatch'), input: z.object({ parentSessionId: short, agentId: short, title: z.string().max(120), goal: z.string().min(1).max(16000), mode: z.enum(['readonly', 'worktree']), model: z.string().max(240).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('orchestration.stop'), workerId: short }).strict(),
+  z.object({ method: z.literal('orchestration.redirect'), workerId: short, note: z.string().min(1).max(4000) }).strict(),
+  z.object({ method: z.literal('orchestration.ask-caller'), childSessionId: short, question: z.string().min(1).max(2000), options: z.array(z.string().max(120)).max(6).optional() }).strict(),
+  z.object({ method: z.literal('orchestration.reply-question'), workerId: short, questionId: short, answer: z.string().min(1).max(4000), by: z.enum(['caller', 'user']) }).strict(),
+  z.object({ method: z.literal('orchestration.forward-question'), workerId: short, questionId: short }).strict(),
+  z.object({ method: z.literal('orchestration.child-approvals'), parentSessionId: short }).strict(),
+  z.object({ method: z.literal('orchestration.mcp-config') }).strict(),
+  z.object({ method: z.literal('blindReview.list') }).strict(),
+  z.object({ method: z.literal('blindReview.create'), input: z.object({ projectId: short, title: z.string().max(120), topic: z.string().min(1).max(12000), mode: z.enum(['roundtable', 'review']), anonymous: z.boolean(), members: z.array(z.object({ agentId: short, model: z.string().max(240).optional(), role: z.enum(['chair', 'author', 'reviewer', 'participant']) }).strict()).min(2).max(5) }).strict() }).strict(),
+  z.object({ method: z.literal('blindReview.continue'), id: short, note: z.string().max(4000).optional() }).strict(),
+  z.object({ method: z.literal('blindReview.delete'), id: short }).strict(),
 ])
 async function dispatch(value: unknown, privateInput: boolean): Promise<unknown> {
   const p = requestSchema.parse(value)
@@ -253,6 +285,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'internal.workbuddy-auth': return manager.setWorkbuddyCredential(p.id, p.credential, p.profileId)
     case 'native.list': return manager.nativeSessions({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.cursor ? { cursor: p.cursor } : {}), ...(p.search ? { search: p.search } : {}) })
     case 'native.item': return manager.nativeItem({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, turnId: p.turnId, itemId: p.itemId, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
+    case 'native.subagent': return manager.nativeSubagent({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, subagentId: p.subagentId, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
     case 'native.image': return manager.nativeImage({ projectId: p.projectId, agentId: p.agentId, nativeId: p.nativeId, turnId: p.turnId, itemId: p.itemId, index: p.index, ...(p.sessionId ? { sessionId: p.sessionId } : {}) })
     case 'native.read': return manager.nativeHistory({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId, ...(p.sessionId ? { sessionId: p.sessionId } : {}), ...(p.cursor ? { cursor: p.cursor } : {}) })
     case 'native.link': return manager.linkNativeSession({ projectId: p.projectId, agentId: agentId(p.agentId), nativeId: p.nativeId })
@@ -378,6 +411,37 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.commit': return manager.gitCommit(p.id, p.message, p.revision)
     case 'sessions.handoff': return manager.handoff(p.id, p.agentId, p.instruction)
     case 'sessions.answer': return manager.answer({ sessionId: p.sessionId, requestId: p.requestId, allowed: p.allowed, ...(p.answers ? { answers: p.answers } : {}), ...(p.formValues ? { formValues: p.formValues } : {}) }, privateInput)
+    case 'platform.settings': return manager.governance.getSettings()
+    case 'platform.settings-save': return manager.governance.saveSettings(p.settings)
+    case 'platform.budget': return manager.governance.budgetStatus()
+    case 'platform.webhook-test': return manager.governance.testWebhook(p.url)
+    case 'platform.gates-run': return manager.governance.runGates(p.sessionId, false)
+    case 'platform.gates-list': return manager.governance.getGateRuns(p.sessionId)
+    case 'platform.worktrees': return manager.governance.listWorktrees()
+    case 'platform.worktree-prune': return manager.governance.pruneWorktree(p.projectId, p.path, p.deleteBranch)
+    case 'platform.integrate-subtask': return manager.governance.integrateSubtask(p.parentTaskId, p.childTaskId, p.mode)
+    case 'platform.rules-read': return manager.governance.readProjectRules(p.projectId)
+    case 'platform.rules-sync': return manager.governance.syncProjectRules(p.projectId, p.content, p.targets)
+    case 'platform.compares': return manager.governance.listCompares()
+    case 'platform.compare-create': return manager.governance.createCompare({ ...p.input, candidates: p.input.candidates.map(c => ({ agentId: agentId(c.agentId), ...(c.model ? { model: c.model } : {}) })) })
+    case 'platform.compare-pick': return manager.governance.pickCompareWinner(p.compareId, p.sessionId, p.archiveOthers)
+    case 'platform.search': return manager.governance.globalSearch(p.query, p.projectId, p.agentId ? agentId(p.agentId) : undefined)
+    case 'platform.audit': return manager.governance.listAudit(p.limit, p.kind, p.sessionId)
+    case 'platform.job-run': return manager.governance.runScheduledJob(p.jobId)
+    case 'platform.promote-session': return manager.governance.promoteSessionToTask(p.sessionId, p.title, p.goal)
+    case 'orchestration.workers': return manager.orchestration.listWorkers(p.parentSessionId)
+    case 'orchestration.dispatch': return manager.orchestration.dispatchWorker({ ...p.input, agentId: agentId(p.input.agentId) })
+    case 'orchestration.stop': return manager.orchestration.stopWorker(p.workerId)
+    case 'orchestration.redirect': return manager.orchestration.redirectWorker(p.workerId, p.note)
+    case 'orchestration.ask-caller': return manager.orchestration.askCaller(p.childSessionId, p.question, p.options)
+    case 'orchestration.reply-question': return manager.orchestration.replyQuestion(p.workerId, p.questionId, p.answer, p.by)
+    case 'orchestration.forward-question': return manager.orchestration.forwardQuestionToParent(p.workerId, p.questionId)
+    case 'orchestration.child-approvals': return manager.orchestration.childApprovals(p.parentSessionId)
+    case 'orchestration.mcp-config': return manager.orchestration.mcpConfig()
+    case 'blindReview.list': return manager.orchestration.listBlindReviews()
+    case 'blindReview.create': return manager.orchestration.createBlindReview({ ...p.input, members: p.input.members.map(m => ({ ...m, agentId: agentId(m.agentId) })) })
+    case 'blindReview.continue': return manager.orchestration.continueBlindReview(p.id, p.note)
+    case 'blindReview.delete': return manager.orchestration.deleteBlindReview(p.id)
   }
 }
 const server = createServer(async (req, res) => {

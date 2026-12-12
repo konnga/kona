@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { BScrollArea } from '@buddy-ui/vue'
+import { BButton, BScrollArea } from '@buddy-ui/vue'
+import { Quote } from '@lucide/vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Compartment, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, GutterMarker, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, drawSelection } from '@codemirror/view'
@@ -8,14 +9,15 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { codeLanguage } from '../code-language'
-const props = defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; range?: readonly [number, number] | null }>()
-const emit = defineEmits<{ change: [text: string]; save: []; selectLine: [line: number, extend: boolean] }>()
+const props = withDefaults(defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; showLineNumbers?: boolean; range?: readonly [number, number] | null }>(), { showLineNumbers: true })
+const emit = defineEmits<{ change: [text: string]; save: []; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
+const selectedQuote = ref<{ text: string; startLine: number; endLine: number } | null>(null)
 let editor: EditorView | undefined, pendingLine: number | undefined
 const wrapping = new Compartment(), access = new Compartment(), language = new Compartment(), separator = new Compartment(), markers = new Compartment()
 const theme = EditorView.theme({
   '&': { minHeight: '100%', color: 'var(--au-text)', backgroundColor: 'var(--au-surface)', fontSize: 'var(--kona-code-font-size, 12px)' },
-  '.cm-scroller': { fontFamily: 'var(--au-font-mono)', overflow: 'visible', height: 'auto', flex: '1 0 auto', lineHeight: '1.7' },
+  '.cm-scroller': { fontFamily: 'var(--au-font-mono)', fontVariantLigatures: 'var(--kona-code-ligatures, normal)', overflow: 'visible', height: 'auto', flex: '1 0 auto', lineHeight: '1.7' },
   '.cm-content': { padding: '10px 0', caretColor: 'var(--au-text)' },
   '.cm-line': { padding: '0 10px 0 4px' },
   '.cm-gutters': { backgroundColor: 'var(--au-surface)', color: 'var(--au-text-secondary)', borderRight: '1px solid var(--au-line)' },
@@ -37,7 +39,24 @@ class LineMarker extends GutterMarker {
   eq(other: LineMarker) { return other.number === this.number && other.selected === this.selected }
   toDOM() { const button = document.createElement('button'); button.type = 'button'; button.textContent = String(this.number); button.setAttribute('aria-label', `选择第 ${this.number} 行`); button.setAttribute('aria-pressed', String(this.selected)); button.className = 'code-line-button'; button.onclick = event => emit('selectLine', this.number, event.shiftKey); return button }
 }
-function lineGutter() { return props.range === undefined ? lineNumbers() : gutter({ class: 'code-line-gutter', lineMarker: (view, line) => { const number = view.state.doc.lineAt(line.from).number; return new LineMarker(number, !!props.range && number >= props.range[0] && number <= props.range[1]) } }) }
+function lineGutter() {
+  if (!props.showLineNumbers && props.range === undefined) return []
+  return props.range === undefined ? lineNumbers() : gutter({ class: 'code-line-gutter', lineMarker: (view, line) => { const number = view.state.doc.lineAt(line.from).number; return new LineMarker(number, !!props.range && number >= props.range[0] && number <= props.range[1]) } })
+}
+function updateSelectionQuote(state: EditorState) {
+  const main = state.selection.main
+  if (main.empty) { selectedQuote.value = null; return }
+  const text = state.sliceDoc(main.from, main.to).trim()
+  if (!text || text.length > 8000) { selectedQuote.value = null; return }
+  const startLine = state.doc.lineAt(main.from).number
+  const endLine = state.doc.lineAt(Math.max(main.from, main.to - 1)).number
+  selectedQuote.value = { text, startLine, endLine }
+}
+function sendQuote() {
+  if (!selectedQuote.value) return
+  emit('quote', selectedQuote.value)
+  selectedQuote.value = null
+}
 const lineEnding = () => props.text.includes('\r\n') && !props.text.replaceAll('\r\n', '').includes('\n') ? '\r\n' : '\n'
 function editorAccess() {
   const writable = props.editable && !props.disabled
@@ -58,6 +77,7 @@ onMounted(() => {
     EditorState.phrases.of({ 'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个', 'all': '全选', 'match case': '区分大小写', 'regexp': '正则', 'by word': '整词', 'replace': '替换', 'replace all': '全部替换', 'close': '关闭', 'Fold line': '折叠行', 'Unfold line': '展开行' }),
     keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { if (props.editable && !props.disabled) emit('save'); return true } }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
     EditorView.updateListener.of(update => {
+      if (update.selectionSet || update.docChanged) updateSelectionQuote(update.state)
       if (props.editable && !props.disabled && update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) emit('change', update.state.sliceDoc())
     }),
   ] }) })
@@ -75,11 +95,14 @@ watch(() => props.text, text => {
 })
 watch(() => props.wrap, wrap => editor?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) }))
 watch([() => props.editable, () => props.disabled], () => editor?.dispatch({ effects: access.reconfigure(editorAccess()) }))
-watch(() => props.range, () => editor?.dispatch({ effects: markers.reconfigure(lineGutter()) }))
+watch([() => props.range, () => props.showLineNumbers], () => editor?.dispatch({ effects: markers.reconfigure(lineGutter()) }))
 onUnmounted(() => editor?.destroy())
 </script>
 <template>
-  <BScrollArea class="code-editor" :label="editable ? '编辑器内容' : '代码预览内容'" orientation="both" :viewport-attrs="{ tabindex: -1 }">
-    <div ref="host" class="code-editor-host" />
-  </BScrollArea>
+  <div class="code-editor-shell">
+    <BScrollArea class="code-editor" :label="editable ? '编辑器内容' : '代码预览内容'" orientation="both" :viewport-attrs="{ tabindex: -1 }">
+      <div ref="host" class="code-editor-host" />
+    </BScrollArea>
+    <BButton v-if="selectedQuote" size="sm" class="selection-quote-pill" @mousedown.prevent @click="sendQuote"><Quote aria-hidden="true" />引用到对话</BButton>
+  </div>
 </template>

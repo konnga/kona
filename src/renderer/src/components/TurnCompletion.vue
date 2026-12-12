@@ -45,7 +45,7 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
   </div>
 </template>
 <style>
-.conversation-turn-end { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--au-text-secondary); font-size: 12px; padding-block: 4px; padding-inline-start: var(--conversation-assistant-indent, 38px); }
+.conversation-turn-end { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--au-text-secondary); font-size: 12px; padding-block: 4px; padding-inline-start: var(--conversation-assistant-indent, 0px); }
 .turn-completion-state { width: 100%; min-width: 0; }
 .turn-files-unavailable { margin: 6px 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }
 .turn-completion-state p { white-space: pre-wrap; overflow-wrap: anywhere; }

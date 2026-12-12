@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { ShieldCheck } from '@lucide/vue'
 import { BButton, BDisclosureGroup, BSelectButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import type { ChatItem, Session, Snapshot } from '../../../shared/protocol'
+import type { VerificationGateRun } from '../../../shared/platform-governance'
+import { useAppToast } from '../toast'
 import type { FileEntry } from '../../../shared/files'
 import type { Task, TaskRun } from '../../../shared/tasks'
 import type { RunEvidence, RunResults, RunResultTarget, TaskResultReceipt } from '../../../shared/run-results'
@@ -23,6 +26,35 @@ const originalFilesOpen = ref(false)
 const filesOpen = ref(false), answerOpen = ref(false), evidenceOpen = ref(false), fileLimit = ref(50)
 const answers = ref<ChatItem[]>([]), snapshotPath = ref(''), snapshotOpen = ref(false)
 const expanded = reactive(new Set<string>()), source = reactive(new Map<string, RunEvidence>()), sourceErrors = reactive(new Map<string, string>())
+const toast = useAppToast()
+const gateRuns = ref<VerificationGateRun[]>([])
+const runningGates = ref(false)
+const sessionTokensTotal = ref<number | null>(null)
+
+async function loadGatesAndMetrics() {
+  if (!window.desktop) return
+  void window.desktop.platformGateRuns?.(props.session.id).then(list => { gateRuns.value = list }).catch(() => {})
+  void window.desktop.sessionMetrics?.(props.session.id, false).then(m => { sessionTokensTotal.value = m.usage.tokens?.total ?? null }).catch(() => { sessionTokensTotal.value = null })
+}
+
+async function runGates() {
+  if (!window.desktop?.platformRunGates || runningGates.value) return
+  runningGates.value = true
+  try {
+    const runs = await window.desktop.platformRunGates(props.session.id)
+    gateRuns.value = runs
+    if (!runs.length) {
+      toast.notify({ title: '当前项目未配置质量门禁命令（可在设置 → 项目中配置）', duration: 4000 })
+    } else {
+      const passed = runs.filter(r => r.passed).length
+      toast.notify({ title: `质量门禁完成：${passed} / ${runs.length} 通过`, tone: passed === runs.length ? 'success' : 'error', duration: 4000 })
+    }
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '质量门禁运行失败。'
+  } finally {
+    runningGates.value = false
+  }
+}
 const report = computed(() => result.value?.report)
 const latest = computed(() => props.snapshot.latestRuns?.find(run => run.sessionId === props.session.id) ?? props.task?.latestRun)
 const currentTask = computed(() => props.task?.currentSessionId === props.session.id && props.task.latestRun?.id === selectedRun.value ? props.task : null)
@@ -86,7 +118,7 @@ watch(selectedRun, runId => {
 })
 watch(() => props.session.id, () => { selectedRun.value = ''; runs.value = []; result.value = null; filesOpen.value = false; snapshotOpen.value = false })
 watch([() => props.open, () => props.session.id, () => latest.value?.id, () => latest.value?.status, () => props.task?.revision], ([open]) => {
-  if (open) void refresh()
+  if (open) { void refresh(); void loadGatesAndMetrics() }
   else { generation++; listGeneration++; loading.value = false; snapshotOpen.value = false }
 }, { immediate: true })
 watch(() => props.target, target => { if (target?.sessionId === props.session.id) selectedRun.value = target.runId }, { immediate: true })
@@ -138,7 +170,21 @@ onUnmounted(() => { generation++; listGeneration++ })
         <p v-else-if="report?.state === 'captured' && report.before?.complete && report.after?.complete" class="muted">本轮未发现文件变化。</p>
         <BDisclosureGroup v-if="receipt && report?.artifacts.length" v-model:open="originalFilesOpen" variant="plain" label="本轮原文件记录"><BButton v-for="file in report.artifacts" :key="file.path" :disabled="!file.snapshot" variant="ghost" size="sm" @click="openOriginal(file.path)">{{ file.path }}</BButton></BDisclosureGroup>
         <p v-for="notice in receipt?.notices" :key="notice" class="muted">{{ notice }}</p>
-        <div class="result-actions"><BButton size="sm" @click="emit('files')">查看文件</BButton><BButton size="sm" variant="ghost" @click="emit('changes')">查看改动</BButton></div>
+        <div class="result-actions">
+          <BButton size="sm" @click="emit('files')">查看文件</BButton>
+          <BButton size="sm" variant="ghost" @click="emit('changes')">查看改动</BButton>
+          <BButton size="sm" variant="ghost" :disabled="!available || runningGates" @click="runGates"><ShieldCheck aria-hidden="true" />{{ runningGates ? '门禁检查中…' : '运行质量门禁' }}</BButton>
+          <span v-if="sessionTokensTotal" class="muted result-tokens-badge">累计 {{ sessionTokensTotal.toLocaleString() }} tokens</span>
+        </div>
+        <section v-if="gateRuns.length" class="result-gates" aria-label="质量门禁结果">
+          <div v-for="gate in gateRuns" :key="gate.gateId" class="result-gate-item" :data-passed="gate.passed || undefined">
+            <div class="result-gate-head">
+              <strong>{{ gate.name }}</strong>
+              <span>{{ gate.passed ? `通过 · ${gate.durationMs}ms` : `失败（退出码 ${gate.exitCode}）` }}</span>
+            </div>
+            <pre v-if="!gate.passed && gate.output" class="result-gate-output">{{ gate.output.slice(0, 1200) }}</pre>
+          </div>
+        </section>
         <BDisclosureGroup v-if="report?.replies.length || report?.nativeTurnId" :open="answerOpen" variant="plain" label="本轮回复" @update:open="readAnswer">
           <BSpinner v-if="answerLoading" label="读取本轮回复" /><div v-else class="result-answer"><MarkdownMessage v-for="item in answers" :key="item.id" :text="item.text" /><p v-if="!answers.length" class="muted">当前缓存和原生历史中没有匹配的正文。</p></div>
         </BDisclosureGroup>

@@ -56,9 +56,9 @@ onBeforeUnmount(() => finish())
   -webkit-app-region: no-drag;
 }
 
-/* The transcript includes 28px of padding. Center the glow 29px from its text. */
-.conversation-width-handle[data-side='left'] { left: max(0px, calc(50% - var(--conversation-content-width) / 2 - 6px)); }
-.conversation-width-handle[data-side='right'] { right: max(0px, calc(50% - var(--conversation-content-width) / 2 - 6px)); }
+/* Position the resize handles just outside the shared transcript/composer column. */
+.conversation-width-handle[data-side='left'] { left: max(0px, calc(50% - var(--conversation-content-width) / 2 - 14px)); }
+.conversation-width-handle[data-side='right'] { right: max(0px, calc(50% - var(--conversation-content-width) / 2 - 14px)); }
 
 .conversation-width-handle::after {
   content: '';

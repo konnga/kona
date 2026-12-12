@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Palette, Quote } from '@lucide/vue'
 import { openBrowserKey } from '../browser-context'
-import { BButton, BScrollArea, BSpinner, type BScrollAreaExpose } from '@buddy-ui/vue'
+import { BButton, BMenu, BScrollArea, BSpinner, type BScrollAreaExpose } from '@buddy-ui/vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { TERMINAL_THEMES, isTerminalThemeId, resolveTerminalTheme } from '../terminal-themes'
+import { workbenchPreferences } from '../workbench-preferences'
 const openBrowser = inject(openBrowserKey, undefined)
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { TerminalInfo } from '../../../shared/terminal'
-const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string }>(), { active: true })
-const emit = defineEmits<{ retry: [] }>()
-const selected = computed(() => props.terminalId ?? ''), current = ref<TerminalInfo>(), error = ref(''), inputFailed = ref(false)
+const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; canCreate?: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string }>(), { active: true, canCreate: true })
+const emit = defineEmits<{ retry: []; quote: [value: { sessionId: string; text: string }] }>()
+const selected = computed(() => props.terminalId ?? ''), current = ref<TerminalInfo>(), error = ref(''), inputFailed = ref(false), selectionText = ref('')
+const terminalBackground = ref('')
+const terminalThemeItems = computed(() => TERMINAL_THEMES.map(item => ({
+  id: item.id,
+  label: item.label,
+  checked: item.id === workbenchPreferences.terminalTheme,
+})))
+function selectTerminalTheme(id: string) {
+  if (isTerminalThemeId(id)) workbenchPreferences.terminalTheme = id
+}
 const mount = ref<HTMLElement>()
 const scroll = ref<BScrollAreaExpose>()
 const scrollViewport = ref<HTMLElement>()
@@ -25,9 +37,19 @@ function failure(value: unknown) { return value instanceof Error ? value.message
 function theme() {
   if (!terminal || !mount.value) return
   const style = getComputedStyle(mount.value), token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
-  terminal.options.theme = { background: token('--au-surface', '#ffffff'), foreground: token('--au-text', '#202020'), cursor: token('--au-text', '#202020'), selectionBackground: '#709ee766' }
+  const dark = mount.value.closest('[data-theme]')?.getAttribute('data-theme') === 'dark' || media.matches && mount.value.closest('[data-theme]')?.getAttribute('data-theme') !== 'light'
+  const resolved = resolveTerminalTheme(workbenchPreferences.terminalTheme, style, dark)
+  terminal.options.theme = resolved.theme
+  terminalBackground.value = resolved.background
   terminal.options.fontFamily = token('--au-font-mono', 'Menlo, Monaco, monospace')
   terminal.options.fontSize = Number.parseFloat(token('--kona-code-font-size', '12px')) || 12
+}
+function quoteSelection() {
+  const text = selectionText.value.trim()
+  if (!text || props.session.archived) return
+  emit('quote', { sessionId: props.session.id, text: `以下为终端输出片段：\n\`\`\`\n${text.slice(0, 8000)}\n\`\`\`` })
+  terminal?.clearSelection()
+  selectionText.value = ''
 }
 function syncScroll() {
   const viewport = scrollViewport.value
@@ -101,6 +123,7 @@ function reconnect() { input = ''; inputFailed.value = false; error.value = ''; 
 watch(selected, () => { generation++; after = undefined; input = ''; error.value = ''; inputFailed.value = false; current.value = undefined; terminal?.reset(); if (props.active) terminal?.focus() })
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
 watch(() => props.active, async active => { if (active) { await nextTick(); scheduleScrollSync(); await resize(); terminal?.focus() } })
+watch(() => workbenchPreferences.terminalTheme, () => { theme() })
 onMounted(async () => {
   await nextTick(); if (!mount.value) return
   terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000, fontSize: 12, fontFamily: 'Menlo, Monaco, monospace', allowProposedApi: true, screenReaderMode: true, disableStdin: true, linkHandler: { activate: (_event, text) => { try { const url = new URL(text); if (['https:', 'http:'].includes(url.protocol)) void (openBrowser ? openBrowser(url.href) : api().openExternal(url.href)) } catch {} } } })
@@ -122,6 +145,9 @@ onMounted(async () => {
     input += data
     inputTimer ??= setTimeout(() => { inputTimer = undefined; void flush() }, 8)
   })
+  terminal.onSelectionChange(() => {
+    selectionText.value = terminal?.getSelection().trim() ?? ''
+  })
   observer = new ResizeObserver(() => { void resize(); theme(); scheduleScrollSync() }); observer.observe(mount.value)
   themeObserver = new MutationObserver(theme); let element: HTMLElement | null = mount.value
   while (element) { themeObserver.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] }); element = element.parentElement }
@@ -131,11 +157,20 @@ onMounted(async () => {
 onUnmounted(() => { disposed = true; generation++; if (timer) clearTimeout(timer); if (inputTimer) clearTimeout(inputTimer); if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame); observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); terminal?.dispose() })
 </script>
 <template>
-  <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :data-terminal-id="terminalId || undefined" aria-label="终端工作区">
+  <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :style="terminalBackground ? { '--kona-terminal-bg': terminalBackground } : undefined" :data-terminal-id="terminalId || undefined" aria-label="终端工作区">
     <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }} <BButton size="sm" :disabled="opening || closing" @click="reconnect">重新连接</BButton></p>
-    <code v-if="current" class="terminal-location">{{ current.cwd }}</code>
+    <div v-if="current || selectionText" class="terminal-header-bar">
+      <code v-if="current" class="terminal-location">{{ current.cwd }}</code>
+      <div class="terminal-header-actions">
+        <BButton v-if="selectionText && !session.archived" size="sm" variant="ghost" @mousedown.prevent @click="quoteSelection"><Quote aria-hidden="true" />引用选中输出</BButton>
+        <BMenu :items="terminalThemeItems" @check="selectTerminalTheme">
+          <BButton size="sm" variant="ghost" icon-only aria-label="终端主题色" title="终端主题色"><Palette aria-hidden="true" /></BButton>
+        </BMenu>
+      </div>
+    </div>
     <p v-if="!current && !opening && !closing && !error && !connectionError && !available" class="muted terminal-empty">等待后台就绪。</p>
     <p v-else-if="!current && !opening && !closing && !error && !connectionError && session.archived" class="muted terminal-empty">先恢复会话，再打开终端。</p>
+    <p v-else-if="!current && !opening && !closing && !error && !connectionError && !selected && !canCreate" class="muted terminal-empty">后台正在等待版本切换，暂无法新建终端；关闭已有终端并等待后台更新后会自动连接。</p>
     <BSpinner v-if="opening || closing" :label="closing ? '正在关闭终端' : '正在连接终端'" size="sm" />
     <BScrollArea
       ref="scroll"

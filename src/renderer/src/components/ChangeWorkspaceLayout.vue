@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BButton, BPopover, BSelectButton, BSplitView } from '@buddy-ui/vue'
-import { ChevronsDownUp, ChevronsUpDown, Columns2, Ellipsis, FileSearch, Folders, RefreshCw, TextWrap } from '@lucide/vue'
+import { ChevronsDownUp, ChevronsUpDown, Columns2, FileSearch, Folders, GitCommitHorizontal, RefreshCw, TextWrap } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import type { GitLineTotals } from '../../../shared/git'
 import { changeDiffDisplay, changeScopes, type ChangeFile, type ChangeScope } from '../change-workspace'
@@ -57,15 +57,16 @@ async function searchFiles() {
         <div class="change-tools-pill" role="group" aria-label="变更操作">
           <BPopover v-model:open="menuOpen" label="Git 操作" side="bottom" align="end">
             <template #trigger>
-              <BButton variant="ghost" size="sm" icon-only aria-label="Git 操作" title="Git 操作"><Ellipsis aria-hidden="true" /></BButton>
+              <BButton variant="ghost" size="sm" icon-only aria-label="Git 操作" title="Git 操作" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></BButton>
             </template>
             <div class="change-toolbar-menu">
               <slot name="menu" :close="closeMenu" />
               <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">分支与提交历史</BButton>
             </div>
           </BPopover>
-          <ActionButton variant="ghost" size="sm" icon-only label="筛选变更文件" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="!treeOpen" variant="ghost" size="sm" icon-only label="筛选变更文件" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
           <ActionButton variant="ghost" size="sm" icon-only label="刷新变更" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
+          <span class="change-tools-divider" aria-hidden="true" />
           <ActionButton variant="ghost" size="sm" icon-only label="自动换行" :disabled="textToolsDisabled"
             :aria-pressed="changeDiffDisplay.wrap" @click="changeDiffDisplay.wrap = !changeDiffDisplay.wrap"><TextWrap aria-hidden="true" /></ActionButton>
           <ActionButton variant="ghost" size="sm" icon-only label="折叠未修改的行" :disabled="textToolsDisabled"
@@ -75,7 +76,7 @@ async function searchFiles() {
           </ActionButton>
           <ActionButton variant="ghost" size="sm" icon-only label="并排显示差异" :disabled="textToolsDisabled"
             :aria-pressed="changeDiffDisplay.split" @click="changeDiffDisplay.split = !changeDiffDisplay.split">
-            <Columns2 class="change-split-icon" aria-hidden="true" />
+            <Columns2 aria-hidden="true" />
           </ActionButton>
         </div>
         <ActionButton class="change-tree-button" variant="ghost" size="sm" icon-only
@@ -97,21 +98,39 @@ async function searchFiles() {
 
 <style scoped>
 .change-workbench { display: flex; flex: 1; flex-direction: column; height: 100%; min-width: 0; min-height: 0; container: change-workbench / inline-size; }
-.change-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 49px; flex: none; min-width: 0; padding: 6px 8px; border-bottom: 1px solid var(--au-line); }
-.change-scope-pill, .change-tools-pill { display: inline-flex; align-items: center; min-height: 34px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); }
-.change-scope-pill { min-width: 0; max-width: 100%; padding-inline: 3px; gap: 2px; }
-.change-scope-pill :deep(.change-scope-select.au-button) { min-height: 32px; min-width: 0; padding: 0 7px; gap: 5px; border: 0; border-radius: 999px; box-shadow: none; background: transparent; font-size: 14px; font-weight: 500; color: var(--au-text); }
-.change-scope-pill :deep(.change-scope-select .au-select-chevron) { width: 12px; height: 12px; }
-.change-scope-stats { display: flex; flex: none; gap: 5px; padding-inline-end: 6px; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
-.change-toolbar-actions { display: flex; align-items: center; flex: none; gap: 5px; margin-inline-start: auto; }
-.change-tools-pill { padding-inline: 4px; }
-.change-toolbar-actions :deep(.au-button) { width: 30px; min-width: 30px; min-height: 32px; height: 32px; padding: 0; gap: 0; border: 0; border-radius: 999px; box-shadow: none; background: transparent; color: var(--au-text-tertiary); }
-.change-toolbar-actions :deep(.change-tree-button.au-button) { width: 34px; min-width: 34px; height: 34px; border: 1px solid var(--au-line); background: var(--au-surface); color: var(--au-text-tertiary); }
+.change-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; flex: none; min-width: 0; padding: 6px 8px; border-bottom: 1px solid var(--au-line); }
+.change-scope-pill, .change-tools-pill { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); transition: border-color 140ms ease; }
+.change-scope-pill { min-width: 0; max-width: 100%; padding: 2px; gap: 2px; }
+.change-scope-pill:has([data-state='open']) { border-color: var(--au-control-hover-border); }
+.change-scope-pill :deep(.change-scope-select.au-button.au-select-button.au-select-trigger) {
+  min-height: 26px; height: 26px; min-width: 0; padding: 0 7px 0 9px; gap: 4px;
+  border: 0; border-radius: 999px; box-shadow: none; background: transparent;
+  font-size: 13px; font-weight: 550; color: var(--au-text);
+}
+.change-scope-pill :deep(.change-scope-select.au-button.au-select-button.au-select-trigger:is(:hover, :active, [data-state='open']):not(:disabled)) {
+  border: 0; box-shadow: none; background: var(--au-bg);
+}
+.change-scope-pill :deep(.change-scope-select .au-select-value) { color: var(--au-text); }
+.change-scope-pill :deep(.change-scope-select .au-select-chevron) { width: 12px; height: 12px; color: var(--au-text-secondary); }
+.change-scope-stats { display: flex; align-items: center; flex: none; gap: 5px; margin-inline-start: 2px; padding-inline: 7px 9px; border-inline-start: 1px solid var(--au-line); white-space: nowrap; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.change-toolbar-actions { display: flex; align-items: center; flex: none; gap: 6px; margin-inline-start: auto; }
+.change-tools-pill { padding: 2px 3px; gap: 1px; }
+.change-tools-divider { width: 1px; height: 14px; margin-inline: 3px; background: var(--au-line); flex: none; }
+.change-toolbar-actions :deep(.au-button) { width: 28px; min-width: 28px; min-height: 28px; height: 28px; padding: 0; gap: 0; border: 0; border-radius: 999px; box-shadow: none; background: transparent; color: var(--au-text-secondary); }
+.change-toolbar-actions :deep(.change-tree-button.au-button) { width: 32px; min-width: 32px; min-height: 32px; height: 32px; border: 1px solid var(--au-line); background: var(--au-surface); color: var(--au-text-secondary); }
 .change-toolbar-actions :deep(.au-button:not(:disabled):hover) { background: var(--au-bg); color: var(--au-text); }
 .change-tools-pill :deep(.au-button[aria-pressed='true']) { background: var(--au-selection-surface); color: var(--au-text); }
+.change-toolbar-actions :deep(.change-tree-button.au-button[aria-pressed='true']) {
+  background: var(--au-selection-surface);
+  border-color: color-mix(in srgb, var(--au-accent) 28%, var(--au-line));
+  color: var(--au-text);
+}
+.change-toolbar-actions :deep(.au-button[aria-pressed='true']:not(:disabled):hover) {
+  background: color-mix(in srgb, var(--au-selection-surface) 84%, var(--au-text) 8%);
+  color: var(--au-text);
+}
 .change-toolbar :deep(.au-button:focus-visible) { outline: 2px solid var(--au-focus); outline-offset: -2px; }
-.change-toolbar-actions :deep(.au-button .lucide) { width: 15px; height: 15px; stroke-width: 1.65; }
-.change-split-icon { background: linear-gradient(90deg, color-mix(in srgb, var(--au-danger) 35%, transparent) 0 40%, transparent 40% 60%, color-mix(in srgb, var(--au-success-text) 35%, transparent) 60%) center / 9px 8px no-repeat; }
+.change-toolbar-actions :deep(.au-button .lucide) { width: 15px; height: 15px; stroke-width: 1.7; }
 .change-toolbar-menu { display: grid; gap: 4px; }
 .change-toolbar-menu > :deep(.au-button) { justify-content: flex-start; }
 .change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }

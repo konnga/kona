@@ -93,6 +93,11 @@ function createWindow(): void {
     },
   })
   window.setMenuBarVisibility(false)
+  window.webContents.ipc.on('window:vibrancy', (event, enabled: unknown) => {
+    if (event.senderFrame !== window.webContents.mainFrame) return
+    if (process.platform !== 'darwin' || process.env.KONA_TEST_MODE === '1') return
+    window.setVibrancy(enabled === true ? 'sidebar' : null)
+  })
   attachWindowShortcuts(window)
   attachBrowser(window)
   attachWindowVisibility(window)

@@ -77,7 +77,7 @@ defineExpose({ focusSearch: () => search.value?.focus() })
 
 <template>
   <div class="change-file-tree">
-    <BSearchField ref="search" v-model="query" label="筛选文件" hidden-label placeholder="筛选文件…" />
+    <BSearchField ref="search" v-model="query" label="筛选文件" hidden-label placeholder="筛选…" />
     <div ref="viewport" class="change-tree-viewport">
       <BTreeView :items="tree.items" :model-value="selected ? ['f:' + selected] : []"
         :expanded="term ? tree.folders : expanded" :disabled="disabled ?? false" label="已更改的文件"

@@ -6,11 +6,11 @@ let viewportSequence = 0
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
-import { ArrowLeft, ArrowRight, ArrowUpRight, Globe, Link, RotateCw, X } from '@lucide/vue'
-import type { BrowserAction, BrowserState } from '../../../shared/browser'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Bug, Camera, Globe, Link, RotateCw, X } from '@lucide/vue'
+import type { BrowserAction, BrowserCapture, BrowserState } from '../../../shared/browser'
 
 const props = defineProps<{ active: boolean; tabId: string | null }>()
-const emit = defineEmits<{ reference: [text: string] }>()
+const emit = defineEmits<{ reference: [text: string]; capture: [image: BrowserCapture] }>()
 const state = ref<BrowserState>({ tabs: [], activeId: null, revision: -1 })
 const tab = computed(() => state.value.tabs.find(tab => tab.id === props.tabId))
 const address = ref(''), error = ref(''), working = ref(false)
@@ -32,6 +32,36 @@ async function navigate() {
 }
 function action(value: BrowserAction) { if (tab.value) void run(() => api().browserAction(tab.value!.id, value)) }
 function reference() { if (tab.value?.url) emit('reference', `关于网页：${tab.value.title}\n${tab.value.url}\n`) }
+async function referenceDiagnostics() {
+  if (!tab.value?.url) return
+  error.value = ''
+  try {
+    const diag = await api().browserDiagnostics(tab.value.id)
+    const parts: string[] = [`网页调试信息（${tab.value.title} · ${tab.value.url}）：`]
+    if (diag.console.length) {
+      parts.push('控制台错误/警告：\n' + diag.console.slice(-15).map(e => `- [${e.level}] ${e.message}${e.source ? ` (${e.source}:${e.line})` : ''}`).join('\n'))
+    }
+    if (diag.network.length) {
+      parts.push('失败的网络请求：\n' + diag.network.slice(-15).map(n => `- ${n.method} ${n.url} → ${n.error}`).join('\n'))
+    }
+    if (!diag.console.length && !diag.network.length) {
+      parts.push('当前页面未捕获到控制台错误或失败的网络请求。')
+    }
+    emit('reference', parts.join('\n\n') + '\n')
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法读取页面调试信息。'
+  }
+}
+async function capturePage() {
+  if (!tab.value?.url) return
+  error.value = ''
+  try {
+    const shot = await api().browserCapture(tab.value.id)
+    emit('capture', shot)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '页面截图失败。'
+  }
+}
 async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = '无法打开系统浏览器。' } }
 function frame(forceHide = false) {
   if (!window.desktop) return
@@ -71,6 +101,8 @@ onUnmounted(() => { frame(true); disposed = true; stop?.(); cancelAnimationFrame
       <BTextField ref="field" v-model="address" label="网址" hidden-label placeholder="输入网址或 localhost:端口" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
       <ActionButton variant="ghost" size="sm" icon-only type="submit" label="打开网址" hint="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only class="browser-diag-btn" :label="tab?.issueCount ? `引用页面错误（${tab.issueCount}）` : '引用控制台与网络错误'" :disabled="!tab?.url" @click="referenceDiagnostics"><Bug aria-hidden="true" /><span v-if="tab?.issueCount" class="browser-issue-dot">{{ tab.issueCount > 9 ? '9+' : tab.issueCount }}</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="截图引用到对话" :disabled="!tab?.url" @click="capturePage"><Camera aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
     </form>
     <p v-if="error" role="alert" class="browser-error">{{ error }}</p>

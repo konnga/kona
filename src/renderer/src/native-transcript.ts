@@ -24,6 +24,7 @@ export interface NativeTranscriptView {
   sessionId: string; nativeId: string; agentId: string; updatedAt: number; items: ChatItem[]; cursor: string | null; cursors: string[]
 }
 const activeStates = new Set(['starting', 'running', 'awaiting', 'stopping'])
+const livePollAgents = new Set(['codex', 'claude'])
 function incompleteRun(detail: SessionDetail | null): boolean {
   const last = detail?.items.at(-1)
   return detail?.session.state === 'error' || last?.title === '已停止' || last?.title === '运行失败' || last?.title === '运行已中断'
@@ -151,12 +152,12 @@ export class NativeTranscript {
   private schedulePoll(): void {
     this.cancelPoll()
     if (!this.watching || this.disposed || this.request || this.running() || this.state.source !== 'native'
-      || this.detail?.session.agentId !== 'codex' || !this.available() || this.state.waitingForRuntime) return
+      || !this.detail || !livePollAgents.has(this.detail.session.agentId) || !this.available() || this.state.waitingForRuntime) return
     const delay = this.state.error ? 10000 : this.historyChanged ? 120 : 2000
     this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, delay)
   }
   poll(): Promise<void> {
-    if (this.state.source !== 'native' || this.detail?.session.agentId !== 'codex') return Promise.resolve()
+    if (this.state.source !== 'native' || !this.detail || !livePollAgents.has(this.detail.session.agentId)) return Promise.resolve()
     return this.load(false, false, false, true)
   }
   private load(more: boolean, switchSource = false, automatic = false, latest = false): Promise<void> {

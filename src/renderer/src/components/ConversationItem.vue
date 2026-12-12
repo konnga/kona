@@ -79,21 +79,15 @@ function answer(allowed: boolean): void {
 </template>
 
 <style scoped>
-.conversation-message[data-agent-mark] { position: relative; }
-.conversation-message[data-agent-mark] :deep(.au-agent-mark) { visibility: hidden; }
+.conversation-message[data-role='assistant'] :deep(.au-agent-mark) { display: none; }
 .conversation-agent-mark {
-  position: absolute;
-  top: 7px;
-  inset-inline-start: 0;
-  width: 26px;
-  height: 26px;
-  display: grid;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 6px;
+  display: inline-grid;
   place-items: center;
-  border-radius: 7px;
-  background: var(--au-surface-muted);
-  border: 1px solid color-mix(in srgb, var(--au-line) 70%, transparent);
   color: var(--au-text);
-  --au-icon-size: 16px;
+  --au-icon-size: 22px;
   pointer-events: none;
 }
 .conversation-message[data-role='user'] > .conversation-images { justify-content: flex-end; margin-left: auto; max-width: 80%; }

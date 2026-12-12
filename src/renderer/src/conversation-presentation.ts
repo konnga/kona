@@ -19,7 +19,16 @@ function workRows(items: readonly ChatItem[]): ConversationRow[] {
     const call = item.kind === 'tool' && tool?.phase === 'result' && tool.id ? pending.get(tool.id)?.shift() : undefined
     if (call) {
       call.records.push(item)
-      call.item = { ...call.item, state: item.state, tool: { ...call.item.tool!, ...(item.tool?.status ? { status: item.tool.status } : {}) } }
+      call.item = {
+        ...call.item,
+        state: item.state,
+        tool: {
+          ...call.item.tool!,
+          ...(item.tool?.status ? { status: item.tool.status } : {}),
+          ...(item.tool?.diffs?.length ? { diffs: item.tool.diffs } : {}),
+          ...(item.tool?.links?.length ? { links: [...(call.item.tool?.links ?? []), ...item.tool.links] } : {}),
+        },
+      }
       continue
     }
     const row = { id: item.id, item, records: [item] }
@@ -84,7 +93,7 @@ export function conversationEntries(items: readonly ChatItem[], ungrouped = fals
     const work: ConversationUnit[] = [], visible: ConversationUnit[] = []
     for (const [index, unit] of body.entries()) {
       const row = rowOf(unit)
-      const nativeProcess = !!row.nativeType && (row.presentation === 'image' || !!row.details)
+      const nativeProcess = !!row.nativeType && (row.presentation === 'image' || !!row.details) && row.state !== 'running' && row.nativeType !== 'subAgent'
       const foldable = !row.questionSet && index < answer && ('process' in unit || nativeProcess || ['tool', 'thinking', 'assistant'].includes(row.kind) && (row.state === 'done' || row.kind === 'tool' && row.state === 'error') && row.tool?.phase !== 'result')
       ;(foldable ? work : visible).push(unit)
     }

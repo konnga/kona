@@ -71,7 +71,7 @@ function openFile(path: string, deleted: boolean) {
   color: var(--au-text);
   font-size: 13px;
 }
-.turn-file-changes-inline { margin: 10px 0 6px var(--conversation-assistant-indent, 38px); }
+.turn-file-changes-inline { margin: 10px 0 6px var(--conversation-assistant-indent, 0px); }
 .turn-change-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
 .turn-change-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--au-radius-small); background: var(--au-bg); color: var(--au-text-secondary); }
 .turn-change-icon .lucide { width: 17px; height: 17px; }

@@ -126,7 +126,7 @@ async function create(execute = false) {
       <div class="task-create-context">
         <div class="task-create-properties">
           <div class="task-create-property"><Folder aria-hidden="true" /><BSelectButton v-model="projectId" label="任务所属项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="busy" /></div>
-          <div class="task-create-property"><AgentIcon :agent="agentId" /><BSelectButton v-model="agentId" label="执行 Agent" :options="snapshot.agents.filter(agent => agent.supported).map(agent => ({ value: agent.id, label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : '') }))" :disabled="busy" /></div>
+          <div class="task-create-property"><AgentIcon :agent="agentId" /><BSelectButton v-model="agentId" label="执行 Agent" :options="snapshot.agents.filter(agent => agent.supported).sort((a, b) => Number(b.installed) - Number(a.installed)).map(agent => ({ value: agent.id, label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : '') }))" :disabled="busy" /></div>
           <div class="task-create-property"><GitBranch aria-hidden="true" /><BSelectButton v-model="workspace" label="执行位置" :options="[{ value: 'current', label: '当前目录' }, { value: 'isolated', label: '独立副本' }]" :disabled="busy" /></div>
           <BPopover v-model:open="optionsOpen" label="任务选项" side="top" align="start" :width="208" :show-close="false" @close-auto-focus="restoreOptionsFocus">
             <template #trigger><ActionButton ref="optionsButton" variant="ghost" icon-only label="更多选项" :disabled="busy"><Ellipsis aria-hidden="true" /></ActionButton></template>

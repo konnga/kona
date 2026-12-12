@@ -21,6 +21,7 @@ export default defineConfig(({ command }) => ({
       'pi-history-worker': fileURLToPath(new URL('./src/service/agents/pi-history-worker.ts', import.meta.url)),
       'capability-worker': fileURLToPath(new URL('./src/service/capability-worker.ts', import.meta.url)),
       'usage-adapter-worker': fileURLToPath(new URL('./src/service/usage-adapter-worker.ts', import.meta.url)),
+      'kona-orchestration-mcp': fileURLToPath(new URL('./src/service/orchestration-mcp.ts', import.meta.url)),
     } } },
   },
   preload: {

@@ -38,7 +38,45 @@ export function useWorkbench() {
   let stopWindowVisibility: (() => void) | undefined, visibilityRevision = 0
   const catchUpNative = () => { updateNativeWatching(); native.catchUp() }
   watch([() => runtime.value.state, () => transcript.waitingForRuntime], ([state, waiting]) => { if (state === 'connected' && waiting) native.runtimeReady() })
-  const drafts = reactive<Record<string, string>>({})
+  const DRAFTS_STORAGE_KEY = 'kona.sessionDrafts'
+  function loadPersistedDrafts(): Record<string, string> {
+    try {
+      const raw = localStorage.getItem(DRAFTS_STORAGE_KEY)
+      if (!raw) return {}
+      const parsed = JSON.parse(raw) as unknown
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+      const out: Record<string, string> = {}
+      let count = 0
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.trim()) {
+          out[k] = v.slice(0, 20000)
+          if (++count >= 60) break
+        }
+      }
+      return out
+    } catch {
+      return {}
+    }
+  }
+  const drafts = reactive<Record<string, string>>(loadPersistedDrafts())
+  let draftSaveTimer: ReturnType<typeof setTimeout> | undefined
+  function persistDraftsSoon() {
+    clearTimeout(draftSaveTimer)
+    draftSaveTimer = setTimeout(() => {
+      try {
+        const clean: Record<string, string> = {}
+        let count = 0
+        for (const [k, v] of Object.entries(drafts)) {
+          if (v.trim()) {
+            clean[k] = v.slice(0, 20000)
+            if (++count >= 60) break
+          }
+        }
+        if (count) localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(clean))
+        else localStorage.removeItem(DRAFTS_STORAGE_KEY)
+      } catch {}
+    }, 250)
+  }
   const referencesBySession = reactive<Record<string, DraftReference[]>>({})
   const isolated = ref(localStorage.getItem('kona.defaults.isolated') === 'true'), attaching = ref(false)
   const historyMode = ref<HistoryMode>(localStorage.getItem('kona.defaults.historyMode') === 'local' ? 'local' : 'native')
@@ -55,7 +93,9 @@ export function useWorkbench() {
   const planReferences = computed(() => references.value.filter(reference => reference.kind === 'plan'))
   const reviewReferences = computed(() => references.value.filter(reference => reference.kind === 'review'))
   function setDraft(id: string, text: string): void {
-    drafts[id] = text
+    if (text) drafts[id] = text
+    else delete drafts[id]
+    persistDraftsSoon()
     const entries = referencesBySession[id]
     if (!entries) return
     const message = `\n${text}\n`

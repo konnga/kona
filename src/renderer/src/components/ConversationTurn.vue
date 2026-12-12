@@ -4,6 +4,7 @@ import { computed, inject } from 'vue'
 import { conversationDuration } from '../conversation-format'
 import { conversationIdentity, type ConversationEntry, type ConversationUnit } from '../conversation-presentation'
 import { conversationDisclosureKey, hasExpandedConversationDisclosure, useConversationDisclosure } from '../conversation-disclosure'
+import { workbenchPreferences } from '../workbench-preferences'
 import { conversationWorkspaceKey } from '../conversation-workspace'
 import { turnFileChanges } from '../turn-file-changes'
 import ConversationProcess from './ConversationProcess.vue'
@@ -23,15 +24,24 @@ const workDisclosureKeys = computed(() => props.entry.work.flatMap(unit => {
   }
   return [unit.item.kind === 'tool' ? `tool:${conversationIdentity(unit.item)}` : conversationIdentity(unit.item)]
 }))
-const expanded = useConversationDisclosure(() => props.entry.id, () => hasExpandedConversationDisclosure(scope?.value ?? '', workDisclosureKeys.value))
+const expanded = useConversationDisclosure(() => props.entry.id, () => workbenchPreferences.expandProcessByDefault || hasExpandedConversationDisclosure(scope?.value ?? '', workDisclosureKeys.value))
 const workspace = inject(conversationWorkspaceKey, undefined)
 const failures = computed(() => flat(props.entry.work).filter(row => row.item.kind === 'tool' && row.item.state === 'error').length)
+const subagents = computed(() => flat(props.entry.work).filter(row => row.item.nativeType === 'subAgent' || row.item.nativeType === 'subAgentCompletion').length)
 const fileChanges = computed(() => turnFileChanges(props.entry.turn, flat([...props.entry.work, ...props.entry.visible]).flatMap(row => row.records), workspace?.value?.cwd))
 const fileChangesReply = computed(() => fileChanges.value && props.entry.visible
   .filter(unit => 'item' in unit && unit.item.kind === 'assistant' && !unit.item.questionSet && !unit.item.presentation).at(-1)?.id)
-const processLabel = computed(() => props.entry.turn.nativeType === 'turnEnd' && props.entry.turn.turn?.durationMs !== undefined
-  ? `用时 ${conversationDuration(props.entry.turn.turn.durationMs)}${failures.value ? ` · ${failures.value} 次工具失败` : ''}`
-  : [props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程', failures.value ? `${failures.value} 次工具失败` : ''].filter(Boolean).join(' · '))
+const processLabel = computed(() => {
+  const parts: string[] = []
+  if (props.entry.turn.nativeType === 'turnEnd' && props.entry.turn.turn?.durationMs !== undefined) {
+    parts.push(`用时 ${conversationDuration(props.entry.turn.turn.durationMs)}`)
+  } else {
+    parts.push(props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程')
+  }
+  if (subagents.value) parts.push(`${subagents.value} 个子代理`)
+  if (failures.value) parts.push(`${failures.value} 次工具失败`)
+  return parts.join(' · ')
+})
 </script>
 <template>
   <div class="conversation-turn" :data-conversation-row="entry.id">

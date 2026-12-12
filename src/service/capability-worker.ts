@@ -8,7 +8,8 @@ import { inspectMarketSkill } from './capability-market'
 import type { SkillMarketItem } from '../shared/capability-market'
 import { discoverMcpPackages } from './mcp-discovery'
 import { scanCapabilities } from './capability-scan'
-const scan = z.object({ id: z.string(), method: z.literal('scan'), params: z.object({ agentId: z.enum(['codex', 'claude', 'pi', 'dsh', 'zcode', 'antigravity', 'workbuddy', 'workbuddy-ai', 'doubao', 'chatgpt']), cwd: z.string().max(4096), root: z.string().max(4096), konaHome: z.string().max(4096), nativeHome: z.string().max(4096).optional(), userOnly: z.boolean().optional(), projectOnly: z.boolean().optional(), includeResources: z.boolean().optional() }) })
+import { AGENT_IDS } from '../shared/protocol'
+const scan = z.object({ id: z.string(), method: z.literal('scan'), params: z.object({ agentId: z.enum(AGENT_IDS), cwd: z.string().max(4096), root: z.string().max(4096), konaHome: z.string().max(4096), nativeHome: z.string().max(4096).optional(), userOnly: z.boolean().optional(), projectOnly: z.boolean().optional(), includeResources: z.boolean().optional() }) })
 const toggle = z.object({ id: z.string(), method: z.literal('toggle'), params: z.object({ text: z.string().max(1024 * 1024), path: z.string().max(4096), mcpId: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }) })
 const manage = z.object({ id: z.string(), method: z.literal('manage'), params: z.record(z.string(), z.any()) })
 const input = z.discriminatedUnion('method', [scan, toggle, manage, z.object({ id:z.string(), method:z.literal('market-bundle'), params:z.object({item:z.custom<SkillMarketItem>(), choice:z.object({path:z.string().min(1).max(4096),revision:z.string().regex(/^[a-f0-9]{64}$/)}).optional()}) }), z.object({id:z.string(), method:z.literal('packages'), params:z.object({projects:z.array(z.string().max(4096)).max(32)})})])

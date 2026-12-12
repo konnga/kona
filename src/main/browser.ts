@@ -3,9 +3,9 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { attachBrowserShortcuts } from './window-shortcuts'
 import { z } from 'zod'
-import { browserURL, type BrowserAction, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
+import { browserURL, type BrowserAction, type BrowserCapture, type BrowserConsoleEntry, type BrowserDiagnostics, type BrowserNetworkFailure, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
 
-interface Tab { view: WebContentsView; state: BrowserTab }
+interface Tab { view: WebContentsView; state: BrowserTab; console: BrowserConsoleEntry[]; network: BrowserNetworkFailure[] }
 const owners = new Map<number, BrowserController>()
 const partition = 'persist:kona-browser'
 let secured = false
@@ -57,7 +57,7 @@ class BrowserController {
       // Remote pages never receive Kona's preload or a native bridge.
     } })
     view.setVisible(false)
-    const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null } }
+    const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null, issueCount: 0 }, console: [], network: [] }
     attachBrowserShortcuts(this.window, view, tab.state.id)
     this.tabs.set(tab.state.id, tab)
     this.window.contentView.addChildView(view)
@@ -77,8 +77,36 @@ class BrowserController {
       try { this.open(browserURL(target)) } catch { tab.state.error = '无法打开新标签，请检查网址或关闭多余标签。'; this.publish() }
       return { action: 'deny' }
     })
-    contents.on('did-start-navigation', (_event, url, _inPlace, isMainFrame) => {
-      if (isMainFrame) { if (allowed(url)) tab.state.url = url; tab.state.error = null; this.update(tab) }
+    contents.on('did-start-navigation', (_event, url, inPlace, isMainFrame) => {
+      if (isMainFrame) {
+        if (!inPlace) { tab.console.length = 0; tab.network.length = 0; tab.state.issueCount = 0 }
+        if (allowed(url)) tab.state.url = url; tab.state.error = null; this.update(tab)
+      }
+    })
+    contents.on('console-message', (event: unknown, legacyLevel?: number, legacyMessage?: string, legacyLine?: number, legacySource?: string) => {
+      let level: 'warning' | 'error' | null = null
+      let message = ''
+      let line = 0
+      let source = ''
+      if (event && typeof event === 'object' && 'message' in event) {
+        const params = event as { level?: string | number; message?: string; lineNumber?: number; sourceId?: string }
+        if (params.level === 'warning' || params.level === 2) level = 'warning'
+        else if (params.level === 'error' || params.level === 3) level = 'error'
+        message = String(params.message ?? '')
+        line = Number(params.lineNumber ?? 0) || 0
+        source = String(params.sourceId ?? '')
+      } else {
+        if (legacyLevel === 2) level = 'warning'
+        else if (legacyLevel === 3) level = 'error'
+        message = String(legacyMessage ?? '')
+        line = Number(legacyLine ?? 0) || 0
+        source = String(legacySource ?? '')
+      }
+      if (!level || !message) return
+      tab.console.push({ level, message: message.slice(0, 1200), source: source.slice(0, 400), line, timestamp: Date.now() })
+      if (tab.console.length > 50) tab.console.shift()
+      tab.state.issueCount = tab.console.length + tab.network.length
+      this.publish()
     })
     const update = () => this.update(tab)
     contents.on('did-start-loading', update)
@@ -143,6 +171,28 @@ class BrowserController {
     const tab = [...this.tabs.values()].find(tab => tab.view.webContents.id === contentsId)
     if (tab) { tab.state.error = '请使用“在系统浏览器打开”下载此文件。'; this.publish() }
   }
+  recordNetworkFailure(contentsId: number | undefined, entry: BrowserNetworkFailure) {
+    if (typeof contentsId !== 'number') return
+    const tab = [...this.tabs.values()].find(item => item.view.webContents.id === contentsId)
+    if (!tab) return
+    tab.network.push(entry)
+    if (tab.network.length > 50) tab.network.shift()
+    tab.state.issueCount = tab.console.length + tab.network.length
+    this.publish()
+  }
+  diagnostics(id: string): BrowserDiagnostics {
+    const tab = this.tab(id)
+    return { console: [...tab.console], network: [...tab.network] }
+  }
+  async capture(id: string): Promise<BrowserCapture> {
+    const tab = this.tab(id)
+    if (!tab.state.url || tab.view.webContents.isDestroyed()) throw new Error('当前标签没有可截图的网页。')
+    const image = await tab.view.webContents.capturePage()
+    const buffer = image.toPNG()
+    if (!buffer.length) throw new Error('截图失败，请确保网页已加载完成。')
+    const host = (() => { try { return new URL(tab.state.url).hostname.replace(/[^a-z0-9.-]/gi, '_') } catch { return 'page' } })()
+    return { name: `browser-${host}-${Date.now()}.png`, data: buffer.toString('base64') }
+  }
   dispose() {
     if (this.disposed) return
     this.disposed = true; clearInterval(this.timer); owners.delete(this.ownerId)
@@ -164,6 +214,30 @@ export function attachBrowser(window: BrowserWindow) {
       try { callback({ cancel: !['http:', 'https:', 'ws:', 'wss:', 'data:', 'blob:', 'about:'].includes(new URL(details.url).protocol) }) }
       catch { callback({ cancel: true }) }
     })
+    profile.webRequest.onErrorOccurred(details => {
+      if (details.error === 'net::ERR_ABORTED') return
+      for (const owner of owners.values()) {
+        owner.recordNetworkFailure(details.webContentsId, {
+          url: details.url.slice(0, 500),
+          method: details.method || 'GET',
+          error: details.error,
+          statusCode: null,
+          timestamp: Date.now(),
+        })
+      }
+    })
+    profile.webRequest.onCompleted(details => {
+      if (details.statusCode < 400) return
+      for (const owner of owners.values()) {
+        owner.recordNetworkFailure(details.webContentsId, {
+          url: details.url.slice(0, 500),
+          method: details.method || 'GET',
+          error: `HTTP ${details.statusCode}`,
+          statusCode: details.statusCode,
+          timestamp: Date.now(),
+        })
+      }
+    })
   }
   owners.set(window.webContents.id, new BrowserController(window))
 }
@@ -183,4 +257,6 @@ export function registerBrowserIPC() {
   ipcMain.handle('browser:action', (event, input: unknown) => { const value = z.object({ id, action: z.enum(['back', 'forward', 'reload', 'stop']) }).strict().parse(input); return owner(event).action(value.id, value.action) })
   const coordinate = z.number().finite().min(-100000).max(100000)
   ipcMain.handle('browser:viewport', (event, input: unknown) => owner(event).frame(z.object({ sequence: z.number().int().nonnegative(), tabId: id.nullable(), bounds: z.object({ x: coordinate, y: coordinate, width: coordinate.nonnegative(), height: coordinate.nonnegative() }).strict().nullable() }).strict().parse(input)))
+  ipcMain.handle('browser:diagnostics', (event, input: unknown) => owner(event).diagnostics(id.parse(input)))
+  ipcMain.handle('browser:capture', (event, input: unknown) => owner(event).capture(id.parse(input)))
 }

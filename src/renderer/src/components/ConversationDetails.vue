@@ -5,16 +5,32 @@ import { Users, ListTodo, Info } from '@lucide/vue'
 import type { ChatItem } from '../../../shared/protocol'
 import MarkdownMessage from './MarkdownMessage.vue'
 import ConversationImages from './ConversationImages.vue'
+import ConversationSubagent from './ConversationSubagent.vue'
 import { useConversationDisclosure } from '../conversation-disclosure'
 import { conversationIdentity } from '../conversation-presentation'
 const props = defineProps<{ item: ChatItem }>()
 const expanded = useConversationDisclosure(() => `details:${conversationIdentity(props.item)}`)
 const icon = computed(() => props.item.details?.type === 'collaboration' ? Users : props.item.details?.type === 'plan' ? ListTodo : Info)
 const stepLabels: Record<string, string> = { pending: '待开始', in_progress: '进行中', completed: '已完成' }
-const stateLabels: Record<string, string> = { pendingInit: '初始化中', running: '执行中', completed: '已结束', errored: '失败', shutdown: '已关闭', notFound: '未找到', started: '开始', interacted: '交互', interrupted: '已中断', unknown: '状态未提供' }
+const stateLabels: Record<string, string> = { pendingInit: '初始化中', running: '执行中', completed: '已结束', errored: '失败', shutdown: '已关闭', notFound: '未找到', started: '开始', interacted: '交互', interrupted: '已中断', unconfirmed: '待确认', unknown: '状态未提供' }
+const richSubagents = computed(() =>
+  props.item.details?.type === 'collaboration'
+  && !!props.item.details.agents?.length
+  && (props.item.nativeType === 'subAgent'
+    || props.item.nativeType === 'subAgentCompletion'
+    || props.item.details.agents.some(agent => agent.agentType || agent.description || agent.hasTranscript || agent.background || agent.toolUses !== undefined || agent.tokens !== undefined)),
+)
 </script>
 <template>
-  <section class="conversation-detail" :data-error="item.state === 'error' || undefined">
+  <div v-if="richSubagents" class="conversation-subagents">
+    <ConversationSubagent
+      v-for="(agent, index) in item.details?.agents"
+      :key="`${agent.id}:${index}`"
+      :agent="agent"
+      :identity="`${conversationIdentity(item)}:${agent.id}:${index}`"
+    />
+  </div>
+  <section v-else class="conversation-detail" :data-error="item.state === 'error' || undefined">
     <div class="conversation-detail-heading"><component :is="icon" aria-hidden="true" /><BDisclosureGroup v-model:open="expanded" variant="plain" :label="item.title">
       <MarkdownMessage v-if="item.text" :text="item.text" />
       <ol v-if="item.details?.steps?.length" class="conversation-plan-steps"><li v-for="(step, index) in item.details.steps" :key="index"><span>{{ step.text }}</span><small v-if="step.status">{{ stepLabels[step.status] ?? step.status }}</small></li></ol>
@@ -28,6 +44,7 @@ const stateLabels: Record<string, string> = { pendingInit: '初始化中', runni
   </section>
 </template>
 <style scoped>
+.conversation-subagents { display: grid; gap: 8px; min-width: 0; }
 .conversation-detail { min-width: 0; font-size: 13px; }
 .conversation-detail-heading { display: flex; gap: 8px; align-items: flex-start; }
 .conversation-detail-heading > .lucide { width: 16px; height: 16px; margin-top: 7px; color: var(--au-text-secondary); }

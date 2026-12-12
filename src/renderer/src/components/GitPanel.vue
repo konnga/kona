@@ -247,6 +247,7 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
     <template #footer v-if="scope !== 'conflict'">
       <BButton v-if="scope === 'unstaged'" variant="ghost" size="sm" :disabled="!canRestore" @click="askRestore">还原全部</BButton>
       <BButton size="sm" :disabled="!canStageAll" @click="mutate('all')">{{ scope === 'staged' ? '取消暂存全部' : '暂存全部' }}</BButton>
+      <BButton v-if="staged.length" variant="primary" size="sm" :disabled="disabled || !state?.isGit" @click="commitOpen = true">提交（{{ staged.length }}）</BButton>
     </template>
   </ChangeWorkspaceLayout>
   <BSheet v-model:open="commitOpen" title="提交" description="" side="right">
@@ -262,11 +263,12 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
 
 <style scoped>
 .change-amounts { display: flex; gap: 5px; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
-.change-menu-branch { padding: 3px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.change-menu-branch { padding: 4px 8px 6px; margin-bottom: 2px; border-bottom: 1px solid var(--au-line); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .change-status { padding: 5px 10px; border-bottom: 1px solid var(--au-line); min-width: 0; }
 .change-status p { margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
 .change-large-diff { margin: 8px; padding: 8px 10px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); color: var(--au-text-secondary); font-size: 12px; }
-.change-file-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 7px; }
+.change-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 4px 6px; border-bottom: 1px solid var(--au-line); }
+.change-file-actions :deep(.au-button) { min-height: 24px; padding: 2px 7px; font-size: 12px; white-space: nowrap; }
 .change-git-preview { min-width: 0; }
 .change-git-diff.git-diff-scroll { width: 100%; min-width: 0; height: auto; border: 0; border-radius: 0; }
 .change-git-diff :deep(.diff-content) { padding: 0; }

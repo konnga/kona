@@ -39,7 +39,10 @@ export function useCapabilityLibrary(props: LibraryProps) {
     issues.value = []
     const next: Inventory[] = []
     const session = props.session
-    const requested = [...agents.value].sort((a, b) => Number(b.id === session?.agentId) - Number(a.id === session?.agentId))
+    const requested = [...agents.value].sort((a, b) =>
+      Number(b.id === session?.agentId) - Number(a.id === session?.agentId)
+      || Number(b.installed) - Number(a.installed),
+    )
     const projects = [...props.projects]
     const firstScan = !catalog.value.length
     void window.desktop!.skillGroups().then(({ groups }) => {

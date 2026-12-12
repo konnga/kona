@@ -16,6 +16,7 @@ export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, Age
   windowVisible(): Promise<boolean>
   readonly isMac: boolean
   setWorkspaceTabsVisible(visible: boolean): void
+  setWindowVibrancy?(enabled: boolean): void
   onBrowserShortcut(listener: (action: WorkbenchShortcut, tabId: string) => void): () => void
   onWindowVisibility(listener: (visible: boolean) => void): () => void
   chooseProject(): Promise<string | null>

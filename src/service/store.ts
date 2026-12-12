@@ -274,6 +274,49 @@ export class Store {
   }
   setting(key: string): string | undefined { const row = this.db.prepare('SELECT value FROM settings WHERE key=?').get(key); return row ? String(row.value) : undefined }
   setSetting(key: string, value: string): void { this.db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value) }
+  searchItems(query: string, projectId?: string, agentId?: AgentId, limit = 60): { session: Session; projectName: string; item: ChatItem }[] {
+    const trimmed = query.trim().toLowerCase()
+    if (!trimmed) return []
+    const projects = new Map(this.projects().map(p => [p.id, p.name]))
+    const sessionsById = new Map(this.sessions().map(s => [s.id, s]))
+    const results: { session: Session; projectName: string; item: ChatItem }[] = []
+    const seen = new Set<string>()
+    const like = `%${trimmed.replace(/[%_]/g, '')}%`
+    const rows = this.db.prepare(`SELECT session_id, data FROM items WHERE lower(data) LIKE ? ORDER BY created_at DESC LIMIT ?`).all(like, Math.max(limit * 4, 200))
+    for (const row of rows) {
+      const session = sessionsById.get(String(row.session_id))
+      if (!session) continue
+      if (projectId && session.projectId !== projectId) continue
+      if (agentId && session.agentId !== agentId) continue
+      let item: ChatItem
+      try { item = JSON.parse(String(row.data)) as ChatItem } catch { continue }
+      if (!['user', 'assistant', 'tool', 'approval', 'notice'].includes(item.kind)) continue
+      const haystack = `${item.title ?? ''} ${item.text ?? ''} ${item.tool?.summary ?? ''} ${item.tool?.input ?? ''}`.toLowerCase()
+      if (!haystack.includes(trimmed)) continue
+      if (seen.has(item.id)) continue
+      seen.add(item.id)
+      results.push({ session, projectName: projects.get(session.projectId) ?? '', item })
+      if (results.length >= limit) break
+    }
+    if (results.length < limit) {
+      for (const [sessionId, map] of this.transient.entries()) {
+        const session = sessionsById.get(sessionId)
+        if (!session) continue
+        if (projectId && session.projectId !== projectId) continue
+        if (agentId && session.agentId !== agentId) continue
+        for (const item of [...map.values()].reverse()) {
+          if (seen.has(item.id)) continue
+          const haystack = `${item.title ?? ''} ${item.text ?? ''} ${item.tool?.summary ?? ''}`.toLowerCase()
+          if (!haystack.includes(trimmed)) continue
+          seen.add(item.id)
+          results.push({ session, projectName: projects.get(session.projectId) ?? '', item })
+          if (results.length >= limit) break
+        }
+        if (results.length >= limit) break
+      }
+    }
+    return results
+  }
   private trimTransient(): void {
     const settled = this.sessions().filter(session => session.historyMode === 'native' && ['idle', 'error'].includes(session.state) && this.transient.has(session.id))
     for (const session of settled.slice(20)) this.transient.delete(session.id)

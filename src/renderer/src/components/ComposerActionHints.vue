@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onUpdated, ref, shallowRef, useId } from 'vue'
+import { computed, onBeforeUnmount, onUpdated, ref, shallowRef, useId } from 'vue'
 import { BTooltip } from '@buddy-ui/vue'
 import { shortcutText } from '../keyboard-shortcuts'
+import { workbenchPreferences } from '../workbench-preferences'
+
+const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
+const sendShortcutLabel = computed(() =>
+  workbenchPreferences.sendShortcut === 'mod-enter'
+    ? (isMac ? '⌘Enter' : 'Ctrl+Enter')
+    : shortcutText('sendMessage'),
+)
 
 // AgentComposer exposes its tools slot, but renders its own attachment, send and stop buttons.
 const selector = '.au-composer-toolbar > button, .au-attachment > button'
@@ -58,7 +66,7 @@ onBeforeUnmount(close)
     <BTooltip :id="id" :reference="anchor" :text="anchor?.getAttribute('aria-label') ?? ''" :open="open" hide-when-detached
       @update:open="value => { if (!value) close() }" @pointerenter="cancelTimer" @pointerleave="close">
       <slot />
-      <template v-if="anchor?.type === 'submit'" #content><span class="shortcut-hint">{{ anchor.getAttribute('aria-label') }}<kbd>{{ shortcutText('sendMessage') }}</kbd></span></template>
+      <template v-if="anchor?.type === 'submit'" #content><span class="shortcut-hint">{{ anchor.getAttribute('aria-label') }}<kbd>{{ sendShortcutLabel }}</kbd></span></template>
     </BTooltip>
   </div>
 </template>

@@ -5,6 +5,8 @@ export const workbenchShortcuts = {
   searchSessions: { group: '会话与任务', label: '搜索项目与会话', keys: 'Mod+K' },
   findMessages: { group: '会话与任务', label: '搜索当前会话的消息', keys: 'Mod+F' },
   toggleNavigation: { group: '导航与设置', label: '展开或收起会话导航', keys: 'Mod+B' },
+  commandPalette: { group: '导航与设置', label: '打开命令面板', keys: 'Mod+Shift+P' },
+  cycleTheme: { group: '导航与设置', label: '切换外观主题', keys: 'Mod+Shift+L' },
   settings: { group: '导航与设置', label: '打开设置', keys: 'Mod+,' },
   shortcuts: { group: '导航与设置', label: '查看键盘快捷键', keys: 'Mod+/' },
   toggleWorkspace: { group: '工作区', label: '打开或关闭工作区', keys: 'Mod+Shift+B' },

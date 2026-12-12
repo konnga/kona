@@ -3,6 +3,7 @@ import type { Store } from './store'
 import type { AgentProfiles } from './agent-profiles'
 import type { NativeHistoryService } from './native-history-service'
 import type { CodexHistory } from './agents/codex-history'
+import type { ClaudeHistory } from './agents/claude-history'
 import type { DshHistory } from './agents/dsh-history'
 import { emptySessionUsage, mergeUsage } from './session-usage'
 
@@ -36,7 +37,7 @@ export class SessionMetricsService {
     if (this.stopped) throw new Error('后台正在退出')
     const session = this.host.store.session(id)
     let usageError: string | null = null
-    if (['dsh', 'codex'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
+    if (['dsh', 'codex', 'claude'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
       const latest = this.host.store.sessionRuns(id)[0]
       const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}`
       let entry = this.reads.get(id)
@@ -52,7 +53,11 @@ export class SessionMetricsService {
         current.pending = this.host.history.use({ projectId: session.projectId, agentId: session.agentId,
           cwd: session.cwd, profileId: this.host.profiles.bound(id), priority: false,
         }, async reader => {
-          const snapshot = session.agentId === 'codex' ? await (reader as CodexHistory).metrics(session.nativeId!) : null
+          const snapshot = session.agentId === 'codex'
+            ? await (reader as CodexHistory).metrics(session.nativeId!)
+            : session.agentId === 'claude'
+              ? await (reader as ClaudeHistory).metrics(session.nativeId!)
+              : null
           const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
           const latestNow = this.host.store.sessionRuns(id)[0]
           if (this.stopped || this.host.running(id) || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
@@ -60,7 +65,8 @@ export class SessionMetricsService {
           if (snapshot && snapshot.observedAt >= (this.usage(id).updatedAt ?? 0)) this.record(id, snapshot.usage, snapshot.observedAt)
           else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
         }).catch(() => {
-          current.error = `${session.agentId === 'codex' ? 'Codex' : 'DSH'} 原生 token 统计暂时无法读取。`
+          const label = session.agentId === 'codex' ? 'Codex' : session.agentId === 'claude' ? 'Claude Code' : 'DSH'
+          current.error = `${label} 原生 token 统计暂时无法读取。`
         }).finally(() => {
           current.at = Date.now()
           delete current.pending

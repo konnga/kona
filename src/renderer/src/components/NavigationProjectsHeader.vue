@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, Ellipsis, Search } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Ellipsis, FolderPlus, Search } from '@lucide/vue'
 import { BButton, BMenu, BPopover, BSearchField } from '@buddy-ui/vue'
 import type { SessionGrouping, SessionSort } from '../use-session-navigation'
 
-const props = withDefaults(defineProps<{ active?: boolean; sort: SessionSort }>(), { active: true })
+const props = withDefaults(defineProps<{ active?: boolean; sort: SessionSort; canAdd?: boolean }>(), { active: true, canAdd: true })
 const query = defineModel<string>({ required: true })
 const collapsed = defineModel<boolean>('collapsed', { required: true })
 const grouping = defineModel<SessionGrouping>('grouping', { required: true })
-const emit = defineEmits<{ sort: [mode: SessionSort] }>()
+const emit = defineEmits<{ sort: [mode: SessionSort]; add: [] }>()
 const open = ref(false)
 const search = ref<InstanceType<typeof BSearchField>>()
 watch(() => props.active, active => { if (!active) open.value = false })
@@ -44,6 +44,9 @@ function selectOption(id: string) {
       </BButton>
     </h2>
     <div class="projects-actions">
+      <ActionButton variant="ghost" size="sm" icon-only label="添加项目" :disabled="!canAdd" @click="emit('add')">
+        <FolderPlus aria-hidden="true" />
+      </ActionButton>
       <BMenu :items="options" @check="selectOption">
         <ActionButton variant="ghost" size="sm" icon-only label="会话排序"><Ellipsis aria-hidden="true" /></ActionButton>
       </BMenu>

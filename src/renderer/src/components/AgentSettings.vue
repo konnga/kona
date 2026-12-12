@@ -5,6 +5,7 @@ import { ChevronDown } from '@lucide/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
 import { INSTALLABLE_AGENTS } from '../../../shared/agent-install'
 import { agentCanStart, agentSetupStep } from '../../../shared/agent-setup'
+import { agentCapabilitySummary, diagnoseAgentHealth } from '../../../shared/platform-governance'
 import AgentIcon from './AgentIcon.vue'
 import AgentSetupContent from './AgentSetupContent.vue'
 import SortableList from './SortableList.vue'
@@ -72,6 +73,14 @@ function reorder(source: string, target: string, after: boolean) {
               <span v-if="entry.agent.version" :title="entry.agent.command ?? undefined">{{ entry.agent.version }}</span>
               <span v-else-if="entry.agent.installed">版本未读取</span>
               <span v-if="entry.status" class="agent-availability" :data-ready="agentCanStart(entry.agent) && entry.agent.modelCheck?.status === 'passed' || undefined">{{ entry.status }}</span>
+              <span
+                class="agent-health-pill"
+                :data-health="diagnoseAgentHealth(entry.agent).status"
+                :title="diagnoseAgentHealth(entry.agent).hint"
+              >{{ diagnoseAgentHealth(entry.agent).label }}</span>
+            </div>
+            <div v-if="entry.agent.supported" class="agent-capability-pills" aria-label="支持的能力">
+              <span v-for="badge in agentCapabilitySummary(entry.agent).badges" :key="badge" class="agent-capability-pill">{{ badge }}</span>
             </div>
           </div>
           <div v-if="entry.agent.supported || entry.agent.id === 'doubao'" class="agent-setting-actions">

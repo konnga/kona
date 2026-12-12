@@ -5,14 +5,14 @@ const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_]+/
 const lookup = (map: Readonly<Record<string, BrandId>>, key: string): BrandId | undefined => Object.hasOwn(map, key) ? map[key] : undefined
 
 const agentBrands: Readonly<Record<string, BrandId>> = {
-  claude: 'claudecode', 'claude-code': 'claudecode',
-  codex: 'codex', 'openai-codex': 'codex', chatgpt: 'openai',
+  claude: 'claude', 'claude-code': 'claude',
+  codex: 'openai', 'openai-codex': 'openai', chatgpt: 'openai',
   antigravity: 'antigravity', doubao: 'doubao',
   pi: 'pi', 'pi-desktop': 'pi', 'pi-coding-agent': 'pi',
   workbuddy: 'workbuddy', 'workbuddy-ai': 'workbuddy', 'work-buddy': 'workbuddy',
   dsh: 'deepseek', deepseek: 'deepseek', 'deepseek-harness': 'deepseek',
   zcode: 'zai', zai: 'zai',
-  qoder: 'qoder', trae: 'trae',
+  qoder: 'qoder', 'qoder-cn': 'qoder', qodercn: 'qoder', trae: 'trae',
   gemini: 'geminicli', 'gemini-cli': 'geminicli',
   openclaw: 'openclaw', 'open-claw': 'openclaw',
   autoclaw: 'zhipu', 'auto-claw': 'zhipu',
@@ -28,7 +28,7 @@ const agentBrands: Readonly<Record<string, BrandId>> = {
   copilot: 'githubcopilot', 'github-copilot': 'githubcopilot', 'copilot-cli': 'githubcopilot',
   grok: 'grok', 'grok-build': 'grok',
   mimo: 'xiaomimimo', mimocode: 'xiaomimimo',
-  'kilo-cli': 'kilocode', kilocode: 'kilocode', 'kilo-code': 'kilocode',
+  kilo: 'kilocode', 'kilo-cli': 'kilocode', kilocode: 'kilocode', 'kilo-code': 'kilocode',
   goose: 'goose', 'command-code': 'commandcode', windsurf: 'windsurf',
 }
 

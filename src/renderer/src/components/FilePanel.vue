@@ -11,9 +11,10 @@ import type { FilePreview } from '../../../shared/files'
 import MarkdownMessage from './MarkdownMessage.vue'
 import CodeEditor from './CodeEditor.vue'
 import { fileDrafts, fileDraftsFull, draftLimitMessage, draftKey, openDraft, discardDraft, workspaceFileVersions } from '../file-drafts'
+import { workbenchPreferences } from '../workbench-preferences'
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; hideHeading?: boolean; returnLabel?: string; fileTarget?: { path: string; line?: number } | null; storageKey?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: [] }>()
-const hidden = ref(false), wrap = ref(true), optionsOpen = ref(false)
+const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap), optionsOpen = ref(false)
 const tabs = ref<FilePreview[]>([]), activePath = ref('')
 const explorerOpen = ref(true), treeWidth = ref(32), tablist = ref<HTMLElement>()
 const explorer = ref<InstanceType<typeof FileExplorer>>()
@@ -181,12 +182,20 @@ async function reference() {
   } catch (value) { if (scope === generation) error.value = failure(value) }
   finally { if (scope === generation) busy.value = false }
 }
+function quoteSelection(payload: { text: string; startLine: number; endLine: number }) {
+  const file = active.value, id = props.session?.id
+  if (!file || !id || props.session?.archived) return
+  const linesLabel = payload.startLine === payload.endLine ? `第 ${payload.startLine} 行` : `第 ${payload.startLine}–${payload.endLine} 行`
+  const snippet = payload.text.split('\n').map(line => `> ${line}`).join('\n')
+  emit('reference', { sessionId: id, text: `请查看文件 ${JSON.stringify(file.path)} ${linesLabel}：\n${snippet}` })
+  notice.value = '已引用到会话草稿。'
+}
 let appliedTarget: typeof props.fileTarget
 watch([() => props.session?.id, () => workspaceFileVersions[props.session?.id ?? '']], ([id]) => {
   generation++; readGeneration++; busy.value = false; loading.value = false; error.value = ''; notice.value = ''; rangeReset()
   const saved = id ? savedFiles()[props.storageKey ?? id] : null, paths: string[] = Array.isArray(saved?.paths) ? saved.paths.filter(path => typeof path === 'string' && path.length > 0 && path.length <= 4096).slice(-8) : []
   treeWidth.value = typeof saved?.treeWidth === 'number' && saved.treeWidth >= 20 && saved.treeWidth <= 60 ? saved.treeWidth : 32
-  wrap.value = saved?.wrap !== false
+  wrap.value = typeof saved?.wrap === 'boolean' ? saved.wrap : workbenchPreferences.codeWrap
   const drafts = [...fileDrafts.values()].filter(draft => draft.sessionId === id && (!props.storageKey || paths.includes(draft.path) || props.fileTarget?.path === draft.path))
   const restoredPaths = [...new Set([...drafts.map(draft => draft.path), ...paths])].slice(0, 8)
   tabs.value = restoredPaths.map(path => drafts.find(draft => draft.path === path)?.base ?? { path, kind: 'unsupported', reason: '选择标签读取文件。', revision: '', size: 0 }); activePath.value = saved && restoredPaths.includes(saved.activePath) ? saved.activePath : restoredPaths[0] ?? ''
@@ -208,6 +217,7 @@ async function openFiles() {
   } else if (activePath.value && !dirty.value && !fileDraft.value?.saving) await read(activePath.value)
 }
 watch(() => props.open, open => { if (open) void openFiles(); else { generation++; readGeneration++; loading.value = false; busy.value = false } })
+watch(() => workbenchPreferences.codeWrap, value => { wrap.value = value })
 watch([tabs, activePath, wrap], saveFiles, { deep: true, flush: 'post' })
 watch(activePath, () => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { flush: 'post' })
 watch(() => props.fileTarget, target => { if (props.open && target) void openFiles() })
@@ -263,7 +273,7 @@ onUnmounted(() => { generation++; readGeneration++ })
           <BSpinner v-if="loading" label="读取文件" />
           <template v-else-if="active?.kind === 'text'">
             <BScrollArea v-if="isMarkdown && markdownPreview" label="Markdown 预览" class="file-content"><MarkdownMessage class="file-markdown" :text="fileDraft?.text ?? active.text" /></BScrollArea>
-            <div v-show="!markdownPreview" role="region" :aria-label="editable ? '文件编辑' : '文件预览'" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @select-line="selectLine" /></div>
+            <div v-show="!markdownPreview" role="region" :aria-label="editable ? '文件编辑' : '文件预览'" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @select-line="selectLine" @quote="quoteSelection" /></div>
           </template>
           <BScrollArea v-else-if="active?.kind === 'image'" label="图片预览" orientation="both" class="file-content"><img class="file-image" :src="`data:${active.mime};base64,${active.data}`" :alt="active.path" /></BScrollArea>
           <p v-else-if="active?.kind === 'unsupported'" class="muted">{{ active.reason }}</p>

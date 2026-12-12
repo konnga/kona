@@ -14,7 +14,12 @@ import type { CapabilityReport, CapabilitySkill, CapabilityMcp, CapabilitySource
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const text = (value: unknown, max = 1000) => String(value ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, max)
 const inside = (root: string, path: string) => { const r = relative(root, path); return !r || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep)) }
-const mapping: Partial<Record<AgentId, string>> = { codex: 'codex', claude: 'claude-code', pi: 'pi', dsh: 'deepseek-harness', antigravity: 'google-antigravity', zcode: 'zcode', workbuddy: 'workbuddy', 'workbuddy-ai': 'workbuddy-ai' }
+const mapping: Partial<Record<AgentId, string>> = {
+  codex: 'codex', claude: 'claude-code', pi: 'pi', dsh: 'deepseek-harness',
+  antigravity: 'google-antigravity', zcode: 'zcode', workbuddy: 'workbuddy', 'workbuddy-ai': 'workbuddy-ai',
+  cursor: 'cursor', opencode: 'opencode', gemini: 'gemini-cli', kimi: 'kimi',
+  codebuddy: 'codebuddy', trae: 'trae', omp: 'omp', 'qwen-code': 'qwen-code', copilot: 'copilot',
+}
 declare const __KONA_SKILLBUDDY_BUILD__: CapabilityReport['provider'] | undefined
 export const capabilityProvider = typeof __KONA_SKILLBUDDY_BUILD__ === 'object' ? __KONA_SKILLBUDDY_BUILD__ : { branch: 'main', revision: 'development', sourceHash: '', version: '0.1.0' }
 export interface CapabilityScanInput { agentId: AgentId; cwd: string; root: string; konaHome: string; nativeHome?: string | undefined; userOnly?: boolean | undefined; projectOnly?: boolean | undefined; includeResources?: boolean | undefined }
@@ -24,7 +29,7 @@ export function capabilityPolicy(agent: AgentId): CapabilityReport['policy'] {
   if (agent === 'pi') return { skills: 'native', mcp: 'disabled', details: ['Kona 以 --no-mcp 和 --no-extensions 启动 Pi；本机 MCP 配置不代表本会话可以使用。', 'Skills 由 Pi 原生配置发现；额外路径和配置覆盖需要在原工具核对。'] }
   if (agent === 'workbuddy' || agent === 'workbuddy-ai') return { skills: 'isolated', mcp: 'disabled', details: ['Kona 使用独立 CODEBUDDY_CONFIG_DIR，仅关联原生 projects／blobs；桌面 Skills 目录不自动等同本会话目录。', '启动使用 --strict-mcp-config 和空 setting-sources，ACP 传入 mcpServers=[]；本页只展示桌面配置候选。'] }
   if (agent === 'codex' || agent === 'claude') return { skills: 'native', mcp: 'native', details: ['Kona 按本会话工作目录启动原生 CLI，未额外注入 Skills 或 MCP 清单。', '本页读取磁盘配置；信任、覆盖、插件启用状态及运行时加载结果尚未核验。'] }
-  if (agent === 'antigravity' || agent === 'dsh') return { skills: 'native', mcp: 'unknown', details: ['Kona 使用 ACP，session/new／resume 传入本会话目录和 mcpServers=[]；此字段不证明原生配置已加载或被禁用。', '发现规则来自 SkillBuddy main；IDE／桌面约定与当前 ACP profile 的实际生效范围需单独核验。'] }
+  if (agent !== 'zcode' && mapping[agent]) return { skills: 'native', mcp: 'unknown', details: ['Kona 使用 ACP，session/new／resume 传入本会话目录和 mcpServers=[]；此字段不证明原生配置已加载或被禁用。', '发现规则来自 SkillBuddy main；IDE／桌面约定与当前 ACP profile 的实际生效范围需单独核验。'] }
   return { skills: 'unknown', mcp: 'unknown', details: ['当前没有可证明此运行接口加载范围的完整契约，发现结果仅为本机候选。'] }
 }
 

@@ -35,7 +35,7 @@ import { imageName, imageSource, type ViewerImage } from '../image-viewer'
 const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; turnRefreshing?: boolean; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]; 'update:view': [value: string]; 'update:expanded': [value: boolean]
-  feedback: [value: { sessionId: string; text: string }]; openResult: [sessionId: string, runId: string]; browserReference: [text: string]
+  feedback: [value: { sessionId: string; text: string }]; openResult: [sessionId: string, runId: string]; browserReference: [text: string]; browserCapture: [image: import('../../../shared/browser').BrowserCapture]
   reviewFeedback: [value: ReviewFeedback]; clearReviewReference: []; refreshTurn: []
   openSession: [id: string]; continueSession: [id: string]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; returnToDraft: []; taskFeedback: [value: { sessionId: string; text: string }]
 }>()
@@ -389,12 +389,12 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
             </div>
           </template>
           <GitHistoryPanel v-else-if="tab.kind === 'history'" :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)" embedded @update:open="emit('update:open', $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
-          <TerminalPanel v-else-if="tab.kind === 'terminal'" :session="directoryFor(tab)!" :available="terminalAvailable ?? available" :active="isActive(tab)" :terminal-id="terminalState(tab).terminalId ?? ''" :opening="terminalState(tab).status === 'opening'" :closing="terminalState(tab).status === 'closing'" :connection-error="terminalError(tab)" embedded @retry="terminals.connect(tab.id)" />
+          <TerminalPanel v-else-if="tab.kind === 'terminal'" :session="directoryFor(tab)!" :available="terminalAvailable ?? available" :can-create="available" :active="isActive(tab)" :terminal-id="terminalState(tab).terminalId ?? ''" :opening="terminalState(tab).status === 'opening'" :closing="terminalState(tab).status === 'closing'" :connection-error="terminalError(tab)" embedded @retry="terminals.connect(tab.id)" @quote="emit('feedback', $event)" />
         </template>
       </div>
     </template>
     <div v-show="active?.kind === 'browser'" :id="active?.kind === 'browser' ? `workspace-pane-${active.id}` : undefined" role="tabpanel" :aria-labelledby="active?.kind === 'browser' ? `workspace-tab-${active.id}` : undefined" class="workspace-dock-pane">
-      <BrowserPanel :active="open && active?.kind === 'browser'" :tab-id="activeBrowserId" @reference="emit('browserReference', $event)" />
+      <BrowserPanel :active="open && active?.kind === 'browser'" :tab-id="activeBrowserId" @reference="emit('browserReference', $event)" @capture="emit('browserCapture', $event)" />
     </div>
   </aside>
 </template>

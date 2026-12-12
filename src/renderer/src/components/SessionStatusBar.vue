@@ -19,12 +19,19 @@ const usageHeading = ref<HTMLHeadingElement>()
 const running = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
 const external = computed(() => !running.value ? props.nativeActivity ?? null : null)
 const externalConfirmed = computed(() => external.value?.state === 'running' && now.value - external.value.updatedAt < 120000)
-const externalMs = computed(() => external.value ? Math.max(0, (external.value.endedAt ?? (externalConfirmed.value ? now.value : external.value.updatedAt)) - external.value.startedAt) : 0)
+const externalTurnMs = computed(() => external.value ? Math.max(0, (external.value.endedAt ?? (externalConfirmed.value ? now.value : external.value.updatedAt)) - external.value.startedAt) : 0)
+const externalSessionMs = computed(() => {
+  const act = external.value
+  if (!act) return 0
+  const base = act.sessionExecutionMs ?? 0
+  return act.endedAt ? Math.max(base, externalTurnMs.value) : base + externalTurnMs.value
+})
 const usage = computed(() => metrics.value?.usage)
 const context = computed(() => usage.value?.context)
 const percentage = computed(() => context.value?.limit ? Math.round(context.value.used / context.value.limit * 100) : null)
 const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math.max(0, context.value.used / context.value.limit * 100)) : null)
 const usageTitle = computed(() => `${props.agent?.name ?? props.session.agentId} · 会话用量`)
+const agentLabel = computed(() => props.agent?.name ?? props.session.agentId)
 const tokenCount = (value: number | null | undefined) => value == null ? '—' : value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : String(value)
 const exact = (value: number | null | undefined) => value == null ? '未提供' : value.toLocaleString('zh-CN')
 function duration(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s` }
@@ -117,9 +124,9 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} 更新</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="timeOpen" title="执行时长" side="top" align="end" :width="300">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看执行时长" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? 'Codex 处理中' : external.state === 'unconfirmed' ? 'Codex 待确认' : 'Codex 本轮' }} {{ duration(externalMs) }}</span><span v-else>{{ running ? '执行中' : '执行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
-      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 Codex 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}，本轮 {{ duration(externalMs) }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><dt>{{ external ? 'Kona 累计执行' : '累计执行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl><p class="session-status-note">累计本会话在 Kona 发起的各轮执行时间，包含启动、工具执行与等待确认，排除轮次之间的空闲；导入前的原生历史不计入。</p></div>
+    <BPopover v-model:open="timeOpen" title="运行时长" side="top" align="end" :width="300">
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看运行时长" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? `${agentLabel} 运行中` : external.state === 'unconfirmed' ? `${agentLabel} 待确认` : '已运行' }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? '运行中' : '已运行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
+      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 {{ agentLabel }} 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><template v-if="external"><dt>会话累计运行</dt><dd>{{ duration(externalSessionMs) }}</dd><dt>{{ external.endedAt ? '原生最近一轮' : '当前一轮' }}</dt><dd>{{ duration(externalTurnMs) }}</dd><template v-if="external.completedTurns"><dt>原生已完成轮数</dt><dd>{{ external.completedTurns }}</dd></template></template><dt>{{ external ? 'Kona 累计执行' : '累计运行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>Kona 运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl><p class="session-status-note">累计各轮实际执行耗时，排除轮次之间的空闲等待。</p></div>
     </BPopover>
   </div>
 </template>

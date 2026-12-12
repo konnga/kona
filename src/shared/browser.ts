@@ -1,5 +1,28 @@
 export interface BrowserTab {
   id: string; title: string; url: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; error: string | null
+  issueCount?: number
+}
+export interface BrowserConsoleEntry {
+  level: 'warning' | 'error'
+  message: string
+  source: string
+  line: number
+  timestamp: number
+}
+export interface BrowserNetworkFailure {
+  url: string
+  method: string
+  error: string
+  statusCode: number | null
+  timestamp: number
+}
+export interface BrowserDiagnostics {
+  console: BrowserConsoleEntry[]
+  network: BrowserNetworkFailure[]
+}
+export interface BrowserCapture {
+  name: string
+  data: string
 }
 export interface BrowserState { tabs: BrowserTab[]; activeId: string | null; revision: number }
 export interface BrowserViewport { sequence: number; tabId: string | null; bounds: { x: number; y: number; width: number; height: number } | null }
@@ -12,6 +35,8 @@ export interface BrowserBridge {
   browserClose(id: string): Promise<BrowserState>
   browserAction(id: string, action: BrowserAction): Promise<BrowserState>
   browserViewport(viewport: BrowserViewport): Promise<void>
+  browserDiagnostics(id: string): Promise<BrowserDiagnostics>
+  browserCapture(id: string): Promise<BrowserCapture>
   onBrowserChange(listener: (state: BrowserState) => void): () => void
 }
 

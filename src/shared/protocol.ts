@@ -1,4 +1,12 @@
-export type AgentId = 'claude' | 'codex' | 'pi' | 'dsh' | 'zcode' | 'antigravity' | 'chatgpt' | 'workbuddy' | 'workbuddy-ai' | 'doubao'
+export const ACP_ALIGNED_AGENTS = [
+  'cursor', 'opencode', 'gemini', 'kimi', 'codebuddy', 'trae', 'qoder', 'qoder-cn', 'kiro', 'omp', 'hermes', 'mcode',
+  'qwen-code', 'copilot', 'goose', 'kilo', 'cline', 'auggie',
+] as const
+export const AGENT_IDS = [
+  'claude', 'codex', 'pi', 'dsh', 'zcode', 'antigravity', 'chatgpt', 'workbuddy', 'workbuddy-ai', 'doubao',
+  ...ACP_ALIGNED_AGENTS,
+] as const
+export type AgentId = typeof AGENT_IDS[number]
 export type SessionState = 'idle' | 'starting' | 'running' | 'awaiting' | 'stopping' | 'error'
 export type ItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'approval' | 'question' | 'notice'
 export type ItemState = 'running' | 'done' | 'error' | 'pending' | 'approved' | 'denied' | 'expired'
@@ -78,10 +86,13 @@ export interface ServiceDescriptor { port: number; token: string; pid: number; v
 import type { CapabilityManagementBridge } from './capability-management'
 import type { RunResultsBridge } from './run-results'
 import type { SessionMetricsBridge } from './session-metrics'
-export interface RuntimeBridge extends SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+import type { PlatformBridge } from './platform-governance'
+import type { OrchestrationBridge } from './orchestration'
+export interface RuntimeBridge extends OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>
+  nativeSubagent(input: import('./native-history').NativeSubagentInput): Promise<import('./native-history').NativeSubagentTranscript>
   nativeImage(input: import('./native-history').NativeImageInput): Promise<import('./image-actions').NativeImagePreview>
   linkNativeSession(input: Omit<NativeReadInput, 'cursor'>): Promise<Session>
   takeOverNativeTurn(sessionId: string, turnId: string): Promise<void>
