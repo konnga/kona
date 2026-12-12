@@ -119,3 +119,69 @@ test('new client leaves busy service alive, upgrades idle service, then recovers
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('explicit forceRestart replaces a busy older service while automatic reconnect keeps it alive', { timeout: 60000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-service-force-restart-')), project = join(home, 'project')
+  mkdirSync(project)
+  const fixture = join(home, 'fixture-claude')
+  copyFileSync(join(process.cwd(), 'tests/fixtures/claude-agent.mjs'), fixture); chmodSync(fixture, 0o755)
+  const registerUrl = import.meta.resolve('tsx/esm/api')
+  function entry(build: string): string {
+    const path = join(home, `service-${build}.mjs`)
+    writeFileSync(path, `import {register} from ${JSON.stringify(registerUrl)}; register(); globalThis.__KONA_RUNTIME_BUILD__=${JSON.stringify(build)}; await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/service/index.ts')).href)});`)
+    return path
+  }
+  const oldEntry = entry('old'), nextEntry = entry('next')
+  let old: ChildProcess | undefined, client: ServiceClient | undefined
+  function descriptor(): ServiceDescriptor | null { try { return JSON.parse(readFileSync(join(home, 'service.json'), 'utf8')) } catch { return null } }
+  async function rpc(d: ServiceDescriptor, body: unknown) {
+    const response = await fetch(`http://127.0.0.1:${d.port}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${d.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const result = await response.json() as { result?: unknown; error?: string }
+    if (result.error) throw new Error(result.error)
+    return result.result
+  }
+  try {
+    old = spawn(process.execPath, [oldEntry], { env: { ...process.env, KONA_HOME: home }, stdio: ['ignore', 'ignore', 'ignore'] })
+    const first = await until(() => descriptor())
+    await rpc(first, { method: 'agents.configure', id: 'claude', command: fixture })
+    const p = await rpc(first, { method: 'projects.add', path: project }) as { id: string }
+    const session = await rpc(first, { method: 'sessions.create', projectId: p.id, agentId: 'claude' }) as Session
+    await rpc(first, { method: 'sessions.send', id: session.id, text: 'busy run during force restart' })
+    await until(async () => ((await rpc(first, { method: 'sessions.get', id: session.id }) as SessionDetail).session.state === 'awaiting' ? true : null))
+
+    const healthResp = await fetch(`http://127.0.0.1:${first.port}/health`, { headers: { Authorization: `Bearer ${first.token}` } })
+    const healthJson = await healthResp.json() as { activeTerminals?: number; activeRuns?: number }
+    assert.equal(healthJson.activeTerminals, 0)
+    assert((healthJson.activeRuns ?? 0) >= 1)
+
+    const wrongBuild = await fetch(`http://127.0.0.1:${first.port}/shutdown-now`, { method: 'POST', headers: { Authorization: `Bearer ${first.token}`, 'X-Kona-Build': 'wrong' } })
+    assert.equal(wrongBuild.status, 409)
+
+    client = new ServiceClient(home, () => {}, { buildId: 'next', servicePath: nextEntry })
+    await client.call({ method: 'snapshot' })
+    assert.equal(client.status().state, 'update-pending')
+    assert.equal(client.status().canRestart, false)
+    assert.equal(client.status().canForceRestart, true)
+
+    await client.reconnect()
+    assert.equal(descriptor()?.pid, first.pid)
+
+    await client.forceRestart()
+    const next = await until(() => { const d = descriptor(); return d && d.pid !== first.pid ? d : null })
+    assert.notEqual(next.pid, first.pid)
+    assert.equal(client.status().state, 'connected')
+    const detail = await client.call({ method: 'sessions.get', id: session.id }) as SessionDetail
+    assert.equal(detail.items.filter(item => item.kind === 'user').length, 1)
+  } finally {
+    client?.disconnect()
+    const current = descriptor()
+    if (current) { try { process.kill(current.pid, 'SIGTERM') } catch {} }
+    if (old && old.exitCode === null && old.signalCode === null) old.kill('SIGTERM')
+    await until(() => {
+      if (!current) return true
+      try { process.kill(current.pid, 0); return null } catch { return true }
+    }, 10000)
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+

@@ -15,12 +15,16 @@ export interface ServiceHealth {
   buildId?: string
   activeRuns?: number
   activeOperations?: number
+  activeTerminals?: number
   shutdownIfIdle?: boolean
 }
 export interface RuntimeStatus {
   state: 'disconnected' | 'connected' | 'update-pending' | 'updating' | 'legacy'
   detail: string
   canRestart: boolean
+  canForceRestart?: boolean
+  activeRuns?: number
+  activeTerminals?: number
 }
 
 export function readServiceHealth(value: unknown, expectedPid: number): ServiceHealth | null {
@@ -30,6 +34,7 @@ export function readServiceHealth(value: unknown, expectedPid: number): ServiceH
   if (health.buildId !== undefined && (typeof health.buildId !== 'string' || health.buildId.length > 100)) return null
   if (health.activeRuns !== undefined && (!Number.isSafeInteger(health.activeRuns) || Number(health.activeRuns) < 0)) return null
   if (health.activeOperations !== undefined && (!Number.isSafeInteger(health.activeOperations) || Number(health.activeOperations) < 0)) return null
+  if (health.activeTerminals !== undefined && (!Number.isSafeInteger(health.activeTerminals) || Number(health.activeTerminals) < 0)) return null
   if (health.shutdownIfIdle !== undefined && typeof health.shutdownIfIdle !== 'boolean') return null
   return health as unknown as ServiceHealth
 }

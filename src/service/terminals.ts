@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { basename, isAbsolute, relative } from 'node:path'
 import type { Terminal as HeadlessTerminal } from '@xterm/headless'
 import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
-import type { TerminalFrame, TerminalInfo } from '../shared/terminal'
+import { GLOBAL_TERMINAL_SESSION_ID, type TerminalFrame, type TerminalInfo } from '../shared/terminal'
 import { TERMINAL_HOST_SOURCE } from './terminal-host'
 import headless from '@xterm/headless'
 import serialize from '@xterm/addon-serialize'
@@ -32,7 +32,7 @@ export class Terminals {
   private requests = new Map<string, string>()
   private stopping = false
   constructor(private changed: () => void) {}
-  list(sessionId: string): TerminalInfo[] { return [...this.entries.values()].filter(entry => entry.info.sessionId === sessionId).map(entry => ({ ...entry.info })) }
+  list(sessionId?: string): TerminalInfo[] { return [...this.entries.values()].filter(entry => !sessionId || entry.info.sessionId === sessionId).map(entry => ({ ...entry.info })) }
   activeCount(): number { return [...this.entries.values()].filter(entry => entry.info.state !== 'exited').length }
   hasWorkspace(cwd: string): boolean { return [...this.entries.values()].some(entry => entry.info.state !== 'exited' && (within(entry.scope, cwd) || within(cwd, entry.scope))) }
   hasSession(id: string): boolean { return this.list(id).some(info => info.state !== 'exited') }
@@ -41,14 +41,14 @@ export class Terminals {
     if (!value || value.info.sessionId !== sessionId) throw new Error('终端已不存在，请刷新列表后新建终端。')
     return value
   }
-  async open(sessionId: string, requestId: string, cwd: string, scope: string, cols: number, rows: number): Promise<TerminalInfo> {
+  async open(sessionId: string, requestId: string, cwd: string, scope: string, cols: number, rows: number, customShell?: string): Promise<TerminalInfo> {
     const previous = this.requests.get(requestId)
     if (previous) { const entry = this.entry(sessionId, previous); await entry.ready; return { ...entry.info } }
     if (this.stopping) throw new Error('后台正在退出。')
     if (process.platform === 'win32') throw new Error('Windows 终端尚未验证，当前版本暂不启用。')
-    if (this.activeCount() >= 8 || this.list(sessionId).filter(info => info.state !== 'exited').length >= 3) throw new Error('最多同时打开 8 个终端，每个会话最多 3 个。')
+    if (this.activeCount() >= 8 || (sessionId !== GLOBAL_TERMINAL_SESSION_ID && this.list(sessionId).filter(info => info.state !== 'exited').length >= 3)) throw new Error('最多同时打开 8 个终端，每个会话最多 3 个。')
     for (const [id, entry] of this.entries) if (this.entries.size >= 32 && entry.info.state === 'exited') { entry.terminal.dispose(); this.entries.delete(id) }
-    const shell = userInfo().shell || '/bin/sh'
+    const shell = (customShell && isAbsolute(customShell) && existsSync(customShell) ? customShell : '') || userInfo().shell || '/bin/sh'
     if (!isAbsolute(shell)) throw new Error('无法确定本机默认 Shell。')
     const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(shell), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
     const terminal = new headless.Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true }), serializer = new serialize.SerializeAddon()

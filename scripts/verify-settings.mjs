@@ -28,6 +28,7 @@ async function shot(name) {
 }
 async function expandProject(tree, name) {
   const project = tree.getByRole('treeitem', { name, exact: true })
+  await expect(project).toHaveAttribute('aria-expanded', /true|false/, { timeout: 15000 })
   if (await project.getAttribute('aria-expanded') !== 'true') {
     await project.focus()
     await project.press('ArrowRight')
@@ -41,7 +42,7 @@ try {
   await expect.poll(() => page.evaluate(async () => { try { return (await window.desktop.snapshot()).agents.length } catch { return 0 } }), { timeout: 30000 }).toBeGreaterThan(0)
   pid = JSON.parse(readFileSync(join(env.KONA_HOME, 'service.json'), 'utf8')).pid
   const projects = await page.evaluate(async ({ paths, command }) => { await window.desktop.configureAgent('codex', command); const out = []; for (const path of paths.slice(0, 2)) out.push(await window.desktop.addProject(path)); return out }, { paths, command })
-  await page.getByRole('combobox', { name: 'Agent', exact: true }).click(); await page.getByRole('option', { name: /^Codex/ }).click()
+  await page.getByRole('combobox', { name: /^(?:选择 )?Agent$/ }).click(); await page.getByRole('option', { name: /^Codex/ }).click()
   const actions = page.locator('.navigation-footer .navigation-settings')
   const newChat = page.getByRole('button', { name: '新会话', exact: true })
   await newChat.hover()

@@ -36,7 +36,7 @@ import {
 } from '../appearance'
 import { useAppToast } from '../toast'
 import { TERMINAL_THEMES, isTerminalThemeId } from '../terminal-themes'
-import { workbenchPreferences } from '../workbench-preferences'
+import { workbenchPreferences, type UiZoomScale, type UsageDisplayMode } from '../workbench-preferences'
 
 const props = defineProps<{ effectiveTheme: AppearanceMode }>()
 const theme = defineModel<'system' | 'light' | 'dark'>('theme', { required: true })
@@ -56,7 +56,12 @@ const presetsForMode = computed(() => APPEARANCE_PRESETS.filter(preset => preset
 const customThemesForMode = computed(() => preferences.value.customThemes.filter(item => item.mode === activeMode.value.id))
 
 const paletteAtDefault = computed(() => isPaletteDefault(activeMode.value.id, activePalette.value))
-const interfaceAtDefault = computed(() => isInterfaceDefault(preferences.value))
+const interfaceAtDefault = computed(() =>
+  isInterfaceDefault(preferences.value)
+  && workbenchPreferences.uiZoom === 1
+  && workbenchPreferences.reducedMotion === false
+  && workbenchPreferences.usageDisplayMode === 'remaining',
+)
 
 const currentContrast = computed(() => contrastRatio(activePalette.value.background, activePalette.value.foreground))
 const lowContrast = computed(() => currentContrast.value < 4.5)
@@ -87,6 +92,25 @@ const densityOptions: { value: AppearanceDensity; label: string }[] = [
   { value: 'comfortable', label: '舒适' },
   { value: 'spacious', label: '宽松' },
 ]
+
+const uiZoomOptions: { value: string; label: string }[] = [
+  { value: '0.9', label: '90%' },
+  { value: '1', label: '100%' },
+  { value: '1.1', label: '110%' },
+  { value: '1.25', label: '125%' },
+]
+
+const usageDisplayOptions: { value: UsageDisplayMode; label: string }[] = [
+  { value: 'remaining', label: '剩余 %' },
+  { value: 'used', label: '已用 %' },
+]
+
+function updateUiZoom(value: string) {
+  const num = Number(value)
+  if (num === 0.9 || num === 1 || num === 1.1 || num === 1.25) {
+    workbenchPreferences.uiZoom = num as UiZoomScale
+  }
+}
 
 function primaryFontName(stack: string): string {
   const first = stack.split(',')[0]?.trim() ?? ''
@@ -281,6 +305,9 @@ function resetInterface() {
     pointerCursors: preferences.value.pointerCursors,
     density: preferences.value.density,
     codeLigatures: preferences.value.codeLigatures,
+    uiZoom: workbenchPreferences.uiZoom,
+    reducedMotion: workbenchPreferences.reducedMotion,
+    usageDisplayMode: workbenchPreferences.usageDisplayMode,
   }
   preferences.value = {
     ...preferences.value,
@@ -290,12 +317,25 @@ function resetInterface() {
     density: DEFAULT_APPEARANCE.density,
     codeLigatures: DEFAULT_APPEARANCE.codeLigatures,
   }
+  workbenchPreferences.uiZoom = 1
+  workbenchPreferences.reducedMotion = false
+  workbenchPreferences.usageDisplayMode = 'remaining'
   toast.notify({
     title: '界面设置已恢复默认',
     duration: 5000,
     action: { label: '撤销', altText: '撤销恢复界面默认设置' },
     onAction: () => {
-      preferences.value = { ...preferences.value, ...prev }
+      preferences.value = {
+        ...preferences.value,
+        uiFontSize: prev.uiFontSize,
+        codeFontSize: prev.codeFontSize,
+        pointerCursors: prev.pointerCursors,
+        density: prev.density,
+        codeLigatures: prev.codeLigatures,
+      }
+      workbenchPreferences.uiZoom = prev.uiZoom
+      workbenchPreferences.reducedMotion = prev.reducedMotion
+      workbenchPreferences.usageDisplayMode = prev.usageDisplayMode
     },
   })
 }
@@ -665,6 +705,10 @@ function onDrop(event: DragEvent) {
           <span>界面密度</span>
           <BSegmentedControl :model-value="preferences.density" label="界面密度" :options="densityOptions" @update:model-value="updateGlobal('density', $event as AppearanceDensity)" />
         </div>
+        <div class="appearance-setting-row" data-setting-id="appearance-ui-zoom">
+          <span>界面缩放</span>
+          <BSegmentedControl :model-value="String(workbenchPreferences.uiZoom)" label="界面缩放" :options="uiZoomOptions" @update:model-value="updateUiZoom" />
+        </div>
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-ui-font-size"
@@ -680,6 +724,14 @@ function onDrop(event: DragEvent) {
           @dblclick="resetFontSize('codeFontSize', '代码字号')"
         >
           <BSlider :model-value="preferences.codeFontSize" label="代码字号" :min="10" :max="20" :step="1" :value-text="preferences.codeFontSize + ' px'" @update:model-value="updateGlobal('codeFontSize', $event)" />
+        </div>
+        <div class="appearance-setting-row" data-setting-id="appearance-usage-display">
+          <span>状态栏额度显示</span>
+          <BSegmentedControl v-model="workbenchPreferences.usageDisplayMode" label="状态栏额度显示" :options="usageDisplayOptions" />
+        </div>
+        <div class="appearance-setting-row" data-setting-id="appearance-reduced-motion">
+          <span>减少动态效果</span>
+          <BSwitch v-model="workbenchPreferences.reducedMotion" label="减少动态效果" />
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-pointer-cursors">
           <span>交互控件使用指针光标</span>
@@ -824,10 +876,10 @@ function onDrop(event: DragEvent) {
   border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--au-text-secondary);
   font: 12px var(--au-font-mono); text-align: right;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 .appearance-hex-input:hover { border-color: var(--au-line); background: var(--au-surface-muted); color: var(--au-text); }
-.appearance-hex-input:focus { outline: none; border-color: var(--au-accent); background: var(--au-bg); color: var(--au-text); }
+.appearance-hex-input:focus { outline: none; border-color: var(--au-accent); background: var(--au-bg); color: var(--au-text); box-shadow: var(--au-control-focus-shadow); }
 .appearance-setting-row > .au-color-picker[data-presentation='well'] { flex: none; }
 .appearance-setting-row > :deep(.au-color-picker[data-presentation='well'] > .au-field-label) { display: none; }
 .appearance-setting-row > .au-select-button { width: min(280px, 56%); }

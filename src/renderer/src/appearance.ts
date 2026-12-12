@@ -456,36 +456,61 @@ export function appearanceStyle(mode: AppearanceMode, preferences: AppearancePre
   const surfaceInk = light ? 3 : 8
   const onAccent = contrastingText(palette.accent)
   const syntax = appearanceSyntax(mode, palette)
+  const surface = light
+    ? 'color-mix(in srgb, ' + palette.background + ' 42%, #ffffff 58%)'
+    : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk) + '%, ' + palette.foreground + ' ' + surfaceInk + '%)'
+  const surfaceMuted = 'color-mix(in srgb, ' + palette.background + ' ' + (light ? 93 : 88) + '%, ' + palette.foreground + ' ' + (light ? 7 : 12) + '%)'
+  const surfaceRaised = light
+    ? 'color-mix(in srgb, ' + palette.background + ' 24%, #ffffff 76%)'
+    : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk * 1.4) + '%, ' + palette.foreground + ' ' + (surfaceInk * 1.4) + '%)'
+  const menuSurface = light
+    ? 'color-mix(in srgb, ' + palette.background + ' 52%, #ffffff 48%)'
+    : surfaceRaised
   return {
     '--au-accent': palette.accent,
     '--au-accent-hover': 'color-mix(in srgb, ' + palette.accent + ' 88%, ' + (light ? '#000000' : '#ffffff') + ')',
-    '--au-accent-subtle': 'color-mix(in srgb, ' + palette.accent + ' 12%, ' + palette.background + ')',
+    '--au-accent-subtle': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 18) + '%, ' + palette.background + ')',
     '--au-accent-border': 'color-mix(in srgb, ' + palette.accent + ' 34%, transparent)',
-    '--au-accent-text': onAccent,
+    '--au-accent-text': 'color-mix(in srgb, ' + palette.accent + ' 88%, ' + (light ? '#000000' : '#ffffff') + ')',
     '--au-on-accent': onAccent,
+    '--au-action-accent-start': 'color-mix(in srgb, ' + palette.accent + ' 96%, #ffffff)',
+    '--au-action-accent-end': 'color-mix(in srgb, ' + palette.accent + ' 82%, #000000)',
+    '--au-action-foreground': onAccent,
     '--au-bg': palette.background,
-    '--au-surface': light
-      ? 'color-mix(in srgb, ' + palette.background + ' 42%, #ffffff 58%)'
-      : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk) + '%, ' + palette.foreground + ' ' + surfaceInk + '%)',
-    '--au-surface-muted': 'color-mix(in srgb, ' + palette.background + ' ' + (light ? 93 : 88) + '%, ' + palette.foreground + ' ' + (light ? 7 : 12) + '%)',
-    '--au-surface-raised': light
-      ? 'color-mix(in srgb, ' + palette.background + ' 24%, #ffffff 76%)'
-      : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk * 1.4) + '%, ' + palette.foreground + ' ' + (surfaceInk * 1.4) + '%)',
+    '--au-surface': surface,
+    '--au-surface-muted': surfaceMuted,
+    '--au-surface-raised': surfaceRaised,
+    '--au-surface-inset': surfaceMuted,
+    '--au-surface-code': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 4 : 7) + '%, ' + surface + ')',
+    '--au-field-inactive-surface': surfaceMuted,
     '--au-text': palette.foreground,
     '--au-text-secondary': 'color-mix(in srgb, ' + palette.foreground + ' ' + secondaryInk + '%, ' + palette.background + ')',
     '--au-text-tertiary': 'color-mix(in srgb, ' + palette.foreground + ' ' + tertiaryInk + '%, ' + palette.background + ')',
     '--au-line': 'color-mix(in srgb, ' + palette.foreground + ' ' + lineInk + '%, transparent)',
-    '--au-selection-surface': 'color-mix(in srgb, ' + palette.accent + ' 11%, ' + palette.background + ')',
+    '--au-selection-surface': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 20) + '%, ' + surface + ')',
     '--au-focus': 'color-mix(in srgb, ' + palette.accent + ' 65%, transparent)',
-    '--au-control-surface': 'color-mix(in srgb, ' + palette.background + ' 96%, ' + palette.foreground + ' 4%)',
+    '--au-control-focus-shadow': '0 0 0 3px color-mix(in srgb, ' + palette.accent + ' ' + (light ? 18 : 22) + '%, transparent)',
+    '--au-control-surface': surface,
     '--au-control-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + (lineInk + 2) + '%, transparent)',
-    '--au-popover-surface': 'color-mix(in srgb, ' + palette.background + ' 94%, ' + palette.foreground + ' 6%)',
-    '--au-picker-surface': 'color-mix(in srgb, ' + palette.background + ' 94%, ' + palette.foreground + ' 6%)',
+    '--au-control-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 4 : 8) + '%, ' + surface + ')',
+    '--au-control-hover-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + (lineInk + 10) + '%, transparent)',
+    '--au-control-pressed': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 9 : 15) + '%, ' + surface + ')',
+    '--au-control-track': surfaceMuted,
+    '--au-progress-track': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 9 : 14) + '%, ' + palette.background + ')',
+    '--au-avatar-surface': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 10 : 16) + '%, ' + palette.background + ')',
+    '--au-choice-border': 'color-mix(in srgb, ' + palette.foreground + ' 28%, ' + surface + ')',
+    '--au-card-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 3 : 6) + '%, ' + surface + ')',
+    '--au-item-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 6 : 10) + '%, transparent)',
+    '--au-menu-surface': menuSurface,
+    '--au-menu-hover': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 9 : 16) + '%, ' + menuSurface + ')',
+    '--au-popover-surface': menuSurface,
+    '--au-picker-surface': menuSurface,
+    '--au-calendar-range': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 22) + '%, ' + surface + ')',
     '--au-font': palette.uiFont,
     '--au-font-mono': palette.codeFont,
     '--au-type-body': preferences.uiFontSize + 'px',
     '--au-type-control': preferences.uiFontSize + 'px',
-    '--au-type-caption': Math.max(11, preferences.uiFontSize - 2) + 'px',
+    '--au-type-caption': Math.max(12, preferences.uiFontSize - 2) + 'px',
     '--kona-code-font-size': preferences.codeFontSize + 'px',
     '--kona-code-ligatures': preferences.codeLigatures ? 'normal' : 'none',
     '--kona-code-keyword': syntax.keyword,

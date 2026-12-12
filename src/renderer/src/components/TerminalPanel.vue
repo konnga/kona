@@ -11,8 +11,9 @@ import { workbenchPreferences } from '../workbench-preferences'
 const openBrowser = inject(openBrowserKey, undefined)
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { TerminalInfo } from '../../../shared/terminal'
-const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; canCreate?: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string }>(), { active: true, canCreate: true })
-const emit = defineEmits<{ retry: []; quote: [value: { sessionId: string; text: string }] }>()
+const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; canCreate?: boolean; active?: boolean; embedded?: boolean; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string; quoteSessionId?: string | null | undefined }>(), { active: true, canCreate: true })
+const emit = defineEmits<{ retry: []; quote: [value: { sessionId: string; text: string }]; state: [terminal: TerminalInfo] }>()
+const quoteTargetId = computed(() => props.quoteSessionId !== undefined ? props.quoteSessionId : (props.session.archived ? null : props.session.id))
 const selected = computed(() => props.terminalId ?? ''), current = ref<TerminalInfo>(), error = ref(''), inputFailed = ref(false), selectionText = ref('')
 const terminalBackground = ref('')
 const terminalThemeItems = computed(() => TERMINAL_THEMES.map(item => ({
@@ -43,11 +44,14 @@ function theme() {
   terminalBackground.value = resolved.background
   terminal.options.fontFamily = token('--au-font-mono', 'Menlo, Monaco, monospace')
   terminal.options.fontSize = Number.parseFloat(token('--kona-code-font-size', '12px')) || 12
+  terminal.options.cursorStyle = workbenchPreferences.terminalCursorStyle
+  terminal.options.scrollback = workbenchPreferences.terminalScrollback
 }
 function quoteSelection() {
   const text = selectionText.value.trim()
-  if (!text || props.session.archived) return
-  emit('quote', { sessionId: props.session.id, text: `以下为终端输出片段：\n\`\`\`\n${text.slice(0, 8000)}\n\`\`\`` })
+  const target = quoteTargetId.value
+  if (!text || !target) return
+  emit('quote', { sessionId: target, text: `以下为终端输出片段：\n\`\`\`\n${text.slice(0, 8000)}\n\`\`\`` })
   terminal?.clearSelection()
   selectionText.value = ''
 }
@@ -101,8 +105,10 @@ async function poll() {
     if (target && props.active && !props.closing && !document.hidden) {
       const frame = await api().readTerminal(id, target, after)
       if (seq !== generation || selected.value !== target || !terminal) return
-      const firstFrame = !current.value
+      const previous = current.value
+      const firstFrame = !previous
       current.value = frame.terminal
+      if (!previous || previous.state !== frame.terminal.state || previous.cwd !== frame.terminal.cwd || previous.exitCode !== frame.terminal.exitCode) emit('state', frame.terminal)
       if (frame.reset) { terminal.reset(); terminal.resize(frame.terminal.cols, frame.terminal.rows) }
       await new Promise<void>(resolve => { if (frame.data) terminal!.write(frame.data, resolve); else resolve() })
       if (firstFrame && props.active && !props.closing) { await nextTick(); terminal?.focus() }
@@ -123,7 +129,7 @@ function reconnect() { input = ''; inputFailed.value = false; error.value = ''; 
 watch(selected, () => { generation++; after = undefined; input = ''; error.value = ''; inputFailed.value = false; current.value = undefined; terminal?.reset(); if (props.active) terminal?.focus() })
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
 watch(() => props.active, async active => { if (active) { await nextTick(); scheduleScrollSync(); await resize(); terminal?.focus() } })
-watch(() => workbenchPreferences.terminalTheme, () => { theme() })
+watch([() => workbenchPreferences.terminalTheme, () => workbenchPreferences.terminalCursorStyle, () => workbenchPreferences.terminalScrollback], () => { theme() })
 onMounted(async () => {
   await nextTick(); if (!mount.value) return
   terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000, fontSize: 12, fontFamily: 'Menlo, Monaco, monospace', allowProposedApi: true, screenReaderMode: true, disableStdin: true, linkHandler: { activate: (_event, text) => { try { const url = new URL(text); if (['https:', 'http:'].includes(url.protocol)) void (openBrowser ? openBrowser(url.href) : api().openExternal(url.href)) } catch {} } } })
@@ -162,7 +168,7 @@ onUnmounted(() => { disposed = true; generation++; if (timer) clearTimeout(timer
     <div v-if="current || selectionText" class="terminal-header-bar">
       <code v-if="current" class="terminal-location">{{ current.cwd }}</code>
       <div class="terminal-header-actions">
-        <BButton v-if="selectionText && !session.archived" size="sm" variant="ghost" @mousedown.prevent @click="quoteSelection"><Quote aria-hidden="true" />引用选中输出</BButton>
+        <BButton v-if="selectionText && quoteTargetId" size="sm" variant="ghost" @mousedown.prevent @click="quoteSelection"><Quote aria-hidden="true" />引用选中输出</BButton>
         <BMenu :items="terminalThemeItems" @check="selectTerminalTheme">
           <BButton size="sm" variant="ghost" icon-only aria-label="终端主题色" title="终端主题色"><Palette aria-hidden="true" /></BButton>
         </BMenu>
