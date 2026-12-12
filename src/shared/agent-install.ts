@@ -6,4 +6,4 @@ export interface AgentInstallBridge {
   installAgent(id: AgentId, planId: string): Promise<void>
   cancelAgentInstall(id: AgentId): Promise<void>
 }
-export const INSTALLABLE_AGENTS: readonly AgentId[] = ['codex', 'claude', 'pi', 'workbuddy', 'workbuddy-ai']
+export const INSTALLABLE_AGENTS: readonly AgentId[] = ['codex', 'claude', 'pi', 'workbuddy', 'workbuddy-ai', 'gemini', 'codebuddy', 'qwen-code', 'copilot', 'auggie']

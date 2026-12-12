@@ -1,4 +1,4 @@
-import { claudeModelTokens, claudeTokens, context } from '../session-usage'
+import { claudeModelTokens, claudeTokens, context, count } from '../session-usage'
 import { randomUUID } from 'node:crypto'
 import { Driver, type DriverEvent, type Launch } from './driver'
 import { record, textOf, type Frame } from './json-process'
@@ -13,7 +13,9 @@ export class ClaudeDriver extends Driver {
   private nativeId: string | null
   private modelOptions: unknown
   private lastInput: number | null = null
-  private currentModel = ''
+  private turnModel = ''
+  private responseModel = ''
+  private contextWindow: number | null = null
   constructor(launch: Launch, emit: (event: DriverEvent) => void) {
     super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default', ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : [])], launch.cwd, emit, launch.env)
     this.nativeId = launch.nativeId
@@ -26,6 +28,7 @@ export class ClaudeDriver extends Driver {
   prompt(text: string): Promise<void> {
     if (this.waiting) return Promise.reject(new Error('Claude 正在处理另一条消息'))
     this.expire(); this.requests.clear(); this.content = new ClaudeContent(item => this.item(item))
+    this.lastInput = null
     return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }))
   }
   async stop(): Promise<void> { await this.process.request('interrupt', {}, 'claude', 5000) }
@@ -34,7 +37,14 @@ export class ClaudeDriver extends Driver {
       if (this.nativeId && this.nativeId !== frame.session_id) throw new Error('Claude 返回了不同的原生会话，已停止运行并保留原关联。')
       this.nativeId = frame.session_id; this.emit({ type: 'native', id: frame.session_id })
     }
-    if (frame.type === 'system' && frame.subtype === 'api_retry' && this.waiting) this.item({ key: 'api-retry', kind: 'notice', title: '正在重试模型请求', text: claudeRetryDetail(frame), state: 'done' })
+    if (frame.type === 'system' && this.waiting) {
+      if (frame.subtype === 'init' && !frame.parent_tool_use_id && typeof frame.model === 'string') {
+        if (frame.model !== this.turnModel) this.contextWindow = null
+        this.turnModel = frame.model
+      }
+      if (frame.subtype === 'api_retry') this.item({ key: 'api-retry', kind: 'notice', title: '正在重试模型请求', text: claudeRetryDetail(frame), state: 'done' })
+      else this.content.system(frame)
+    }
     if (frame.type === 'control_cancel_request') {
       const pending = this.requests.get(String(frame.request_id))
       if (pending) { this.withdraw(pending.localId); pending.withdrawn = true; delete pending.response }
@@ -75,17 +85,31 @@ export class ClaudeDriver extends Driver {
       this.content.assistant(frame)
       if (!frame.parent_tool_use_id) {
         const usage = claudeTokens(frame.message?.usage)
-        if (usage) { this.lastInput = usage.input; this.currentModel = String(frame.message?.model ?? ''); const value = context(usage.input, null, 'last-input'); if (value) this.emit({ type: 'usage', usage: { context: value } }) }
+        if (usage) {
+          const model = typeof frame.message?.model === 'string' ? frame.message.model : ''
+          if (model !== this.responseModel) this.contextWindow = null
+          this.responseModel = model
+          this.lastInput = usage.input
+          const value = context(usage.input, this.contextWindow, 'last-input')
+          if (value) this.emit({ type: 'usage', usage: { context: value } })
+        }
       }
     }
     if (frame.type === 'user' && Array.isArray(frame.message?.content)) {
-      for (const block of frame.message.content) if (block.type === 'tool_result') this.item({ key: `tool:${block.tool_use_id}`, kind: 'tool', title: '', text: textOf(block.content), state: block.is_error ? 'error' : 'done', tool: { id: String(block.tool_use_id), phase: 'complete', output: textOf(block.content), status: block.is_error ? 'error' : 'done' } })
+      for (const block of frame.message.content) if (block.type === 'tool_result') this.content.toolResult(String(block.tool_use_id), block.content, block.is_error === true, frame.tool_use_result ?? frame.toolUseResult)
     }
     if (frame.type === 'result') {
       const turnTokens = claudeTokens(frame.usage)
       if (turnTokens) this.emit({ type: 'turn-usage', tokens: turnTokens, scope: 'main' })
       const measured = claudeModelTokens(frame.modelUsage), usage = frame.is_error && measured?.total === 0 ? null : measured
-      const model = record(record(frame.modelUsage)[this.currentModel]), value = this.lastInput === null ? null : context(this.lastInput, model.contextWindow, 'last-input')
+      if (this.lastInput !== null) {
+        const models = record(frame.modelUsage)
+        // Claude keys usage by the turn model, which can include [1m] or a gateway alias.
+        this.contextWindow = count(record(models[this.turnModel]).contextWindow)
+          || count(record(models[this.responseModel]).contextWindow)
+          || this.contextWindow
+      }
+      const value = context(this.lastInput, this.contextWindow, 'last-input')
       this.emit({ type: 'usage', usage: { ...(usage ? { tokens: usage, scope: 'session' as const } : {}), ...(value ? { context: value } : {}) } })
       if (!this.content.sawText && frame.result) this.item({ key: 'result', kind: 'assistant', title: '', text: String(frame.result), state: frame.is_error ? 'error' : 'done' })
       this.expire(); this.requests.clear()

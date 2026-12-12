@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { lstat, mkdir, readlink, realpath, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -38,9 +39,32 @@ export function workbuddyEnvironment(id: WorkbuddyAgent, config: string, raw: Wo
   const headers = { 'X-Product': 'SaaS', 'X-IDE-Type': 'WorkBuddy', 'X-IDE-Name': 'WorkBuddy', 'X-IDE-Version': '5.9.3', 'X-Requested-With': 'XMLHttpRequest', 'X-Domain': auth.domain || (id === 'workbuddy' ? 'copilot.tencent.com' : 'www.workbuddy.ai'), 'X-User-Id': encodeURIComponent(auth.uid), ...(auth.enterpriseId ? { 'X-Enterprise-Id': auth.enterpriseId, 'X-Tenant-Id': auth.enterpriseId } : {}) }
   return { ...env, CODEBUDDY_CONFIG_DIR: config, CODEBUDDY_AUTH_TOKEN: auth.access, CODEBUDDY_API_KEY: '', CODEBUDDY_API_KEY_HELPER_DISABLED: '1', CODEBUDDY_BASE_URL: '', CODEBUDDY_INTERNET_ENVIRONMENT: id === 'workbuddy' ? 'internal' : '', CODEBUDDY_CUSTOM_HEADERS: Object.entries(headers).map(([key, value]) => `${key}: ${value}`).join('\n') }
 }
+export function workbuddyDesktopCliCandidates(id: WorkbuddyAgent): string[] {
+  if (process.platform !== 'darwin') return []
+  const suffix = 'Contents/Resources/app.asar.unpacked/cli/bin/codebuddy'
+  const app = id === 'workbuddy-ai' ? 'WorkBuddy AI.app' : 'WorkBuddy.app'
+  return [`/Applications/${app}/${suffix}`, join(homedir(), 'Applications', app, suffix)]
+}
+export function isWorkbuddyDesktopCli(command: string): boolean {
+  try {
+    const dist = resolve(dirname(command), '../dist')
+    return existsSync(join(dist, 'codebuddy-lite-wb.mjs'))
+      && !existsSync(join(dist, 'codebuddy.js'))
+      && !existsSync(join(dist, 'codebuddy-headless.js'))
+  } catch {
+    return false
+  }
+}
 export class WorkbuddyDriver extends AcpDriver {
   constructor(launch: Launch, emit: (event: DriverEvent) => void) {
     if (!launch.env?.CODEBUDDY_AUTH_TOKEN || !launch.env.CODEBUDDY_CONFIG_DIR) throw new Error('请先登录对应版本的 WorkBuddy，不能沿用 CodeBuddy 默认登录。')
-    super(launch, emit, { args: ['--acp', '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', '', ...(launch.probe ? ['--no-session-persistence'] : [])], requireDefault: true })
+    const desktopLite = isWorkbuddyDesktopCli(launch.command)
+    const args = [
+      ...(desktopLite ? ['--serve', '--port', '0', '--host', '127.0.0.1'] : []),
+      '--acp', '--permission-mode', 'default', '--strict-mcp-config', '--setting-sources', '',
+      ...(launch.probe ? ['--no-session-persistence'] : []),
+    ]
+    const env = desktopLite ? { ...launch.env, CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' } : launch.env
+    super({ ...launch, env }, emit, { args, requireDefault: true })
   }
 }

@@ -10,7 +10,7 @@ Status: proposed
 
 已经实现国内／国际两个独立 Agent、[账号登录](../../../../src/main/workbuddy-account.ts)、[运行适配](../../../../src/service/agents/workbuddy.ts)和[只读原生历史](../../../../src/service/agents/workbuddy-history.ts)。原有开放平台入口保留。真实账号未完成登录与模型任务，因此本记录保持 proposed；当前行为与证据见 [使用说明](../../../../docs/workbuddy-runtime.md)。
 
-公开 CLI 使用 `--acp`，Kona 的 ACP Driver 允许指定启动参数并要求 default 权限模式；未加载其他 settings／MCP／插件来源。账号由主进程系统加密保存，渲染进程不能调用内部凭据 RPC，后台不持久化令牌。开始任务、检查连接、读取模型、模型验证与移交前，由主进程取得／刷新对应版本凭据并注入后台。账号身份改变或退出时不打断正在运行的任务，而是要求先结束任务；刷新后的令牌在下一轮通过原生 ID 重启生效。
+公开 CLI 使用 `--acp`，Kona 的 ACP Driver 允许指定启动参数并要求 default 权限模式；未加载其他 settings／MCP／插件来源。2026-12-12 经用户确认补充 macOS 桌面端回退检测：优先查找独立 `codebuddy`／`cbc`，未安装时自动回退至 `WorkBuddy.app`（及国际版 `WorkBuddy AI.app`）内置的 `app.asar.unpacked/cli/bin/codebuddy`；识别为精简版 `codebuddy-lite-wb.mjs` 时注入 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1` 并以 `--serve --port 0 --host 127.0.0.1 --acp` 拉起 ACP（会顺带在 `127.0.0.1` 随机端口开启带密码的本地 HTTP 服务），独立 CLI 路径仍保持纯 stdio `--acp`。账号由主进程系统加密保存，渲染进程不能调用内部凭据 RPC，后台不持久化令牌。开始任务、检查连接、读取模型、模型验证与移交前，由主进程取得／刷新对应版本凭据并注入后台。账号身份改变或退出时不打断正在运行的任务，而是要求先结束任务；刷新后的令牌在下一轮通过原生 ID 重启生效。
 
 运行配置只链接原生 projects／blobs，不迁移或修改原客户端设置，不解密其登录。历史只读取一级项目目录内普通 JSONL 并核对 cwd、会话 ID、分页版本与体积。当前无法检测外部客户端写入状态，因此继续同一会话前需用户结束原客户端任务。Kona 自身仍遵循同 cwd 不并行规则。
 

@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
 import { JsonProcess, record, textOf } from './json-process'
 import { historyPage, type NativeHistoryReader } from './native-history'
-import type { ChatItem } from '../../shared/protocol'
+import type { AgentId, ChatItem } from '../../shared/protocol'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '../../shared/native-history'
 import { acpToolDetails } from './tool-presentation'
 
@@ -14,8 +14,8 @@ export class AcpHistory implements NativeHistoryReader {
   private fault: Error | undefined
   private loadingId = ''
   private replay = new AcpReplay('')
-  constructor(command: string, private cwd: string, env?: NodeJS.ProcessEnv) {
-    this.process = new JsonProcess(command, ['acp'], cwd, env)
+  constructor(command: string, private cwd: string, env?: NodeJS.ProcessEnv, private options: { agentId?: AgentId; args?: string[] } = {}) {
+    this.process = new JsonProcess(command, options.args ?? ['acp'], cwd, env)
     this.process.on('fault', error => { this.fault = error; this.process.kill() })
     this.process.on('frame', frame => {
       try {
@@ -40,7 +40,7 @@ export class AcpHistory implements NativeHistoryReader {
     for (const session of result.sessions) {
       if (!await this.matches(session.cwd)) continue
       const updatedAt = session.updatedAt ? Date.parse(session.updatedAt) : 0
-      const thread: NativeThread = { id: session.sessionId, agentId: 'antigravity', title: (session.title || '未命名会话').slice(0, 200), cwd: session.cwd, createdAt: Number.isFinite(updatedAt) ? updatedAt : 0, updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0, active: false, linkedSessionId: null }
+      const thread: NativeThread = { id: session.sessionId, agentId: this.options.agentId ?? 'antigravity', title: (session.title || '未命名会话').slice(0, 200), cwd: session.cwd, createdAt: Number.isFinite(updatedAt) ? updatedAt : 0, updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0, active: false, linkedSessionId: null }
       if (!search || thread.title.toLowerCase().includes(search.trim().toLowerCase())) threads.push(thread)
     }
     return { threads, nextCursor: result.nextCursor ?? null }

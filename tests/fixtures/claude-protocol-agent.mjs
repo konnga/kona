@@ -27,5 +27,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ type: 'result', session_id: 'original', is_error: false, result: 'DONE' })
   } else if (text === 'wrong-identity') {
     send({ type: 'system', subtype: 'init', session_id: 'unexpected-other' })
+  } else if (text === 'context-long' || text === 'context-short') {
+    const model = text === 'context-long' ? 'gateway[1m]' : 'gateway'
+    send({ type: 'system', subtype: 'init', model })
+    send({ type: 'assistant', message: {
+      id: 'gateway-message', model: 'provider-deployment',
+      usage: { input_tokens: 6, cache_read_input_tokens: 940, output_tokens: 5 },
+      content: [{ type: 'text', text: 'Gateway reply' }],
+    } })
+    send({ type: 'result', is_error: false, modelUsage: {
+      'gateway[1m]': { contextWindow: 1_000_000 },
+      gateway: { contextWindow: 640_000 },
+    } })
   }
 }

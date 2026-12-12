@@ -30,6 +30,8 @@ Status: proposed
 
 [WorkBuddy 原生兼容运行](2026-12-03-workbuddy-native-runtime.md)已新增国内／国际独立账号、公开 CLI 与原生目录接入；真实运行时／本地模型和合成登录 UI 验证通过，真实 WorkBuddy 账号和云端任务尚未验收。
 
+2026-12-12 对齐 Antumi 与 Orca 的标准 ACP 平台清单，新增 18 个 ACP Agent 入口：Antumi 的 `cursor`、`opencode`、`gemini`、`kimi`、`codebuddy`、`trae`、`qoder`、`qoder-cn`、`kiro`、`omp`、`hermes`、`mcode`，以及 Orca 额外支持原生 ACP 的 `qwen-code`、`copilot`、`goose`、`kilo`、`cline`、`auggie`。通过 `catalog.ts` 统一维护各平台 CLI 别名、ACP 启动参数与安装提示，复用 `AcpDriver`、`AcpHistory`、模型目录、`@skillbuddy/core` 能力发现与 LobeHub 品牌图标；其中仅对无 `postinstall` 脚本的公开 npm 包（`gemini`、`codebuddy`、`qwen-code`、`copilot`、`auggie`）开启受控 `--ignore-scripts` 自动安装。已在临时隔离目录实际验证 `@google/gemini-cli`（`gemini --acp`）与 `@qwen-code/qwen-code`（`qwen --acp`）的真实 ACP v1 握手及 `qwen-code` 原生会话列表读取；其余 16 个新增平台当前仅完成协议与参数契约验证，真实执行与账号轮次验收待对应 CLI 在目标环境安装后逐项补齐。Orca 其余纯 TUI/PTY CLI 与 Antumi 的 HTTP 桥接 `codearts` 暂不纳入本次 ACP 范围。
+
 普通目录与 Git worktree、diff、附件和跨 Agent 交接已落地；目录隔离与执行权限继续分别处理。逐 Agent 验收见 [验证记录](../../../../docs/verification.md)。用户已经授权按计划开发和必要的验证；提案本身不单独授权登录或外部发送。
 
 ## Alternatives considered

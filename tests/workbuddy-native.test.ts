@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, symlink, readlink, rm, realpath } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, symlink, readlink, rm, realpath, chmod } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID, createHash } from 'node:crypto'
 import { WorkbuddyHistory } from '../src/service/agents/workbuddy-history.ts'
-import { prepareWorkbuddyRuntime, workbuddyEnvironment, WorkbuddyDriver } from '../src/service/agents/workbuddy.ts'
+import { isWorkbuddyDesktopCli, prepareWorkbuddyRuntime, workbuddyEnvironment, WorkbuddyDriver } from '../src/service/agents/workbuddy.ts'
 
 test('WorkBuddy history reads only top-level native transcripts scoped to edition/project, without mutation', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-history-'))), cwd = join(home, 'project'), vendor = join(home, 'native'), folder = join(vendor, 'projects', 'project'), other = join(home, 'other')
@@ -47,4 +47,51 @@ test('WorkBuddy runtime links vendor sessions without copying auth/settings and 
     assert.throws(() => workbuddyEnvironment('workbuddy', config, { ...auth, uid: 'bad\nheader' }))
     assert.throws(() => new WorkbuddyDriver({ command: 'unused', cwd: home, nativeId: null, model: '' }, () => {}), /登录/)
   } finally { await rm(home, { recursive: true, force: true }) }
+})
+
+test('WorkBuddy desktop lite CLI detection enables --serve ACP fallback only for desktop bundles', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-desktop-')))
+  const makeFakeCli = async (dir: string, files: string[]) => {
+    await mkdir(join(dir, 'bin'), { recursive: true })
+    await mkdir(join(dir, 'dist'), { recursive: true })
+    for (const file of files) await writeFile(join(dir, 'dist', file), '')
+    const bin = join(dir, 'bin', 'codebuddy')
+    await writeFile(bin, `#!/usr/bin/env node
+import { createInterface } from 'node:readline'
+const send = frame => process.stdout.write(JSON.stringify(frame) + '\\n')
+for await (const line of createInterface({ input: process.stdin })) {
+  const req = JSON.parse(line)
+  if (req.method === 'initialize') send({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+  else if (req.method === 'session/new') send({ jsonrpc: '2.0', id: req.id, result: { sessionId: JSON.stringify({ args: process.argv.slice(2), lite: process.env.CODEBUDDY_FORCE_LITE_WB_BUNDLE ?? '' }), modes: { availableModes: [{ id: 'default' }] } } })
+  else if (req.method === 'session/set_mode') send({ jsonrpc: '2.0', id: req.id, result: {} })
+}
+`)
+    await chmod(bin, 0o755)
+    return bin
+  }
+  try {
+    const desktopBin = await makeFakeCli(join(root, 'desktop'), ['codebuddy-lite-wb.mjs'])
+    const standaloneBin = await makeFakeCli(join(root, 'standalone'), ['codebuddy.js', 'codebuddy-lite-wb.mjs'])
+    assert.equal(isWorkbuddyDesktopCli(desktopBin), true)
+    assert.equal(isWorkbuddyDesktopCli(standaloneBin), false)
+
+    const env = { CODEBUDDY_AUTH_TOKEN: 'tok', CODEBUDDY_CONFIG_DIR: root }
+    const desktopEvents: any[] = []
+    const desktopDriver = new WorkbuddyDriver({ command: desktopBin, cwd: root, nativeId: null, model: '', env }, e => desktopEvents.push(e))
+    try {
+      await desktopDriver.ready()
+      const info = JSON.parse(desktopEvents[0].id)
+      assert.equal(info.lite, '1')
+      assert.deepEqual(info.args.slice(0, 6), ['--serve', '--port', '0', '--host', '127.0.0.1', '--acp'])
+    } finally { desktopDriver.dispose() }
+
+    const standaloneEvents: any[] = []
+    const standaloneDriver = new WorkbuddyDriver({ command: standaloneBin, cwd: root, nativeId: null, model: '', env }, e => standaloneEvents.push(e))
+    try {
+      await standaloneDriver.ready()
+      const info = JSON.parse(standaloneEvents[0].id)
+      assert.equal(info.lite, '')
+      assert.equal(info.args[0], '--acp')
+    } finally { standaloneDriver.dispose() }
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

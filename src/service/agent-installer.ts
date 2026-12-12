@@ -15,6 +15,11 @@ const packages: Partial<Record<AgentId, { name: string; bin: string }>> = {
   pi: { name: '@earendil-works/pi-coding-agent', bin: 'pi' },
   workbuddy: { name: '@tencent-ai/codebuddy-code', bin: 'codebuddy' },
   'workbuddy-ai': { name: '@tencent-ai/codebuddy-code', bin: 'codebuddy' },
+  gemini: { name: '@google/gemini-cli', bin: 'gemini' },
+  codebuddy: { name: '@tencent-ai/codebuddy-code', bin: 'codebuddy' },
+  'qwen-code': { name: '@qwen-code/qwen-code', bin: 'qwen' },
+  copilot: { name: '@github/copilot', bin: 'copilot' },
+  auggie: { name: '@augmentcode/auggie', bin: 'auggie' },
 }
 interface InstallInput { plan: AgentInstallPlan; npm: string; staging: string; config: string; cache: string }
 export interface InstallRuntime {

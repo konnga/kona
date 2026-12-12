@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { ClaudeContent, claudeRetryDetail } from '../src/service/agents/claude-content.ts'
 import { ClaudeDriver } from '../src/service/agents/claude.ts'
 import type { DriverItem } from '../src/service/agents/driver.ts'
+import type { SessionContext } from '../src/shared/session-metrics.ts'
 
 test('Claude streamed blocks and single-block envelopes reconcile without losing earlier text or repeating it', () => {
   const items = new Map<string, DriverItem>(), content = new ClaudeContent(item => items.set(item.key, item))
@@ -78,5 +79,22 @@ test('Claude keeps parent native identity across subagent output and refuses an 
     assert(ids.length > 0); assert(ids.every(id => id === 'original'))
     await assert.rejects(() => driver.prompt('wrong-identity'), /不同的原生会话/)
     assert(ids.every(id => id === 'original'))
+  } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('Claude matches the reported window by the turn model even when the gateway returns a different model ID', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'kona-claude-context-')), command = join(cwd, 'fixture')
+  copyFileSync('tests/fixtures/claude-protocol-agent.mjs', command); chmodSync(command, 0o755)
+  const reads: SessionContext[] = []
+  const driver = new ClaudeDriver({ command, cwd, nativeId: null, model: '' }, event => {
+    if (event.type === 'usage' && event.usage.context) reads.push(event.usage.context)
+  })
+  try {
+    await driver.ready()
+    await driver.prompt('context-long')
+    await driver.prompt('context-long')
+    await driver.prompt('context-short')
+    assert.deepEqual(reads.map(read => read.limit), [null, 1_000_000, 1_000_000, 1_000_000, null, 640_000])
+    assert(reads.every(read => read.used === 946))
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
 })

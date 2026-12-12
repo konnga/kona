@@ -3,8 +3,8 @@ import test from 'node:test'
 import { agentBrand, agentInitials, modelBrand } from '../src/renderer/src/brand-identity'
 
 test('usage sources resolve to their product or publisher, independently of model branding', () => {
-  assert.equal(agentBrand('codex'), 'codex')
-  assert.equal(agentBrand('Claude Code'), 'claudecode')
+  assert.equal(agentBrand('codex'), 'openai')
+  assert.equal(agentBrand('Claude Code'), 'claude')
   assert.equal(agentBrand('AutoClaw'), 'zhipu')
   assert.equal(agentBrand('deveco'), 'huawei')
   assert.equal(agentBrand('CodeArts Agent'), 'huaweicloud')

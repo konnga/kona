@@ -26,7 +26,8 @@ test('official Claude SDK reads a scoped transcript in a separate worker; snapsh
   try {
     const list = await reader.list(); assert.equal(list.threads.length, 1); assert.equal(list.threads[0]?.id, id)
     const page = await reader.read(id); assert.equal(page.items.length, 50); assert.equal(page.items.at(-1)?.text, 'Native history 61')
-    const older = await reader.read(id, page.nextCursor!); assert.equal(older.items.length, 12); assert.equal(older.items[0]?.text, 'Native history 0')
+    const older = await reader.read(id, page.nextCursor!); assert.equal(older.items.length, 13); assert.equal(older.items[0]?.text, 'Native history 0')
+    assert.equal(older.items.find(item => item.presentation === 'turn-end')?.turn?.durationMs, 1200)
     await assert.rejects(() => reader.read(randomUUID()), /不存在|不属于/)
     appendFileSync(path, JSON.stringify({ type: 'user', sessionId: id, cwd, uuid: randomUUID(), parentUuid, timestamp: new Date().toISOString(), message: { role: 'user', content: 'New external message' } }) + '\n')
     await assert.rejects(() => reader.read(id, page.nextCursor!), /历史已变化/)

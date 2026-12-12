@@ -1,6 +1,6 @@
 import type { AgentId, AgentInfo } from '../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../shared/native-history'
-import { agentId } from './agents/catalog'
+import { acpArgs, agentId, catalog } from './agents/catalog'
 import type { NativeHistoryReader } from './agents/native-history'
 import { CodexHistory } from './agents/codex-history'
 import { ClaudeHistory } from './agents/claude-history'
@@ -41,8 +41,12 @@ function createReader({ agentId: id, command, cwd, env, nativeHome }: HistoryRea
     case 'pi': return new PiHistory(command, cwd, env)
     case 'zcode': return new ZcodeHistory(command, cwd)
     case 'dsh': return new DshHistory(command, cwd, env)
-    case 'antigravity': return new AcpHistory(command, cwd)
-    default: return new CodexHistory(command, cwd, env)
+    case 'codex': return new CodexHistory(command, cwd, env)
+    default: {
+      const entry = catalog.find(agent => agent.id === id)
+      if (entry?.supported && entry.transport === 'acp') return new AcpHistory(command, cwd, env, { agentId: id, args: acpArgs(id) })
+      return new CodexHistory(command, cwd, env)
+    }
   }
 }
 

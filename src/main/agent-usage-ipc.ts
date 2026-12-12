@@ -2,9 +2,10 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { z } from 'zod'
 import type { ServiceClient } from './service-client'
 import type { AgentUsage, AgentUsageTarget } from '../shared/agent-usage'
+import { AGENT_IDS } from '../shared/protocol'
 import { AgentUsageMonitor } from './agent-usage-monitor'
 
-const subscription = z.object({ id: z.string().min(1).max(100), targets: z.array(z.object({ agentId: z.enum(['claude', 'codex', 'pi', 'dsh', 'zcode', 'antigravity', 'chatgpt', 'workbuddy', 'workbuddy-ai', 'doubao']), sessionId: z.string().min(1).max(500).optional() }).strict()).max(10) }).strict().refine(value => new Set(value.targets.map(target => target.agentId)).size === value.targets.length)
+const subscription = z.object({ id: z.string().min(1).max(100), targets: z.array(z.object({ agentId: z.enum(AGENT_IDS), sessionId: z.string().min(1).max(500).optional() }).strict()).max(AGENT_IDS.length) }).strict().refine(value => new Set(value.targets.map(target => target.agentId)).size === value.targets.length)
 export function createAgentUsageMonitor(service: ServiceClient, beforeBalanceRead?: (target: AgentUsageTarget) => Promise<void>) {
   return new AgentUsageMonitor(async (target, mode) => {
     if (target.agentId === 'dsh' && mode !== 'cached') await beforeBalanceRead?.(target)
