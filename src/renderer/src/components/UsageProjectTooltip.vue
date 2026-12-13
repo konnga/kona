@@ -18,10 +18,10 @@ defineProps<{ project: string; source: string; model: UsageGroup; share: string 
 </template>
 
 <style>
-.usage-project-tooltip { width: 260px; max-width: calc(100vw - 24px); padding: 11px 12px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 11px; font-variant-numeric: tabular-nums; }
+.usage-project-tooltip { width: 260px; max-width: calc(100vw - 24px); padding: 11px 12px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; }
 .usage-project-tooltip-heading { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .usage-project-tooltip-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .usage-project-tooltip-values { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; }
 .usage-project-tooltip-values > strong { font-weight: 550; }
-.usage-project-tooltip p { margin: 5px 0 0; color: var(--au-text-secondary); font-size: 10px; }
+.usage-project-tooltip p { margin: 5px 0 0; color: var(--au-text-secondary); font-size: 12px; }
 </style>

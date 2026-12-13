@@ -41,7 +41,7 @@ function toggleProject(id: string) {
         </BButton>
       </nav>
       <div v-show="!collapsed" class="cap-context-nav">
-        <BDisclosureGroup v-model:open="agentsOpen" label="Agent" variant="plain">
+        <BDisclosureGroup v-if="agents.length" v-model:open="agentsOpen" label="Agent" variant="plain">
           <div class="cap-nav-list" role="group" aria-label="管理 Agent">
             <BButton v-for="item in agents" :key="item.value" variant="ghost" size="sm" :aria-label="item.label"
               :aria-pressed="!page && scope === 'all' && agent === item.value" :title="item.label" @click="emit('agent', item.value)">
@@ -80,8 +80,8 @@ function toggleProject(id: string) {
 </template>
 <style scoped>
 .cap-sidebar {
-  display: flex; flex-direction: column; flex: none; width: clamp(124px, 22cqw, 232px);
-  min-height: 0; border-inline-end: 1px solid var(--au-line);
+  display: flex; flex-direction: column; flex: none; width: clamp(156px, 26cqw, 224px);
+  min-height: 0; border-inline-end: 1px solid var(--au-line); background: var(--au-bg);
 }
 .cap-sidebar-scroll { flex: 1; min-height: 0; }
 .cap-sidebar-scroll :deep(.au-scroll-area-content) { padding: 8px 6px 18px; }
@@ -93,7 +93,15 @@ function toggleProject(id: string) {
 }
 .cap-nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cap-nav-count { margin-inline-start: auto; color: var(--au-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.cap-nav-list .au-button:is([aria-current='page'],[aria-pressed='true']) { background: color-mix(in srgb, var(--au-text) 7%, transparent); }
+.cap-nav-list .au-button:is([aria-current='page'], [aria-pressed='true']),
+.cap-nav-list .au-button:is([aria-current='page'], [aria-pressed='true']):hover {
+  background: var(--au-selection-surface);
+  color: var(--au-text);
+  font-weight: 500;
+}
+.cap-nav-list .au-button:is([aria-current='page'], [aria-pressed='true']) > .lucide {
+  color: var(--au-accent-text, var(--au-accent));
+}
 .cap-context-nav :deep(.au-disclosure-trigger) { min-height: 28px; padding: 3px 7px; font-size: 12px; color: var(--au-text-secondary); }
 .cap-context-nav :deep(.au-disclosure-content) { padding: 0; }
 .cap-project-row { display: flex; align-items: center; }

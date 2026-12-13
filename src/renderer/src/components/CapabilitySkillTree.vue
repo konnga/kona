@@ -133,7 +133,7 @@ function checkedState(row: ResourceGroup) {
 .cap-skill-tree { border-radius: var(--au-radius-small); --au-tree-indent: 19px; --au-icon-size: 15px; }
 .cap-skill-tree :deep(.au-tree-scroll) { max-height: none; }
 .cap-skill-tree :deep(.au-tree-scroll > .au-scroll-area-viewport) { padding: 0; }
-.cap-skill-tree :deep(.au-tree-item) { gap: 6px; min-height: 36px; border-radius: 0; font-size: 13px; cursor: pointer; }
+.cap-skill-tree :deep(.au-tree-item) { gap: 6px; min-height: 36px; border-radius: 0; font-size: 13px; }
 .cap-skill-tree :deep(.au-tree-item[aria-level='1']) { background: var(--au-bg); min-height: 42px; }
 .cap-skill-tree :deep(.au-tree-item[aria-level='1']:not(:first-child)) { border-top: 1px solid var(--au-line); }
 .cap-skill-tree :deep(.au-tree-item[aria-level='3']) { min-height: 54px; }
@@ -147,7 +147,7 @@ function checkedState(row: ResourceGroup) {
 .cap-tree-skill { display: grid; gap: 3px; width: 100%; padding: 4px 0; border: 0; background: transparent; color: var(--au-text); font: inherit; text-align: start; cursor: pointer; }
 .cap-tree-name strong, .cap-tree-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cap-tree-name strong { font-weight: 550; }
-.cap-tree-name small { flex: none; color: var(--au-warning); font-size: 11px; }
+.cap-tree-name small { flex: none; color: var(--au-warning); font-size: 12px; }
 .cap-tree-skill[data-disabled-skill] strong { color: var(--au-text-secondary); font-weight: 400; }
 .cap-skill-tree :deep(.au-tree-checkbox .au-choice-label) { display: none; }
 @container capability-content (max-width: 400px) {

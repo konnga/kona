@@ -122,21 +122,21 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 
 <style>
 .usage-calendar-scroll { padding: 3px; }
-.usage-calendar { display: grid; grid-template-columns: 18px repeat(var(--usage-weeks), minmax(10px, 1fr)); gap: 3px; min-width: calc(18px + var(--usage-weeks) * 13px); padding: 2px 0; }
+.usage-calendar { display: grid; grid-template-columns: 24px repeat(var(--usage-weeks), minmax(10px, 1fr)); gap: 3px; min-width: calc(24px + var(--usage-weeks) * 13px); padding: 2px 0; }
 .usage-calendar-cell, .usage-calendar-padding { display: block; height: 12px; min-width: 0; border: 0; border-radius: 3px; padding: 0; }
 .usage-calendar-cell { cursor: pointer; }
 .usage-calendar-cell:hover, .usage-calendar-cell[data-state='open'], .usage-calendar-cell[data-selected] { box-shadow: inset 0 0 0 1.5px var(--au-text); }
 .usage-calendar-cell:focus-visible { outline: 2px solid var(--au-accent); outline-offset: 1px; }
-.usage-calendar-month { overflow: visible; height: 16px; white-space: nowrap; }
-.usage-calendar-month, .usage-calendar-weekday { font-size: 9px; line-height: 12px; color: var(--au-text-secondary); }
-.usage-calendar-intensity { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding-top: 12px; color: var(--au-text-secondary); font-size: 9px; }
+.usage-calendar-month { overflow: visible; height: 18px; white-space: nowrap; }
+.usage-calendar-month, .usage-calendar-weekday { font-size: 12px; line-height: 12px; color: var(--au-text-secondary); }
+.usage-calendar-intensity { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding-top: 12px; color: var(--au-text-secondary); font-size: 12px; }
 .usage-calendar-intensity i { display: block; width: 9px; height: 9px; border-radius: 2px; }
 .usage-day-popover.au-popover { --au-popover-padding: 16px; border-radius: 14px; border: 1px solid var(--au-line); box-shadow: var(--au-shadow); font-variant-numeric: tabular-nums; }
 .usage-day-heading { margin: 0 0 13px; font-size: 13px; font-weight: 600; color: var(--au-text); }
 .usage-day-total { display: flex; align-items: baseline; gap: 7px; color: var(--au-text-secondary); font-size: 12px; }
 .usage-day-total strong { font-size: 27px; line-height: 1.2; letter-spacing: -.04em; font-weight: 650; color: var(--au-text); }
 .usage-day-cost { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--au-text); }
-.usage-day-metrics { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 10px; font-size: 10px; color: var(--au-text-secondary); margin-top: 10px; }
+.usage-day-metrics { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 10px; font-size: 12px; color: var(--au-text-secondary); margin-top: 10px; }
 .usage-day-composition { display: flex; height: 8px; border-radius: 5px; overflow: hidden; background: var(--au-surface-muted); margin: 18px 0 13px; }
 .usage-day-composition i { display: block; height: 100%; border-right: 1px solid var(--au-surface); }
 .usage-day-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
@@ -144,9 +144,9 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 .usage-day-table th:first-child { text-align: left; }
 .usage-day-table :is(th, td):nth-child(2) { width: 68px; }
 .usage-day-table :is(th, td):nth-child(3) { width: 53px; }
-.usage-day-table thead { color: var(--au-text-secondary); font-size: 11px; }
+.usage-day-table thead { color: var(--au-text-secondary); font-size: 12px; }
 .usage-day-table tbody th > span { display: flex; align-items: center; min-width: 0; gap: 7px; --au-icon-size: 17px; padding-right: 8px; }
 .usage-day-table tbody th > span > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .usage-day-table tbody th i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.usage-day-note { margin: 9px 0 0; font-size: 10px; color: var(--au-text-secondary); }
+.usage-day-note { margin: 9px 0 0; font-size: 12px; color: var(--au-text-secondary); }
 </style>

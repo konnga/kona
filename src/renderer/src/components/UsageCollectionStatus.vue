@@ -45,9 +45,9 @@ async function retry(row: UsageSourceStatus) {
 .usage-collection-row > :is(.agent-icon, .agent-icon-fallback) { width: 18px; height: 18px; margin-top: 2px; flex: none; }
 .usage-collection-row > div { flex: 1; min-width: 0; }
 .usage-collection-row strong { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
-.usage-collection-state { margin-left: 8px; font-size: 11px; color: var(--au-text-secondary); }
-.usage-collection-row small { display: block; font-size: 10px; margin-top: 5px; color: var(--au-text-secondary); }
-.usage-collection-row p { margin: 5px 0 0; font-size: 11px; line-height: 1.5; color: var(--au-text-secondary); }
+.usage-collection-state { margin-left: 8px; font-size: 12px; color: var(--au-text-secondary); }
+.usage-collection-row small { display: block; font-size: 12px; margin-top: 5px; color: var(--au-text-secondary); }
+.usage-collection-row p { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--au-text-secondary); }
 .usage-collection-warning { color: var(--au-warning); }
 .usage-collection-spinning { animation: usage-spin 1s linear infinite; }
 @keyframes usage-spin { to { transform: rotate(360deg); } }

@@ -11,7 +11,9 @@ interface LibraryProps {
 }
 
 export function useCapabilityLibrary(props: LibraryProps) {
-  const agents = computed(() => props.agents.filter((item) => item.supported))
+  const agents = computed(() =>
+    props.agents.filter((item) => item.supported && (item.installed || item.id === props.session?.agentId)),
+  )
   const catalog = shallowRef<Inventory[]>([])
   const busy = ref(false)
   const complete = ref(false)

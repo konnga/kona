@@ -56,6 +56,6 @@ const total = computed(() => props.metric === 'cost' ? cost.value : usageNumber(
 .usage-trend-tooltip-table th span { display: inline-flex; align-items: center; gap: 6px; }
 .usage-trend-tooltip-table th i { width: 8px; height: 8px; flex: none; border-radius: 50%; }
 .usage-trend-tooltip-table td:nth-child(2) { color: var(--au-text-secondary); }
-.usage-trend-tooltip-table thead { color: var(--au-text-secondary); font-size: 11px; }
-.usage-trend-tooltip-note { margin: 8px 0 0; color: var(--au-text-secondary); font-size: 10px; }
+.usage-trend-tooltip-table thead { color: var(--au-text-secondary); font-size: 12px; }
+.usage-trend-tooltip-note { margin: 8px 0 0; color: var(--au-text-secondary); font-size: 12px; }
 </style>

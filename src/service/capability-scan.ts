@@ -13,6 +13,15 @@ import type { CapabilityReport, CapabilitySkill, CapabilityMcp, CapabilitySource
 
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const text = (value: unknown, max = 1000) => String(value ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, max)
+const sensitiveMcpArg = /(token|secret|password|passwd|api[-_]?key|authorization|bearer|credential)/i
+function safeMcpArgs(args: string[]): string[] {
+  return args.slice(0, 64).map(arg => {
+    if (arg === '[redacted]' || /^[^=]+=\[redacted\]$/.test(arg)) return arg
+    if (arg.startsWith('-') && !arg.includes('=')) return text(arg, 200)
+    if (sensitiveMcpArg.test(arg)) return '[redacted]'
+    return text(arg, 200)
+  })
+}
 const inside = (root: string, path: string) => { const r = relative(root, path); return !r || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep)) }
 const mapping: Partial<Record<AgentId, string>> = {
   codex: 'codex', claude: 'claude-code', pi: 'pi', dsh: 'deepseek-harness',
@@ -200,10 +209,20 @@ export async function scanCapabilities(input: CapabilityScanInput): Promise<Scan
             const normalized = normalizeNativeMcpServer(name, raw, profile.schema, process.env), definition = normalized.definition
             const bearer = profile.schema === 'codex' && typeof raw.bearer_token_env_var === 'string' ? raw.bearer_token_env_var : null
             if (bearer && /^[A-Za-z_][A-Za-z0-9_]*$/.test(bearer) && !process.env[bearer]) { normalized.missingSecrets.push(bearer); normalized.authState = 'missing-secrets' }
-            const names = Object.values(definition.transport.kind === 'stdio' ? definition.transport.env : definition.transport.headers).map(ref => ref.kind === 'env' ? ref.name : ref.kind === 'secret' ? ref.key : '')
+            const names = [
+              ...definition.requiredSecrets,
+              ...Object.values(definition.transport.kind === 'stdio' ? definition.transport.env : definition.transport.headers).map(ref => ref.kind === 'env' ? ref.name : ref.kind === 'secret' ? ref.key : ''),
+            ]
             if (bearer && /^[A-Za-z_][A-Za-z0-9_]*$/.test(bearer)) names.push(bearer)
+            const transportInfo = definition.transport.kind === 'stdio'
+              ? {
+                  command: text(definition.transport.command, 300),
+                  args: safeMcpArgs(definition.transport.args),
+                  ...(definition.transport.cwd ? { cwd: text(definition.transport.cwd, 300) } : {}),
+                }
+              : { url: text(definition.transport.url, 1000) }
             const values = mcpHashes.get(name) ?? new Set(); values.add(hashMcpDefinition(definition)); mcpHashes.set(name, values)
-            mcp.push({ ...(rawSource.projectRoot ? { projectRoot: resolve(rawSource.projectRoot) } : {}), modifiedAt: file.modifiedAt, sourceId: targetId, definitionHash: hashMcpDefinition(definition), targetId: writable ? targetId : null, sourceHash: file.hash, toggleSupported: input.agentId === 'codex' && rawSource.scope === 'project' && !rawSource.readOnly && path === join(input.cwd, '.codex/config.toml') && name.length <= 200 && !/[\x00-\x1f\x7f]/.test(name) && !('disabled' in raw) && (!('enabled' in raw) || typeof raw.enabled === 'boolean'), id: sha(`${path}\0${rawSource.nodePath.join('.')}\0${name}`), name: text(name, 200), path, scope: rawSource.scope, origin: rawSource.origin, surface: profile.surface, transport: definition.transport.kind, enabled: normalized.enabled, prerequisites: normalized.authState === 'ready' ? 'present' : normalized.authState === 'missing-secrets' ? 'missing' : normalized.authState === 'requires-oauth' ? 'oauth' : 'unknown', missing: normalized.missingSecrets.slice(0, 50).map(value => text(value, 100)), referenceNames: [...new Set(names.filter(Boolean))].slice(0, 50).map(value => text(value, 100)), ownershipReadOnly: rawSource.readOnly, policy: policy.mcp, drift: false })
+            mcp.push({ ...(rawSource.projectRoot ? { projectRoot: resolve(rawSource.projectRoot) } : {}), ...transportInfo, modifiedAt: file.modifiedAt, sourceId: targetId, definitionHash: hashMcpDefinition(definition), targetId: writable ? targetId : null, sourceHash: file.hash, toggleSupported: input.agentId === 'codex' && rawSource.scope === 'project' && !rawSource.readOnly && path === join(input.cwd, '.codex/config.toml') && name.length <= 200 && !/[\x00-\x1f\x7f]/.test(name) && !('disabled' in raw) && (!('enabled' in raw) || typeof raw.enabled === 'boolean'), id: sha(`${path}\0${rawSource.nodePath.join('.')}\0${name}`), name: text(name, 200), path, scope: rawSource.scope, origin: rawSource.origin, surface: profile.surface, transport: definition.transport.kind, enabled: normalized.enabled, prerequisites: normalized.authState === 'ready' ? 'present' : normalized.authState === 'missing-secrets' ? 'missing' : normalized.authState === 'requires-oauth' ? 'oauth' : 'unknown', missing: normalized.missingSecrets.slice(0, 50).map(value => text(value, 100)), referenceNames: [...new Set(names.filter(Boolean))].slice(0, 50).map(value => text(value, 100)), ownershipReadOnly: rawSource.readOnly, policy: policy.mcp, drift: false })
           } catch { source.problem = '部分 MCP 条目缺少有效传输或字段不兼容，原始配置与错误不回显。' }
         }
       } catch (error) { source.status = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'error'; source.problem = source.status === 'error' ? '配置不是受支持的 UTF-8 普通文件、超出上限或无法解析。' : null }

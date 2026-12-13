@@ -99,17 +99,17 @@ onUnmounted(() => { revision++ })
 .usage-detail-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 16px; }
 .usage-detail-head > div { min-width: 0; overflow-wrap: anywhere; }
 .usage-detail-head strong { font-size: 14px; font-weight: 550; }
-.usage-detail-head p { margin: 5px 0 0; font-size: 11px; color: var(--au-text-secondary); }
+.usage-detail-head p { margin: 5px 0 0; font-size: 12px; color: var(--au-text-secondary); }
 .usage-detail-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px; margin-bottom: 18px; border-radius: 12px; background: var(--au-surface-muted); font-variant-numeric: tabular-nums; }
-.usage-detail-summary > strong { font-size: 22px; }.usage-detail-summary small { font-size: 11px; color: var(--au-text-secondary); font-weight: 400; }
+.usage-detail-summary > strong { font-size: 22px; }.usage-detail-summary small { font-size: 12px; color: var(--au-text-secondary); font-weight: 400; }
 .usage-detail-list { margin-top: 12px; }.usage-detail-row.au-button { width: 100%; display: flex; justify-content: flex-start; gap: 10px; min-height: 62px; padding: 12px 8px; border-radius: 8px; text-align: left; font-weight: 400; }
 .usage-detail-row > .agent-icon { width: 20px; height: 20px; flex: none; }.usage-detail-row > .lucide { width: 14px; flex: none; color: var(--au-text-tertiary); }
 .usage-detail-row-name { flex: 1; min-width: 0; }.usage-detail-row-name strong, .usage-detail-row-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage-detail-row strong { font-size: 12px; font-weight: 500; }.usage-detail-row small { display: block; margin-top: 5px; color: var(--au-text-secondary); font-size: 11px; }.usage-detail-row-values { text-align: right; flex: none; font-variant-numeric: tabular-nums; }
-.usage-detail-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; font-size: 11px; color: var(--au-text-secondary); }
-.usage-detail-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }.usage-detail-record-heading .agent-icon { width: 18px; height: 18px; }.usage-detail-record-heading > span { color: var(--au-text-secondary); font-size: 11px; }
+.usage-detail-row strong { font-size: 13px; font-weight: 500; }.usage-detail-row small { display: block; margin-top: 5px; color: var(--au-text-secondary); font-size: 12px; }.usage-detail-row-values { text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.usage-detail-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; font-size: 12px; color: var(--au-text-secondary); }
+.usage-detail-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }.usage-detail-record-heading .agent-icon { width: 18px; height: 18px; }.usage-detail-record-heading > span { color: var(--au-text-secondary); font-size: 12px; }
 .usage-detail-facts { margin: 18px 0; font-size: 12px; }.usage-detail-facts > div { display: grid; grid-template-columns: 80px minmax(0,1fr); gap: 12px; padding: 7px 0; }.usage-detail-facts dt { color: var(--au-text-secondary); }.usage-detail-facts dd { margin: 0; overflow-wrap: anywhere; }
-.usage-detail-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }.usage-detail-table th { text-align: left; font-weight: 400; color: var(--au-text-secondary); }.usage-detail-table td { text-align: right; }.usage-detail-table th, .usage-detail-table td { padding: 8px 0; border-bottom: 1px solid var(--au-line); }.usage-detail-table caption { padding-block: 12px; text-align: left; color: var(--au-text-secondary); font-size: 11px; }
+.usage-detail-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }.usage-detail-table th { text-align: left; font-weight: 400; color: var(--au-text-secondary); }.usage-detail-table td { text-align: right; }.usage-detail-table th, .usage-detail-table td { padding: 8px 0; border-bottom: 1px solid var(--au-line); }.usage-detail-table caption { padding-block: 12px; text-align: left; color: var(--au-text-secondary); font-size: 12px; }
 .usage-detail-pricing { display: grid; gap: 12px; margin-block: 20px; }.usage-detail-pricing-heading { display: flex; justify-content: space-between; font-size: 13px; }.usage-detail-pricing > .au-button { justify-self: start; }
 .usage-detail-muted { margin: 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }
 </style>

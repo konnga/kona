@@ -14,7 +14,7 @@ import {
   BSwitch,
 } from '@buddy-ui/vue'
 import {
-  Blocks, CheckCheck, ChevronLeft, ChevronRight, Ellipsis, Filter, Folder, History,
+  Blocks, CheckCheck, ChevronLeft, ChevronRight, Download, Ellipsis, Filter, Folder, History,
   Layers, LayoutGrid, ListTree, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Server, TriangleAlert, X,
 } from '@lucide/vue'
 import type { AgentId, AgentInfo, Project, Session } from '../../../shared/protocol'
@@ -32,6 +32,7 @@ import {
   type ResourceGroup,
 } from '../capability-inventory'
 import AgentIcon from './AgentIcon.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import CapabilitySidebar from './CapabilitySidebar.vue'
 import CapabilitySkillTree from './CapabilitySkillTree.vue'
 import { useCapabilityLibrary } from '../use-capability-library'
@@ -95,7 +96,7 @@ onMounted(() => {
     for (const { target, contentRect } of entries) {
       // Hidden workspace tabs report zero width. Keep their layout until they become visible again.
       if (!contentRect.width) continue
-      if (target === workbench.value) compact.value = contentRect.width < 392
+      if (target === workbench.value) compact.value = contentRect.width < 480
       if (target === content.value) wideContent.value = contentRect.width >= 600
     }
   })
@@ -221,6 +222,11 @@ watch(inventories, () => {
   const valid = new Set(groups.value.flatMap((g) => g.installs.map((i) => i.key)))
   checkedKeys.value = checkedKeys.value.filter((id) => valid.has(id))
 })
+watch(agents, (list) => {
+  if (agent.value !== 'all' && !list.some((item) => item.id === agent.value)) {
+    agent.value = 'all'
+  }
+})
 watch(nativeSession, (session) => {
   if (!session && view.value === 'runtime') view.value = 'installed'
 })
@@ -252,7 +258,7 @@ const visible = computed(() => {
             i.item.name,
             i.item.path,
             i.inventory.agentName,
-            'description' in i.item ? i.item.description : i.item.referenceNames.join(' '),
+            'description' in i.item ? i.item.description : [i.item.url, i.item.command, i.item.referenceNames.join(' ')].filter(Boolean).join(' '),
           ].some((text) => text.toLocaleLowerCase().includes(q)),
       ),
     }))
@@ -436,6 +442,15 @@ function checkRow(installs: Installation[], value: boolean) {
 }
 let detailNode = ''
 const detailBack = ref<InstanceType<typeof ActionButton>>()
+const skillGroupsRef = ref<InstanceType<typeof CapabilitySkillGroups>>()
+const groupImportMenu = [
+  { id: 'sync-skillbuddy', label: '从本机 SkillBuddy 同步' },
+  { id: 'import-json', label: '导入技能包 JSON…' },
+]
+function onGroupImportMenu(id: string) {
+  if (id === 'sync-skillbuddy') void skillGroupsRef.value?.syncSkillBuddy()
+  else if (id === 'import-json') skillGroupsRef.value?.importJson()
+}
 function selectGroup(name: string, nodeId = '') {
   detailNode = nodeId
   selectedGroup.value = name
@@ -499,14 +514,21 @@ const changed = () => configurationChanged()
           <h2>{{ titles[view] }}</h2>
         </div>
         <div class="cap-head-actions">
-          <ActionButton v-if="kind === 'mcp' && view === 'installed' && showList" size="sm" icon-only label="新增 MCP" :disabled="!canInstall"
+          <ActionButton v-if="kind === 'mcp' && view === 'installed' && showList" size="sm" icon-only variant="ghost" label="新增 MCP" :disabled="!canInstall"
             @click="requestEditor('create')"><Plus aria-hidden="true" /></ActionButton>
+          <template v-if="view === 'groups'">
+            <ActionButton size="sm" icon-only variant="ghost" label="新建技能包"
+              @click="skillGroupsRef?.create()"><Plus aria-hidden="true" /></ActionButton>
+            <BMenu :items="groupImportMenu" @select="onGroupImportMenu">
+              <ActionButton size="sm" icon-only variant="ghost" label="导入技能包"><Download aria-hidden="true" /></ActionButton>
+            </BMenu>
+          </template>
           <ActionButton
             size="sm"
             icon-only
             variant="ghost"
             :label="busy ? '取消扫描' : '刷新'"
-            @click="busy ? cancel() : load()"
+            @click="view === 'groups' ? skillGroupsRef?.reload() : busy ? cancel() : load()"
           >
             <X v-if="busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
           </ActionButton>
@@ -605,7 +627,8 @@ const changed = () => configurationChanged()
                     </div>
                   </article>
               </div>
-              <div v-if="!busy && !issues.length && !visible.length" class="capability-empty">
+              <div v-if="!busy && !issues.length && !visible.length" class="capability-empty illustrated-empty-state">
+                <EmptyStateIllustration scene="capabilitiesEmpty" />
                 <span>{{
                   filtered
                     ? '没有符合筛选条件的安装'
@@ -648,7 +671,7 @@ const changed = () => configurationChanged()
         <CapabilityRuntime :session="nativeSession" :kind="kind" />
       </BScrollArea>
       <BScrollArea v-if="visited.has('groups')" v-show="view === 'groups'" class="cap-scroll" label="技能包">
-        <CapabilitySkillGroups :selected="presetMembers" :active="open && view === 'groups'" @use="useGroup" @count="groupCount = $event" />
+        <CapabilitySkillGroups ref="skillGroupsRef" :selected="presetMembers" :active="open && view === 'groups'" @use="useGroup" @count="groupCount = $event" />
       </BScrollArea>
     </section>
   </section>
@@ -781,10 +804,35 @@ const changed = () => configurationChanged()
 .cap-search { flex: 1 1 160px; min-width: 60px; max-width: 260px; }
 .cap-list-controls, .cap-view-mode, .cap-batch-mode { display: flex; align-items: center; gap: 6px; }
 .cap-list-controls { flex: none; }
-.cap-list-controls .au-select-button, .cap-drift-toggle { font-size: 12px; padding: 4px 8px; min-height: 29px; }
+.cap-list-controls .au-select-button { font-size: 12px; padding: 4px 8px; min-height: 29px; }
+.cap-drift-toggle.au-button {
+  height: 29px;
+  min-height: 29px;
+  padding: 0 10px;
+  gap: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--au-control-border, var(--au-line));
+  background: var(--au-control-surface, var(--au-surface));
+  color: var(--au-text);
+  font-size: 12px;
+  font-weight: 400;
+  box-shadow: none;
+}
+.cap-drift-toggle.au-button .lucide { width: 13px; height: 13px; color: var(--au-text-secondary); }
+.cap-drift-toggle.au-button:hover:not(:disabled) {
+  border-color: var(--au-control-hover-border, var(--au-text-tertiary));
+  background: var(--au-surface-muted);
+}
 .cap-view-mode { padding: 2px; gap: 1px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); }
 .cap-view-mode .au-button { width: 26px; min-height: 25px; height: 25px; }
-.cap-view-mode .au-button[aria-pressed='true'], .cap-drift-toggle[aria-pressed='true'] { background: var(--au-selection-surface); color: var(--au-text); }
+.cap-view-mode .au-button[aria-pressed='true'] { background: var(--au-selection-surface); color: var(--au-text); }
+.cap-drift-toggle.au-button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--au-warning) 55%, var(--au-line));
+  background: color-mix(in srgb, var(--au-warning) 14%, var(--au-surface));
+  color: var(--au-text);
+  font-weight: 500;
+}
+.cap-drift-toggle.au-button[aria-pressed='true'] .lucide { color: var(--au-warning); }
 .cap-batch-mode { color: var(--au-text-secondary); font-size: 12px; white-space: nowrap; }
 .cap-head .cap-compact-filters { display: none; }
 .cap-head .lucide { --au-icon-size: 15px; }
@@ -808,8 +856,15 @@ const changed = () => configurationChanged()
 }
 .cap-notices {
   flex: none;
-  max-height: 35%;
+  display: block;
   padding-inline: 12px;
+}
+.cap-notices > .au-scroll-area-viewport {
+  height: auto;
+  max-height: 160px;
+}
+.cap-notices > .au-scroll-area-viewport > .au-scroll-area-content {
+  min-height: 0;
 }
 .cap-inventory-body {
   display: flex;
@@ -859,6 +914,7 @@ const changed = () => configurationChanged()
 }
 .cap-resources {
   display: grid;
+  gap: 3px;
   min-width: 0;
 }
 .cap-grid {
@@ -873,7 +929,6 @@ const changed = () => configurationChanged()
 }
 .cap-resource {
   min-width: 0;
-  border-bottom: 1px solid var(--au-line);
 }
 .cap-resource-link,
 .cap-choice {
@@ -884,13 +939,14 @@ const changed = () => configurationChanged()
   text-align: start;
 }
 .cap-resource-link {
-  padding: 8px 6px;
+  padding: 9px 10px;
   font: inherit;
   border: 0;
   color: inherit;
   background: transparent;
   cursor: pointer;
-  border-radius: var(--au-radius-small);
+  border-radius: var(--au-radius-control, 8px);
+  transition: background-color 120ms ease;
 }
 .cap-grid .cap-resource-link {
   flex: 1;

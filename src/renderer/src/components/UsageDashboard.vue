@@ -239,13 +239,13 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
 .usage-heading h1 { margin: 0; font-size: 22px; flex: 1; }
 .usage-nav[aria-current] { background: var(--au-selection-surface); }
-.usage-updated, .usage-quiet { font-size: 11px; color: var(--au-text-secondary); font-weight: 400; }
+.usage-updated, .usage-quiet { font-size: 12px; color: var(--au-text-secondary); font-weight: 400; }
 .usage-filters, .usage-selects { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .usage-filters { justify-content: space-between; }
 .usage-filters .au-select-button { min-height: 32px; font-size: 12px; padding: 4px 10px; background: var(--au-surface); }
 .usage-selects > [role='combobox'] { min-height: 32px; font-size: 12px; padding: 4px 10px; background: var(--au-surface); }
 .usage-dashboard .au-segmented { padding: 2px; }
-.usage-dashboard .au-segment { min-height: 26px; padding: 3px 12px; font-size: 11px; }
+.usage-dashboard .au-segment { min-height: 26px; padding: 3px 12px; font-size: 12px; }
 .usage-dashboard .au-segment-indicator, .usage-dashboard .au-segment[data-state='checked'] { background: var(--au-accent); color: var(--au-on-accent, white); }
 .usage-dashboard .au-segmented[data-sliding] .au-segment[data-state='checked'] { background: transparent; }
 .usage-scroll { flex: 1; min-height: 0; }
@@ -253,7 +253,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-card { min-width: 0; border: 1px solid var(--au-line); border-radius: 16px; padding: 18px; background: var(--au-surface); }
 .usage-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 14px; }
 .usage-card-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.usage-period { margin-left: 10px; font-size: 11px; font-weight: 400; color: var(--au-text-secondary); }
+.usage-period { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); }
 .usage-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .usage-metric { padding: 13px 15px; min-height: 104px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 .usage-agent-options { display: grid; gap: 8px; }
@@ -266,29 +266,29 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-agent-option > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-agent-check { width: 16px; height: 16px; flex: none; color: var(--au-accent); stroke-width: 2.5; }
 .usage-date-filter { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.usage-change { margin-left: auto; color: var(--au-text-secondary); font-variant-numeric: tabular-nums; font-size: 10px; }
-.usage-metric-label { display: flex; justify-content: space-between; gap: 5px; font-size: 11px; font-weight: 500; color: var(--au-text-secondary); }
+.usage-change { margin-left: auto; color: var(--au-text-secondary); font-variant-numeric: tabular-nums; font-size: 12px; }
+.usage-metric-label { display: flex; justify-content: space-between; gap: 5px; font-size: 12px; font-weight: 500; color: var(--au-text-secondary); }
 .usage-metric-body { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .usage-metric-body > div { flex: 1; min-width: 0; min-height: 54px; }
 .usage-metric strong { display: block; font-size: clamp(22px, 2.2vw, 28px); line-height: 1.1; font-weight: 650; letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .usage-metric-cost.au-button { min-height: 0; padding: 0; border-radius: 4px; justify-content: flex-start; }
-.usage-metric small { display: block; font-size: 10px; color: var(--au-text-secondary); margin-top: 7px; white-space: nowrap; }
+.usage-metric small { display: block; font-size: 12px; color: var(--au-text-secondary); margin-top: 7px; white-space: nowrap; }
 .usage-sparkline { width: 66px; height: 30px; flex: none; margin-bottom: 1px; }
 .usage-charts, .usage-distributions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .usage-trend .au-chart { margin: 0; gap: 10px; }
 .usage-trend-plot { position: relative; min-width: 0; }
 .usage-trend-plot .v-charts-tooltip-wrapper { display: none !important; }
 .usage-trend-hover-card, .usage-project-hover-card { position: fixed; pointer-events: none; }
-.usage-trend .au-chart-legend { font-size: 11px; gap: 12px; }
-.usage-trend .recharts-cartesian-axis-tick-value { font-size: 10px; }
+.usage-trend .au-chart-legend { font-size: 12px; gap: 12px; }
+.usage-trend .recharts-cartesian-axis-tick-value { font-size: 12px; }
 .usage-project-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .usage-project.au-button { min-width: 0; height: auto; padding: 12px; border-radius: 10px; background: var(--au-surface-muted); gap: 12px; white-space: normal; text-align: left; }
 .usage-project .usage-folder { width: 30px; height: 30px; color: var(--au-accent); stroke-width: 1.5; fill: color-mix(in srgb, var(--au-accent) 12%, transparent); }
 .usage-project-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 6px; }
-.usage-project-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+.usage-project-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
 .usage-project-title > :first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.usage-project-title > :last-child { flex-shrink: 0; font-size: 10px; font-weight: 400; }
-.usage-project-meta { font-size: 10px; color: var(--au-text-secondary); font-weight: 400; }
+.usage-project-title > :last-child { flex-shrink: 0; font-size: 12px; font-weight: 400; }
+.usage-project-meta { font-size: 12px; color: var(--au-text-secondary); font-weight: 400; }
 .usage-project-track { display: flex; height: 3px; border-radius: 3px; background: var(--au-line); overflow: hidden; }
 .usage-project-track i { display: block; height: 100%; border-radius: inherit; }
 .usage-empty { padding: 32px 0; text-align: center; font-size: 12px; color: var(--au-text-secondary); }
@@ -310,7 +310,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
   .usage-card { padding: 14px; border-radius: 14px; }
   .usage-metric { padding: 13px 12px; }
   .usage-metric strong { font-size: 24px; }
-  .usage-metric small { font-size: 10px; }
+  .usage-metric small { font-size: 12px; }
   .usage-sparkline { width: 36px; height: 24px; }
   .usage-charts, .usage-distributions, .usage-project-grid { grid-template-columns: minmax(0, 1fr); }
 }

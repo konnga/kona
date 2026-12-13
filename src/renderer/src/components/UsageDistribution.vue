@@ -60,7 +60,7 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 .usage-composition i { display: block; min-width: 0; height: 100%; border-right: 1px solid var(--au-surface); }
 .usage-composition i { cursor: default; }
 .usage-composition i:focus-visible { outline: 2px solid var(--au-focus); outline-offset: -2px; }
-.usage-distribution-hover-card { position: fixed; z-index: 100; display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 11px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.usage-distribution-hover-card { position: fixed; z-index: 100; display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 11px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .usage-distribution-hover-mark { width: 8px; height: 8px; border-radius: 50%; }
 .usage-distribution-hover-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .usage-distribution-hover-card > strong { font-weight: 550; }
@@ -70,7 +70,7 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 .usage-distribution-table th:first-child { text-align: left; padding-right: 12px; }
 .usage-distribution-table :is(th, td):nth-child(2) { width: 86px; color: var(--au-text-secondary); }
 .usage-distribution-table :is(th, td):nth-child(3) { width: 60px; }
-.usage-distribution-table thead th { color: var(--au-text-secondary); padding-top: 0; padding-bottom: 10px; font-size: 11px; }
+.usage-distribution-table thead th { color: var(--au-text-secondary); padding-top: 0; padding-bottom: 10px; font-size: 12px; }
 .usage-distribution-name { display: flex; align-items: center; gap: 8px; min-width: 0; --au-icon-size: 16px; }
 .usage-distribution-name.au-button { width: 100%; padding: 0; justify-content: flex-start; min-height: 28px; font-size: inherit; font-weight: 400; }
 .usage-distribution-name > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

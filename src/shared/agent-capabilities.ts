@@ -13,6 +13,7 @@ export interface CapabilityMcp {
   modifiedAt?: number; projectRoot?: string
   targetId: string | null
   id: string; name: string; path: string; scope: string; origin: string; surface: string; transport: string
+  command?: string; args?: string[]; cwd?: string; url?: string
   enabled: boolean | null; prerequisites: 'present' | 'missing' | 'oauth' | 'unknown'; missing: string[]
   sourceHash: string; definitionHash?: string; sourceId?: string; toggleSupported: boolean
   referenceNames: string[]; ownershipReadOnly: boolean; policy: CapabilityPolicy; drift: boolean
@@ -28,9 +29,11 @@ export interface CapabilityReport {
 }
 export interface SkillGroup { name: string; skills: string[]; description?: string | undefined }
 export interface SkillGroups { revision: number; groups: SkillGroup[] }
+export interface SkillGroupsSyncResult extends SkillGroups { added: number; updated: number; found: number }
 export interface AgentCapabilitiesBridge extends SkillMarketBridge, McpMarketBridge {
   skillGroups(): Promise<SkillGroups>
   saveSkillGroups(revision: number, groups: SkillGroup[]): Promise<SkillGroups>
+  syncSkillBuddyGroups(): Promise<SkillGroupsSyncResult>
   capabilityContext(agentId: AgentId, projectId: string | null): Promise<CapabilityContext>
   inspectAgentCapabilities(sessionId: string, includeResources?: boolean): Promise<CapabilityReport>
   readCapabilitySkillBundle(sessionId: string, revision: string, skillId: string): Promise<import('./capability-market').SkillMarketBundle>
