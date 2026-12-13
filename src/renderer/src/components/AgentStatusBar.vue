@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { PlugZap, RefreshCw, Sparkles, Terminal, X } from '@lucide/vue'
+import { Blocks, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
@@ -13,8 +13,8 @@ import { nativeMoney } from '../../../shared/currency'
 import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
 
-const props = defineProps<{ activeView: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ terminal: []; skills: []; mcp: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ settings: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const agents = props.agents.filter(agent => agent.supported && (agent.installed || agent.id === props.activeAgentId))
   return props.ordered ? agents : agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
@@ -107,6 +107,11 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 
 <template>
   <footer class="agent-status-bar" aria-label="Agent 状态栏">
+    <div class="agent-status-leading">
+      <ActionButton variant="ghost" size="sm" icon-only class="agent-status-action agent-status-settings" label="设置" hint="设置" shortcut="settings" :aria-current="settingsOpen ? 'page' : undefined" @click="emit('settings')">
+        <Settings aria-hidden="true" />
+      </ActionButton>
+    </div>
     <BScrollArea class="agent-status-scroll" orientation="horizontal" label="本机 Agent 额度">
       <SortableList class="agent-status-items" horizontal keyboard @reorder="reorder">
         <template #default="{ draggedId }">
@@ -157,21 +162,25 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
         </template>
       </SortableList>
     </BScrollArea>
-    <div class="agent-status-actions" role="group" aria-label="终端、Skills 与 MCP">
+    <div class="agent-status-actions" role="group" aria-label="终端与扩展管理">
+      <span v-if="dirtyCount" class="agent-status-dirty">{{ dirtyCount }} 个文件未保存</span>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" label="终端" :hint="terminalOpen ? '隐藏终端' : '打开终端'" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>终端</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
-      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' ? 'page' : undefined" label="Skills" hint="管理 Skills" @click="emit('skills')"><Sparkles aria-hidden="true" /><span>Skills</span></ActionButton>
-      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'mcp' ? 'page' : undefined" label="MCP" hint="管理 MCP 服务" @click="emit('mcp')"><PlugZap aria-hidden="true" /><span>MCP</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" hint="管理 Skills 与 MCP 服务" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
     </div>
   </footer>
 </template>
 
 <style>
 .agent-status-bar { grid-column: 1 / -1; grid-row: 3; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
+.agent-status-leading { display: flex; align-items: center; flex: none; height: 100%; padding-inline: 4px; border-right: 1px solid var(--au-line); }
+.agent-status-settings.au-button { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
+.agent-status-dirty { padding-inline: 6px; font-size: 12px; color: var(--au-text-tertiary); white-space: nowrap; }
 .agent-status-scroll { flex: 1; height: 100%; min-width: 0; }
 .agent-status-scroll > .au-scroll-area-viewport { height: 100%; }
 .agent-status-scroll > .au-scroll-area-viewport > .au-scroll-area-content { height: 100%; }
 .agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
 .agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-items .agent-status-item[data-sort-id] { cursor: pointer; }
 .agent-status-item[data-current], .agent-status-action.au-button[aria-current="page"], .agent-status-action.au-button[aria-pressed="true"] { color: var(--au-text); background: var(--au-selection-surface); }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
@@ -205,6 +214,8 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-balance-amounts dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--au-text); }
 @media (max-width: 767px) {
   .agent-status-bar { height: 44px; }
+  .agent-status-settings.au-button { width: 38px; min-width: 38px; }
+  .agent-status-dirty { display: none; }
   .agent-status-item.au-button { height: 100%; min-height: 0; }
 }
 </style>

@@ -13,6 +13,7 @@ const props = defineProps<{
   grouped: boolean;
   now: number;
   observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null | undefined;
+  completedUnread?: boolean;
 }>();
 const row = computed(() => props.node.kind === 'session' ? props.node.row : undefined);
 const states = {
@@ -99,6 +100,13 @@ const spinnerLabel = computed(() =>
       :data-error="row?.session?.state === 'error' || undefined"
       :aria-label="activity"
       :title="activity"
+    />
+    <span
+      v-else-if="completedUnread"
+      class="activity-dot"
+      data-completed
+      aria-label="任务已完成"
+      title="任务已完成"
     />
   </BButton>
   <BButton

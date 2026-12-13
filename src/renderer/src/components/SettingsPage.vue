@@ -7,6 +7,7 @@ import type { RuntimeStatus } from '../../../shared/runtime'
 import { DEFAULT_PLATFORM_SETTINGS, type PlatformSettings } from '../../../shared/platform-governance'
 import AgentSettings from './AgentSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
+import BrandMark from './BrandMark.vue'
 import KeyboardShortcuts from './KeyboardShortcuts.vue'
 import PlatformGovernanceSettings from './PlatformGovernanceSettings.vue'
 import RuntimeStatusBanner from './RuntimeStatusBanner.vue'
@@ -695,7 +696,7 @@ defineExpose({ select })
 
         <template v-else-if="section === 'about'">
           <div class="settings-card">
-            <div class="settings-row settings-about-brand"><span class="brand-mark" aria-hidden="true">K</span><strong>Kona</strong><span>{{ version }}</span></div>
+            <div class="settings-row settings-about-brand"><BrandMark /><strong>Kona</strong><span>{{ version }}</span></div>
             <div class="settings-row">
               <div class="settings-row-copy">
                 <span>后台连接</span>

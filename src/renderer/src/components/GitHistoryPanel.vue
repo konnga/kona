@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner, BTextField } from '@buddy-ui/vue'
+import { Cloud, GitBranch, GitBranchPlus, GitCommitHorizontal, RefreshCw, X } from '@lucide/vue'
+import ActionButton from './ActionButton.vue'
 import PanelFrame from './PanelFrame.vue'
 import GitRemotePanel from './GitRemotePanel.vue'
 import type { WorkspaceContext } from '../../../shared/workspace'
@@ -18,7 +20,13 @@ const comparison = ref<GitComparison | null>(null), preview = ref<GitHistoryPatc
 const error = ref(''), detailError = ref(''), stale = ref(false), loading = ref(false), reading = ref(false), patchLoading = ref(false), bodyOpen = ref(false)
 const branch = computed(() => repository.value?.branches.find(value => value.ref === selectedRef.value))
 const tip = computed(() => selectedRef.value === 'HEAD' ? repository.value?.head : branch.value?.oid)
+const repoPath = computed(() => repository.value?.root || props.session?.cwd || '')
+const repoName = computed(() => repoPath.value.split(/[\\/]/).filter(Boolean).pop() || repoPath.value)
+const extraWorktrees = computed(() => (branch.value?.worktrees ?? []).filter(directory => directory !== repository.value?.root))
 const branchGroups = computed(() => [{ label: '本地分支', remote: false }, { label: '远程分支', remote: true }].map(group => ({ ...group, branches: repository.value?.branches.filter(branch => branch.remote === group.remote && branch.name.toLowerCase().includes(branchSearch.value.toLowerCase())) ?? [] })))
+function formatCommitDate(value: string | number) {
+  return new Date(value).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
 const rows = computed(() => parseUnifiedDiff(preview.value?.patch ?? ''))
 const actionOpen = ref(false), actionKind = ref<GitBranchAction['kind']>('create'), branchName = ref(''), startPoint = ref(''), targetRef = ref('')
 const actionTitle = computed(() => ({ create: '新建分支', switch: '切换分支', delete: '删除分支' })[actionKind.value])
@@ -150,37 +158,207 @@ onMounted(() => { timer = setInterval(() => void check(), 5000); window.addEvent
 onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) clearTimeout(timer); window.removeEventListener('focus', check) })
 </script>
 <template>
-  <PanelFrame :embedded="embedded" :open="open" title="分支与历史" description="" side="right" class="git-history-panel" @update:open="emit('update:open', $event)">
+  <PanelFrame :embedded="embedded" :inline="embedded" :open="open" title="分支与历史" description="" side="right" class="git-history-panel" @update:open="emit('update:open', $event)">
     <div class="git-history-workspace">
-      <div class="git-toolbar"><div class="workspace-location"><strong>{{ repository?.currentRef?.replace('refs/heads/', '') || (repository?.head ? '分离 HEAD' : 'Git') }}</strong><code>{{ repository?.root || session?.cwd }}</code></div><BButton size="sm" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">远程</BButton><BButton size="sm" :disabled="cannotWrite || !tip" @click="beginCreate">新建分支</BButton><BButton size="sm" :disabled="loading || actionBusy" @click="refresh">刷新历史</BButton></div>
-      <p v-if="notice" role="status" class="git-notice">{{ notice }}</p>
-      <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-      <p v-if="stale" role="status" class="muted">分支或历史已变化，请刷新。当前比较仍绑定原提交 ID。</p>
-      <p v-if="repository?.shallow" class="muted">浅克隆：仅显示本机已有历史，更早的父提交可能无法比较。</p>
-      <BSpinner v-if="loading && !repository" label="读取分支" />
-      <p v-else-if="repository && !repository.isGit" class="muted">当前目录不属于 Git 仓库。</p>
+      <header class="git-toolbar history-toolbar">
+        <div class="history-toolbar-title">
+          <GitBranch class="history-toolbar-icon" aria-hidden="true" />
+          <strong>{{ repository?.currentRef?.replace('refs/heads/', '') || (repository?.head ? '分离 HEAD' : 'Git') }}</strong>
+          <span v-if="repoName" class="history-repo-name" :title="repoPath">{{ repoName }}</span>
+        </div>
+        <div class="history-toolbar-actions">
+          <BButton variant="ghost" size="sm" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">
+            <Cloud aria-hidden="true" />远程
+          </BButton>
+          <BButton variant="ghost" size="sm" :disabled="cannotWrite || !tip" @click="beginCreate">
+            <GitBranchPlus aria-hidden="true" />新建分支
+          </BButton>
+          <ActionButton variant="ghost" size="sm" icon-only label="刷新历史" :disabled="loading || actionBusy" @click="refresh">
+            <RefreshCw aria-hidden="true" />
+          </ActionButton>
+        </div>
+      </header>
+      <div v-if="notice || error || stale || repository?.shallow" class="history-banners">
+        <p v-if="notice" role="status" class="git-notice">{{ notice }}</p>
+        <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+        <p v-if="stale" role="status" class="muted">分支或历史已变化，请刷新。当前比较仍绑定原提交 ID。</p>
+        <p v-if="repository?.shallow" class="muted">浅克隆：仅显示本机已有历史，更早的父提交可能无法比较。</p>
+      </div>
+      <div v-if="loading && !repository" class="history-state-empty"><BSpinner label="读取分支" /></div>
+      <p v-else-if="repository && !repository.isGit" class="muted history-state-empty">当前目录不属于 Git 仓库。</p>
       <div v-else-if="repository?.isGit" class="history-layout">
-        <BScrollArea label="Git 分支" class="history-branches">
-          <BSearchField v-model="branchSearch" label="筛选分支" hidden-label placeholder="筛选分支" />
-          <BButton v-if="repository.head" variant="ghost" class="history-branch" :data-selected="selectedRef === 'HEAD' || undefined" :disabled="loading || stale" @click="chooseBranch('HEAD')">HEAD · {{ repository.head.slice(0, 8) }}</BButton>
-          <section v-for="group in branchGroups" :key="group.label" :aria-label="group.label"><h3>{{ group.label }}</h3><p v-if="!group.branches.length" class="muted">没有匹配分支。</p><BButton v-for="item in group.branches" :key="item.ref" variant="ghost" class="history-branch" :aria-label="`查看分支 ${item.name}`" :data-selected="selectedRef === item.ref || undefined" :disabled="loading || stale" @click="chooseBranch(item.ref)"><span>{{ item.name }}</span><small v-if="item.ref === repository.currentRef">当前</small><small v-else-if="item.worktrees.length">其他工作副本</small></BButton></section>
-        </BScrollArea>
+        <aside class="history-branches-pane" aria-label="Git 分支栏">
+          <div class="history-branches-search">
+            <BSearchField v-model="branchSearch" label="筛选分支" hidden-label placeholder="筛选分支" />
+          </div>
+          <BScrollArea label="Git 分支" class="history-branches">
+            <div class="history-branch-list">
+              <BButton
+                v-if="repository.head"
+                variant="ghost"
+                size="sm"
+                class="history-branch history-branch-head"
+                :data-selected="selectedRef === 'HEAD' || undefined"
+                :disabled="loading || stale"
+                @click="chooseBranch('HEAD')"
+              >
+                <GitCommitHorizontal class="history-branch-icon" aria-hidden="true" />
+                <span class="history-branch-name">HEAD</span>
+                <code class="history-branch-sha">{{ repository.head.slice(0, 7) }}</code>
+              </BButton>
+              <section
+                v-for="group in branchGroups"
+                :key="group.label"
+                v-show="group.branches.length || branchSearch || !group.remote"
+                class="history-branch-group"
+                :aria-label="group.label"
+              >
+                <h3>{{ group.label }}</h3>
+                <p v-if="!group.branches.length" class="muted history-branch-empty">没有匹配分支。</p>
+                <BButton
+                  v-for="item in group.branches"
+                  :key="item.ref"
+                  variant="ghost"
+                  size="sm"
+                  class="history-branch"
+                  :aria-label="`查看分支 ${item.name}`"
+                  :data-selected="selectedRef === item.ref || undefined"
+                  :disabled="loading || stale"
+                  @click="chooseBranch(item.ref)"
+                >
+                  <GitBranch class="history-branch-icon" aria-hidden="true" />
+                  <span class="history-branch-name">{{ item.name }}</span>
+                  <small v-if="item.ref === repository.currentRef" class="history-branch-badge history-branch-current">当前</small>
+                  <small v-else-if="item.worktrees.length" class="history-branch-badge">其他工作副本</small>
+                </BButton>
+              </section>
+            </div>
+          </BScrollArea>
+        </aside>
         <div class="history-main">
-          <div v-if="branch" class="history-branch-detail"><strong>{{ branch.name }}</strong><code>{{ branch.oid.slice(0, 12) }}</code><p v-if="branch.upstream">上游 {{ branch.upstream.replace(/^refs\/(heads|remotes)\//, '') }}{{ !branch.upstreamOid ? '（本机引用已不存在）' : '' }}<template v-if="tracking"> · 领先 {{ tracking.ahead }} / 落后 {{ tracking.behind }}</template></p><code v-for="directory in branch.worktrees" :key="directory">{{ directory }}</code><div v-if="!branch.remote && branch.ref !== repository.currentRef" class="branch-actions"><BButton size="sm" :disabled="cannotWrite" @click="beginSwitch">切换到此分支</BButton><BButton size="sm" :disabled="cannotWrite" @click="beginDelete">删除此分支</BButton></div></div>
-          <div class="history-filters"><BSearchField v-model="query" label="搜索提交说明" hidden-label placeholder="搜索提交说明" :maxlength="200" @search="filter" /><BTextField v-model="path" label="历史文件路径" hidden-label placeholder="文件路径（可选）" :maxlength="4096" @keydown.enter="filter" /><BButton size="sm" :disabled="loading || stale" @click="filter">查询历史</BButton></div>
-          <p v-if="applied.path" class="muted history-file-filter">文件历史：<code>{{ applied.path }}</code><BButton variant="ghost" size="sm" :disabled="loading || stale" @click="path = ''; filter()">清除路径</BButton></p>
-          <div v-if="base" class="history-base"><span>比较起点 {{ base.oid.slice(0, 12) }} · {{ base.subject }}</span><BButton size="sm" @click="clearBase">取消比较</BButton></div>
-          <BScrollArea label="提交历史" class="history-commits"><BButton v-for="commit in commits" :key="commit.oid" variant="ghost" class="history-commit" :aria-label="`查看提交 ${commit.oid.slice(0, 12)} ${commit.subject}`" :data-selected="selected?.oid === commit.oid || undefined" @click="inspect(commit)"><strong>{{ commit.subject || '（无提交说明）' }}</strong><span><code>{{ commit.oid.slice(0, 8) }}</code> · {{ commit.author }} · {{ new Date(commit.authoredAt).toLocaleString('zh-CN') }}<template v-if="commit.parents.length > 1"> · 合并提交</template></span></BButton><p v-if="!loading && !commits.length" class="muted history-empty">{{ tip ? '没有匹配的提交。' : '当前仓库尚无提交。' }}</p></BScrollArea>
-          <div class="history-pagination"><BSpinner v-if="loading" label="读取历史" size="sm" /><BButton v-if="nextOffset !== null" size="sm" :disabled="loading || stale" @click="load(true)">加载更早提交</BButton><p v-if="capped" class="muted">已显示 10000 条，请缩小查询范围。</p></div>
-          <section v-if="selected" class="history-detail" aria-label="提交详情">
-            <div class="history-detail-heading"><strong>{{ selected.subject || '（无提交说明）' }}</strong><BButton v-if="!base" size="sm" @click="pinBase">设为比较起点</BButton></div>
-            <code class="history-oid">{{ selected.oid }}</code><p class="muted">{{ selected.author }} &lt;{{ selected.email }}&gt; · {{ new Date(selected.authoredAt).toLocaleString('zh-CN') }}</p>
-            <BDisclosureGroup v-if="selected.body" v-model:open="bodyOpen" label="完整提交说明"><p class="history-body">{{ selected.body }}</p></BDisclosureGroup>
-            <BSelectButton v-if="!base && selected.parents.length > 1" v-model="parent" label="比较父提交" :options="selected.parents.map((id, index) => ({ value: id, label: `父提交 ${index + 1} · ${id.slice(0, 12)}` }))" @update:model-value="compare" />
-            <p class="history-comparison-basis"><code>{{ base?.oid.slice(0, 12) || (parent === 'empty' ? '空版本' : parent.slice(0, 12)) }}</code> → <code>{{ selected.oid.slice(0, 12) }}</code></p>
-            <p v-if="detailError" role="alert" class="inspection-error">{{ detailError }}</p><BSpinner v-if="reading" label="读取版本差异" />
-            <div v-if="comparison" class="history-comparison"><BScrollArea label="历史改动文件" class="history-files"><BButton v-for="file in comparison.files" :key="file.path" variant="ghost" :aria-label="`查看历史文件 ${file.path}`" :data-selected="selectedPath === file.path || undefined" @click="selectFile(file.path)"><span>{{ file.path }}</span><small>{{ file.status }}</small></BButton><p v-if="!comparison.files.length" class="muted">两个版本没有文件差异。</p></BScrollArea><div class="history-diff"><div v-if="selectedPath" class="history-diff-heading"><code>{{ selectedPath }}</code><BButton size="sm" :disabled="loading || stale" @click="fileHistory">此文件历史</BButton></div><BSpinner v-if="patchLoading" label="读取文件差异" /><BScrollArea v-else-if="preview" label="历史文件差异" orientation="both" class="history-diff-scroll"><div class="diff-content"><div v-for="row in rows" :key="row.index" class="diff-line" :data-change="row.kind"><span class="git-line-number">{{ row.oldLine }}</span><span class="git-line-number">{{ row.newLine }}</span><code>{{ row.text || ' ' }}</code></div></div></BScrollArea><p v-if="preview?.truncated" class="muted">差异过长，已截断显示。</p><p v-if="!selectedPath" class="muted">选择文件查看版本差异。</p></div></div>
-          </section>
+          <div v-if="branch" class="history-branch-detail">
+            <div class="history-branch-detail-meta">
+              <strong>{{ branch.name }}</strong>
+              <code class="history-oid-chip">{{ branch.oid.slice(0, 12) }}</code>
+              <span v-if="branch.upstream" class="history-upstream">
+                上游 {{ branch.upstream.replace(/^refs\/(heads|remotes)\//, '') }}{{ !branch.upstreamOid ? '（本机引用已不存在）' : '' }}<template v-if="tracking"> · 领先 {{ tracking.ahead }} / 落后 {{ tracking.behind }}</template>
+              </span>
+              <code v-for="directory in extraWorktrees" :key="directory" class="history-worktree-path" :title="directory">{{ directory }}</code>
+            </div>
+            <div v-if="!branch.remote && branch.ref !== repository.currentRef" class="branch-actions">
+              <BButton variant="secondary" size="sm" :disabled="cannotWrite" @click="beginSwitch">切换到此分支</BButton>
+              <BButton variant="ghost" size="sm" class="history-danger-btn" :disabled="cannotWrite" @click="beginDelete">删除此分支</BButton>
+            </div>
+          </div>
+          <div class="history-filters">
+            <BSearchField v-model="query" label="搜索提交说明" hidden-label placeholder="搜索提交说明" :maxlength="200" @search="filter" />
+            <BTextField v-model="path" label="历史文件路径" hidden-label placeholder="文件路径（可选）" :maxlength="4096" @keydown.enter="filter" />
+            <BButton variant="secondary" size="sm" class="history-query-btn" :disabled="loading || stale" @click="filter">查询历史</BButton>
+          </div>
+          <div v-if="applied.path" class="history-chip-bar history-file-filter">
+            <span class="muted">文件历史：<code>{{ applied.path }}</code></span>
+            <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="path = ''; filter()">清除路径</BButton>
+          </div>
+          <div v-if="base" class="history-chip-bar history-base">
+            <span>比较起点 <code>{{ base.oid.slice(0, 12) }}</code> · {{ base.subject }}</span>
+            <BButton variant="ghost" size="sm" @click="clearBase">取消比较</BButton>
+          </div>
+          <div class="history-workbench-body" :data-has-detail="!!selected || undefined">
+            <div class="history-commits-pane">
+              <BScrollArea label="提交历史" class="history-commits">
+                <div class="history-commit-list">
+                  <BButton
+                    v-for="commit in commits"
+                    :key="commit.oid"
+                    variant="ghost"
+                    class="history-commit"
+                    :aria-label="`查看提交 ${commit.oid.slice(0, 12)} ${commit.subject}`"
+                    :data-selected="selected?.oid === commit.oid || undefined"
+                    @click="inspect(commit)"
+                  >
+                    <div class="history-commit-top">
+                      <strong>{{ commit.subject || '（无提交说明）' }}</strong>
+                      <small v-if="commit.parents.length > 1" class="history-merge-tag">合并提交</small>
+                    </div>
+                    <div class="history-commit-meta">
+                      <code class="history-commit-sha">{{ commit.oid.slice(0, 8) }}</code>
+                      <span>{{ commit.author }}</span>
+                      <span class="history-commit-time">{{ formatCommitDate(commit.authoredAt) }}</span>
+                    </div>
+                  </BButton>
+                </div>
+                <p v-if="!loading && !commits.length" class="muted history-empty">{{ tip ? '没有匹配的提交。' : '当前仓库尚无提交。' }}</p>
+              </BScrollArea>
+              <div v-if="loading || nextOffset !== null || capped" class="history-pagination">
+                <BSpinner v-if="loading" label="读取历史" size="sm" />
+                <BButton v-if="nextOffset !== null" variant="ghost" size="sm" :disabled="loading || stale" @click="load(true)">加载更早提交</BButton>
+                <p v-if="capped" class="muted">已显示 10000 条，请缩小查询范围。</p>
+              </div>
+            </div>
+            <section v-if="selected" class="history-detail" aria-label="提交详情">
+              <div class="history-detail-head">
+                <div class="history-detail-heading">
+                  <strong>{{ selected.subject || '（无提交说明）' }}</strong>
+                  <div class="history-detail-actions">
+                    <BButton v-if="!base" variant="secondary" size="sm" @click="pinBase">设为比较起点</BButton>
+                    <ActionButton variant="ghost" size="sm" icon-only label="关闭提交详情" @click="clearDetail">
+                      <X aria-hidden="true" />
+                    </ActionButton>
+                  </div>
+                </div>
+                <div class="history-detail-meta">
+                  <code class="history-oid">{{ selected.oid }}</code>
+                  <span class="muted">{{ selected.author }} &lt;{{ selected.email }}&gt;</span>
+                  <span class="muted history-commit-time">{{ formatCommitDate(selected.authoredAt) }}</span>
+                  <span class="history-comparison-basis"><code>{{ base?.oid.slice(0, 12) || (parent === 'empty' ? '空版本' : parent.slice(0, 12)) }}</code> → <code>{{ selected.oid.slice(0, 12) }}</code></span>
+                </div>
+                <BDisclosureGroup v-if="selected.body" v-model:open="bodyOpen" label="完整提交说明" variant="plain">
+                  <p class="history-body">{{ selected.body }}</p>
+                </BDisclosureGroup>
+                <BSelectButton v-if="!base && selected.parents.length > 1" v-model="parent" label="比较父提交" :options="selected.parents.map((id, index) => ({ value: id, label: `父提交 ${index + 1} · ${id.slice(0, 12)}` }))" @update:model-value="compare" />
+                <p v-if="detailError" role="alert" class="inspection-error">{{ detailError }}</p>
+                <BSpinner v-if="reading" label="读取版本差异" size="sm" />
+              </div>
+              <div v-if="comparison" class="history-comparison">
+                <BScrollArea label="历史改动文件" class="history-files">
+                  <div class="history-file-list">
+                    <BButton
+                      v-for="file in comparison.files"
+                      :key="file.path"
+                      variant="ghost"
+                      size="sm"
+                      class="history-file-row"
+                      :aria-label="`查看历史文件 ${file.path}`"
+                      :data-selected="selectedPath === file.path || undefined"
+                      @click="selectFile(file.path)"
+                    >
+                      <span>{{ file.path }}</span>
+                      <small class="history-file-status" :data-status="file.status">{{ file.status }}</small>
+                    </BButton>
+                  </div>
+                  <p v-if="!comparison.files.length" class="muted history-empty">两个版本没有文件差异。</p>
+                </BScrollArea>
+                <div class="history-diff">
+                  <div v-if="selectedPath" class="history-diff-heading">
+                    <code :title="selectedPath">{{ selectedPath }}</code>
+                    <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="fileHistory">此文件历史</BButton>
+                  </div>
+                  <div v-if="patchLoading" class="history-state-empty"><BSpinner label="读取文件差异" size="sm" /></div>
+                  <BScrollArea v-else-if="preview" label="历史文件差异" orientation="both" class="history-diff-scroll">
+                    <div class="diff-content">
+                      <div v-for="row in rows" :key="row.index" class="diff-line" :data-change="row.kind">
+                        <span class="git-line-number">{{ row.oldLine }}</span>
+                        <span class="git-line-number">{{ row.newLine }}</span>
+                        <code>{{ row.text || ' ' }}</code>
+                      </div>
+                    </div>
+                  </BScrollArea>
+                  <p v-if="preview?.truncated" class="muted history-diff-note">差异过长，已截断显示。</p>
+                  <p v-if="!selectedPath" class="muted history-state-empty">选择文件查看版本差异。</p>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { BButton, BCheckbox, BScrollArea, BSelectButton, BSpinner, BTextArea, BT
 import type { AgentId, Snapshot, WorkspaceChanges } from '../../../shared/protocol'
 import type { CompareRun, VerificationGateRun } from '../../../shared/platform-governance'
 import { agentCanStart } from '../../../shared/agent-setup'
+import AgentIcon from './AgentIcon.vue'
 import { useAppToast } from '../toast'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; prefill?: { projectId: string; title: string; prompt: string } | null }>()
@@ -28,6 +29,8 @@ const runningGates = reactive<Record<string, boolean>>({})
 
 const eligibleAgents = computed(() => props.snapshot.agents.filter(agent => agent.supported && agent.transport !== 'application'))
 const readyAgents = computed(() => eligibleAgents.value.filter(agentCanStart))
+const unavailableAgents = computed(() => eligibleAgents.value.filter(agent => !agentCanStart(agent)))
+const showUnavailable = ref(false)
 
 watch(() => props.snapshot.projects, projects => {
   if (!projectId.value && projects.length) projectId.value = projects[0]!.id
@@ -158,32 +161,53 @@ onMounted(() => { void load() })
         <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />刷新</BButton>
       </div>
       <div class="compare-form-grid">
-        <BSelectButton
-          v-model="projectId"
-          label="目标项目"
-          placeholder="选择项目"
-          :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
-          :disabled="!available || creating"
-        />
+        <div class="compare-field">
+          <span class="compare-field-label">目标项目</span>
+          <BSelectButton
+            v-model="projectId"
+            label="目标项目"
+            placeholder="选择项目"
+            :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
+            :disabled="!available || creating"
+          />
+        </div>
         <BTextField v-model="title" label="对比名称（可选）" placeholder="如：优化设置页布局" :disabled="!available || creating" />
       </div>
       <BTextArea v-model="prompt" label="共同任务目标" placeholder="描述需要多个 Agent 并行求解的同一任务…" :rows="3" :disabled="!available || creating" />
       <div class="compare-agent-picker">
-        <span class="compare-agent-picker-label">选择 2–4 个 Agent（已选 {{ selectedAgents.length }}）</span>
-        <div class="compare-agent-chips">
+        <div class="compare-agent-head">
+          <span class="compare-agent-picker-label">选择 2–4 个 Agent（已选 {{ selectedAgents.length }}）</span>
           <button
-            v-for="agent in eligibleAgents"
+            v-if="unavailableAgents.length"
+            type="button"
+            class="compare-unavailable-toggle"
+            :aria-expanded="showUnavailable"
+            @click="showUnavailable = !showUnavailable"
+          >
+            {{ showUnavailable ? '收起未就绪' : `未就绪 (${unavailableAgents.length})` }}
+          </button>
+        </div>
+        <div v-if="readyAgents.length" class="compare-agent-chips">
+          <button
+            v-for="agent in readyAgents"
             :key="agent.id"
             type="button"
             class="compare-agent-chip"
             :aria-pressed="selectedAgents.includes(agent.id)"
-            :disabled="!agentCanStart(agent) || (!selectedAgents.includes(agent.id) && selectedAgents.length >= 4)"
+            :disabled="!selectedAgents.includes(agent.id) && selectedAgents.length >= 4"
             @click="toggleAgent(agent.id)"
           >
-            <Check v-if="selectedAgents.includes(agent.id)" aria-hidden="true" />
+            <AgentIcon :agent="agent.id" />
             <span>{{ agent.name }}</span>
-            <small v-if="!agentCanStart(agent)">未就绪</small>
+            <Check v-if="selectedAgents.includes(agent.id)" class="compare-chip-check" aria-hidden="true" />
           </button>
+        </div>
+        <p v-else class="muted compare-no-ready">当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。</p>
+        <div v-if="showUnavailable && unavailableAgents.length" class="compare-agent-chips compare-agent-chips-muted">
+          <span v-for="agent in unavailableAgents" :key="agent.id" class="compare-agent-chip" data-disabled="true">
+            <AgentIcon :agent="agent.id" />
+            <span>{{ agent.name }}</span>
+          </span>
         </div>
       </div>
       <div class="compare-composer-actions">
@@ -199,8 +223,12 @@ onMounted(() => { void load() })
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
     <BScrollArea label="对比记录" class="compare-list-scroll">
-      <p v-if="!loading && !compares.length" class="muted compare-empty">尚未发起过并行对比。</p>
-      <div class="compare-runs">
+      <div v-if="!loading && !compares.length" class="compare-empty settings-card">
+        <GitCompare aria-hidden="true" />
+        <strong>暂无并行对比记录</strong>
+        <p class="muted">在上方填写任务目标并选择至少 2 个 Agent 即可在独立副本中并行执行。</p>
+      </div>
+      <div v-else class="compare-runs">
         <article v-for="run in compares" :key="run.id" class="compare-run-card settings-card">
           <header class="compare-run-header">
             <div>
@@ -268,28 +296,46 @@ onMounted(() => { void load() })
 .compare-composer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .compare-composer-head h3 { margin: 0 0 4px; font-size: 15px; }
 .compare-composer-head p { margin: 0; font-size: 12px; }
-.compare-form-grid { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 10px; }
+.compare-form-grid { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); align-items: end; gap: 10px; }
+.compare-field { display: grid; gap: 6px; min-width: 0; }
+.compare-field-label { font-size: 12px; font-weight: 500; color: var(--au-text-secondary); line-height: 1.4; }
+.compare-field :deep(.au-select-button) { width: 100%; }
 .compare-agent-picker { display: grid; gap: 8px; }
+.compare-agent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .compare-agent-picker-label { font-size: 12px; color: var(--au-text-secondary); }
+.compare-unavailable-toggle {
+  border: 0; padding: 2px 4px; background: transparent;
+  color: var(--au-text-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.compare-unavailable-toggle:hover { color: var(--au-text); }
+.compare-no-ready { margin: 0; font-size: 12px; }
 .compare-agent-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.compare-agent-chips-muted { padding-top: 2px; }
 .compare-agent-chip {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 6px;
   height: 30px; padding: 0 11px;
   border: 1px solid var(--au-line); border-radius: 999px;
   background: var(--au-bg); color: var(--au-text-secondary);
   font-size: 12px; cursor: pointer;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 .compare-agent-chip[aria-pressed='true'] {
   border-color: var(--au-accent);
   background: var(--au-accent-subtle, var(--au-selection-surface));
   color: var(--au-text); font-weight: 600;
 }
-.compare-agent-chip:disabled { opacity: 0.45; cursor: not-allowed; }
-.compare-agent-chip svg { width: 13px; height: 13px; }
-.compare-agent-chip small { opacity: 0.7; }
+.compare-agent-chip:disabled, .compare-agent-chip[data-disabled] { opacity: 0.45; cursor: default; }
+.compare-agent-chip :is(svg, img) { width: 14px; height: 14px; flex: none; }
+.compare-chip-check { width: 12px; height: 12px; color: var(--au-accent); }
 .compare-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .compare-list-scroll { flex: 1; min-height: 0; }
-.compare-empty { margin: 12px 0; }
+.compare-empty {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 36px 20px; text-align: center;
+}
+.compare-empty svg { width: 22px; height: 22px; color: var(--au-text-tertiary); margin-bottom: 2px; }
+.compare-empty strong { font-size: 14px; font-weight: 550; }
+.compare-empty p { margin: 0; font-size: 12px; }
 .compare-runs { display: grid; gap: 14px; }
 .compare-run-card { display: grid; gap: 12px; padding: 16px; }
 .compare-run-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -305,7 +351,7 @@ onMounted(() => { void load() })
 .compare-candidate-state { font-size: 12px; color: var(--au-text-secondary); }
 .compare-candidate-meta { font-size: 12px; color: var(--au-text-secondary); }
 .compare-candidate-gates { display: flex; flex-wrap: wrap; gap: 4px; }
-.gate-badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-text); }
+.gate-badge { padding: 2px 7px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-text); }
 .gate-badge[data-passed] { background: color-mix(in srgb, #30a46c 16%, transparent); }
 .compare-candidate-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
 @media (max-width: 767px) { .compare-form-grid { grid-template-columns: minmax(0, 1fr); } }

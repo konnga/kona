@@ -105,13 +105,13 @@ test('pending jobs resume only after explicit control following restart; claimed
   } finally { rmSync(f.home, { recursive: true, force: true }) }
 })
 
-test('queue limits, cross-parent control, single-use confirmations, live terminal admission and schema v8 migration are explicit', async () => {
+test('queue limits, cross-parent control, single-use confirmations, parallel terminal and schema v8 migration are explicit', async () => {
   const f = await fixture(2)
   try {
     for (const limit of [0, 5, 1.5]) await assert.rejects(() => f.prepare([0], limit), /上限/)
     await assert.rejects(() => f.manager.prepareTaskQueue(f.parent.id, f.store.tasks.get(f.parent.id).revision, [f.parent.id], 1), /当前父任务/)
     const plan = await f.prepare([0]); plan.expiresAt = 0; await assert.rejects(() => f.manager.applyTaskQueue(f.parent.id, plan.id), /过期/)
-    const terminal = await f.manager.openTerminal(f.children[0]!.currentSessionId, crypto.randomUUID(), 80, 24); await f.start([0]); await until(() => /终端/.test(f.batch().entries[0]!.reason)); assert.equal(f.state(0), 'idle'); const b = f.batch(); assert.throws(() => f.manager.controlTaskQueue(f.children[1]!.id, b.id, b.revision, 'cancel'), /变化/); await f.manager.closeTerminal(f.children[0]!.currentSessionId, terminal.id); await until(() => f.state(0) === 'awaiting'); await f.answer(0)
+    const terminal = await f.manager.openTerminal(f.children[0]!.currentSessionId, crypto.randomUUID(), 80, 24); await f.start([0]); await until(() => f.state(0) === 'awaiting'); const b = f.batch(); assert.throws(() => f.manager.controlTaskQueue(f.children[1]!.id, b.id, b.revision, 'cancel'), /变化/); await f.answer(0); await f.manager.closeTerminal(f.children[0]!.currentSessionId, terminal.id)
     await f.manager.close(); const db = new DatabaseSync(join(f.data, 'kona.sqlite')); db.exec('DROP TABLE task_queue_entries; DROP TABLE task_queue_batches; DROP TABLE task_dependency_inputs; DROP TABLE task_dependencies; PRAGMA user_version=8'); db.close(); const migrated = new Store(f.data)
     try { assert.equal(migrated.delegations.detail(f.parent.id).children.length, 2); assert.equal(migrated.taskQueue.view(f.parent.id).batch, null); assert.equal(migrated.session(f.children[0]!.currentSessionId).nativeId, 'fixture-native') } finally { migrated.close() }
   } finally { rmSync(f.home, { recursive: true, force: true }) }

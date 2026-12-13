@@ -608,9 +608,6 @@ export class PlatformGovernanceService {
     if (this.hooks.isSessionBusy(parentSession.id) || this.hooks.isSessionBusy(childSession.id)) {
       throw new Error('父任务或子任务正在运行中，请等待结束后再集成。')
     }
-    if (this.hooks.hasActiveTerminal(parentSession.cwd)) {
-      throw new Error('请先关闭父任务工作目录中的活动终端。')
-    }
     const parentStatus = (await git(parentSession.cwd, ['status', '--porcelain'], undefined, 8000)).toString('utf8').trim()
     if (parentStatus) {
       throw new Error('父任务工作区存在未提交改动，请先提交或暂存后再集成子任务代码。')

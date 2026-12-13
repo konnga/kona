@@ -16,6 +16,8 @@ const metricsWaiting = ref(false), gitWaiting = ref(false), gitCompatibility = r
 const metricsBusy = ref(false)
 const usageOpen = ref(false), timeOpen = ref(false), gitOpen = ref(false)
 const usageHeading = ref<HTMLHeadingElement>()
+const gitHeading = ref<HTMLHeadingElement>()
+const timeHeading = ref<HTMLHeadingElement>()
 const running = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
 const external = computed(() => !running.value ? props.nativeActivity ?? null : null)
 const externalConfirmed = computed(() => external.value?.state === 'running' && now.value - external.value.updatedAt < 120000)
@@ -92,7 +94,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 </script>
 <template>
   <div class="session-status-bar" role="group" aria-label="会话状态栏" :data-agent="session.agentId">
-    <BPopover v-model:open="gitOpen" title="工作目录 Git" side="top" align="start" :width="300">
+    <BPopover v-model:open="gitOpen" label="工作目录 Git" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
       <template #trigger>
         <BButton variant="ghost" size="sm" class="session-status-git" aria-label="查看 Git 状态" :aria-description="gitSummary" :title="gitSummary">
           <GitBranch aria-hidden="true" />
@@ -101,12 +103,24 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
           <span v-if="git?.state === 'ready' && (git.ahead || git.behind)" class="session-status-ahead">↑{{ git.ahead }} ↓{{ git.behind }}</span>
         </BButton>
       </template>
+      <header class="session-usage-header">
+        <h2 ref="gitHeading" tabindex="-1">工作目录 Git</h2>
+        <div class="session-usage-actions">
+          <ActionButton size="sm" variant="ghost" icon-only label="刷新" hint="刷新" :disabled="!available || gitBusy" :aria-busy="gitBusy" @click="loadGit(true)"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="gitOpen = false"><X aria-hidden="true" /></ActionButton>
+        </div>
+      </header>
       <div class="session-status-details">
-        <p class="session-status-note">{{ session.cwd }}</p>
+        <p class="session-status-cwd">{{ session.cwd }}</p>
         <p v-if="!available || gitWaiting || git?.error" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次状态。' : '后台未连接，显示上次状态。' : gitWaiting ? '旧后台尚不支持 Git 状态接口，更新后自动读取。' : git?.error }}</p>
-        <template v-if="git?.state === 'ready'"><dl><dt>分支</dt><dd>{{ git.branch }}</dd><dt>改动总数</dt><dd>{{ git.changed }} 项</dd><template v-for="kind in gitChanges" :key="kind.key"><dt>{{ kind.mark }} · {{ kind.label }}</dt><dd>{{ kind.count }}</dd></template><dt>已暂存</dt><dd>{{ git.staged }}</dd><dt>未暂存</dt><dd>{{ git.unstaged }}</dd></dl><p v-if="gitCompatibility" class="session-status-note">正在使用旧后台的 Git 读取接口，重命名可能分别计为新增和删除。</p><p class="session-status-note">每个路径只归类一次，同时有暂存与未暂存改动时优先采用暂存类型；未跟踪目录按目录计数。改动可能包含外部编辑。</p><BButton size="sm" @click="gitOpen = false; emit('changes')">查看改动</BButton></template>
-        <p v-else-if="git?.state === 'not-git'">当前目录不属于 Git 仓库。</p>
-        <BButton size="sm" variant="ghost" :disabled="!available || gitBusy" @click="loadGit(true)">刷新</BButton>
+        <template v-if="git?.state === 'ready'">
+          <dl><dt>分支</dt><dd>{{ git.branch }}</dd><dt>改动总数</dt><dd>{{ git.changed }} 项</dd><template v-for="kind in gitChanges" :key="kind.key"><dt>{{ kind.mark }} · {{ kind.label }}</dt><dd>{{ kind.count }}</dd></template><dt>已暂存</dt><dd>{{ git.staged }}</dd><dt>未暂存</dt><dd>{{ git.unstaged }}</dd></dl>
+          <p v-if="gitCompatibility" class="session-status-note">正在使用旧后台的 Git 读取接口，重命名可能分别计为新增和删除。</p>
+          <div class="session-git-footer">
+            <BButton size="sm" variant="primary" @click="gitOpen = false; emit('changes')">查看改动</BButton>
+          </div>
+        </template>
+        <p v-else-if="git?.state === 'not-git'" class="session-status-note">当前目录不属于 Git 仓库。</p>
       </div>
     </BPopover>
     <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="320" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
@@ -124,9 +138,15 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} 更新</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="timeOpen" title="运行时长" side="top" align="end" :width="300">
+    <BPopover v-model:open="timeOpen" label="运行时长" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看运行时长" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? `${agentLabel} 运行中` : external.state === 'unconfirmed' ? `${agentLabel} 待确认` : '已运行' }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? '运行中' : '已运行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
-      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 {{ agentLabel }} 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><template v-if="external"><dt>会话累计运行</dt><dd>{{ duration(externalSessionMs) }}</dd><dt>{{ external.endedAt ? '原生最近一轮' : '当前一轮' }}</dt><dd>{{ duration(externalTurnMs) }}</dd><template v-if="external.completedTurns"><dt>原生已完成轮数</dt><dd>{{ external.completedTurns }}</dd></template></template><dt>{{ external ? 'Kona 累计执行' : '累计运行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>Kona 运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl><p class="session-status-note">累计各轮实际执行耗时，排除轮次之间的空闲等待。</p></div>
+      <header class="session-usage-header">
+        <h2 ref="timeHeading" tabindex="-1">运行时长</h2>
+        <div class="session-usage-actions">
+          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="timeOpen = false"><X aria-hidden="true" /></ActionButton>
+        </div>
+      </header>
+      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 {{ agentLabel }} 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><template v-if="external"><dt>会话累计运行</dt><dd>{{ duration(externalSessionMs) }}</dd><dt>{{ external.endedAt ? '原生最近一轮' : '当前一轮' }}</dt><dd>{{ duration(externalTurnMs) }}</dd><template v-if="external.completedTurns"><dt>原生已完成轮数</dt><dd>{{ external.completedTurns }}</dd></template></template><dt>{{ external ? 'Kona 累计执行' : '累计运行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>Kona 运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl></div>
     </BPopover>
   </div>
 </template>
@@ -162,5 +182,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 .session-status-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .session-status-details p { margin: 0; line-height: 1.6; }
 .session-status-note { color: var(--au-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.session-status-cwd { color: var(--au-text-secondary); font: 12px/1.5 var(--au-font-mono); overflow-wrap: anywhere; }
+.session-git-footer { display: flex; justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--au-line); }
 @media (max-width: 767px) { .workspace .session-status-bar > .au-button { min-height: 44px; } .session-status-git { max-width: 100%; } }
 </style>

@@ -172,3 +172,33 @@ test('late image growth keeps a bottom-following conversation at the newest resp
   reading.contentResized()
   assert.equal(viewport.scrollTop, 1000, 'reading older content must not jump to the tail')
 })
+
+test('scrolling near the top automatically reveals local hidden entries first, then loads earlier native pages', async t => {
+  const { reading, native, transcript, viewport } = fixture(t)
+  let hidden = true
+  let localLoads = 0
+  let nativeLoads = 0
+  transcript.source = 'native'
+  transcript.cursor = 'page-2'
+  native.earlierNative = async () => { nativeLoads++; transcript.cursor = null }
+  reading.timeline.value = {
+    reveal: async () => {},
+    hasHidden: () => hidden,
+    showEarlier: async () => { localLoads++; hidden = false },
+    promptAt: () => undefined,
+  }
+  // Scroll down first, then scroll up near top
+  viewport.scrollTop = 1200
+  reading.onScroll()
+  viewport.scrollTop = 100
+  reading.onScroll()
+  await flush()
+  assert.equal(localLoads, 1)
+  assert.equal(nativeLoads, 0)
+
+  // Next upward scroll near top loads earlier native page
+  viewport.scrollTop = 60
+  reading.onScroll()
+  await flush()
+  assert.equal(nativeLoads, 1)
+})

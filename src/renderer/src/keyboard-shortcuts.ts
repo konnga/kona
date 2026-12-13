@@ -29,9 +29,10 @@ export function useWorkbenchShortcuts(commands: Record<WorkbenchShortcut, Comman
     if (event.defaultPrevented || event.keyCode === 229 || event.getModifierState('AltGraph')) return
     const action = matchWorkbenchShortcut(event, mac)
     if (!action) return
-    // Ctrl+letter is shell input. Command+K can also belong to the focused terminal.
+    // Ctrl+letter is shell input. Command+K and Command+F belong to the focused terminal.
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('.xterm') && (action === 'searchSessions' || event.ctrlKey && !event.shiftKey && /^[a-z]$/i.test(event.key))) return
+    if (target?.closest('.global-terminal-dock, .terminal-panel') && (action === 'searchSessions' || action === 'findMessages')) return
+    if (target?.closest('.xterm') && event.ctrlKey && !event.shiftKey && /^[a-z]$/i.test(event.key)) return
     if (action === 'findMessages' && target?.closest('.session-workspace')) return
     run(action, event)
   }

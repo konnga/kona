@@ -5,6 +5,7 @@ import { changeFileTotals, type ChangeScope } from '../change-workspace'
 import { parseUnifiedDiff } from '../diff-review'
 import type { RecordedChangeFile } from '../turn-file-changes'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
+import FileEntryIcon from './FileEntryIcon.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 
 const props = defineProps<{ files: RecordedChangeFile[]; refreshing?: boolean | undefined }>()
@@ -25,11 +26,11 @@ watch(() => props.files, files => {
     @scope="emit('scope', $event)" @select="path = $event" @open-file="emit('openFile', $event)" @refresh="emit('refresh')" @history="emit('history')">
     <template v-if="file">
       <header class="change-diff-heading">
-        <BButton variant="ghost" size="sm" class="change-diff-name" :title="file.path" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><span>{{ file.path }}</span></BButton>
+        <BButton variant="ghost" size="sm" class="change-diff-name" :title="file.path" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><FileEntryIcon :path="file.path" /><span>{{ file.path }}</span></BButton>
       </header>
       <template v-for="(patch, index) in rows" :key="index">
         <p v-if="rows.length > 1" class="change-empty">第 {{ index + 1 }} 次编辑</p>
-        <WorkspaceReviewDiff :rows="patch" :selection="null" :reference-rows="[]" :reviewable="false" />
+        <WorkspaceReviewDiff :rows="patch" :file-path="file.path" :selection="null" :reference-rows="[]" :reviewable="false" />
       </template>
     </template>
     <p v-else class="change-empty">最近一轮没有完整的文件补丁记录。</p>

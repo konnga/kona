@@ -35,7 +35,7 @@ import {
   type SavedAppearanceTheme,
 } from '../appearance'
 import { useAppToast } from '../toast'
-import { TERMINAL_THEMES, isTerminalThemeId } from '../terminal-themes'
+import TerminalThemePicker from './TerminalThemePicker.vue'
 import { workbenchPreferences, type UiZoomScale, type UsageDisplayMode } from '../workbench-preferences'
 
 const props = defineProps<{ effectiveTheme: AppearanceMode }>()
@@ -115,11 +115,6 @@ function updateUiZoom(value: string) {
 function primaryFontName(stack: string): string {
   const first = stack.split(',')[0]?.trim() ?? ''
   return first.replace(/^['"]|['"]$/g, '')
-}
-
-const terminalThemeOptions = TERMINAL_THEMES.map(item => ({ value: item.id, label: item.label }))
-function updateTerminalTheme(value: string) {
-  if (isTerminalThemeId(value)) workbenchPreferences.terminalTheme = value
 }
 
 const uiFontOptions = computed(() => {
@@ -647,9 +642,9 @@ function onDrop(event: DragEvent) {
           <span>代码连字</span>
           <BSwitch :model-value="preferences.codeLigatures" label="代码连字" @update:model-value="updateGlobal('codeLigatures', $event)" />
         </div>
-        <div class="appearance-setting-row" data-setting-id="appearance-terminal-theme">
-          <span>终端配色</span>
-          <BSelectButton :model-value="workbenchPreferences.terminalTheme" label="终端配色" :options="terminalThemeOptions" @update:model-value="updateTerminalTheme" />
+        <div class="appearance-setting-row appearance-terminal-theme-row" data-setting-id="appearance-terminal-theme">
+          <span class="appearance-terminal-theme-label">终端配色</span>
+          <TerminalThemePicker variant="settings" :mode="activeMode.id" :appearance="preferences" />
         </div>
         <div
           class="appearance-setting-row appearance-contrast-row"
@@ -825,7 +820,7 @@ function onDrop(event: DragEvent) {
 .mini-accent-btn {
   flex: none; padding: 2px 8px; border-radius: 6px;
   background: var(--au-accent); color: var(--au-on-accent, #ffffff);
-  font-size: 11px; font-weight: 500;
+  font-size: 12px; font-weight: 500;
 }
 .appearance-code-preview {
   display: grid; gap: 3px; padding: 8px 10px;
@@ -844,7 +839,7 @@ function onDrop(event: DragEvent) {
 .appearance-code-preview .tok-str { color: var(--kona-code-string); }
 .appearance-code-preview .tok-num { color: var(--kona-code-number); }
 .appearance-code-preview .tok-fn { color: var(--kona-code-function); }
-.mini-diff { display: grid; gap: 2px; font: 11px/1.45 var(--au-font-mono); }
+.mini-diff { display: grid; gap: 2px; font: 12px/1.45 var(--au-font-mono); }
 .mini-diff-del { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, #e5484d 14%, transparent); color: var(--au-text); }
 .mini-diff-add { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, #30a46c 16%, transparent); color: var(--au-text); }
 
@@ -863,6 +858,8 @@ function onDrop(event: DragEvent) {
 .appearance-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 54px; padding: 10px 14px; border-bottom: 1px solid var(--au-line); }
 .appearance-setting-row:last-child { border-bottom: 0; }
 .appearance-setting-row > span:first-child { flex: 1; min-width: 0; }
+.appearance-terminal-theme-row { flex-direction: column; align-items: stretch; gap: 10px; padding-block: 12px; }
+.appearance-terminal-theme-label { flex: none; }
 .appearance-row-label { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .appearance-row-hint { margin: 0; color: var(--au-text-secondary); font-size: 12px; line-height: 1.4; }
 .appearance-font-sample { color: var(--au-text-secondary); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

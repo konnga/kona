@@ -113,11 +113,20 @@ function finish(event: PointerEvent) {
 }
 function activate(event: MouseEvent, id: string) {
   if (!suppressClick || event.detail === 0) {
-    show(event.currentTarget as HTMLButtonElement)
     emit('jump', id)
+    void nextTick(() => { if (props.locating !== id) closePreview() })
   }
   suppressClick = false
 }
+function jumpFromPreview() {
+  if (!preview.value) return
+  const id = preview.value.id
+  emit('jump', id)
+  void nextTick(() => { if (props.locating !== id) closePreview() })
+}
+watch(() => props.locating, (next, prev) => {
+  if (prev && !next && previewId.value === prev) closePreview()
+})
 function key(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (card.value?.contains(event.target as Node)) anchor.value?.focus({ preventScroll: true })
@@ -161,11 +170,11 @@ function key(event: KeyboardEvent) {
       </button>
     </div>
     <div v-if="preview" :id="cardId" ref="card" role="dialog" aria-label="轮次预览" class="trail-preview"
-      :style="{ '--preview-y': previewY + 'px' }" @pointerenter="keepPreview">
+      :style="{ '--preview-y': previewY + 'px' }" @pointerenter="keepPreview" @click="jumpFromPreview">
       <div class="trail-preview-heading"><strong>{{ preview.prompt }}</strong>
         <BSpinner v-if="locating === preview.id" size="sm" label="正在定位消息" />
         <BButton variant="ghost" size="sm" icon-only :aria-label="bookmarks.has(preview.id) ? '移除轮次书签' : '添加轮次书签'"
-          :aria-pressed="bookmarks.has(preview.id)" @click="toggleBookmark"><Bookmark aria-hidden="true" /></BButton>
+          :aria-pressed="bookmarks.has(preview.id)" @click.stop="toggleBookmark"><Bookmark aria-hidden="true" /></BButton>
       </div>
       <time v-if="preview.time" class="trail-preview-time" :datetime="preview.time.iso">{{ preview.time.full }}</time>
       <p v-if="reply">{{ reply }}</p>
@@ -267,6 +276,12 @@ function key(event: KeyboardEvent) {
   font-size: 13px;
   line-height: 20px;
   pointer-events: auto;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.trail-preview:hover {
+  border-color: var(--au-control-hover-border, var(--au-accent));
+  background: var(--au-surface);
 }
 .trail-preview-heading { display: flex; align-items: center; gap: 6px; }
 .trail-preview-heading strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; }

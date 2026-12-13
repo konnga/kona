@@ -2,10 +2,11 @@
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onUnmounted, ref, shallowReactive, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSpinner, BTextArea } from '@buddy-ui/vue'
-import { ChevronLeft, ChevronRight, File } from '@lucide/vue'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import type { ChangeScope } from '../change-workspace'
 import CodeReviews from './CodeReviews.vue'
+import FileEntryIcon from './FileEntryIcon.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { WorkspaceChanges } from '../../../shared/protocol'
 import { workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
@@ -201,12 +202,11 @@ function feedback(): void {
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
         <p v-else-if="!changes.files.length" class="muted">没有文件改动。</p>
         <div v-else class="review-file-list">
-          <p v-if="large" class="change-empty">变更较大，每次显示一个文件</p>
           <article v-for="file in previewFiles" :key="file.path" class="review-file" :data-review-file="file.path" :aria-label="file.path">
             <header class="review-file-header" data-expanded>
               <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="`打开文件 ${file.path}`" :title="file.path"
                 :disabled="file.status.startsWith('D')" @click.stop="emit('openFile', file.path)">
-                <File aria-hidden="true" /><span>{{ filename(file.path) }}</span>
+                <FileEntryIcon :path="file.path" /><span>{{ filename(file.path) }}</span>
               </BButton>
               <span class="review-file-directory" :title="file.path">{{ directory(file.path) }}</span>
               <span v-if="file.diff?.state === 'ready' && file.diff.counts" class="git-line-stats">
@@ -225,7 +225,7 @@ function feedback(): void {
                 <p role="alert" class="inspection-error">{{ file.diff.message }}</p>
                 <BButton size="sm" @click="diffs.delete(file.path); loadDiff(file.path)">重试</BButton>
               </div>
-              <WorkspaceReviewDiff v-else :rows="file.diff.rows" :selection="selected === file.path ? selection : null"
+              <WorkspaceReviewDiff v-else :rows="file.diff.rows" :file-path="file.path" :selection="selected === file.path ? selection : null"
                 :reference-rows="referenceNote?.path === file.path ? referenceRows : []" :reference-side="referenceNote?.side"
                 @pick="(row, side, event) => pick(file.path, row, side, event)" @open-line="emit('openFile', file.path, $event)">
                 <template #comment>

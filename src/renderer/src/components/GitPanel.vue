@@ -10,6 +10,8 @@ import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitChangeLine, GitFile, GitHunk, GitSide, GitState } from '../../../shared/git'
 import GitConflictPanel from './GitConflictPanel.vue'
 import GitOperationPanel from './GitOperationPanel.vue'
+import FileEntryIcon from './FileEntryIcon.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { GitOperationAction, GitOperationResult } from '../../../shared/git-operations'
 import { conflictDrafts, dirtyConflictDraft, workspaceDirtyFiles } from '../file-drafts'
@@ -201,7 +203,6 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
     <BSpinner v-if="loading && !state" label="读取 Git 状态" />
     <p v-else-if="state && !state.isGit" class="change-empty">当前工作目录不属于 Git 仓库。</p>
     <template v-else-if="state?.isGit">
-      <p v-if="files.length > 50 || totals.additions + totals.deletions > 5000" class="change-large-diff">变更较大，每次显示一个文件</p>
       <GitConflictPanel v-if="selected?.side === 'conflict' && session" :session="session" :sessions="sessions" :path="selected.path"
         :revision="state.revision" :refresh-token="conflictRefresh" :stale="stale"
         :disabled="loading || writing || operationBusy || active || session.archived" @busy="conflictBusy = $event" @changed="conflictChanged" />
@@ -209,7 +210,7 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
         <header class="change-diff-heading">
           <BButton :title="selected.path" :aria-label="`打开文件 ${selected.path}`" variant="ghost" size="sm" class="change-diff-name"
             :disabled="!editorPath(selected.path) || !!selectedFile && gitFileStatus(selectedFile, scope) === 'D'" @click="openFile(selected.path)">
-            <span>{{ selected.path }}</span>
+            <FileEntryIcon :path="selected.path" /><span>{{ selected.path }}</span>
           </BButton>
           <span v-if="selectedStats?.binary" class="change-summary-count">二进制</span>
           <span v-else-if="selectedStats" class="change-amounts">
@@ -229,10 +230,13 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
         </div>
         <BSpinner v-if="reading" label="读取 Git 差异" />
         <WorkspaceReviewDiff v-else-if="patch" label="提交差异" class="change-git-diff git-diff-scroll"
-          :rows="rows" :selected-rows="selectedRows" :reviewable="false">
-          <template #range="{ row }">
+          :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="false">
+          <template #range="{ row, label, context }">
             <div class="git-hunk">
-              <code>{{ row.text }}</code>
+              <span class="git-hunk-summary">
+                <span class="git-hunk-label">{{ label ?? row.text }}</span>
+                <code v-if="context">{{ context }}</code>
+              </span>
               <BButton v-if="hunkRows.has(row.index)" size="sm" :disabled="!canStage"
                 :aria-label="`${selected.side === 'staged' ? '取消暂存' : '暂存'}第 ${hunkRows.get(row.index)!.number} 块`"
                 @click="mutate('hunk', hunkRows.get(row.index)!.id)">{{ selected.side === 'staged' ? '取消暂存此块' : '暂存此块' }}</BButton>
@@ -248,8 +252,9 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
         </WorkspaceReviewDiff>
         <p v-if="patch && hunkUnavailable && !selectedFile?.submodule" class="change-empty">{{ truncated ? '差异过长，已截断。' : hunkUnavailable }}</p>
       </section>
-      <div v-else class="change-empty">
-        {{ scope === 'unstaged' ? '没有未暂存变更' : scope === 'staged' ? '没有已暂存变更' : '没有冲突文件' }}
+      <div v-else class="change-empty illustrated-empty-state">
+        <EmptyStateIllustration scene="gitClean" />
+        <p>{{ scope === 'unstaged' ? '没有未暂存变更' : scope === 'staged' ? '没有已暂存变更' : '没有冲突文件' }}</p>
         <BButton v-if="scope !== 'conflict' && conflicts.length" variant="ghost" size="sm" @click="emit('scope', 'conflict')">查看冲突</BButton>
       </div>
     </template>

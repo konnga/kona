@@ -48,7 +48,11 @@ onMounted(() => { void refresh() })
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
     <BScrollArea label="Agent 效能基准" class="benchmark-scroll">
-      <p v-if="!loading && !rows.length" class="muted">暂无足够的运行记录，开始任务后将自动累计各 Agent 的真实效能指标。</p>
+      <div v-if="!loading && !rows.length" class="benchmark-empty settings-card">
+        <BarChart3 aria-hidden="true" />
+        <strong>暂无效能基准数据</strong>
+        <p class="muted">完成会话任务、门禁校验或并行对比后将自动累计各 Agent 指标。</p>
+      </div>
       <div v-else class="benchmark-grid">
         <article v-for="row in rows" :key="row.agentId" class="benchmark-card settings-card">
           <header class="benchmark-card-head">
@@ -74,6 +78,13 @@ onMounted(() => { void refresh() })
 .benchmark-head h3 { margin: 0 0 4px; font-size: 15px; }
 .benchmark-head p { margin: 0; font-size: 12px; }
 .benchmark-scroll { flex: 1; min-height: 0; }
+.benchmark-empty {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 40px 20px; text-align: center;
+}
+.benchmark-empty svg { width: 22px; height: 22px; color: var(--au-text-tertiary); margin-bottom: 2px; }
+.benchmark-empty strong { font-size: 14px; font-weight: 550; }
+.benchmark-empty p { margin: 0; font-size: 12px; }
 .benchmark-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .benchmark-card { display: grid; gap: 10px; padding: 14px 16px; }
 .benchmark-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

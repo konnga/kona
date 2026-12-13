@@ -562,10 +562,10 @@ onMounted(async () => {
       <section class="settings-group" data-setting-id="general-approval-policy">
         <h2 class="settings-group-title">统一审批策略</h2>
         <div class="settings-card">
-          <div class="settings-row">
+          <div class="settings-row gov-stack-row">
             <div class="settings-row-copy">
               <span>审批信任模式</span>
-              <p class="muted">严格模式逐次确认；只读模式自动放行只读命令；平衡模式自动放行下方信任命令（命高危阻断列表始终人工确认）</p>
+              <p class="muted">严格模式逐次确认；只读模式自动放行只读命令；平衡模式自动放行下方信任命令（命中高危阻断列表始终人工确认）</p>
             </div>
             <BSegmentedControl
               :model-value="platformSettingsState.approvalPolicy.mode"
@@ -615,15 +615,18 @@ onMounted(async () => {
             <BSwitch v-model="platformSettingsState.autoReview.enabled" label="异构自动 Code Review" @update:model-value="saveAutomation" />
           </div>
           <div class="settings-row gov-stack-row">
-            <div class="gov-two-col">
-              <BSelectButton
-                v-model="platformSettingsState.autoReview.reviewerAgentId"
-                label="评审 Agent（自动避开同源 Agent）"
-                placeholder="选择只读评审 Agent"
-                :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
-                :disabled="!available"
-              />
-              <div class="gov-checks">
+            <div class="gov-two-col gov-align-end">
+              <div class="gov-field">
+                <span class="gov-field-label">评审 Agent（自动避开同源 Agent）</span>
+                <BSelectButton
+                  v-model="platformSettingsState.autoReview.reviewerAgentId"
+                  label="评审 Agent（自动避开同源 Agent）"
+                  placeholder="选择只读评审 Agent"
+                  :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
+                  :disabled="!available"
+                />
+              </div>
+              <div class="gov-checks gov-field-check">
                 <BCheckbox v-model="platformSettingsState.autoReview.onlyWhenGatesPass" label="仅在质量门禁全部通过后触发" />
               </div>
             </div>
@@ -798,7 +801,7 @@ onMounted(async () => {
 
         <div class="gov-project-stack">
           <div class="settings-card" data-setting-id="projects-approval-override">
-            <div class="settings-row">
+            <div class="settings-row gov-stack-row">
               <div class="settings-row-copy">
                 <span>项目级审批策略覆盖</span>
                 <p class="muted">为当前项目单独指定审批信任模式，覆盖全局默认策略（高危阻断词仍然生效）</p>
@@ -825,10 +828,8 @@ onMounted(async () => {
               </div>
             </div>
             <div class="settings-row gov-stack-row">
-              <div class="gov-two-col">
-                <BTextArea v-model="worktreeIncludeText" label="自动复制的本地忽略文件（每行一个相对路径）" placeholder=".env&#10;.env.local" :rows="3" :disabled="!available" />
-                <BTextField v-model="worktreeSetupCmd" label="初始化脚本命令（可选）" placeholder="如：pnpm install --prefer-offline" :disabled="!available" />
-              </div>
+              <BTextField v-model="worktreeSetupCmd" label="初始化脚本命令（可选）" placeholder="如：pnpm install --prefer-offline" :disabled="!available" />
+              <BTextArea v-model="worktreeIncludeText" label="自动复制的本地忽略文件（每行一个相对路径）" placeholder=".env&#10;.env.local" :rows="3" :disabled="!available" />
               <div class="gov-row-between">
                 <BCheckbox v-model="worktreeSetupEnabled" label="创建独立 Worktree 时自动执行初始化脚本" />
                 <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveWorktreeConfig"><Save aria-hidden="true" />保存 Worktree 配置</BButton>
@@ -916,14 +917,17 @@ onMounted(async () => {
               </div>
             </div>
             <div class="settings-row gov-stack-row">
-              <div class="gov-three-col">
+              <div class="gov-three-col gov-align-end">
                 <BTextField v-model="jobName" label="任务名称" placeholder="如：依赖安全巡检" :disabled="!available" />
-                <BSelectButton
-                  v-model="jobAgentId"
-                  label="执行 Agent"
-                  :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
-                  :disabled="!available"
-                />
+                <div class="gov-field">
+                  <span class="gov-field-label">执行 Agent</span>
+                  <BSelectButton
+                    v-model="jobAgentId"
+                    label="执行 Agent"
+                    :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
+                    :disabled="!available"
+                  />
+                </div>
                 <BTextField v-model="jobInterval" label="间隔（分钟）" inputmode="numeric" placeholder="60" :disabled="!available" />
               </div>
               <BTextArea v-model="jobPrompt" label="巡检指令" placeholder="输入定时执行的任务提示词…" :rows="2" :disabled="!available" />
@@ -968,8 +972,14 @@ onMounted(async () => {
 .platform-governance { display: grid; gap: 20px; margin-top: 24px; }
 .gov-project-stack { display: grid; gap: 16px; }
 .gov-stack-row { flex-direction: column; align-items: stretch; gap: 10px; }
+.gov-stack-row > :deep(.au-segmented) { align-self: flex-start; max-width: 100%; }
 .gov-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.gov-three-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 160px) minmax(0, 120px); gap: 10px; }
+.gov-three-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 170px) minmax(0, 120px); gap: 10px; }
+.gov-align-end { align-items: end; }
+.gov-field { display: grid; gap: 6px; min-width: 0; }
+.gov-field-label { font-size: 12px; font-weight: 500; color: var(--au-text-secondary); line-height: 1.4; }
+.gov-field :deep(.au-select-button) { width: 100%; }
+.gov-field-check { min-height: 36px; }
 .gov-three-equal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .gov-checks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .gov-row-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

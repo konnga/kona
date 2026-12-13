@@ -26,6 +26,7 @@ const props = defineProps<{
   openError: { projectId: string; agentId: AgentId; message: string } | null
   available: boolean
   observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null
+  completedIds?: readonly string[]
 }>()
 const emit = defineEmits<{
   select: [id: string]
@@ -38,6 +39,10 @@ const emit = defineEmits<{
 }>()
 
 const preferences = computed(() => props.navigation.preferences)
+const completedSet = computed(() => new Set(props.completedIds ?? []))
+function isCompletedUnread(node: NavigationTreeNode | undefined) {
+  return node?.kind === 'session' && !!node.row.session && completedSet.value.has(node.row.session.id)
+}
 const grouped = computed(() => preferences.value.grouping === 'agent')
 const searching = computed(() => !!props.query.trim())
 const collapsed = computed(() => new Set(preferences.value.collapsed))
@@ -303,6 +308,7 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
           :grouped="grouped"
           :now="now"
           :observed-activity="observedActivity"
+          :completed-unread="isCompletedUnread(tree.nodes.get(item.id))"
           :data-sort-id="canReorder(tree.nodes.get(item.id)!) ? item.id : undefined"
           :data-sort-group="sortGroup(tree.nodes.get(item.id)!)"
           :data-tree-sort-source="sortSource(tree.nodes.get(item.id)!, draggedId) || undefined"
@@ -381,6 +387,12 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
 .session-tree .au-tree-item[aria-selected="true"] {
   color: var(--au-text);
   font-weight: 400;
+}
+.session-tree .au-tree-item:has(.navigation-scan-error) {
+  cursor: default;
+}
+.session-tree .au-tree-item:not([aria-disabled='true']) [data-sort-id] {
+  cursor: inherit;
 }
 .navigation-project-label {
   display: flex;
@@ -489,6 +501,15 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.session-tree .activity-dot {
+  margin-left: auto;
+  margin-right: 4px;
+}
+.activity-dot[data-completed] {
+  width: 7px;
+  height: 7px;
+  background: var(--au-accent);
 }
 .activity-dot[data-error] {
   background: var(--au-danger);

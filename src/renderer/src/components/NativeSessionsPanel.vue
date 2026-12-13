@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
 import ConversationTimeline from './ConversationTimeline.vue'
+import { captureConversationScroll, restoreConversationScroll } from '../conversation-scroll'
 import type { AgentId, AgentInfo, ChatItem, Project, Session } from '../../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS, type NativeThread } from '../../../shared/native-history'
 
@@ -10,6 +11,8 @@ const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ select: [session: Session] }>()
 const project = ref(''), query = ref(''), threads = ref<NativeThread[]>([]), selected = ref<NativeThread | null>(null)
 const items = ref<ChatItem[]>([]), listCursor = ref<string | null>(null), historyCursor = ref<string | null>(null)
+const historyScroll = ref<{ viewport?: HTMLElement }>()
+const historyTimeline = ref<{ showEarlier(count?: number): Promise<void>; hasHidden(): boolean }>()
 const busy = ref(false), error = ref(''), linking = ref(false)
 const records = ref(false)
 const visitedList = new Set<string>(), visitedHistory = new Set<string>()
@@ -49,6 +52,8 @@ async function list(more = false): Promise<void> {
 async function read(id: string, more = false): Promise<void> {
   if (busy.value) return
   const seq = ++generation, cursor = more ? historyCursor.value : null
+  const viewport = historyScroll.value?.viewport
+  const saved = more && viewport ? captureConversationScroll(viewport) : null
   busy.value = true; error.value = ''
   if (!more) { selected.value = threads.value.find(thread => thread.id === id) ?? null; items.value = []; historyCursor.value = null; visitedHistory.clear() }
   try {
@@ -59,8 +64,26 @@ async function read(id: string, more = false): Promise<void> {
     selected.value = page.thread
     items.value = [...new Map([...page.items, ...items.value].map(item => [item.id, item])).values()]
     historyCursor.value = page.nextCursor
+    await nextTick()
+    if (generation !== seq) return
+    if (more) {
+      await historyTimeline.value?.showEarlier(50)
+      if (saved && historyScroll.value?.viewport) restoreConversationScroll(historyScroll.value.viewport, saved)
+    } else if (historyScroll.value?.viewport) {
+      historyScroll.value.viewport.scrollTop = historyScroll.value.viewport.scrollHeight
+    }
   } catch (value) { if (generation === seq) error.value = message(value) }
   finally { if (generation === seq) busy.value = false }
+}
+function onHistoryScroll() {
+  const viewport = historyScroll.value?.viewport
+  if (!viewport || busy.value || !selected.value) return
+  if (viewport.scrollHeight <= viewport.clientHeight + 40 || viewport.scrollTop >= 200) return
+  if (historyTimeline.value?.hasHidden()) {
+    void historyTimeline.value.showEarlier(60)
+    return
+  }
+  if (historyCursor.value) void read(selected.value.id, true)
 }
 async function link(): Promise<void> {
   if (!selected.value || linking.value || busy.value) return
@@ -89,8 +112,8 @@ async function link(): Promise<void> {
         <BButton v-if="listCursor" :disabled="busy" @click="list(true)">更多会话</BButton>
       </template>
       <template v-else>
-        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton size="sm" :disabled="busy || linking" @click="read(selected.id)">刷新历史</BButton><BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton></div>
-        <BScrollArea label="原生会话历史" class="native-history-scroll"><div class="native-history-items"><BButton v-if="historyCursor" :disabled="busy" @click="read(selected.id, true)">加载更早记录</BButton><ConversationTimeline :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
+        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton></div>
+        <BScrollArea ref="historyScroll" label="原生会话历史" class="native-history-scroll" @scroll="onHistoryScroll"><div class="native-history-items"><ConversationTimeline ref="historyTimeline" :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
         <p v-if="selected.active" class="muted">原生会话正在运行，可以查看；发送新任务需等待当前运行结束。</p>
         <p v-else class="muted">继续前请结束其他客户端中的同一任务。旧历史由 {{ agentName }} 保管。</p>
       </template>

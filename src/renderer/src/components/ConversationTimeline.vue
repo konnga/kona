@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, provide, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import { nativeImageContextKey } from '../native-image-context'
 import type { NativeReadInput } from '../../../shared/native-history'
-import { BButton } from '@buddy-ui/vue'
 import { conversationAgentKey, conversationWorkspaceKey, type ConversationWorkspace } from '../conversation-workspace'
 import { captureConversationScroll, restoreConversationScroll } from '../conversation-scroll'
 import { conversationWindow } from '../conversation-window'
@@ -63,6 +62,9 @@ async function showEarlier(count = 80, isCurrent: () => boolean = () => true) {
   limit.value += count; await nextTick()
   if (isCurrent() && viewport && position) restoreConversationScroll(viewport, position)
 }
+const jumpHighlightId = ref('')
+let jumpHighlightTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(jumpHighlightTimer))
 async function reveal(id: string, isCurrent: () => boolean = () => true, jump?: ScrollBehavior) {
   const index = entries.value.findIndex(entry => entry.id === id)
   if (index < 0) return
@@ -72,15 +74,17 @@ async function reveal(id: string, isCurrent: () => boolean = () => true, jump?: 
   const row = host.value?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)
   const viewport = row?.closest<HTMLElement>('.au-scroll-area-viewport')
   if (row && viewport && jump) {
-    viewport.scrollTo({ top: viewport.scrollTop + row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12, behavior: jump })
+    viewport.scrollTo({ top: Math.max(0, viewport.scrollTop + row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 20), behavior: jump })
+    clearTimeout(jumpHighlightTimer)
+    jumpHighlightId.value = id
+    jumpHighlightTimer = setTimeout(() => { if (jumpHighlightId.value === id) jumpHighlightId.value = '' }, 1400)
   } else row?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
-defineExpose({ reveal, showEarlier, promptAt })
+defineExpose({ reveal, showEarlier, hasHidden: () => hidden.value > 0 && searchAt.value < 0, promptAt })
 </script>
 <template>
   <div ref="host" class="conversation-timeline">
-  <BButton v-if="hidden && searchAt < 0" variant="ghost" size="sm" class="conversation-earlier" @click="showEarlier()">显示更早消息（{{ hidden }}）</BButton>
-  <div v-for="entry in visible" :data-entry-id="entry.id" :data-search-current="entry.id === highlightId || undefined" :key="entry.id" :data-conversation-row="'item' in entry ? conversationIdentity(entry.item) : 'process' in entry ? conversationIdentity(entry.process[0]!.item) : entry.id" class="conversation-row">
+  <div v-for="entry in visible" :data-entry-id="entry.id" :data-search-current="entry.id === highlightId || undefined" :data-jump-target="entry.id === jumpHighlightId || undefined" :key="entry.id" :data-conversation-row="'item' in entry ? conversationIdentity(entry.item) : 'process' in entry ? conversationIdentity(entry.process[0]!.item) : entry.id" class="conversation-row">
     <ConversationTurn v-if="'turn' in entry" :entry="entry" @answer="emit('answer', $event)" @reference="emit('reference', $event)" @fork="emit('fork', $event)" />
     <ConversationProcess v-else-if="'process' in entry" :entry="entry" :live="!!liveTurnId && (entry.process[0]?.item.turnId === liveTurnId || entry.process[0]?.item.runId === liveTurnId)" />
     <ConversationTool v-else-if="entry.item.kind === 'tool'" :row="entry" />

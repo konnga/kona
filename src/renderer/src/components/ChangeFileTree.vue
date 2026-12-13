@@ -107,6 +107,7 @@ defineExpose({ focusSearch: () => search.value?.focus() })
 .change-file-tree { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; padding: 8px 5px 0; }
 .change-file-tree > :first-child { flex: none; margin: 0 4px 6px; }
 .change-tree-viewport { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.change-tree-viewport :deep(.au-tree) { border: 0; border-radius: 0; background: transparent; }
 .change-tree-viewport :deep(.au-tree-scroll) { max-height: 100%; border: 0; border-radius: 0; background: transparent; }
 .change-tree-viewport :deep(.au-tree-item) { padding-inline-end: 5px; gap: 3px; --au-tree-indent: 12px; --au-tree-padding-start: 4px; --au-tree-toggle-size: 16px; font-size: 12px; }
 .change-tree-file { display: flex; align-items: center; width: 100%; min-width: 0; gap: 5px; }

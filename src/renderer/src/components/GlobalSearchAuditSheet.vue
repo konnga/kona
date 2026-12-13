@@ -183,16 +183,16 @@ const outcomeLabels: Record<string, string> = {
 .global-hit-row:last-child { border-bottom: 0; }
 .global-hit-row:hover { background: var(--au-selection-surface); }
 .global-hit-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 13px; }
-.global-hit-head .muted { font-size: 11px; }
+.global-hit-head .muted { font-size: 12px; }
 .global-hit-excerpt { margin: 0; font-size: 12px; color: var(--au-text-secondary); overflow-wrap: anywhere; }
 .audit-row { display: grid; gap: 4px; padding: 11px 14px; border-bottom: 1px solid var(--au-line); }
 .audit-row:last-child { border-bottom: 0; }
 .audit-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
-.audit-kind { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font-size: 11px; color: var(--au-text-secondary); }
-.audit-outcome { padding: 1px 7px; border-radius: 999px; font-size: 11px; background: var(--au-surface-muted); }
+.audit-kind { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font-size: 12px; color: var(--au-text-secondary); }
+.audit-outcome { padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); }
 .audit-outcome[data-outcome='allowed'], .audit-outcome[data-outcome='passed'], .audit-outcome[data-outcome='auto-allowed'] { background: color-mix(in srgb, #30a46c 16%, transparent); }
 .audit-outcome[data-outcome='denied'], .audit-outcome[data-outcome='failed'] { background: color-mix(in srgb, var(--au-danger) 15%, transparent); }
-.audit-time { margin-left: auto; font-size: 11px; }
+.audit-time { margin-left: auto; font-size: 12px; }
 .audit-target { margin: 0; font: 12px var(--au-font-mono); color: var(--au-text); overflow-wrap: anywhere; }
 .audit-detail { margin: 0; font-size: 12px; }
 .audit-jump { justify-self: start; }

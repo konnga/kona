@@ -342,7 +342,7 @@ function summary(entry: WorkEntry) {
 .monitor-pane-head .muted { display: block; font-size: 12px; margin-top: 2px; }
 .monitor-feed { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 8px; align-content: start; }
 .monitor-item { padding: 7px 9px; border-radius: 8px; background: var(--au-bg); font-size: 12px; }
-.monitor-item-role { display: block; font-size: 11px; color: var(--au-text-secondary); margin-bottom: 2px; }
+.monitor-item-role { display: block; font-size: 12px; color: var(--au-text-secondary); margin-bottom: 2px; }
 .monitor-item p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .monitor-inline-approval { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--au-warning) 12%, var(--au-bg)); font-size: 12px; }
 .monitor-inline-approval > div { display: flex; gap: 4px; flex: none; }

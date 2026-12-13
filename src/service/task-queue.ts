@@ -138,7 +138,7 @@ export class TaskQueue {
       try { await this.checkInputs(entry.target.taskId, inputs) }
       catch { if (this.store.taskQueue.entry(entry.id).state !== 'queued' || this.store.taskQueue.batch(batch.id).status !== 'active' || this.closing) return; this.invalidInputs.set(entry.id, key); this.store.taskQueue.updateEntry(entry.id, 'queued', '依赖文件或结果已变化，等待重新验收并回传。'); this.host.changed(); continue }
       if (this.store.taskQueue.entry(entry.id).state !== 'queued' || this.store.taskQueue.batch(batch.id).status !== 'active' || this.closing) return
-      if (this.host.unavailable(entry.target.sessionId)) { if (this.store.taskQueue.updateEntry(entry.id, 'queued', '工作目录有运行或终端占用，等待释放。')) this.host.changed(); continue }
+      if (this.host.unavailable(entry.target.sessionId)) { if (this.store.taskQueue.updateEntry(entry.id, 'queued', '工作目录已有运行中的任务，等待释放。')) this.host.changed(); continue }
       try {
         await this.validateDispatch(entry)
         if (this.closing || this.host.busy() || this.host.activeRuns() >= batch.concurrency || this.store.taskQueue.batch(batch.id).status !== 'active' || this.store.taskQueue.entry(entry.id).state !== 'queued') return

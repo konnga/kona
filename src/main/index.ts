@@ -5,6 +5,7 @@ import type { CurrencyPreferences } from './currency'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
+import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { registerImageIPC } from './image-ipc'
 import { writeFileCopy } from './file-copy'
@@ -48,6 +49,12 @@ function applyKeepAwake(enabled: boolean) {
 const service = new ServiceClient(app.getPath('userData'), notice => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('runtime:changed', notice)
   if (notice.reason === 'connected' || notice.reason === 'disconnected' || notice.reason === 'runtime-status') usageMonitor?.reconnect()
+}, {
+  onTerminalData: event => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('terminal:data', event)
+    }
+  },
 })
 usageMonitor = createAgentUsageMonitor(service, async target => {
   const profiles = await service.call({ method: 'agents.profiles', id: 'dsh' }) as import('../shared/agent-profiles').AgentProfileView
@@ -85,11 +92,19 @@ async function withAccountStatus(agents: AgentInfo[]): Promise<AgentInfo[]> {
   }))
 }
 
+function resolveDevIcon(): string | undefined {
+  if (app.isPackaged) return undefined
+  const candidate = fileURLToPath(new URL('../../resources/icon.png', import.meta.url))
+  return existsSync(candidate) ? candidate : undefined
+}
+
 function createWindow(): void {
   const rendererUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
   const devRendererUrl = rendererUrl ? new URL(rendererUrl).href : undefined
+  const devIcon = resolveDevIcon()
   const window = new BrowserWindow({
     title: 'Kona',
+    ...(process.platform !== 'darwin' && devIcon ? { icon: devIcon } : {}),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 20 } } : {}),
     width: 1180,
     height: 800,
@@ -143,6 +158,10 @@ function createWindow(): void {
 
 void app.whenReady().then(() => {
   if (!singleInstance) return
+  if (process.platform === 'darwin' && process.env.KONA_TEST_MODE !== '1') {
+    const devIcon = resolveDevIcon()
+    if (devIcon) app.dock?.setIcon(devIcon)
+  }
   registerBrowserIPC()
   registerWindowVisibilityIPC()
   currencyPreferences = registerCurrencyIPC()

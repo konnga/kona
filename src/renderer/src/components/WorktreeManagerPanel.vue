@@ -129,7 +129,7 @@ onMounted(() => { void refresh() })
 .worktree-title-line svg { width: 14px; height: 14px; color: var(--au-text-secondary); }
 .worktree-branch { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font: 12px var(--au-font-mono); }
 .worktree-path { font: 12px var(--au-font-mono); color: var(--au-text-secondary); overflow-wrap: anywhere; }
-.worktree-pill { padding: 1px 7px; border-radius: 999px; font-size: 11px; background: var(--au-surface-muted); color: var(--au-text-secondary); }
+.worktree-pill { padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); color: var(--au-text-secondary); }
 .worktree-pill.ok { background: color-mix(in srgb, #30a46c 16%, transparent); color: var(--au-text); }
 .worktree-pill.warn { background: color-mix(in srgb, #d97706 16%, transparent); color: var(--au-text); }
 .worktree-actions { display: flex; align-items: center; gap: 4px; flex: none; }

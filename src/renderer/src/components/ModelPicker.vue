@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BSelectButton, BSpinner, BTextField } from '@buddy-ui/vue'
+import { RefreshCw } from '@lucide/vue'
 import type { AgentInfo } from '../../../shared/protocol'
 import { MODEL_CATALOG_AGENTS, type AgentModel } from '../../../shared/agent-models'
 
@@ -41,9 +42,17 @@ async function load(): Promise<void> {
 <template>
   <div class="model-picker">
     <template v-if="supported">
+      <div class="model-picker-header">
+        <span class="model-picker-label">模型</span>
+        <div class="model-picker-actions">
+          <BSpinner v-if="busy" size="sm" label="正在读取模型" />
+          <BButton variant="ghost" size="sm" :disabled="disabled || busy || !projectId || !agent?.installed" @click="load">
+            <RefreshCw aria-hidden="true" />{{ loaded ? '刷新模型' : '读取模型' }}
+          </BButton>
+        </div>
+      </div>
       <BSelectButton v-model="selection" label="模型" :options="options" :disabled="disabled || busy" />
-      <div class="model-picker-actions"><BButton size="sm" :disabled="disabled || busy || !projectId || !agent?.installed" @click="load">{{ loaded ? '刷新模型' : '读取模型' }}</BButton><BSpinner v-if="busy" size="sm" label="正在读取模型" /></div>
-      <p v-if="loaded && !choices.length" class="muted">Agent 尚未返回可选模型，可沿用默认模型或手动填写。</p>
+      <p v-if="loaded && !choices.length" class="session-option-hint">Agent 尚未返回可选模型，可沿用默认模型或手动填写。</p>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
     </template>
     <BTextField v-if="!supported || selection === 'custom'" v-model="model" label="模型名称" placeholder="沿用 Agent 默认模型" :disabled="disabled" :maxlength="4096" />

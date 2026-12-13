@@ -29,6 +29,41 @@ const options = computed(() => [
   ...changeScopes.filter(scope => scope.value !== 'turn' || props.turnAvailable || props.scope === 'turn'),
   ...(props.conflicts || props.scope === 'conflict' ? [conflictScope] : []),
 ])
+const statusMeta = [
+  { code: 'A', label: '新增', kind: 'added' },
+  { code: 'M', label: '修改', kind: 'modified' },
+  { code: 'D', label: '删除', kind: 'deleted' },
+  { code: 'R', label: '重命名', kind: 'renamed' },
+  { code: 'C', label: '复制', kind: 'copied' },
+  { code: 'T', label: '类型变化', kind: 'modified' },
+  { code: '?', label: '未跟踪', kind: 'untracked' },
+  { code: 'U', label: '冲突', kind: 'conflicted' },
+] as const
+
+function normalizeStatusCode(raw: string): string {
+  const s = raw.trim().toUpperCase()
+  if (!s) return 'M'
+  if (s.includes('?')) return '?'
+  if (s.includes('U') || s === 'AA' || s === 'DD') return 'U'
+  if (s.startsWith('R')) return 'R'
+  if (s.startsWith('C')) return 'C'
+  if (s.includes('A')) return 'A'
+  if (s.includes('D')) return 'D'
+  if (s.includes('T')) return 'T'
+  return 'M'
+}
+
+const statusCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const file of props.files) {
+    const code = normalizeStatusCode(file.status)
+    counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  return statusMeta
+    .map(meta => ({ ...meta, count: counts.get(meta.code) ?? 0 }))
+    .filter(item => item.count > 0)
+})
+
 function changeScope(value: string) {
   const option = options.value.find(scope => scope.value === value)
   if (option) emit('scope', option.value)
@@ -44,20 +79,28 @@ async function searchFiles() {
 <template>
   <section class="change-workbench" :data-tree-open="treeOpen || undefined" aria-label="变更工作区">
     <header class="change-toolbar">
-      <div class="change-scope-pill">
-        <BSelectButton class="change-scope-select" :model-value="scope" :options="options"
-          label="变更范围" :disabled="disabled ?? false" @update:model-value="changeScope" />
-        <div v-if="totals" class="change-scope-stats" role="group" aria-label="Git 变更统计" :title="summaryHint">
-          <span class="git-additions">+{{ totals.additions.toLocaleString() }}</span>
-          <span class="git-deletions">−{{ totals.deletions.toLocaleString() }}</span>
+      <div class="change-toolbar-leading">
+        <div class="change-scope-pill">
+          <BSelectButton class="change-scope-select" :model-value="scope" :options="options"
+            label="变更范围" :disabled="disabled ?? false" @update:model-value="changeScope" />
+          <div v-if="totals" class="change-scope-stats" role="group" aria-label="Git 变更统计" :title="summaryHint">
+            <span class="git-additions">+{{ totals.additions.toLocaleString() }}</span>
+            <span class="git-deletions">−{{ totals.deletions.toLocaleString() }}</span>
+          </div>
+          <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} 个文件</span>
         </div>
-        <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} 个文件</span>
+        <div v-if="statusCounts.length" class="change-status-pill" role="group" aria-label="文件变更分类统计">
+          <span v-for="item in statusCounts" :key="item.code" class="change-status-badge" :data-kind="item.kind"
+            :title="`${item.label} ${item.count} 个文件`" :aria-label="`${item.label} ${item.count}`">
+            <span class="change-status-code">{{ item.code }}</span><span class="change-status-num">{{ item.count }}</span>
+          </span>
+        </div>
       </div>
       <div class="change-toolbar-actions">
         <div class="change-tools-pill" role="group" aria-label="变更操作">
           <BPopover v-model:open="menuOpen" label="Git 操作" side="bottom" align="end">
             <template #trigger>
-              <BButton variant="ghost" size="sm" icon-only aria-label="Git 操作" title="Git 操作" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></BButton>
+              <ActionButton variant="ghost" size="sm" icon-only label="Git 操作" :tooltip-disabled="menuOpen" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></ActionButton>
             </template>
             <div class="change-toolbar-menu">
               <slot name="menu" :close="closeMenu" />
@@ -100,7 +143,15 @@ async function searchFiles() {
 <style scoped>
 .change-workbench { display: flex; flex: 1; flex-direction: column; height: 100%; min-width: 0; min-height: 0; container: change-workbench / inline-size; }
 .change-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; flex: none; min-width: 0; padding: 6px 8px; border-bottom: 1px solid var(--au-line); }
-.change-scope-pill, .change-tools-pill { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); transition: border-color 140ms ease; }
+.change-toolbar-leading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.change-scope-pill, .change-tools-pill, .change-status-pill { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); transition: border-color 140ms ease; }
+.change-status-pill { gap: 8px; padding: 0 10px; font: 12px/16px var(--au-font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.change-status-badge { display: inline-flex; align-items: center; gap: 3px; }
+.change-status-code { font-weight: 600; }
+.change-status-badge[data-kind='added'], .change-status-badge[data-kind='untracked'] { color: var(--au-success-text); }
+.change-status-badge[data-kind='modified'] { color: var(--au-warning); }
+.change-status-badge[data-kind='deleted'], .change-status-badge[data-kind='conflicted'] { color: var(--au-danger); }
+.change-status-badge[data-kind='renamed'], .change-status-badge[data-kind='copied'] { color: var(--au-accent-text); }
 .change-scope-pill { min-width: 0; max-width: 100%; padding: 2px; gap: 2px; }
 .change-scope-pill:has([data-state='open']) { border-color: var(--au-control-hover-border); }
 .change-scope-pill :deep(.change-scope-select.au-button.au-select-button.au-select-trigger) {

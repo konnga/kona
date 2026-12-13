@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import type { AppearanceMode } from './appearance'
 import { changeDiffDisplay } from './change-workspace'
 import { isTerminalThemeId, type TerminalThemeId } from './terminal-themes'
 
@@ -23,6 +24,8 @@ export interface WorkbenchPreferences {
   defaultWorkspaceView: DefaultWorkspaceView
   desktopNotifications: boolean
   terminalTheme: TerminalThemeId
+  terminalThemeLight: TerminalThemeId
+  terminalThemeDark: TerminalThemeId
   soundEnabled: boolean
   soundOnlyUnfocused: boolean
   keepAwake: KeepAwakeMode
@@ -46,6 +49,8 @@ export const DEFAULT_WORKBENCH_PREFERENCES: WorkbenchPreferences = {
   defaultWorkspaceView: 'closed',
   desktopNotifications: true,
   terminalTheme: 'auto',
+  terminalThemeLight: 'auto',
+  terminalThemeDark: 'auto',
   soundEnabled: false,
   soundOnlyUnfocused: true,
   keepAwake: 'off',
@@ -83,6 +88,15 @@ export function sanitizeWorkbenchPreferences(raw: unknown): WorkbenchPreferences
     input.terminalCursorStyle === 'bar' || input.terminalCursorStyle === 'underline' ? input.terminalCursorStyle : 'block'
   const terminalScrollback: 1000 | 5000 | 10000 =
     input.terminalScrollback === 5000 || input.terminalScrollback === 10000 ? input.terminalScrollback : 1000
+  const legacyTerminalTheme: TerminalThemeId = isTerminalThemeId(input.terminalTheme)
+    ? input.terminalTheme
+    : DEFAULT_WORKBENCH_PREFERENCES.terminalTheme
+  const terminalThemeLight: TerminalThemeId = isTerminalThemeId(input.terminalThemeLight)
+    ? input.terminalThemeLight
+    : legacyTerminalTheme
+  const terminalThemeDark: TerminalThemeId = isTerminalThemeId(input.terminalThemeDark)
+    ? input.terminalThemeDark
+    : legacyTerminalTheme
   return {
     sendShortcut,
     expandProcessByDefault: typeof input.expandProcessByDefault === 'boolean' ? input.expandProcessByDefault : DEFAULT_WORKBENCH_PREFERENCES.expandProcessByDefault,
@@ -91,7 +105,9 @@ export function sanitizeWorkbenchPreferences(raw: unknown): WorkbenchPreferences
     diffViewMode,
     defaultWorkspaceView,
     desktopNotifications: typeof input.desktopNotifications === 'boolean' ? input.desktopNotifications : DEFAULT_WORKBENCH_PREFERENCES.desktopNotifications,
-    terminalTheme: isTerminalThemeId(input.terminalTheme) ? input.terminalTheme : DEFAULT_WORKBENCH_PREFERENCES.terminalTheme,
+    terminalTheme: legacyTerminalTheme,
+    terminalThemeLight,
+    terminalThemeDark,
     soundEnabled: typeof input.soundEnabled === 'boolean' ? input.soundEnabled : DEFAULT_WORKBENCH_PREFERENCES.soundEnabled,
     soundOnlyUnfocused: typeof input.soundOnlyUnfocused === 'boolean' ? input.soundOnlyUnfocused : DEFAULT_WORKBENCH_PREFERENCES.soundOnlyUnfocused,
     keepAwake,
@@ -117,6 +133,16 @@ function readPreferences(): WorkbenchPreferences {
 }
 
 export const workbenchPreferences = reactive<WorkbenchPreferences>(readPreferences())
+
+export function terminalThemeForMode(mode: AppearanceMode): TerminalThemeId {
+  return mode === 'dark' ? workbenchPreferences.terminalThemeDark : workbenchPreferences.terminalThemeLight
+}
+
+export function setTerminalThemeForMode(mode: AppearanceMode, id: TerminalThemeId) {
+  if (mode === 'dark') workbenchPreferences.terminalThemeDark = id
+  else workbenchPreferences.terminalThemeLight = id
+  workbenchPreferences.terminalTheme = id
+}
 
 function syncDiffDisplay() {
   changeDiffDisplay.wrap = workbenchPreferences.codeWrap

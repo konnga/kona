@@ -35,6 +35,18 @@ const filtered = computed(() => {
   )
 })
 
+const noteInfo = computed(() => {
+  const raw = note.value.trim()
+  if (!raw) return null
+  if (/spawn gh ENOENT/i.test(raw)) {
+    return {
+      title: '未检测到 GitHub CLI (gh)',
+      detail: '安装 gh 并执行 gh auth login 后即可同步当前仓库的 Issues。',
+    }
+  }
+  return { title: '无法同步事项', detail: raw }
+})
+
 async function refresh() {
   if (!projectId.value || !window.desktop?.inboxList) return
   loading.value = true
@@ -132,11 +144,19 @@ onMounted(() => { void refresh() })
       <BButton size="sm" :disabled="!available" @click="saveLinearKey">保存密钥</BButton>
     </div>
 
-    <p v-if="note" class="muted inbox-note" role="status">{{ note }}</p>
-
     <BScrollArea label="事项列表" class="inbox-scroll">
-      <p v-if="!loading && !filtered.length && !note" class="muted"><Inbox aria-hidden="true" class="inbox-inline-icon" />暂无匹配事项。</p>
+      <div v-if="noteInfo && !filtered.length" class="inbox-empty settings-card" role="status">
+        <Inbox aria-hidden="true" />
+        <strong>{{ noteInfo.title }}</strong>
+        <p class="muted">{{ noteInfo.detail }}</p>
+      </div>
+      <div v-else-if="!loading && !filtered.length" class="inbox-empty settings-card">
+        <Inbox aria-hidden="true" />
+        <strong>暂无匹配事项</strong>
+        <p class="muted">切换项目或刷新列表以获取最新事项。</p>
+      </div>
       <div v-else-if="filtered.length" class="settings-card">
+        <p v-if="note" class="muted inbox-note" role="status">{{ note }}</p>
         <div v-for="issue in filtered" :key="issue.id" class="inbox-row">
           <div class="inbox-row-top">
             <code class="inbox-num">{{ issue.number }}</code>
@@ -169,15 +189,21 @@ onMounted(() => { void refresh() })
 .inbox-toolbar .au-search-field { flex: 1; min-width: 160px; }
 .inbox-linear-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
 .inbox-linear-bar > :first-child { flex: 1; min-width: 0; }
-.inbox-note { margin: 0; font-size: 12px; }
-.inbox-inline-icon { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+.inbox-note { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--au-line); font-size: 12px; }
+.inbox-empty {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 40px 20px; text-align: center;
+}
+.inbox-empty svg { width: 22px; height: 22px; color: var(--au-text-tertiary); margin-bottom: 2px; }
+.inbox-empty strong { font-size: 14px; font-weight: 550; }
+.inbox-empty p { margin: 0; max-width: 440px; font-size: 12px; line-height: 1.5; }
 .inbox-scroll { flex: 1; min-height: 0; }
 .inbox-row { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--au-line); }
 .inbox-row:last-child { border-bottom: 0; }
 .inbox-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .inbox-num { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font: 12px var(--au-font-mono); }
-.inbox-label { padding: 1px 7px; border-radius: 999px; background: var(--au-accent-subtle, var(--au-surface-muted)); font-size: 11px; }
-.inbox-meta { margin-left: auto; font-size: 11px; }
+.inbox-label { padding: 1px 7px; border-radius: 999px; background: var(--au-accent-subtle, var(--au-surface-muted)); font-size: 12px; }
+.inbox-meta { margin-left: auto; font-size: 12px; }
 .inbox-body { margin: 0; font-size: 12px; color: var(--au-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .inbox-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-comment-form { display: grid; gap: 8px; margin-top: 6px; }

@@ -5,11 +5,11 @@ import { ChevronDown, ChevronRight, Ellipsis, FolderPlus, Search } from '@lucide
 import { BButton, BMenu, BPopover, BSearchField } from '@buddy-ui/vue'
 import type { SessionGrouping, SessionSort } from '../use-session-navigation'
 
-const props = withDefaults(defineProps<{ active?: boolean; sort: SessionSort; canAdd?: boolean }>(), { active: true, canAdd: true })
+const props = withDefaults(defineProps<{ active?: boolean; sort: SessionSort; canAdd?: boolean; archived?: boolean }>(), { active: true, canAdd: true, archived: false })
 const query = defineModel<string>({ required: true })
 const collapsed = defineModel<boolean>('collapsed', { required: true })
 const grouping = defineModel<SessionGrouping>('grouping', { required: true })
-const emit = defineEmits<{ sort: [mode: SessionSort]; add: [] }>()
+const emit = defineEmits<{ sort: [mode: SessionSort]; add: []; toggleArchived: [] }>()
 const open = ref(false)
 const search = ref<InstanceType<typeof BSearchField>>()
 watch(() => props.active, active => { if (!active) open.value = false })
@@ -28,10 +28,12 @@ const options = computed(() => [
   { id: 'project', label: '按项目混排', checked: grouping.value === 'project' },
   { id: 'recent', label: '最近活动', checked: props.sort === 'recent', separatorBefore: true },
   { id: 'manual', label: '手动排序', checked: props.sort === 'manual' },
+  { id: 'archived', label: '显示已归档', checked: props.archived, separatorBefore: true },
 ])
 function selectOption(id: string) {
   if (id === 'recent' || id === 'manual') emit('sort', id)
   else if (id === 'agent' || id === 'project') grouping.value = id
+  else if (id === 'archived') emit('toggleArchived')
 }
 </script>
 

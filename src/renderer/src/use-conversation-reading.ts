@@ -39,6 +39,7 @@ export function useConversationReading(options: ReadingOptions) {
   const timeline = shallowRef<{
     reveal(id: string, isCurrent?: () => boolean, jump?: ScrollBehavior): Promise<void>
     showEarlier(count: number, isCurrent?: () => boolean): Promise<void>
+    hasHidden?(): boolean
     promptAt(viewport: HTMLElement): string | undefined
   }>()
   const followOutput = ref(true), messageSearchOpen = ref(false), messageQuery = ref(''), searchIndex = ref(0)
@@ -162,6 +163,7 @@ export function useConversationReading(options: ReadingOptions) {
       if (!item || !valid()) return
       await nextTick()
       if (!valid()) return
+      scrollRevision++
       followOutput.value = false
       const instant = scrubbing || matchMedia('(prefers-reduced-motion: reduce)').matches
       await timeline.value?.reveal(item.id, valid, instant ? 'instant' : 'smooth')
@@ -184,7 +186,7 @@ export function useConversationReading(options: ReadingOptions) {
     scrollSession = activeId.value
     scrollSource = transcript.source
     if (sourceScroll.size > 100) sourceScroll.delete(sourceScroll.keys().next().value!)
-    if (restoring) return
+    if (restoring || locatingPrompt.value) return
     const revision = ++scrollRevision, context = generation
     const follow = saved?.follow ?? followOutput.value
     await nextTick()
@@ -210,6 +212,23 @@ export function useConversationReading(options: ReadingOptions) {
     contentObserver.observe(element)
     if (scroll.value?.viewport) contentObserver.observe(scroll.value.viewport)
   }, { flush: 'post' })
+  let loadingEarlierToken = -1
+  function maybeLoadEarlier(viewport: HTMLElement, movedUp: boolean) {
+    if (restoring || loadingEarlierToken === generation || followOutput.value || messageSearchOpen.value || !options.visible()) return
+    if (viewport.scrollHeight <= viewport.clientHeight + 40) return
+    if (!(viewport.scrollTop < 240 && (movedUp || viewport.scrollTop <= 120))) return
+    if (timeline.value?.hasHidden?.()) {
+      const revision = generation
+      loadingEarlierToken = revision
+      void timeline.value.showEarlier(60, () => current(revision) && options.visible()).finally(() => {
+        if (loadingEarlierToken === revision) loadingEarlierToken = -1
+      })
+      return
+    }
+    if (transcript.source === 'native' && transcript.cursor && !transcript.loading && !transcript.error) {
+      void earlierNative()
+    }
+  }
   function onScroll() {
     updateTrailPosition()
     const viewport = scroll.value?.viewport
@@ -221,19 +240,26 @@ export function useConversationReading(options: ReadingOptions) {
     }
     previousHeight = viewport.scrollHeight
     previousTop = viewport.scrollTop
+    maybeLoadEarlier(viewport, movedUp)
   }
   async function toggleSource() {
     if (transcript.source === 'native') native.showRuntime()
     else await native.showNative()
   }
   async function earlierNative() {
+    if (loadingEarlierToken === generation) return
     const saved = position(), revision = generation, source = transcript.source
     followOutput.value = false
-    await native.earlierNative()
-    await nextTick()
-    if (!current(revision) || transcript.source !== source || !options.visible()) return
-    await timeline.value?.showEarlier(50, () => current(revision) && options.visible())
-    if (current(revision) && options.visible() && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+    loadingEarlierToken = revision
+    try {
+      await native.earlierNative()
+      await nextTick()
+      if (!current(revision) || transcript.source !== source || !options.visible()) return
+      await timeline.value?.showEarlier(50, () => current(revision) && options.visible())
+      if (current(revision) && options.visible() && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+    } finally {
+      if (loadingEarlierToken === revision) loadingEarlierToken = -1
+    }
   }
   async function focusRequest(request?: PendingRequest | null) {
     options.revealConversation()

@@ -15,6 +15,7 @@ import { AgentProfiles } from './agent-profiles'
 import { AgentAccounts, type AccountSelection } from './agent-accounts'
 import type { AgentProfile } from '../shared/agent-profiles'
 import { CapabilityManagement } from './capability-management'
+import { mergeSkillGroupLists, readLocalSkillBuddyGroups } from './skillbuddy-groups'
 import type { CapabilityBatchInput, CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
 import { CodexDriver } from './agents/codex'
 import { CodexControlConnection, codexControlSocket } from './agents/codex-control'
@@ -170,7 +171,7 @@ export class Manager {
       throw new Error('请先结束此 WorkBuddy 账号的任务和检查，再退出或更换账号。')
     }
   }
-  constructor(readonly store: Store, private changed: (notice: ServiceNotice) => void) {
+  constructor(readonly store: Store, private changed: (notice: ServiceNotice) => void, onTerminalData?: (event: import('../shared/terminal').TerminalStreamEvent) => void) {
     this.profiles = new AgentProfiles(store)
     this.usageDashboardService = new UsageDashboardService(store, this.profiles)
     this.accounts = new AgentAccounts(store.home, this.profiles, {
@@ -187,7 +188,7 @@ export class Manager {
     this.metrics = new SessionMetricsService({ store, profiles: this.profiles, history: this.history, running: id => this.runs.has(id) })
     this.installer = new AgentInstaller(store.home, async (id, command) => { this.store.setSetting(`agent.${id}.command`, command); await this.refreshAgents() }, () => this.changed({}))
     store.recover()
-    this.terminalManager = new Terminals(() => changed({}))
+    this.terminalManager = new Terminals(() => changed({}), onTerminalData)
     this.pullRequests = new PullRequests(store)
     this.delegations = new Delegations(store)
     this.capabilities = new AgentCapabilities(store.home)
@@ -195,8 +196,8 @@ export class Manager {
     this.capabilityManagement = new CapabilityManagement(store.home, this.capabilities)
     this.taskQueue = new TaskQueue(store, this.delegations, {
       agent: id => this.agents.find(agent => agent.id === id), activeRuns: () => this.runs.size,
-      busy: () => this.closing || this.accounts.signingIn() || !!this.gitWrites.size || !!this.fileWrites.size || !!this.resultJobs.size || !!this.terminalStarting,
-      unavailable: id => { const session = this.store.session(id); return this.terminalManager.hasWorkspace(session.cwd) || [...this.runs.keys(), ...this.codexTurns.ids()].some(key => this.store.session(key).cwd === session.cwd) },
+      busy: () => this.closing || this.accounts.signingIn() || !!this.gitWrites.size || !!this.fileWrites.size || !!this.resultJobs.size,
+      unavailable: id => { const session = this.store.session(id); return [...this.runs.keys(), ...this.codexTurns.ids()].some(key => this.store.session(key).cwd === session.cwd) },
       start: (entry, inputs, text) => { this.sendCore(entry.target.sessionId, text, [], entry, inputs) },
       stop: async (id, runId) => { if (this.runs.get(id)?.id === runId) await this.stop(id) }, changed: () => this.changed({}),
     })
@@ -256,7 +257,7 @@ export class Manager {
   }
   private assertProfileIdle(id: string) {
     this.guardAccount(id)
-    if (this.closing || this.runs.size || this.codexTurns.ids().length || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting) throw new Error('请先结束正在进行的任务或检查，再修改账号配置。')
+    if (this.closing || this.runs.size || this.codexTurns.ids().length || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size) throw new Error('请先结束正在进行的任务或检查，再修改账号配置。')
   }
   async addAgentProfile(value: unknown) {
     if (this.closing) throw new Error('后台正在退出')
@@ -310,8 +311,8 @@ export class Manager {
   async signInNativeAccount(id: NativeAccountAgent): Promise<void> {
     if (this.closing) throw new Error('后台正在退出')
     this.guardAccount(id)
-    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size || this.terminalStarting || this.terminalManager.activeCount()) {
-      throw new Error('请先结束任务、终端和 Agent 检查，再登录账号。')
+    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size) {
+      throw new Error('请先结束任务和 Agent 检查，再登录账号。')
     }
     const command = this.agents.find(agent => agent.id === id)?.command
     if (!command) throw new Error('请先选择已安装的 Agent 程序。')
@@ -525,7 +526,17 @@ export class Manager {
   }
   skillGroups(): import('../shared/agent-capabilities').SkillGroups {
     const stored = this.store.setting('capability.skill-groups')
-    return stored ? JSON.parse(stored) : {revision:0,groups:[]}
+    if (stored) return JSON.parse(stored)
+    if (!this.store.setting('capability.skill-groups.skillbuddy-synced')) {
+      this.store.setSetting('capability.skill-groups.skillbuddy-synced', '1')
+      const imported = readLocalSkillBuddyGroups()
+      if (imported.length) {
+        const next = { revision: 1, groups: imported }
+        this.store.setSetting('capability.skill-groups', JSON.stringify(next))
+        return next
+      }
+    }
+    return { revision: 0, groups: [] }
   }
   saveSkillGroups(revision: number, groups: import('../shared/agent-capabilities').SkillGroup[]) {
     if (this.skillGroups().revision !== revision) throw new Error('技能包已被其他窗口修改，请重新打开。')
@@ -533,6 +544,19 @@ export class Manager {
     const next = {revision:revision+1, groups:groups.map(g => ({...g,skills:[...new Set(g.skills)]}))}
     this.store.setSetting('capability.skill-groups',JSON.stringify(next))
     return next
+  }
+  syncSkillBuddyGroups(): import('../shared/agent-capabilities').SkillGroupsSyncResult {
+    const current = this.skillGroups()
+    const incoming = readLocalSkillBuddyGroups()
+    this.store.setSetting('capability.skill-groups.skillbuddy-synced', '1')
+    if (!incoming.length) return { ...current, added: 0, updated: 0, found: 0 }
+    const merged = mergeSkillGroupLists(current.groups, incoming)
+    if (!merged.added && !merged.updated) {
+      return { ...current, added: 0, updated: 0, found: incoming.length }
+    }
+    const next = { revision: current.revision + 1, groups: merged.groups }
+    this.store.setSetting('capability.skill-groups', JSON.stringify(next))
+    return { ...next, added: merged.added, updated: merged.updated, found: incoming.length }
   }
   inspectMarketSkill(item: import('../shared/capability-market').SkillMarketItem, choice?: import('../shared/capability-market').SkillMarketChoice) { return this.capabilities.inspectMarketSkill(item, choice) }
   discoverLocalMcpPackages() { return this.capabilities.packages(this.store.projects().map(project => project.path)) }
@@ -550,7 +574,7 @@ export class Manager {
   prepareCapabilityRecovery(id: string, requestId: string, recoveryId: string) { return this.capabilityManagement.prepareRecovery(this.capabilitySession(id), requestId, recoveryId) }
   applyCapabilityChange(id: string, planId: string) {
     const session = this.capabilitySession(id), plan = this.capabilityManagement.take(session, planId)
-    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size || this.terminalStarting || this.terminalManager.activeCount()) return Promise.reject(new Error('请先结束终端或文件／Git 操作。'))
+    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error('请先结束文件／Git 操作。'))
     if (this.runtimeInspections.size || this.runs.size || this.probes.size || this.modelChecks.size || this.modelLoads.size) return Promise.reject(new Error('请先结束 Agent 任务及连接检查。'))
     const job = (async () => {
       const affected: Session[] = [], root = await gitWorkspace.gitRoot(session.cwd)
@@ -714,12 +738,12 @@ export class Manager {
       profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
     }, reader => (reader as ClaudeHistory).subagent(input.nativeId, input.subagentId))
   }
-  private withNativeImage<T>(input: NativeImageInput, read: (history: CodexHistory) => Promise<T>) {
-    if (input.agentId !== 'codex') throw new Error('此 Agent 暂不支持原生图片。')
+  private withNativeImage<T>(input: NativeImageInput, read: (history: CodexHistory | ClaudeHistory) => Promise<T>) {
+    if (input.agentId !== 'codex' && input.agentId !== 'claude') throw new Error('此 Agent 暂不支持原生图片。')
     const existing = this.nativeContext(input)
-    return this.history.use({ projectId: input.projectId, agentId: 'codex', cwd: existing?.cwd,
+    return this.history.use({ projectId: input.projectId, agentId: input.agentId, cwd: existing?.cwd,
       profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
-    }, reader => read(reader as CodexHistory))
+    }, reader => read(reader as CodexHistory | ClaudeHistory))
   }
   nativeImage(input: NativeImageInput) {
     return this.withNativeImage(input, reader => reader.image(input.nativeId, input.turnId, input.itemId, input.index))
@@ -966,7 +990,6 @@ export class Manager {
   private async transitionTaskCore(id: string, revision: number, action: TaskAction, note = '') {
     const task = this.store.tasks.get(id)
     this.store.tasks.assertRevision(task, revision); this.store.tasks.assertIdle(task)
-    if (this.terminalStarting || this.terminalManager.hasWorkspace(this.store.session(task.currentSessionId).cwd)) throw new Error('请先结束此工作目录的终端，再操作验收状态。')
     if (this.gitWrites.size || this.fileWrites.size) throw new Error('请等待 Git 操作或文件保存完成后再验收。')
     let reviewRevision: string | null = null
     let prepared: Awaited<ReturnType<Manager['currentTaskResult']>> | undefined
@@ -999,7 +1022,6 @@ export class Manager {
       if (afterState.revision !== state.revision) throw new Error('采集期间工作目录已变化，请重新提交验收。')
       reviewRevision = state.isGit ? state.revision : !receipt && action === 'accept' ? task.reviewRevision : 'run-files:' + createHash('sha256').update(JSON.stringify([task.latestRun?.id, checked])).digest('hex')
       if (this.gitWrites.size || this.fileWrites.size) throw new Error('请等待 Git 操作或文件保存完成后再验收。')
-      if (this.terminalStarting || this.terminalManager.hasWorkspace(this.store.session(task.currentSessionId).cwd)) throw new Error('请先结束此工作目录的终端，再操作验收状态。')
     }
     if (this.closing) throw new Error('后台正在退出')
     const result = this.store.tasks.transition(id, revision, action, note, reviewRevision, updated => {
@@ -1043,7 +1065,6 @@ export class Manager {
     const codexSelection = updatedSelection ?? (session.agentId === 'codex' ? this.store.codexSelection(id) : undefined)
     this.guardAccount(session.agentId)
     if (this.resultJobs.size) throw new Error('结果仍在处理，请完成后再操作。')
-    if (this.terminalStarting || this.terminalManager.hasWorkspace(session.cwd)) throw new Error('此工作目录有终端打开，请先结束终端，再启动 Agent。')
     if (session.archived) throw new Error('请先恢复归档会话')
     this.store.tasks.assertCanRun(id)
     if (this.runs.has(id) || this.codexTurns.has(id)) throw new Error('当前会话仍在运行')
@@ -1370,7 +1391,6 @@ export class Manager {
   archive(id: string, archived: boolean): void {
     if (this.gitWrites.size) throw new Error('请等待 Git 操作完成。')
     if (this.fileWrites.size) throw new Error('请等待文件保存完成。')
-    if (this.terminalStarting || this.terminalManager.hasSession(id)) throw new Error('请先结束此会话的终端，再归档。')
     if (this.runs.has(id)) throw new Error('请先停止会话')
     this.drivers.get(id)?.dispose(); this.drivers.delete(id)
     this.codexTurns.detach(id)
@@ -1395,7 +1415,6 @@ export class Manager {
     const session = this.store.workspace(id)
     if (session.archived) return Promise.reject(new Error('请先恢复归档会话。'))
     this.store.tasks.assertCanRun(id)
-    if (this.terminalStarting || this.terminalManager.hasWorkspace(session.cwd)) return Promise.reject(new Error('请先结束此工作目录的终端，再保存文件。'))
     const job = (async () => {
       const root = await gitWorkspace.gitRoot(session.cwd)
       await this.checkProjectTasks(id, session.cwd, root)
@@ -1418,30 +1437,23 @@ export class Manager {
     return this.terminalManager.list(id)
   }
   async openTerminal(id: string, requestId: string, cols: number, rows: number) {
-    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) throw new Error('后台、Git 操作或文件保存尚未结束，请稍后重试。')
+    if (this.closing) throw new Error('后台正在退出。')
+    const customShell = this.governance.getSettings().terminalShell
     if (id === GLOBAL_TERMINAL_SESSION_ID) {
       const cwd = homedir()
       this.terminalStarting++
       try {
         if (this.closing) throw new Error('后台正在退出。')
-        return await this.terminalManager.open(id, requestId, cwd, cwd, cols, rows)
+        return await this.terminalManager.open(id, requestId, cwd, cwd, cols, rows, customShell)
       } finally { this.terminalStarting--; this.changed({}) }
     }
     const session = this.store.workspace(id)
-    if ('agentId' in session) this.guardAccount(session.agentId)
-    if (session.archived) throw new Error('请先恢复归档会话。')
-    this.store.tasks.assertCanRun(id)
     this.terminalStarting++
     try {
       const root = await gitWorkspace.gitRoot(session.cwd)
-      await this.checkProjectTasks(id, session.cwd, root)
       const scope = root ?? session.cwd
-      for (const key of this.runs.keys()) {
-        const active = this.store.session(key)
-        if (active.cwd === session.cwd || await gitWorkspace.gitRoot(active.cwd) === scope) throw new Error('此工作目录仍有 Agent 运行，请先结束或停止。')
-      }
       if (this.closing) throw new Error('后台正在退出。')
-      return await this.terminalManager.open(id, requestId, session.cwd, scope, cols, rows, this.governance.getSettings().terminalShell)
+      return await this.terminalManager.open(id, requestId, session.cwd, scope, cols, rows, customShell)
     } finally { this.terminalStarting--; this.changed({}) }
   }
   readTerminal(id: string, terminalId: string, after?: number) { return this.terminalManager.read(id, terminalId, after) }
@@ -1584,7 +1596,6 @@ export class Manager {
     const session = this.store.workspace(id)
     if ('agentId' in session) this.guardAccount(session.agentId)
     if (this.resultJobs.size) throw new Error('结果仍在处理，请完成后再操作。')
-    if (this.terminalStarting || this.terminalManager.hasWorkspace(session.cwd)) return Promise.reject(new Error('此工作目录有终端打开，请先结束终端，再执行 Git 写操作。'))
     if (session.archived) return Promise.reject(new Error('请先恢复归档会话。'))
     const job = (async () => {
       const root = await gitWorkspace.gitRoot(session.cwd)

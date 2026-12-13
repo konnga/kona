@@ -68,10 +68,11 @@ onBeforeUnmount(() => finish())
   width: 2px;
   pointer-events: none;
   opacity: 0;
+  transition: opacity 140ms ease;
   background: linear-gradient(to bottom,
     transparent calc(var(--handle-y, 50%) - 60px),
-    var(--au-line) calc(var(--handle-y, 50%) - 14px),
-    var(--au-line) calc(var(--handle-y, 50%) + 14px),
+    var(--au-accent) calc(var(--handle-y, 50%) - 14px),
+    var(--au-accent) calc(var(--handle-y, 50%) + 14px),
     transparent calc(var(--handle-y, 50%) + 60px));
 }
 
@@ -79,4 +80,16 @@ onBeforeUnmount(() => finish())
   .conversation-width-handle:hover::after { opacity: 1; }
 }
 .conversation-width-handle:is(:focus-visible, [data-dragging])::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .conversation-width-handle::after { transition: none; }
+}
+@media (forced-colors: active) {
+  .conversation-width-handle::after {
+    background: linear-gradient(to bottom,
+      transparent calc(var(--handle-y, 50%) - 60px),
+      Highlight calc(var(--handle-y, 50%) - 14px),
+      Highlight calc(var(--handle-y, 50%) + 14px),
+      transparent calc(var(--handle-y, 50%) + 60px));
+  }
+}
 </style>

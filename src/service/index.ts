@@ -41,7 +41,11 @@ function claim(): void {
 claim()
 const token = randomBytes(32).toString('hex')
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 })
-const manager = new Manager(new Store(resolve(home)), changed)
+function terminalData(event: import('../shared/terminal').TerminalStreamEvent): void {
+  const payload = JSON.stringify({ type: 'terminal', event })
+  for (const client of sockets.clients) if (client.readyState === WebSocket.OPEN) client.send(payload)
+}
+const manager = new Manager(new Store(resolve(home)), changed, terminalData)
 const lifecycle = new ServiceLifecycle(() => manager.activeCount())
 const notices = new Map<string, ServiceNotice>()
 let noticeTimer: NodeJS.Timeout | undefined
@@ -90,6 +94,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.enum(['agents.account-status', 'agents.account-signin', 'agents.account-cancel']), id: z.enum(['codex', 'claude']) }),
   z.object({ method: z.literal('capabilities.edit'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), kind: z.enum(['skill','mcp']), itemId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('capabilities.groups') }).strict(),
+  z.object({ method: z.literal('capabilities.groups-sync-skillbuddy') }).strict(),
   z.object({ method: z.literal('capabilities.groups-save'), revision: z.number().int().nonnegative(), groups: z.array(z.object({name:z.string().trim().min(1).max(120), description:z.string().max(200).optional(), skills:z.array(z.string().trim().min(1).max(200)).max(250)}).strict()).max(100) }).strict(),
   z.object({ method: z.literal('capabilities.context'), agentId: short, projectId: short.nullable() }).strict(),
   z.object({method:z.literal('capabilities.skill-import'), id:short, requestId:z.string().uuid(), revision:z.string().regex(/^[a-f0-9]{64}$/), targetId:z.string().regex(/^[a-f0-9]{64}$/), drafts:skillImportSchema}).strict(),
@@ -118,7 +123,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('native.list'), projectId: short, agentId: short, cursor: z.string().min(1).max(10000).optional(), search: z.string().max(200).optional() }),
   z.object({ method: z.literal('native.item'), projectId: short, agentId: z.enum(['codex', 'claude']), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short }).strict(),
   z.object({ method: z.literal('native.subagent'), projectId: short, agentId: z.literal('claude'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), subagentId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/) }).strict(),
-  z.object({ method: z.literal('native.image'), projectId: short, agentId: z.literal('codex'), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short, index: z.number().int().min(0).max(19) }).strict(),
+  z.object({ method: z.literal('native.image'), projectId: short, agentId: z.enum(['codex', 'claude']), nativeId: z.string().min(1).max(4096), sessionId: short.optional(), turnId: short, itemId: short, index: z.number().int().min(0).max(19) }).strict(),
   z.object({ method: z.literal('native.read'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096), sessionId: short.optional(), cursor: z.string().min(1).max(10000).optional() }),
   z.object({ method: z.literal('native.link'), projectId: short, agentId: short, nativeId: z.string().min(1).max(4096) }),
   z.object({ method: z.enum(['native.takeover', 'native.stop']), sessionId: short, turnId: short }).strict(),
@@ -273,6 +278,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
   switch (p.method) {
     case 'capabilities.edit': return manager.capabilityEdit(p.id, p.revision, p.kind, p.itemId)
     case 'capabilities.groups': return manager.skillGroups()
+    case 'capabilities.groups-sync-skillbuddy': return manager.syncSkillBuddyGroups()
     case 'capabilities.groups-save': return manager.saveSkillGroups(p.revision,p.groups)
     case 'capabilities.context': return manager.capabilityContext(agentId(p.agentId), p.projectId)
     case 'capabilities.skill-import': return manager.prepareSkillImport(p.id,p.requestId,p.revision,p.targetId,p.drafts)

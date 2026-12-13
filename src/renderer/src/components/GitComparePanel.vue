@@ -7,6 +7,7 @@ import type { ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
 import { parseUnifiedDiff, unifiedDiffLineCounts } from '../diff-review'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
+import FileEntryIcon from './FileEntryIcon.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 
 const props = defineProps<{ session: WorkspaceContext; open: boolean; scope: 'commit' | 'branch'; turnAvailable: boolean }>()
@@ -118,12 +119,12 @@ onUnmounted(() => { generation++; fileGeneration++ })
     <p v-else-if="!path" class="change-empty">所选版本没有文件变更。</p>
     <template v-else>
       <header class="change-diff-heading">
-        <BButton size="sm" variant="ghost" class="change-diff-name" :title="path" :aria-label="`打开当前文件 ${path}`" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><span>{{ path }}</span></BButton>
+        <BButton size="sm" variant="ghost" class="change-diff-name" :title="path" :aria-label="`打开当前文件 ${path}`" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <template v-if="counts"><span class="git-additions">+{{ counts.additions }}</span><span class="git-deletions">−{{ counts.deletions }}</span></template>
       </header>
       <p v-if="fileError" role="alert" class="change-empty inspection-error">{{ fileError }}</p>
       <BSpinner v-else-if="reading" label="读取版本差异" />
-      <WorkspaceReviewDiff v-else :rows="rows" :selection="null" :reference-rows="[]" :reviewable="false" />
+      <WorkspaceReviewDiff v-else :rows="rows" :file-path="path" :selection="null" :reference-rows="[]" :reviewable="false" />
       <p v-if="truncated" class="change-empty">差异过长，已截断。</p>
     </template>
   </ChangeWorkspaceLayout>

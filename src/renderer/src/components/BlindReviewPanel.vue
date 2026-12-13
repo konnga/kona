@@ -5,6 +5,7 @@ import { BButton, BCheckbox, BScrollArea, BSegmentedControl, BSelectButton, BSpi
 import type { AgentId, Snapshot } from '../../../shared/protocol'
 import type { BlindReviewMode, BlindReviewSession } from '../../../shared/orchestration'
 import { agentCanStart } from '../../../shared/agent-setup'
+import AgentIcon from './AgentIcon.vue'
 import { useAppToast } from '../toast'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean }>()
@@ -35,6 +36,8 @@ const eligibleAgents = computed(() =>
   props.snapshot.agents.filter(a => a.supported && a.transport !== 'application'),
 )
 const readyAgents = computed(() => eligibleAgents.value.filter(agentCanStart))
+const unavailableAgents = computed(() => eligibleAgents.value.filter(a => !agentCanStart(a)))
+const showUnavailable = ref(false)
 
 watch(() => props.snapshot.projects, list => {
   if (!projectId.value && list.length) projectId.value = list[0]!.id
@@ -183,12 +186,15 @@ onUnmounted(() => { clearInterval(pollTimer) })
       />
 
       <div class="blind-form-grid">
-        <BSelectButton
-          v-model="projectId"
-          label="关联项目"
-          :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
-          :disabled="!available || creating"
-        />
+        <div class="blind-field">
+          <span class="blind-field-label">关联项目</span>
+          <BSelectButton
+            v-model="projectId"
+            label="关联项目"
+            :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
+            :disabled="!available || creating"
+          />
+        </div>
         <BTextField v-model="title" label="议题标题（可选）" placeholder="如：多租户缓存失效方案选型" :disabled="!available || creating" />
       </div>
 
@@ -201,24 +207,43 @@ onUnmounted(() => { clearInterval(pollTimer) })
       />
 
       <div class="blind-member-picker">
-        <span class="muted">
-          选择 2–5 个参与 Agent（首位将作为{{ mode === 'review' ? '「方案作者」，其余为独立盲审员' : '「主持人/总结者」' }}）
-        </span>
-        <div class="blind-agent-chips">
+        <div class="blind-member-head">
+          <span class="muted">
+            参与 Agent（2–5 个，首位为{{ mode === 'review' ? '作者' : '主持人' }}）
+          </span>
           <button
-            v-for="agent in eligibleAgents"
+            v-if="unavailableAgents.length"
+            type="button"
+            class="blind-unavailable-toggle"
+            :aria-expanded="showUnavailable"
+            @click="showUnavailable = !showUnavailable"
+          >
+            {{ showUnavailable ? '收起未就绪' : `未就绪 (${unavailableAgents.length})` }}
+          </button>
+        </div>
+        <div v-if="readyAgents.length" class="blind-agent-chips">
+          <button
+            v-for="agent in readyAgents"
             :key="agent.id"
             type="button"
             class="blind-agent-chip"
             :aria-pressed="selectedAgents.includes(agent.id)"
-            :disabled="!agentCanStart(agent) || (!selectedAgents.includes(agent.id) && selectedAgents.length >= 5)"
+            :disabled="!selectedAgents.includes(agent.id) && selectedAgents.length >= 5"
             @click="toggleAgent(agent.id)"
           >
-            <Check v-if="selectedAgents.includes(agent.id)" aria-hidden="true" />
+            <AgentIcon :agent="agent.id" />
             <span>{{ agent.name }}</span>
             <small v-if="selectedAgents[0] === agent.id">{{ mode === 'review' ? '作者' : '主持人' }}</small>
             <small v-else-if="selectedAgents.includes(agent.id)">{{ mode === 'review' ? '评审' : '成员' }}</small>
+            <Check v-if="selectedAgents.includes(agent.id)" class="blind-chip-check" aria-hidden="true" />
           </button>
+        </div>
+        <p v-else class="muted blind-no-ready">当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。</p>
+        <div v-if="showUnavailable && unavailableAgents.length" class="blind-agent-chips blind-agent-chips-muted">
+          <span v-for="agent in unavailableAgents" :key="agent.id" class="blind-agent-chip" data-disabled="true">
+            <AgentIcon :agent="agent.id" />
+            <span>{{ agent.name }}</span>
+          </span>
         </div>
       </div>
 
@@ -235,8 +260,12 @@ onUnmounted(() => { clearInterval(pollTimer) })
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
     <BScrollArea label="盲审讨论列表" class="blind-list-scroll">
-      <p v-if="!loading && !sessions.length" class="muted">尚未发起过只读盲答或盲审讨论。</p>
-      <div class="blind-sessions">
+      <div v-if="!loading && !sessions.length" class="blind-empty settings-card">
+        <MessageSquare aria-hidden="true" />
+        <strong>暂无盲审讨论记录</strong>
+        <p class="muted">在上方填写议题并选择至少 2 个 Agent 即可开始。</p>
+      </div>
+      <div v-else class="blind-sessions">
         <article v-for="item in sessions" :key="item.id" class="blind-session-card settings-card">
           <header class="blind-session-head">
             <div>
@@ -306,24 +335,44 @@ onUnmounted(() => { clearInterval(pollTimer) })
 .blind-composer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .blind-composer-head h3 { margin: 0 0 4px; font-size: 15px; }
 .blind-composer-head p { margin: 0; font-size: 12px; }
-.blind-form-grid { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 10px; }
+.blind-form-grid { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); align-items: end; gap: 10px; }
+.blind-field { display: grid; gap: 6px; min-width: 0; }
+.blind-field-label { font-size: 12px; font-weight: 500; color: var(--au-text-secondary); line-height: 1.4; }
+.blind-field :deep(.au-select-button) { width: 100%; }
 .blind-member-picker { display: grid; gap: 8px; font-size: 12px; }
+.blind-member-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.blind-unavailable-toggle {
+  border: 0; padding: 2px 4px; background: transparent;
+  color: var(--au-text-secondary); font: inherit; font-size: 12px; cursor: pointer;
+}
+.blind-unavailable-toggle:hover { color: var(--au-text); }
+.blind-no-ready { margin: 0; font-size: 12px; }
 .blind-agent-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.blind-agent-chips-muted { padding-top: 2px; }
 .blind-agent-chip {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 6px;
   height: 30px; padding: 0 11px;
   border: 1px solid var(--au-line); border-radius: 999px;
   background: var(--au-bg); color: var(--au-text-secondary);
   font-size: 12px; cursor: pointer;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
 }
 .blind-agent-chip[aria-pressed='true'] {
   border-color: var(--au-accent);
   background: var(--au-accent-subtle, var(--au-selection-surface));
   color: var(--au-text); font-weight: 600;
 }
-.blind-agent-chip:disabled { opacity: 0.45; cursor: not-allowed; }
-.blind-agent-chip svg { width: 13px; height: 13px; }
-.blind-agent-chip small { padding: 1px 5px; border-radius: 999px; background: var(--au-surface-muted); font-size: 10px; }
+.blind-agent-chip:disabled, .blind-agent-chip[data-disabled] { opacity: 0.45; cursor: default; }
+.blind-agent-chip :is(svg, img) { width: 14px; height: 14px; flex: none; }
+.blind-chip-check { width: 12px; height: 12px; color: var(--au-accent); }
+.blind-agent-chip small { padding: 1px 6px; border-radius: 999px; background: var(--au-surface-muted); font-size: 12px; font-weight: 500; }
+.blind-empty {
+  display: grid; justify-items: center; gap: 6px;
+  padding: 36px 20px; text-align: center;
+}
+.blind-empty svg { width: 22px; height: 22px; color: var(--au-text-tertiary); margin-bottom: 2px; }
+.blind-empty strong { font-size: 14px; font-weight: 550; }
+.blind-empty p { margin: 0; font-size: 12px; }
 .blind-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .blind-list-scroll { flex: 1; min-height: 0; }
 .blind-sessions { display: grid; gap: 14px; }
@@ -332,7 +381,7 @@ onUnmounted(() => { clearInterval(pollTimer) })
 .blind-session-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .blind-session-head span.muted { display: block; font-size: 12px; margin-top: 2px; }
 .blind-session-status { display: flex; align-items: center; gap: 6px; }
-.blind-status-pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--au-surface-muted); }
+.blind-status-pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); }
 .blind-status-pill[data-status='completed'] { background: color-mix(in srgb, #30a46c 16%, transparent); }
 .blind-status-pill[data-status='paused'] { background: color-mix(in srgb, #d97706 16%, transparent); }
 .blind-status-pill[data-status='failed'] { background: color-mix(in srgb, var(--au-danger) 15%, transparent); }
@@ -341,8 +390,8 @@ onUnmounted(() => { clearInterval(pollTimer) })
 .blind-post { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--au-line); border-radius: 8px; background: var(--au-bg); }
 .blind-post[data-stage='summary'] { border-color: var(--au-accent-border, var(--au-line)); background: var(--au-accent-subtle, var(--au-bg)); }
 .blind-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
-.blind-stage-tag { padding: 1px 7px; border-radius: 5px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 11px; }
-.blind-verdict { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: color-mix(in srgb, #d97706 18%, transparent); }
+.blind-stage-tag { padding: 1px 7px; border-radius: 5px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; }
+.blind-verdict { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, #d97706 18%, transparent); }
 .blind-verdict[data-verdict='approve'] { background: color-mix(in srgb, #30a46c 18%, transparent); }
 .blind-verdict svg { width: 12px; height: 12px; }
 .blind-post-content { margin: 0; font: 12px/1.55 var(--au-font); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }

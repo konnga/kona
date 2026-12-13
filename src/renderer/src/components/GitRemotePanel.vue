@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
+import { Cloud, CloudOff, FolderGit2, RefreshCw } from '@lucide/vue'
+import ActionButton from './ActionButton.vue'
 import { workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
 import type { GitCommit } from '../../../shared/git-history'
 import type { GitOutgoingPage, GitRemoteState } from '../../../shared/git-remotes'
@@ -14,6 +16,11 @@ const pushOpen = ref(false)
 const prOpen = ref(false)
 const local = computed(() => state.value?.branches.filter(branch => !branch.remote) ?? [])
 const branch = computed(() => local.value.find(branch => branch.ref === selectedRef.value))
+const repoPath = computed(() => state.value?.root || props.session.cwd)
+const repoName = computed(() => repoPath.value.split(/[\\/]/).filter(Boolean).pop() || repoPath.value)
+function formatCommitDate(value: string | number) {
+  return new Date(value).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
 let generation = 0, readGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined, opener: HTMLElement | null = null
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '读取本机远程信息失败。' }
 function returnFocus(event: Event) { if (opener?.isConnected) { event.preventDefault(); opener.focus() } }
@@ -59,42 +66,137 @@ onUnmounted(() => { generation++; readGeneration++; if (timer) clearInterval(tim
 <template>
   <BSheet :open="open" title="远程与待推送" description="" side="right" class="git-remote-panel" @update:open="emit('update:open', $event)" @close-auto-focus="returnFocus">
     <div class="git-remote-content">
-      <div class="git-toolbar"><code>{{ state?.root || session.cwd }}</code><BButton size="sm" :disabled="loading || reading" @click="refresh">刷新远程信息</BButton></div>
-      <p class="muted">根据本机配置与已有远程引用计算，未连接远端。</p>
+      <header class="git-remote-head">
+        <div class="git-remote-repo">
+          <FolderGit2 class="git-remote-repo-icon" aria-hidden="true" />
+          <strong :title="repoPath">{{ repoName }}</strong>
+          <span class="git-remote-hint">基于本机引用 · 未连接远端</span>
+        </div>
+        <ActionButton variant="ghost" size="sm" icon-only label="刷新远程信息" :disabled="loading || reading" @click="refresh">
+          <RefreshCw aria-hidden="true" />
+        </ActionButton>
+      </header>
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
-      <p v-if="stale" role="status" class="git-notice">引用或远程配置已变化，请刷新。下方保留原检查结果。</p>
-      <BSpinner v-if="loading && !state" label="读取远程信息" />
-      <p v-else-if="state && !state.isGit" class="muted">当前目录不属于 Git 仓库。</p>
-      <div v-else-if="state?.isGit" class="git-remote-layout">
-        <BScrollArea label="已配置远程" class="git-remote-list">
-          <section v-for="remote in state.remotes" :key="remote.name" :aria-label="`远程 ${remote.name}`" class="git-remote-item">
-            <h3>{{ remote.name }}</h3>
-            <template v-if="remote.sameAddresses"><code v-for="(url, index) in remote.fetch" :key="index">{{ url.label }}</code></template>
-            <dl v-else><dt>获取</dt><dd v-for="(url, index) in remote.fetch" :key="`fetch-${index}`"><code>{{ url.label }}</code></dd><dt>推送</dt><dd v-for="(url, index) in remote.push" :key="`push-${index}`"><code>{{ url.label }}</code></dd></dl>
-            <p v-if="remote.fetchProblem" class="muted">{{ remote.fetchProblem }}</p><p v-if="remote.pushProblem && remote.pushProblem !== remote.fetchProblem" class="muted">{{ remote.pushProblem }}</p>
-          </section>
-          <p v-if="!state.remotes.length" class="muted">尚未配置远程。</p>
-        </BScrollArea>
-        <section class="git-outgoing" aria-label="待推送检查">
-          <BSelectButton v-if="local.length" v-model="selectedRef" label="本地分支" :options="local.map(branch => ({ value: branch.ref, label: branch.name }))" :disabled="loading || reading || stale" @update:model-value="load()" />
-          <p v-else class="muted">{{ state.head ? '分离 HEAD，没有可选择的本地分支。' : '尚无本地提交。' }}</p>
-          <BSpinner v-if="reading" label="读取待推送提交" />
+      <p v-if="stale" role="status" class="git-remote-banner">引用或远程配置已变化，请刷新。下方保留原检查结果。</p>
+      <div v-if="loading && !state" class="git-remote-loading"><BSpinner label="读取远程信息" size="sm" /></div>
+      <p v-else-if="state && !state.isGit" class="muted git-remote-empty-card">当前目录不属于 Git 仓库。</p>
+      <div v-else-if="state?.isGit" class="git-remote-sections">
+        <section class="git-remote-section">
+          <div class="git-remote-section-head">
+            <h3>已配置远程</h3>
+            <span class="git-remote-count">{{ state.remotes.length }}</span>
+          </div>
+          <BScrollArea label="已配置远程" class="git-remote-list">
+            <div v-if="state.remotes.length" class="git-remote-cards">
+              <section v-for="remote in state.remotes" :key="remote.name" :aria-label="`远程 ${remote.name}`" class="git-remote-item">
+                <div class="git-remote-item-head">
+                  <Cloud aria-hidden="true" />
+                  <strong>{{ remote.name }}</strong>
+                </div>
+                <div v-if="remote.sameAddresses" class="git-remote-urls">
+                  <code v-for="(url, index) in remote.fetch" :key="index">{{ url.label }}</code>
+                </div>
+                <dl v-else class="git-remote-dl">
+                  <dt>获取</dt>
+                  <dd v-for="(url, index) in remote.fetch" :key="`fetch-${index}`"><code>{{ url.label }}</code></dd>
+                  <dt>推送</dt>
+                  <dd v-for="(url, index) in remote.push" :key="`push-${index}`"><code>{{ url.label }}</code></dd>
+                </dl>
+                <p v-if="remote.fetchProblem" class="git-remote-problem">{{ remote.fetchProblem }}</p>
+                <p v-if="remote.pushProblem && remote.pushProblem !== remote.fetchProblem" class="git-remote-problem">{{ remote.pushProblem }}</p>
+              </section>
+            </div>
+            <div v-else class="git-remote-empty-card">
+              <CloudOff aria-hidden="true" />
+              <span>尚未配置远程。</span>
+            </div>
+          </BScrollArea>
+        </section>
+
+        <section class="git-remote-section git-outgoing" aria-label="待推送检查">
+          <div class="git-remote-section-head">
+            <h3>待推送检查</h3>
+            <BSelectButton
+              v-if="local.length"
+              v-model="selectedRef"
+              label="本地分支"
+              class="git-remote-branch-select"
+              :options="local.map(branch => ({ value: branch.ref, label: branch.name }))"
+              :disabled="loading || reading || stale"
+              @update:model-value="load()"
+            />
+          </div>
+          <p v-if="!local.length" class="git-remote-empty-card">{{ state.head ? '分离 HEAD，没有可选择的本地分支。' : '尚无本地提交。' }}</p>
+          <div v-if="reading" class="git-remote-loading"><BSpinner label="读取待推送提交" size="sm" /></div>
           <template v-if="page">
-            <dl class="git-outgoing-target"><template v-if="page.upstream"><dt>上游</dt><dd>{{ page.upstream.remote }} · {{ page.upstream.remoteRef.replace('refs/heads/', '') }}</dd></template><template v-if="page.target"><dt>推送目标</dt><dd>{{ page.target.remote }} · {{ page.target.remoteRef.replace('refs/heads/', '') }}</dd><dt>本机目标引用</dt><dd><code>{{ page.target.trackingRef || '未找到映射' }}</code><code v-if="page.target.oid">{{ page.target.oid }}</code></dd></template><template v-else-if="page.pushRemote"><dt>推送远程</dt><dd>{{ page.pushRemote }}</dd></template></dl>
-            <p v-if="page.upstreamProblem" class="muted">{{ page.upstreamProblem }}</p>
-            <p v-if="page.reason" class="git-notice" role="status">{{ page.reason }}</p>
+            <dl v-if="page.upstream || page.target || page.pushRemote" class="git-outgoing-target">
+              <div v-if="page.upstream" class="git-outgoing-target-item">
+                <dt>上游</dt>
+                <dd>{{ page.upstream.remote }} · {{ page.upstream.remoteRef.replace('refs/heads/', '') }}</dd>
+              </div>
+              <template v-if="page.target">
+                <div class="git-outgoing-target-item">
+                  <dt>推送目标</dt>
+                  <dd>{{ page.target.remote }} · {{ page.target.remoteRef.replace('refs/heads/', '') }}</dd>
+                </div>
+                <div class="git-outgoing-target-item git-outgoing-target-wide">
+                  <dt>本机目标引用</dt>
+                  <dd>
+                    <code>{{ page.target.trackingRef || '未找到映射' }}</code>
+                    <code v-if="page.target.oid" class="git-outgoing-oid">{{ page.target.oid.slice(0, 12) }}</code>
+                  </dd>
+                </div>
+              </template>
+              <div v-else-if="page.pushRemote" class="git-outgoing-target-item">
+                <dt>推送远程</dt>
+                <dd>{{ page.pushRemote }}</dd>
+              </div>
+            </dl>
+            <p v-if="page.upstreamProblem" class="git-remote-problem">{{ page.upstreamProblem }}</p>
+            <p v-if="page.reason" class="git-remote-notice-card" role="status">{{ page.reason }}</p>
             <template v-else>
-              <div class="git-outgoing-counts"><strong>待推送 {{ page.ahead }}</strong><span>本机目标独有 {{ page.behind }}</span></div>
-              <p v-if="page.status === 'diverged'" class="git-notice">双方都有独有提交，当前本机比较不是快进关系。</p>
-              <BScrollArea label="待推送提交" class="git-outgoing-commits"><BButton v-for="commit in commits" :key="commit.oid" variant="ghost" class="history-commit" :disabled="loading || reading" :aria-label="`查看待推送提交 ${commit.oid.slice(0, 12)} ${commit.subject}`" @click="chooseCommit(commit)"><strong>{{ commit.subject || '（无提交说明）' }}</strong><span><code>{{ commit.oid.slice(0, 12) }}</code> · {{ commit.author }} · {{ new Date(commit.authoredAt).toLocaleString('zh-CN') }}</span></BButton><p v-if="!commits.length" class="muted">本地没有该目标缓存之外的提交。</p></BScrollArea>
-              <BButton v-if="page.nextOffset !== null" size="sm" :disabled="loading || reading || stale" @click="load(true)">加载更多待推送提交</BButton>
-              <p v-if="page.capped" class="muted">已显示 10000 条，请在原工具检查完整范围。</p>
+              <div class="git-outgoing-counts">
+                <span class="git-outgoing-pill" :data-active="page.ahead > 0 || undefined">待推送 {{ page.ahead }}</span>
+                <span class="git-outgoing-pill" :data-warn="page.behind > 0 || undefined">本机目标独有 {{ page.behind }}</span>
+              </div>
+              <p v-if="page.status === 'diverged'" class="git-remote-banner">双方都有独有提交，当前本机比较不是快进关系。</p>
+              <BScrollArea label="待推送提交" class="git-outgoing-commits">
+                <div v-if="commits.length" class="history-commit-list">
+                  <BButton
+                    v-for="commit in commits"
+                    :key="commit.oid"
+                    variant="ghost"
+                    class="history-commit"
+                    :disabled="loading || reading"
+                    :aria-label="`查看待推送提交 ${commit.oid.slice(0, 12)} ${commit.subject}`"
+                    @click="chooseCommit(commit)"
+                  >
+                    <div class="history-commit-top">
+                      <strong>{{ commit.subject || '（无提交说明）' }}</strong>
+                    </div>
+                    <div class="history-commit-meta">
+                      <code class="history-commit-sha">{{ commit.oid.slice(0, 12) }}</code>
+                      <span>{{ commit.author }}</span>
+                      <span class="history-commit-time">{{ formatCommitDate(commit.authoredAt) }}</span>
+                    </div>
+                  </BButton>
+                </div>
+                <p v-else class="muted history-empty">本地没有该目标缓存之外的提交。</p>
+              </BScrollArea>
+              <div v-if="page.nextOffset !== null || page.capped" class="git-remote-more">
+                <BButton v-if="page.nextOffset !== null" variant="secondary" size="sm" :disabled="loading || reading || stale" @click="load(true)">加载更多待推送提交</BButton>
+                <p v-if="page.capped" class="muted">已显示 10000 条，请在原工具检查完整范围。</p>
+              </div>
             </template>
           </template>
         </section>
       </div>
     </div>
-    <template #footer><BButton v-if="branch && state?.remotes.length" variant="primary" :disabled="loading || reading || stale || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)" @click="pushOpen = true">检查推送</BButton><BButton v-if="branch && workspaceProjectId(session.id) === null" :disabled="loading || reading || session.archived" @click="prOpen = true">Pull Request</BButton><BButton @click="emit('update:open', false)">关闭</BButton></template>
+    <template #footer>
+      <BButton v-if="branch && state?.remotes.length" variant="primary" :disabled="loading || reading || stale || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)" @click="pushOpen = true">检查推送</BButton>
+      <BButton v-if="branch && workspaceProjectId(session.id) === null" :disabled="loading || reading || session.archived" @click="prOpen = true">Pull Request</BButton>
+      <BButton @click="emit('update:open', false)">关闭</BButton>
+    </template>
   </BSheet>
   <GitPushPanel v-if="state" v-model:open="pushOpen" :session="session" :state="state" :source-ref="selectedRef" :initial-remote="page?.target?.remote || page?.pushRemote || ''" :initial-target="page?.target?.remoteRef || selectedRef" />
   <PullRequestPanel v-if="workspaceProjectId(session.id) === null" v-model:open="prOpen" :session="session" :initial-ref="selectedRef" />
