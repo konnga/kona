@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { Terminals, terminalEnvironment } from '../src/service/terminals.ts'
+import { classifyShell, parseOsc7Cwd, resolveTerminalShell } from '../src/service/terminal-shell.ts'
 import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -57,7 +58,7 @@ test('PTY supervisor stops shell job descendants after owning service is killed'
   } finally { service.kill('SIGKILL'); for (const pid of [shell, child]) if (pid && alive(pid)) process.kill(pid, 'SIGKILL'); rmSync(home, { recursive: true, force: true }) }
 })
 
-test('terminal admission counts against upgrades and excludes Agent/Git/acceptance until explicitly closed', { skip: process.platform === 'win32' }, async () => {
+test('terminal counts against upgrades and stays independent from Agent, Git, file save and archive', { skip: process.platform === 'win32' }, async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-terminal-admission-'))), cwd = join(home, 'repo'); mkdirSync(cwd)
   const git = (args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' })
   git(['init', '-q']); writeFileSync(join(cwd, 'file'), 'base'); git(['add', '.']); git(['commit', '-qm', 'baseline'])
@@ -68,24 +69,23 @@ test('terminal admission counts against upgrades and excludes Agent/Git/acceptan
     const task = await manager.createTask({ projectId: project.id, agentId: 'claude', title: 'terminal', goal: 'check', plan: '', historyMode: 'local' }), id = task.currentSessionId
     const terminal = await manager.openTerminal(id, randomUUID(), 80, 24)
     assert(manager.activeCount() > 0)
-    assert.throws(() => manager.send(id, 'cannot race terminal'), /终端/)
-    assert.throws(() => manager.archive(id, true), /终端/)
-    await assert.rejects(() => manager.transitionTask(task.id, task.revision, 'review'), /终端/)
     writeFileSync(join(cwd, 'file'), 'modified')
     const state = await manager.gitState(id)
-    await assert.rejects(() => manager.gitStage(id, 'file', state.revision), /终端/)
-    await manager.closeTerminal(id, terminal.id); assert.equal(manager.activeCount(), 0)
+    await manager.gitStage(id, 'file', state.revision)
     const workspaceId = projectWorkspace(project).id
     const projectTerminal = await manager.openTerminal(workspaceId, randomUUID(), 80, 24)
     assert.equal(projectTerminal.cwd, cwd)
-    assert.throws(() => manager.send(id, 'cannot race project terminal'), /终端/)
     await assert.rejects(() => manager.readTerminal(id, projectTerminal.id), /不存在/)
-    await manager.closeTerminal(workspaceId, projectTerminal.id)
-    manager.send(id, 'approval test'); await until(() => store.session(id).state === 'awaiting')
-    await assert.rejects(() => manager.openTerminal(id, randomUUID(), 80, 24), /Agent 运行/)
-    await assert.rejects(() => manager.openTerminal(workspaceId, randomUUID(), 80, 24), /Agent 运行/)
+    manager.send(id, 'parallel terminal test'); await until(() => store.session(id).state === 'awaiting')
+    const whileRunning = await manager.openTerminal(id, randomUUID(), 80, 24)
+    assert.equal(whileRunning.cwd, cwd)
     await manager.stop(id); await until(() => store.session(id).state === 'idle')
-    const next = await manager.openTerminal(id, randomUUID(), 80, 24); await manager.closeTerminal(id, next.id)
+    manager.archive(id, true)
+    assert.equal(store.session(id).archived, true)
+    await manager.closeTerminal(id, whileRunning.id)
+    await manager.closeTerminal(workspaceId, projectTerminal.id)
+    await manager.closeTerminal(id, terminal.id)
+    assert.equal(manager.activeCount(), 0)
   } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }
 })
 
@@ -93,4 +93,68 @@ test('terminal shell environment strips Kona/runtime control variables', () => {
   const env = terminalEnvironment()
   assert(!Object.keys(env).some(key => key.startsWith('KONA_') || key.startsWith('ELECTRON_') || key.startsWith('GIT_')))
   assert.equal(env.TERM, 'xterm-256color'); assert.equal(env.NODE_OPTIONS, undefined)
+})
+
+test('cross-platform shell resolution and OSC 7 cwd parsing handle macOS, Linux and Windows shells', () => {
+  const winGitBashFromGit = resolveTerminalShell(undefined, {
+    platform: 'win32',
+    env: { PATH: 'D:\\Tools\\Git\\cmd;C:\\Program Files\\PowerShell\\7' },
+    exists: p => p === 'D:\\Tools\\Git\\cmd\\git.exe' || p === 'D:\\Tools\\Git\\bin\\bash.exe' || p === 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+  })
+  assert.equal(winGitBashFromGit.kind, 'bash')
+  assert.equal(winGitBashFromGit.shell, 'D:\\Tools\\Git\\bin\\bash.exe')
+  assert.deepEqual(winGitBashFromGit.args, ['-i'])
+
+  const winGitBashDefault = resolveTerminalShell(undefined, {
+    platform: 'win32',
+    env: { ProgramFiles: 'C:\\Program Files', PATH: 'C:\\Windows\\System32' },
+    exists: p => p === 'C:\\Windows\\System32\\bash.exe' || p === 'C:\\Program Files\\Git\\bin\\bash.exe',
+  })
+  assert.equal(winGitBashDefault.kind, 'bash')
+  assert.equal(winGitBashDefault.shell, 'C:\\Program Files\\Git\\bin\\bash.exe')
+
+  const winPwsh = resolveTerminalShell(undefined, {
+    platform: 'win32',
+    env: { PATH: 'C:\\Windows\\System32;C:\\Program Files\\PowerShell\\7' },
+    exists: p => p === 'C:\\Windows\\System32\\bash.exe' || p === 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+  })
+  assert.equal(winPwsh.kind, 'pwsh')
+  assert.equal(winPwsh.shell, 'C:\\Program Files\\PowerShell\\7\\pwsh.exe')
+  assert.deepEqual(winPwsh.args, ['-NoLogo'])
+
+  const winFallbackPwsh = resolveTerminalShell(undefined, {
+    platform: 'win32',
+    env: { SystemRoot: 'C:\\Windows', COMSPEC: 'C:\\Windows\\System32\\cmd.exe' },
+    exists: p => p === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  })
+  assert.equal(winFallbackPwsh.kind, 'pwsh')
+  assert.equal(winFallbackPwsh.shell, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+
+  const winCmd = resolveTerminalShell(undefined, {
+    platform: 'win32',
+    env: { SystemRoot: 'C:\\Windows', COMSPEC: 'C:\\Windows\\System32\\cmd.exe' },
+    exists: p => p === 'C:\\Windows\\System32\\cmd.exe',
+  })
+  assert.equal(winCmd.kind, 'cmd')
+  assert.deepEqual(winCmd.args, [])
+
+  const gitBash = resolveTerminalShell('C:\\Program Files\\Git\\bin\\bash.exe', {
+    platform: 'win32',
+    env: {},
+    exists: p => p === 'C:\\Program Files\\Git\\bin\\bash.exe',
+  })
+  assert.equal(gitBash.kind, 'bash')
+  assert.deepEqual(gitBash.args, ['-i'])
+
+  const linuxBash = resolveTerminalShell(undefined, {
+    platform: 'linux',
+    userShell: '/bin/bash',
+    exists: () => true,
+  })
+  assert.equal(linuxBash.kind, 'bash')
+  assert.equal(classifyShell('/usr/bin/zsh'), 'zsh')
+
+  assert.equal(parseOsc7Cwd('file://mac/Users/cheng/code/my%20app', 'darwin'), '/Users/cheng/code/my app')
+  assert.equal(parseOsc7Cwd('file://WINBOX/C:/Users/dev/my%20app', 'win32'), 'C:\\Users\\dev\\my app')
+  assert.equal(parseOsc7Cwd('file://WINBOX/c/Users/dev/kona', 'win32'), 'C:\\Users\\dev\\kona')
 })

@@ -1,14 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { userInfo } from 'node:os'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { basename, isAbsolute, relative } from 'node:path'
 import type { Terminal as HeadlessTerminal } from '@xterm/headless'
 import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
-import { GLOBAL_TERMINAL_SESSION_ID, type TerminalFrame, type TerminalInfo } from '../shared/terminal'
+import { GLOBAL_TERMINAL_SESSION_ID, type TerminalFrame, type TerminalInfo, type TerminalStreamEvent } from '../shared/terminal'
 import { TERMINAL_HOST_SOURCE } from './terminal-host'
+import { applyShellIntegration, parseOsc7Cwd, resolveTerminalShell } from './terminal-shell'
 import headless from '@xterm/headless'
 import serialize from '@xterm/addon-serialize'
 
@@ -25,13 +25,20 @@ function within(root: string, cwd: string) { const path = relative(root, cwd); r
 export function terminalEnvironment(): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) if (typeof value === 'string' && !key.startsWith('KONA_') && !key.startsWith('ELECTRON_') && !key.startsWith('GIT_') && !['NODE_OPTIONS','NODE_PATH','CLAUDECODE','NO_COLOR'].includes(key)) env[key] = value
-  return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Kona' }
+  return {
+    ...env,
+    TERM: 'xterm-256color',
+    COLORTERM: 'truecolor',
+    TERM_PROGRAM: 'Kona',
+    CLICOLOR: env.CLICOLOR ?? '1',
+    LSCOLORS: env.LSCOLORS ?? 'GxFxCxDxBxegedabagaced',
+  }
 }
 export class Terminals {
   private entries = new Map<string, Entry>()
   private requests = new Map<string, string>()
   private stopping = false
-  constructor(private changed: () => void) {}
+  constructor(private changed: () => void, private emitData?: (event: TerminalStreamEvent) => void) {}
   list(sessionId?: string): TerminalInfo[] { return [...this.entries.values()].filter(entry => !sessionId || entry.info.sessionId === sessionId).map(entry => ({ ...entry.info })) }
   activeCount(): number { return [...this.entries.values()].filter(entry => entry.info.state !== 'exited').length }
   hasWorkspace(cwd: string): boolean { return [...this.entries.values()].some(entry => entry.info.state !== 'exited' && (within(entry.scope, cwd) || within(cwd, entry.scope))) }
@@ -45,12 +52,10 @@ export class Terminals {
     const previous = this.requests.get(requestId)
     if (previous) { const entry = this.entry(sessionId, previous); await entry.ready; return { ...entry.info } }
     if (this.stopping) throw new Error('后台正在退出。')
-    if (process.platform === 'win32') throw new Error('Windows 终端尚未验证，当前版本暂不启用。')
     if (this.activeCount() >= 8 || (sessionId !== GLOBAL_TERMINAL_SESSION_ID && this.list(sessionId).filter(info => info.state !== 'exited').length >= 3)) throw new Error('最多同时打开 8 个终端，每个会话最多 3 个。')
     for (const [id, entry] of this.entries) if (this.entries.size >= 32 && entry.info.state === 'exited') { entry.terminal.dispose(); this.entries.delete(id) }
-    const shell = (customShell && isAbsolute(customShell) && existsSync(customShell) ? customShell : '') || userInfo().shell || '/bin/sh'
-    if (!isAbsolute(shell)) throw new Error('无法确定本机默认 Shell。')
-    const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(shell), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
+    const resolvedShell = resolveTerminalShell(customShell)
+    const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(resolvedShell.shell.replace(/\\/g, '/')), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
     const terminal = new headless.Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true }), serializer = new serialize.SerializeAddon()
     terminal.loadAddon(serializer as unknown as Parameters<HeadlessTerminal['loadAddon']>[0])
     const bundled = fileURLToPath(new URL('./native/node-pty/lib/index.js', import.meta.url))
@@ -67,6 +72,7 @@ export class Terminals {
       entry.info.state = 'exited'; entry.info.exitCode ??= code
       for (const pending of entry.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('终端已经结束。')) }
       entry.pending.clear(); closeResolve(); this.changed()
+      this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data: '', terminal: { ...entry.info } })
     }
     child.on('error', () => finish(null)); child.on('close', code => finish(code))
     child.on('message', (message: { type: string; data?: string; id?: string; error?: string; message?: string; exitCode?: number }) => {
@@ -79,6 +85,7 @@ export class Terminals {
         entry.parsed = new Promise(resolve => terminal.write(data, () => {
           entry.sequence++; entry.chunks.push({ sequence: entry.sequence, data }); entry.chars += data.length
           while (entry.chars > MAX_BUFFER && entry.chunks.length > 1) entry.chars -= entry.chunks.shift()!.data.length
+          this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data })
           if (child.connected) child.send({ type: 'ack', size: data.length }, () => {})
           resolve()
         }))
@@ -88,8 +95,18 @@ export class Terminals {
         if (message.error) request.reject(new Error(message.error)); else request.resolve()
       }
     })
+    terminal.parser.registerOscHandler(7, payload => {
+      const next = parseOsc7Cwd(payload)
+      if (next && next !== entry.info.cwd && existsSync(next)) {
+        entry.info.cwd = next
+        this.changed()
+        this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data: '', terminal: { ...entry.info } })
+      }
+      return true
+    })
     terminal.onData(data => { if (child.connected && entry.info.state === 'running') child.send({ type: 'write', id: randomUUID(), data }, () => {}) })
-    child.send({ type: 'start', shell, cwd, cols, rows, env: terminalEnvironment() }, error => { if (error) readyReject(new Error('终端启动失败。')) })
+    const launch = applyShellIntegration(resolvedShell, terminalEnvironment())
+    child.send({ type: 'start', shell: resolvedShell.shell, args: launch.args, cwd, cols, rows, env: launch.env }, error => { if (error) readyReject(new Error('终端启动失败。')) })
     await ready
     return { ...entry.info }
   }

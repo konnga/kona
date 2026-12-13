@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { WebSocket } from 'ws'
 import type { ServiceDescriptor, ServiceNotice } from '../shared/protocol'
+import type { TerminalStreamEvent } from '../shared/terminal'
 import { readServiceHealth, RUNTIME_BUILD, RuntimeUpdateRequiredError, type RuntimeStatus, type ServiceHealth } from '../shared/runtime'
 
 const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'native.stop', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.write', 'terminal.resize', 'terminal.close'])
 // These stable v1 read requests can be attempted against older builds. An absent interface defers only that read.
 const OLD_SERVICE_READS = new Set(['native.list', 'native.read', 'sessions.metrics', 'sessions.gitSummary', 'git.state'])
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-export interface ServiceClientOptions { servicePath?: string; executablePath?: string; buildId?: string }
+export interface ServiceClientOptions { servicePath?: string; executablePath?: string; buildId?: string; onTerminalData?: (event: TerminalStreamEvent) => void }
 
 export class ServiceClient {
   private descriptor: ServiceDescriptor | null = null
@@ -166,7 +167,11 @@ export class ServiceClient {
     const socket = new WebSocket(`ws://127.0.0.1:${descriptor.port}/events`, { headers: { Authorization: `Bearer ${descriptor.token}` } })
     this.socket = socket
     socket.on('message', data => {
-      try { const event = JSON.parse(data.toString()) as ServiceNotice & { type?: string }; if (event.type === 'changed') this.changed(event) } catch {}
+      try {
+        const event = JSON.parse(data.toString()) as (ServiceNotice & { type?: string; event?: TerminalStreamEvent })
+        if (event.type === 'changed') this.changed(event)
+        else if (event.type === 'terminal' && event.event) this.options.onTerminalData?.(event.event)
+      } catch {}
       if (this.healthInfo?.buildId !== this.buildId) this.schedule()
     })
     socket.on('open', () => this.changed({ reason: 'connected' }))

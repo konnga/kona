@@ -138,6 +138,7 @@ const desktop: DesktopBridge = {
   cancelNativeAccountSignIn: id => runtimeCall({ method: 'agents.account-cancel', id }),
   capabilityEdit: (id, revision, kind, itemId) => runtimeCall({ method: 'capabilities.edit', id, revision, kind, itemId }),
   skillGroups: () => runtimeCall({method:'capabilities.groups'}),
+  syncSkillBuddyGroups: () => runtimeCall({method:'capabilities.groups-sync-skillbuddy'}),
   saveSkillGroups: (revision, groups) => runtimeCall({method:'capabilities.groups-save',revision,groups}),
   capabilityContext: (agentId, projectId) => runtimeCall({ method: 'capabilities.context', agentId, projectId }),
   prepareSkillImport: (id,requestId,revision,targetId,drafts) => runtimeCall({method:'capabilities.skill-import',id,requestId,revision,targetId,drafts}),
@@ -168,6 +169,11 @@ const desktop: DesktopBridge = {
   writeTerminal: (id, terminalId, inputId, data) => runtimeCall({ method: 'terminal.write', id, terminalId, inputId, data }),
   resizeTerminal: (id, terminalId, cols, rows) => runtimeCall({ method: 'terminal.resize', id, terminalId, cols, rows }),
   closeTerminal: (id, terminalId) => runtimeCall({ method: 'terminal.close', id, terminalId }),
+  onTerminalData: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, data: Parameters<typeof listener>[0]) => listener(data)
+    ipcRenderer.on('terminal:data', handler)
+    return () => ipcRenderer.removeListener('terminal:data', handler)
+  },
   listFiles: (id, path, hidden) => runtimeCall({ method: 'files.list', id, path, hidden }),
   searchFiles: (id, query) => runtimeCall({ method: 'files.search', id, query }),
   readWorkspaceFile: (id, path) => runtimeCall({ method: 'files.read', id, path }),

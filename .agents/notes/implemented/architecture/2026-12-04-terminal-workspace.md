@@ -12,7 +12,7 @@ Status: implemented
 
 [监督进程](../../../../src/service/terminal-host.ts)在后台 IPC 丢失时停止 Shell 和常规作业组。终端输入／输出不写入数据库，Shell 自身历史遵循本机配置。窗口关闭保留终端，后台退出不能重建原 Shell，明确显示原实例不存在。Windows 当前禁用，macOS 真实验证，Linux 实现路径尚未验证。
 
-打开的 Shell 统一视为可能写入，其初始仓库／目录与 Agent、Git 写入、任务验收互斥，纳入后台升级的活动计数。此选择不试图解析 Shell 提示符来判定“闲置”；终端可 cd，不能称为目录沙箱或 OS 级文件锁。
+打开的 Shell 统一视为可能写入，其初始仓库／目录与 Agent、Git 写入、任务验收互斥，纳入后台升级的活动计数（互斥约束已由[全局独立终端决策](2026-12-13-independent-global-terminal.md)解除，升级活动计数保留）。此选择不试图解析 Shell 提示符来判定“闲置”；终端可 cd，不能称为目录沙箱或 OS 级文件锁。
 
 node-pty 原生模块和匹配平台的 spawn-helper 以受控构建产物打包，ASAR 中该目录展开。修复预构建 helper 缺少执行位的安装情况；原生库不进入渲染进程，生产包不依赖开发 node_modules。[界面](../../../../src/renderer/src/components/TerminalPanel.vue)沿用 Buddy 控件；文件分屏采用 Buddy SplitView，保留路径偏好与窄屏功能。
 

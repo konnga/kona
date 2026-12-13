@@ -4,6 +4,7 @@ export const TERMINAL_HOST_SOURCE = String.raw`
 const { spawn: ptySpawn } = require(process.env.KONA_PTY_MODULE);
 const { execFileSync } = require('node:child_process');
 let pty, stopping = false, finished = false, pendingOutput = 0, paused = false;
+let shutdownGroups = [], killTimer, exitTimer;
 const startup = setTimeout(shutdown, 10000);
 function send(value, callback) { if (!process.connected) return; try { process.send(value, callback); } catch { shutdown(); } }
 function descendants() {
@@ -20,13 +21,30 @@ function descendants() {
   } catch { return [pty.pid]; }
 }
 function signal(groups, name) { for (const group of groups) try { process.kill(-group, name); } catch {} }
+function anyGroupAlive(groups) {
+  for (const group of groups) {
+    try { process.kill(-group, 0); return true; } catch (error) { if (error && error.code === 'EPERM') return true; }
+  }
+  return false;
+}
+function finishShutdown() {
+  clearTimeout(killTimer);
+  clearTimeout(exitTimer);
+  process.exit(0);
+}
 function shutdown() {
   if (stopping) return; stopping = true; clearTimeout(startup);
-  if (!pty) return process.exit(0);
-  const groups = descendants();
-  signal(groups, 'SIGTERM'); try { pty.kill(); } catch {}
-  setTimeout(()=> { signal(groups, 'SIGKILL'); try { pty.kill('SIGKILL'); } catch {} }, 500);
-  setTimeout(()=>process.exit(0), 1000);
+  if (!pty || finished) return finishShutdown();
+  if (process.platform === 'win32') {
+    try { if (pty.pid) execFileSync('taskkill', ['/PID', String(pty.pid), '/T', '/F'], { stdio: 'ignore', timeout: 2000, windowsHide: true }); } catch {}
+    try { pty.kill(); } catch {}
+    exitTimer = setTimeout(finishShutdown, 200);
+    return;
+  }
+  shutdownGroups = descendants();
+  signal(shutdownGroups, 'SIGTERM'); try { pty.kill(); } catch {}
+  killTimer = setTimeout(() => { signal(shutdownGroups, 'SIGKILL'); try { pty.kill('SIGKILL'); } catch {} }, 250);
+  exitTimer = setTimeout(finishShutdown, 500);
 }
 process.on('disconnect', shutdown); process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown); process.on('SIGHUP', shutdown);
 process.on('message', message => {
@@ -34,14 +52,24 @@ process.on('message', message => {
     if (pty || stopping) return;
     clearTimeout(startup);
     try {
-      pty = ptySpawn(message.shell, ['-i'], { name:'xterm-256color', cwd:message.cwd, cols:message.cols, rows:message.rows, env:message.env, encoding:'utf8' });
+      const args = Array.isArray(message.args) ? message.args : (process.platform === 'win32' ? [] : ['-i']);
+      pty = ptySpawn(message.shell, args, { name:'xterm-256color', cwd:message.cwd, cols:message.cols, rows:message.rows, env:message.env, encoding:'utf8' });
       pty.onData(data => {
         if (stopping || finished) return;
         pendingOutput += data.length;
         if (pendingOutput > 256*1024 && !paused) { paused = true; pty.pause(); }
         send({type:'data',data});
       });
-      pty.onExit(result => { finished = true; send({type:'exit', ...result}); if (!stopping) { stopping = true; setTimeout(()=>process.exit(0),50); } });
+      pty.onExit(result => {
+        finished = true;
+        send({type:'exit', ...result});
+        if (!stopping) {
+          stopping = true;
+          exitTimer = setTimeout(finishShutdown, 50);
+        } else if (process.platform === 'win32' || !anyGroupAlive(shutdownGroups)) {
+          finishShutdown();
+        }
+      });
       send({type:'ready',pid:pty.pid});
     } catch { send({type:'fault',message:'无法启动终端，请检查本机 Shell 与 PTY 安装。'}); process.exitCode=1; process.disconnect(); }
     return;
