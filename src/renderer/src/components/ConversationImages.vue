@@ -55,7 +55,7 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
 </script>
 <template>
   <ImageViewer :images="viewerImages" v-slot="{ open }">
-    <div ref="host" class="conversation-images">
+    <div ref="host" class="conversation-images" :data-align="item.kind === 'user' ? 'end' : 'start'">
       <figure v-for="image in item.images" :key="image.index" class="conversation-image" :aria-label="image.name">
         <button v-if="images[image.index]?.image" type="button" class="image-viewer-trigger" aria-haspopup="dialog"
           :aria-label="`查看图片 ${image.name}`" @click.stop="open(image.index, $event)">
@@ -70,8 +70,16 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
   </ImageViewer>
 </template>
 <style scoped>
-.conversation-images { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
-.conversation-image { margin: 8px 0; max-width: 100%; }
-.conversation-image img { display: block; max-width: min(100%, 560px); max-height: 440px; width: auto; height: auto; object-fit: contain; border-radius: var(--au-radius-md, 10px); }
-.conversation-image-placeholder, .conversation-image-error { display: flex; align-items: center; gap: 8px; min-height: 84px; padding: 12px; border: 1px solid var(--au-line); border-radius: var(--au-radius-md, 10px); color: var(--au-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.conversation-images { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin: 6px 0; min-width: 0; }
+.conversation-images[data-align='end'] { justify-content: flex-end; margin: 0 0 8px; }
+.conversation-image { margin: 0; flex: none; max-width: 100%; }
+.image-viewer-trigger {
+  display: block; padding: 0; border: 1px solid var(--au-line); border-radius: var(--au-radius-md, 10px);
+  overflow: hidden; background: var(--au-surface-muted); cursor: zoom-in;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.image-viewer-trigger:hover { border-color: var(--au-text-tertiary); box-shadow: 0 2px 8px color-mix(in srgb, #000000 10%, transparent); }
+.image-viewer-trigger:focus-visible { outline: 2px solid var(--au-accent); outline-offset: 2px; }
+.conversation-image img { display: block; height: 108px; min-width: 76px; max-width: min(100%, 168px); width: auto; object-fit: cover; }
+.conversation-image-placeholder, .conversation-image-error { display: flex; align-items: center; gap: 8px; min-height: 76px; max-width: 220px; padding: 10px 12px; border: 1px solid var(--au-line); border-radius: var(--au-radius-md, 10px); color: var(--au-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 </style>

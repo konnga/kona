@@ -3,6 +3,7 @@ import type { ConversationAgent, ConversationDiff, ConversationLink } from '../.
 import type { NativeThread } from '../../shared/native-history'
 import type { SessionTokens } from '../../shared/session-metrics'
 import { claudeTokens, sumTokens } from '../session-usage'
+import { claudeImagePlaceholders, claudeImagesFromBlocks } from './claude-images'
 import { record, textOf } from './json-process'
 import { toolItemState } from './tool-presentation'
 
@@ -649,6 +650,14 @@ export function claudeHistoryItems(
       item.text = textOf(block.content)
       item.state = block.is_error ? 'error' : 'done'
       item.tool = { phase: 'result', ...(typeof block.tool_use_id === 'string' && block.tool_use_id ? { id: block.tool_use_id } : {}) }
+    } else if (block.type === 'image') {
+      const images = claudeImagesFromBlocks([block])
+      if (images.length) {
+        item.presentation = 'image'
+        item.images = images
+      } else {
+        item.kind = 'notice'; item.title = '图片'; item.text = '此图片暂时无法预览。'
+      }
     } else {
       item.kind = 'notice'; item.title = String(block.type ?? '原生内容'); item.text = '此类型的原生内容暂未提供专用展示。'
     }
@@ -1028,8 +1037,10 @@ export function claudeTranscriptItems(
             imageCount++
           }
         }
-        const combined = textParts.join('\n').trim() || (imageCount ? `[${imageCount} 张图片]` : '')
-        if (!combined) continue
+        const rawText = textParts.join('\n').trim()
+        const images = claudeImagesFromBlocks(nonResultBlocks, claudeImagePlaceholders(rawText))
+        const combined = rawText || (images.length ? '' : imageCount ? `[${imageCount} 张图片]` : '')
+        if (!combined && !images.length) continue
         turnId = `turn-${uuid}`
         turnTokensByMsg = new Map()
         items.push({
@@ -1044,6 +1055,7 @@ export function claudeTranscriptItems(
           text: combined,
           state: 'done',
           createdAt,
+          ...(images.length ? { images } : {}),
         })
       }
       continue
@@ -1159,6 +1171,7 @@ export function claudeTranscriptItems(
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(options.deferLargeOutput ? { deferLargeOutput: true } : {}),
           })
+          const toolImages = Array.isArray(paired?.content) ? claudeImagesFromBlocks(paired.content) : []
           items.push({
             id: `native:${uuid}:${index}`,
             nativeItemId: toolUseId,
@@ -1172,6 +1185,7 @@ export function claudeTranscriptItems(
             state: presented.state,
             createdAt,
             ...(paired ? { timing: { startedAt: createdAt, completedAt: paired.timestamp, ...(durationMs !== undefined ? { durationMs } : {}) } } : {}),
+            ...(toolImages.length ? { images: toolImages } : {}),
             tool: presented.tool,
           })
           continue

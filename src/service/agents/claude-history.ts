@@ -7,6 +7,8 @@ import type { ChatItem } from '../../shared/protocol'
 import type { NativeHistoryPage, NativeSubagentTranscript, NativeThread, NativeThreadPage } from '../../shared/native-history'
 import { claudeHistoryItems } from './claude-presentation'
 import {
+  readClaudeNativeImage,
+  readClaudeNativeImagePath,
   readClaudeNativeItem,
   readClaudeSessionMetrics,
   readClaudeSessionTranscript,
@@ -79,6 +81,14 @@ export class ClaudeHistory implements NativeHistoryReader {
   async item(id: string, turnId: string, itemId: string): Promise<ChatItem> {
     const thread = await this.thread(id)
     return readClaudeNativeItem(thread, turnId, itemId, this.cwd, this.env)
+  }
+  async image(id: string, turnId: string, itemId: string, index: number) {
+    await this.thread(id)
+    return readClaudeNativeImage(id, turnId, itemId, index, this.cwd, this.env)
+  }
+  async imagePath(id: string, turnId: string, itemId: string, index: number, revision: string) {
+    await this.thread(id)
+    return readClaudeNativeImagePath(id, turnId, itemId, index, revision, this.cwd, this.env)
   }
   async subagent(id: string, subagentId: string): Promise<NativeSubagentTranscript> {
     await this.thread(id)

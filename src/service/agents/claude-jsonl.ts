@@ -3,11 +3,13 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { ChatItem } from '../../shared/protocol'
+import type { NativeImagePreview } from '../../shared/image-actions'
 import type { ConversationAgent } from '../../shared/conversation-details'
 import type { NativeCurrentWork, NativeSubagentTranscript, NativeThread, NativeTurnActivity } from '../../shared/native-history'
 import type { SessionTokens, SessionUsageUpdate } from '../../shared/session-metrics'
 import { conversationProgress } from '../../shared/conversation-progress'
 import { claudeTokens, context, sumTokens } from '../session-usage'
+import { claudeBlockImagePath, readClaudeBlockImage } from './claude-images'
 import { record, textOf } from './json-process'
 import {
   buildClaudeSubagentAgent,
@@ -688,6 +690,77 @@ export async function readClaudeNativeItem(
     ?? data.items.find(item => item.nativeItemId === itemId)
   if (!match) throw new Error('原生条目已不存在，请刷新会话。')
   return match
+}
+
+async function resolveClaudeImageBlocks(
+  sessionId: string,
+  itemId: string,
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<unknown[]> {
+  const location = await locateClaudeSessionFile(sessionId, cwd, env)
+  if (!location) throw new Error('原生图片记录已不存在，请刷新会话。')
+  const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES, true)
+  const allRecords = parseClaudeJsonl(file.content)
+
+  const seenUuids = new Set<string>()
+  const mainRecords: ClaudeRawRecord[] = []
+  for (const entry of allRecords) {
+    if (typeof entry.sessionId === 'string' && entry.sessionId && entry.sessionId !== sessionId) {
+      throw new Error('Claude 历史包含不匹配的会话标识。')
+    }
+    if (entry.isSidechain) continue
+    if (!['user', 'assistant', 'system'].includes(entry.type)) continue
+    if (typeof entry.uuid === 'string' && entry.uuid) {
+      if (seenUuids.has(entry.uuid)) continue
+      seenUuids.add(entry.uuid)
+    }
+    mainRecords.push(entry)
+  }
+
+  const userUuid = itemId.endsWith(':0') ? itemId.slice(0, -2) : ''
+  for (let i = 0; i < mainRecords.length; i++) {
+    const entry = mainRecords[i]!
+    if (entry.type !== 'user') continue
+    const rawContent = entry.message?.content
+    if (!Array.isArray(rawContent)) continue
+    const uuid = typeof entry.uuid === 'string' && entry.uuid ? entry.uuid : `idx-${i}`
+    if (userUuid && uuid === userUuid) {
+      return rawContent.filter(raw => record(raw).type !== 'tool_result')
+    }
+    for (const raw of rawContent) {
+      const block = record(raw)
+      if (block.type === 'tool_result' && block.tool_use_id === itemId && Array.isArray(block.content)) {
+        return block.content
+      }
+    }
+  }
+  throw new Error('原生图片记录已不存在，请刷新会话。')
+}
+
+export async function readClaudeNativeImage(
+  sessionId: string,
+  _turnId: string,
+  itemId: string,
+  index: number,
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<NativeImagePreview> {
+  const blocks = await resolveClaudeImageBlocks(sessionId, itemId, cwd, env)
+  return readClaudeBlockImage(blocks, index)
+}
+
+export async function readClaudeNativeImagePath(
+  sessionId: string,
+  _turnId: string,
+  itemId: string,
+  index: number,
+  revision: string,
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<string> {
+  const blocks = await resolveClaudeImageBlocks(sessionId, itemId, cwd, env)
+  return claudeBlockImagePath(blocks, index, revision)
 }
 
 export async function readClaudeSubagentTranscript(

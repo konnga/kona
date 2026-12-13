@@ -302,3 +302,93 @@ test('readClaudeSessionTranscript reads bounded tail when JSONL exceeds 32 MB in
   }
 })
 
+test('Claude native history exposes user and tool_result images and reads validated PNG previews', async () => {
+  const { readClaudeSessionTranscript, readClaudeNativeImage } = await import('../src/service/agents/claude-jsonl.ts')
+  // Valid 1x1 transparent PNG
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  const home = mkdtempSync(join(tmpdir(), 'kona-claude-img-'))
+  try {
+    const cwd = join(home, 'repo')
+    const configDir = join(home, 'claude-config')
+    const sessionId = '22222222-3333-4444-8555-666666666666'
+    mkdirSync(cwd, { recursive: true })
+    const encoded = realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, '-')
+    const dir = join(configDir, 'projects', encoded)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${sessionId}.jsonl`)
+    const lines = [
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u-img-1',
+        sessionId,
+        timestamp: '2026-12-13T10:00:00.000Z',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: '[Image #14] 1A不错，但单配色我不太喜欢' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: pngBase64 } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a-img-1',
+        sessionId,
+        timestamp: '2026-12-13T10:00:01.000Z',
+        message: {
+          id: 'm-1',
+          role: 'assistant',
+          content: [
+            { type: 'tool_use', id: 'toolu_img_read', name: 'Read', input: { file_path: '/tmp/preview.png' } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u-res-1',
+        sessionId,
+        timestamp: '2026-12-13T10:00:02.000Z',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_img_read',
+              content: [
+                { type: 'image', source: { type: 'base64', media_type: 'image/png', data: pngBase64 } },
+              ],
+            },
+          ],
+        },
+      }),
+    ].join('\n') + '\n'
+    writeFileSync(file, lines)
+
+    const result = await readClaudeSessionTranscript(
+      { id: sessionId, agentId: 'claude', title: 'Images', cwd: realpathSync(cwd), createdAt: 1, updatedAt: 2, active: false, linkedSessionId: null },
+      cwd,
+      { CLAUDE_CONFIG_DIR: configDir },
+    )
+    assert.ok(result)
+    const userItem = result.items.find(item => item.kind === 'user')
+    assert.ok(userItem)
+    assert.deepEqual(userItem.images, [{ index: 0, name: 'Image #14' }])
+
+    const userPreview = await readClaudeNativeImage(sessionId, userItem.turnId!, userItem.nativeItemId!, 0, cwd, { CLAUDE_CONFIG_DIR: configDir })
+    assert.equal(userPreview.kind, 'image')
+    assert.equal(userPreview.mime, 'image/png')
+    assert.equal(userPreview.fileBacked, false)
+    assert.equal(userPreview.data, pngBase64)
+
+    const toolItem = result.items.find(item => item.kind === 'tool' && item.nativeItemId === 'toolu_img_read')
+    assert.ok(toolItem)
+    assert.deepEqual(toolItem.images, [{ index: 0, name: '图片 1' }])
+
+    const toolPreview = await readClaudeNativeImage(sessionId, toolItem.turnId!, toolItem.nativeItemId!, 0, cwd, { CLAUDE_CONFIG_DIR: configDir })
+    assert.equal(toolPreview.kind, 'image')
+    assert.equal(toolPreview.mime, 'image/png')
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+

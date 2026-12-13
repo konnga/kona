@@ -22,3 +22,14 @@ test('ordinary text, quoted wrappers, unknown metadata and mismatched attachment
   const local = item(envelope(file('one.png'),'Hi')); delete local.nativeItemId
   assert.equal(conversationUserText(local), local.text)
 })
+test('matched Claude leading and trailing image placeholders are stripped while inline or unmatched ones stay', () => {
+  const claude = (text: string): ChatItem => ({
+    id: 'u', sessionId: 's', runId: '', kind: 'user', title: '', text, state: 'done', createdAt: 1, nativeItemId: 'u:0',
+    images: [{ index: 0, name: 'Image #18' }, { index: 1, name: 'Image #20' }],
+  })
+  assert.equal(conversationUserText(claude('[Image #18] [Image #20]真实的熊蜂是这样的')), '真实的熊蜂是这样的')
+  assert.equal(conversationUserText(claude('[Image #18] [Image #20]')), '')
+  assert.equal(conversationUserText(claude('帮我看下\n[Image #18] [Image #20]')), '帮我看下')
+  assert.equal(conversationUserText(claude('1. 看 [Image #18] 和 [Image #20] 区别')), '1. 看 [Image #18] 和 [Image #20] 区别')
+  assert.equal(conversationUserText(claude('[Image #99] 未匹配标签保留')), '[Image #99] 未匹配标签保留')
+})
