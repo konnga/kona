@@ -104,9 +104,19 @@ html[data-window-chrome='macos'] :is(button, input, textarea, select, a, [role='
 html[data-window-chrome='macos'] .settings-sidebar-top { padding-top: 48px; }
 html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-heading) { -webkit-app-region: drag; user-select: none; }
 .settings-sidebar-search { flex: none; padding: 0 16px 8px; }
-.settings-page-navigation { display: flex; flex-direction: column; gap: 4px; padding: 16px; }
-.settings-page-navigation .au-button { justify-content: flex-start; font-weight: 400; transition: background-color 140ms ease, color 140ms ease; }
-.settings-page-navigation [aria-current] { background: var(--au-selection-surface); color: var(--au-text); }
+.settings-page-navigation { display: flex; flex-direction: column; gap: 20px; padding: 12px 16px 20px; }
+.settings-nav-group { display: flex; flex-direction: column; gap: 5px; }
+.settings-nav-group-label {
+  margin: 0;
+  padding: 0 12px 6px;
+  font-size: var(--kona-ui-font-size, 15px);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--au-text-secondary);
+  user-select: none;
+}
+.settings-page-navigation .au-button { width: 100%; min-height: 36px; justify-content: flex-start; font-weight: 400; transition: background-color 140ms ease, color 140ms ease; }
+.settings-page-navigation [aria-current] { background: var(--au-selection-surface); color: var(--au-text); font-weight: 500; }
 .settings-search-empty { margin: 8px; }
 .settings-page-scroll { min-width: 0; min-height: 0; background: var(--au-bg); }
 .settings-page-detail { width: min(100%, 824px); margin: 0 auto; padding: 40px 44px 56px; }
@@ -197,6 +207,30 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .settings-about-status[data-state='connected'] {
   color: var(--au-success-text);
 }
+.settings-about-git-path {
+  font-family: var(--au-font-mono);
+}
+.settings-about-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--au-surface-muted);
+  color: var(--au-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.settings-about-badge[data-state='installed'] {
+  background: color-mix(in srgb, var(--au-success-text) 12%, transparent);
+  color: var(--au-success-text);
+}
+.settings-about-badge[data-state='missing'] {
+  background: color-mix(in srgb, var(--au-warning) 14%, transparent);
+  color: color-mix(in srgb, var(--au-warning) 82%, var(--au-text));
+}
 @media (max-width: 767px) {
   .settings-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-page-sidebar { border-right: 0; border-bottom: 1px solid var(--au-line); }
@@ -204,13 +238,17 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
     -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 20px), transparent 100%);
     mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 20px), transparent 100%);
   }
-  .settings-page-navigation { flex-direction: row; padding: 8px 14px; gap: 4px; }
+  .settings-page-navigation { flex-direction: row; align-items: center; padding: 8px 14px; gap: 4px; }
+  .settings-nav-group { display: contents; }
+  .settings-nav-group-label { display: none; }
   .settings-sidebar-top { padding: 8px 12px 4px; }
   .settings-sidebar-search { padding: 0 12px 8px; }
-  .settings-page-navigation > .au-button { flex: none; padding-inline: 10px; }
+  .settings-page-navigation .au-button { width: auto; flex: none; padding-inline: 10px; }
   .settings-page-detail { padding: 24px 18px 40px; }
   .settings-page-detail h1 { font-size: 22px; }
   .settings-row { gap: 12px; padding: 12px; }
+  .settings-row[data-setting-id='about-git'] { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .settings-row[data-setting-id='about-git'] .settings-about-runtime { justify-content: flex-start; }
   .settings-row > .au-select-button { font-size: 13px; padding-inline: 10px; }
   .settings-row:has(> .au-select-button) { flex-direction: column; align-items: flex-start; gap: 10px; }
   .settings-row > .au-select-button { max-width: 100%; }
@@ -553,9 +591,8 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .task-workspace { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 26px; gap: 20px; }
 .task-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .task-heading h1 { margin: 0; font-size: 24px; flex: 1; }
-.task-toolbar, .task-view-buttons, .task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.task-toolbar, .task-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .task-toolbar .au-search-field { flex: 1; min-width: 160px; }
-.task-view-buttons [aria-pressed='true'] { background: var(--au-selection-surface); color: var(--au-accent); }
 .task-scroll { flex: 1; min-height: 0; }
 .task-scroll.task-scroll-empty-board { flex: 0 0 96px; }
 .task-illustrated-empty { flex: 1; }
@@ -569,11 +606,8 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .task-row > span:first-child { min-width: 0; display: grid; gap: 6px; }
 .task-row strong, .task-card strong { overflow-wrap: anywhere; white-space: normal; }
 .task-row small, .task-card small { color: var(--au-text-secondary); font-weight: normal; }
-.pending-row small { overflow-wrap: anywhere; white-space: normal; }
 .task-row > span:last-child { flex-shrink: 0; font-size: 12px; color: var(--au-text-secondary); }
 .task-empty { padding: 36px 12px; }
-.pending-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.pending-empty p { margin: 0; }
 .task-board { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(240px, 27vw, 400px); gap: 12px; width: max-content; min-width: max-content; height: 100%; padding: 4px 16px 20px; align-items: stretch; }
 .task-scroll-empty-board .task-board { display: flex; width: 100%; min-width: 0; }
 .task-scroll-empty-board .task-column { flex: 1 0 172px; }
@@ -1163,6 +1197,7 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .tool-step[data-state='error'] .tool-step-state { color: var(--au-danger); }
 
 .agent-setup-prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; color: var(--au-text-secondary); font-size: 12px; }
+.composer-container > .agent-setup-prompt { padding: 0 8px 6px; color: var(--au-text); line-height: 1.5; }
 
 /* Content-led side workspace: one compact toolbar, file tabs and a flexible document. */
 .workspace-dock-tabs > .au-tab-view-header { align-items: flex-start; padding: 12px 12px 12px 8px; gap: 2px; }

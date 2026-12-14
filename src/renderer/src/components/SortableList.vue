@@ -174,7 +174,8 @@ function keyboard(event: KeyboardEvent) {
   const previous = props.horizontal ? (rtl ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp'
   const next = props.horizontal ? (rtl ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown'
   if (event.key !== previous && event.key !== next) return
-  const handle = focused.closest<HTMLElement>(handles) ?? focused.closest('[data-sort-item]')?.querySelector<HTMLElement>(handles)
+  const handle = focused.closest<HTMLElement>(handles)
+    ?? focused.closest('[data-sort-item], .au-tree-item')?.querySelector<HTMLElement>(handles)
   if (!handle?.dataset.sortId || !handle.dataset.sortGroup) return
   const items = members(handle.dataset.sortGroup)
   const after = event.key === next

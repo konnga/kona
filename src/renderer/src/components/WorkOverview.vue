@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
+import AgentIcon from './AgentIcon.vue'
 import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
 import BlindReviewPanel from './BlindReviewPanel.vue'
 import IssueInboxPanel from './IssueInboxPanel.vue'
 import MultiAgentComparePanel from './MultiAgentComparePanel.vue'
 import WorktreeManagerPanel from './WorktreeManagerPanel.vue'
-import { AlertTriangle, Check, Menu, Send, X } from '@lucide/vue'
+import { AlertTriangle, Check, ChevronRight, Menu, Send, X } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BTextField } from '@buddy-ui/vue'
 import type { ChatItem, Snapshot } from '../../../shared/protocol'
@@ -154,6 +155,33 @@ function summary(entry: WorkEntry) {
   if (request) return requestLabel(request)
   return entry.queue && ['queued', 'blocked', 'interrupted', 'failed'].includes(entry.queue.state) ? entry.queue.reason : ''
 }
+function isFailure(entry: WorkEntry) {
+  return entry.session.state === 'error' || entry.run?.status === 'failed' || entry.queue?.state === 'failed'
+}
+function formatRelativeTime(timestamp: number) {
+  if (!timestamp) return ''
+  const diffMs = Math.max(0, Date.now() - timestamp)
+  const minutes = Math.floor(diffMs / 60_000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const days = Math.floor(hours / 24)
+  if (days === 1) return '昨天'
+  if (days < 7) return `${days} 天前`
+  const date = new Date(timestamp)
+  return `${date.getMonth() + 1}/${date.getDate()}`
+}
+function hasSecondaryRecentActions(entry: WorkEntry) {
+  return Boolean((entry.run && !sessionActive(entry.session.state)) || entry.queue || entry.task)
+}
+function onCardClick(entry: WorkEntry, event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, details, summary, [role="button"]')) return
+  if (window.getSelection()?.toString()) return
+  if (entry.group === 'attention' && entry.pending[0]) openPending(entry.pending[0])
+  else emit('openSession', entry.session.id)
+}
 </script>
 <template>
   <section ref="root" class="work-overview" aria-label="工作总览" tabindex="-1" @click.capture="remember">
@@ -222,9 +250,9 @@ function summary(entry: WorkEntry) {
             <header class="monitor-pane-head">
               <div>
                 <BButton variant="ghost" class="overview-title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</BButton>
-                <span class="muted">{{ entry.project }} · {{ entry.agent }}</span>
+                <span class="overview-meta-inline muted"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project }} · {{ entry.agent }}</span></span>
               </div>
-              <span class="overview-state" :data-attention="entry.group === 'attention' || undefined">{{ entry.state }}</span>
+              <span class="overview-state" :data-attention="entry.group === 'attention' || undefined" :data-failure="isFailure(entry) || undefined">{{ entry.state }}</span>
             </header>
             <div class="monitor-feed">
               <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
@@ -261,39 +289,91 @@ function summary(entry: WorkEntry) {
           <EmptyStateIllustration v-if="showEmptyIllustration" scene="workOverview" />
           <p>{{ hasFilters ? '没有匹配的工作。' : '选择项目和 Agent，开始第一项工作。' }}</p>
         </div>
-        <section v-for="group in groups" :key="group.key" class="overview-group" :aria-label="group.title">
-          <h2>{{ group.title }}<span>{{ group.entries.length }}</span></h2>
-          <div class="overview-cards">
-            <article v-for="entry in group.entries" :key="entry.session.id" class="overview-card" :data-session-id="entry.session.id" :aria-label="`${entry.project} · ${entry.title} · ${entry.agent}`">
-              <div class="overview-card-heading">
-                <BButton variant="ghost" class="overview-title" data-overview-action="session" @click="emit('openSession', entry.session.id)">{{ entry.title }}</BButton>
-                <span class="overview-state" :data-attention="entry.group === 'attention' || undefined">{{ entry.state }}</span>
+        <section v-for="group in groups" :key="group.key" class="overview-group" :data-group="group.key" :aria-label="group.title">
+          <h2 class="overview-group-title">
+            <span v-if="group.key === 'attention' || group.key === 'running'" class="overview-group-dot" :data-group="group.key" aria-hidden="true" />
+            <span>{{ group.title }}</span>
+            <span class="overview-group-count">{{ group.entries.length }}</span>
+          </h2>
+
+          <div v-if="group.key === 'attention'" class="overview-attention-list">
+            <article
+              v-for="entry in group.entries"
+              :key="entry.session.id"
+              class="overview-card overview-attention-card"
+              :data-session-id="entry.session.id"
+              :data-severity="isFailure(entry) ? 'danger' : 'warning'"
+              :aria-label="`${entry.project} · ${entry.title} · ${entry.agent}`"
+              @click="onCardClick(entry, $event)"
+            >
+              <div class="overview-attention-main">
+                <div class="overview-attention-head">
+                  <span class="overview-badge" :data-tone="isFailure(entry) ? 'danger' : 'warning'">{{ entry.state }}</span>
+                  <button type="button" class="overview-title-btn overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
+                </div>
+                <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
+                <div class="overview-meta">
+                  <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
+                  <span v-if="entry.session.worktree" class="overview-tag">独立副本</span>
+                  <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
+                </div>
+                <BDisclosureGroup v-if="entry.pending.length > 1" :open="expanded[entry.session.id] ?? false" variant="plain" :label="`其他待处理（${entry.pending.length - 1}）`" @update:open="expanded[entry.session.id] = $event">
+                  <div v-for="item in entry.pending.slice(1)" :key="item.key" class="overview-request">
+                    <span>{{ requestLabel(item) }}</span>
+                    <template v-if="inlineApproval(item)">
+                      <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, true)">允许</BButton>
+                      <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, false)">拒绝</BButton>
+                    </template>
+                    <BButton size="sm" variant="ghost" :data-overview-action="item.key" @click="openPending(item)">{{ pendingLabel(item) }}</BButton>
+                  </div>
+                </BDisclosureGroup>
               </div>
-              <p class="overview-context">{{ entry.project }} · {{ entry.agent }}<template v-if="entry.session.worktree"> · 独立副本</template></p>
-              <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
-              <div class="overview-actions">
+              <div class="overview-attention-actions">
                 <template v-if="inlineApproval(entry.pending[0])">
                   <BButton size="sm" variant="primary" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, true)"><Check aria-hidden="true" />允许</BButton>
                   <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, false)"><X aria-hidden="true" />拒绝</BButton>
                 </template>
                 <BButton v-if="entry.pending[0]" size="sm" :variant="inlineApproval(entry.pending[0]) ? 'ghost' : 'secondary'" data-overview-action="pending" @click="openPending(entry.pending[0])">{{ pendingLabel(entry.pending[0]) }}</BButton>
-                <BButton v-else-if="entry.run && !sessionActive(entry.session.state)" size="sm" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">检查结果</BButton>
-                <BButton v-else size="sm" data-overview-action="session" @click="emit('openSession', entry.session.id)">打开会话</BButton>
+                <BButton v-else-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="secondary" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">检查结果</BButton>
+                <BButton v-else size="sm" variant="secondary" data-overview-action="session" @click="emit('openSession', entry.session.id)">查看会话</BButton>
                 <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">查看队列</BButton>
                 <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">任务详情</BButton>
-                <BButton v-if="entry.group === 'attention' && canHandoff(snapshot, entry.session)" size="sm" variant="ghost" data-overview-action="handoff" :disabled="!available" @click="emit('handoff', entry.session.id)">移交</BButton>
+                <BButton v-if="canHandoff(snapshot, entry.session)" size="sm" variant="ghost" data-overview-action="handoff" :disabled="!available" @click="emit('handoff', entry.session.id)">移交</BButton>
                 <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">停止</BButton>
               </div>
-              <BDisclosureGroup v-if="entry.pending.length > 1" :open="expanded[entry.session.id] ?? false" variant="plain" :label="`其他待处理（${entry.pending.length - 1}）`" @update:open="expanded[entry.session.id] = $event">
-                <div v-for="item in entry.pending.slice(1)" :key="item.key" class="overview-request">
-                  <span>{{ requestLabel(item) }}</span>
-                  <template v-if="inlineApproval(item)">
-                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, true)">允许</BButton>
-                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, false)">拒绝</BButton>
-                  </template>
-                  <BButton size="sm" variant="ghost" :data-overview-action="item.key" @click="openPending(item)">{{ pendingLabel(item) }}</BButton>
+            </article>
+          </div>
+
+          <div v-else class="overview-cards" :data-kind="group.key">
+            <article
+              v-for="entry in group.entries"
+              :key="entry.session.id"
+              class="overview-card overview-session-card"
+              :data-session-id="entry.session.id"
+              :data-group="group.key"
+              :aria-label="`${entry.project} · ${entry.title} · ${entry.agent}`"
+              @click="onCardClick(entry, $event)"
+            >
+              <div class="overview-session-head">
+                <button type="button" class="overview-title-btn overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
+                <span v-if="group.key === 'running' || group.key === 'queued'" class="overview-badge" :data-tone="group.key === 'running' ? 'accent' : 'neutral'">{{ entry.state }}</span>
+                <span v-else-if="entry.task?.status === 'accepted'" class="overview-badge" data-tone="success">已接受</span>
+                <ChevronRight v-else class="overview-card-chevron" aria-hidden="true" />
+              </div>
+              <p v-if="summary(entry)" class="overview-activity overview-activity-clamp" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
+              <footer class="overview-session-foot">
+                <div class="overview-meta">
+                  <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
+                  <span v-if="entry.session.worktree" class="overview-tag">独立副本</span>
                 </div>
-              </BDisclosureGroup>
+                <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
+              </footer>
+              <div v-if="group.key !== 'recent' || hasSecondaryRecentActions(entry)" class="overview-actions">
+                <BButton v-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="ghost" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">检查结果</BButton>
+                <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">查看队列</BButton>
+                <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">任务详情</BButton>
+                <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">停止</BButton>
+              </div>
             </article>
           </div>
         </section>
@@ -318,21 +398,151 @@ function summary(entry: WorkEntry) {
 .overview-scroll { flex: 1; min-height: 0; }
 .overview-scroll-illustrated > .au-scroll-area-viewport { height: 100%; }
 .overview-scroll-illustrated > .au-scroll-area-viewport > .au-scroll-area-content { display: grid; min-height: 100%; }
-.overview-group { margin-bottom: 26px; }
-.overview-group h2 { font-size: 14px; display: flex; gap: 10px; align-items: baseline; margin: 0 0 12px; }
-.overview-group h2 span { font-size: 12px; font-weight: 400; color: var(--au-text-secondary); }
-.overview-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
-.overview-card { min-width: 0; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--au-line); border-radius: var(--au-radius-card); padding: 16px; background: var(--au-surface); }
-.overview-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.overview-card .overview-title { padding: 0; height: auto; min-height: 0; text-align: left; justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
+.overview-group { margin-bottom: 28px; }
+.overview-group:last-child { margin-bottom: 8px; }
+.overview-group-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--au-text);
+}
+.overview-group-dot {
+  width: 7px; height: 7px; border-radius: 999px; flex: none;
+  background: var(--au-warning);
+}
+.overview-group-dot[data-group='running'] {
+  background: var(--au-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--au-accent) 20%, transparent);
+}
+.overview-group-count {
+  font-size: 12px; font-weight: 500; color: var(--au-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-attention-list { display: flex; flex-direction: column; gap: 10px; }
+.overview-card {
+  min-width: 0; display: flex; flex-direction: column; gap: 10px;
+  border: 1px solid var(--au-line); border-radius: var(--au-radius-card);
+  padding: 14px 16px; background: var(--au-surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.overview-card:hover {
+  border-color: var(--au-control-border-hover, color-mix(in srgb, var(--au-text) 22%, var(--au-line)));
+  box-shadow: 0 2px 10px color-mix(in srgb, #000 5%, transparent);
+}
+.overview-card:has(.overview-title-btn:focus-visible) {
+  outline: 2px solid var(--au-accent);
+  outline-offset: 2px;
+}
+
+.overview-attention-card {
+  flex-direction: row; align-items: center; justify-content: space-between; gap: 18px;
+  border-left: 3px solid var(--au-warning);
+  background: color-mix(in srgb, var(--au-warning) 4%, var(--au-surface));
+}
+.overview-attention-card[data-severity='danger'] {
+  border-left-color: var(--au-danger);
+  background: color-mix(in srgb, var(--au-danger) 4%, var(--au-surface));
+}
+.overview-attention-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.overview-attention-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.overview-attention-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: none; }
+
+.overview-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.overview-session-card {
+  justify-content: space-between;
+  min-height: 98px;
+}
+.overview-session-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0;
+}
+.overview-title-btn {
+  appearance: none; border: 0; background: transparent; padding: 0; margin: 0;
+  color: var(--au-text); font: inherit; font-size: 14px; font-weight: 550; line-height: 1.45;
+  text-align: left; cursor: pointer; min-width: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.overview-title-btn:focus-visible { outline: none; }
+.overview-attention-head .overview-title-btn { -webkit-line-clamp: 1; }
+.overview-card-chevron {
+  width: 15px; height: 15px; flex: none; margin-top: 3px;
+  color: var(--au-text-tertiary); opacity: 0; transform: translateX(-3px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.overview-session-card:hover .overview-card-chevron,
+.overview-session-card:focus-within .overview-card-chevron {
+  opacity: 0.9; transform: translateX(0);
+}
+
+.overview-badge {
+  display: inline-flex; align-items: center; flex: none;
+  padding: 2px 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 500; line-height: 1.35; white-space: nowrap;
+  background: var(--au-surface-muted); color: var(--au-text-secondary);
+}
+.overview-badge[data-tone='danger'] {
+  background: color-mix(in srgb, var(--au-danger) 13%, transparent);
+  color: var(--au-danger);
+}
+.overview-badge[data-tone='warning'] {
+  background: color-mix(in srgb, var(--au-warning) 15%, transparent);
+  color: color-mix(in srgb, var(--au-warning) 82%, var(--au-text));
+}
+.overview-badge[data-tone='accent'] {
+  background: color-mix(in srgb, var(--au-accent) 13%, transparent);
+  color: var(--au-accent);
+}
+.overview-badge[data-tone='success'] {
+  background: color-mix(in srgb, var(--au-success-text) 12%, transparent);
+  color: var(--au-success-text);
+}
+
+.overview-session-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: auto; padding-top: 4px; min-width: 0;
+}
+.overview-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  min-width: 0; font-size: 12px; color: var(--au-text-secondary);
+}
+.overview-meta-agent, .overview-meta-inline {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+}
+.overview-meta-agent > span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.overview-meta-agent .agent-icon,
+.overview-meta-agent .agent-icon-fallback,
+.overview-meta-inline .agent-icon,
+.overview-meta-inline .agent-icon-fallback {
+  --au-icon-size: 15px; flex: none;
+}
+.overview-tag {
+  display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px;
+  background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px;
+}
+.overview-time {
+  flex: none; font-size: 12px; color: var(--au-text-tertiary);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
 .overview-state { flex: none; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; }
 .overview-state[data-attention] { color: var(--au-warning); }
-.overview-context { margin: 0; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; overflow-wrap: anywhere; }
-.overview-activity { margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.overview-state[data-failure] { color: var(--au-danger); }
+.overview-activity { margin: 0; font-size: 13px; color: var(--au-text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.overview-activity-clamp {
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+}
 .overview-activity[data-kind="failure"] { color: var(--au-danger); }
 .overview-request { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 6px; }
 .overview-request > span { flex: 1; min-width: 140px; font-size: 13px; overflow-wrap: anywhere; }
-.overview-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.overview-actions {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding-top: 8px; border-top: 1px solid var(--au-line);
+}
 .overview-empty { padding: 24px 0; }
 .overview-empty p { margin: 0; }
 
@@ -350,6 +560,11 @@ function summary(entry: WorkEntry) {
 .monitor-followup > :first-child { flex: 1; min-width: 0; }
 @media (max-width: 767px) {
   .work-overview { padding: 18px 14px; gap: 16px; }
+  .overview-heading .au-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .overview-heading .au-segmented::-webkit-scrollbar { display: none; }
   .overview-card { padding: 14px; }
+  .overview-attention-card { flex-direction: column; align-items: stretch; gap: 12px; }
+  .overview-attention-head { flex-wrap: wrap; }
+  .overview-attention-actions { justify-content: flex-start; }
 }
 </style>

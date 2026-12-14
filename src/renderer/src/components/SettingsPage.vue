@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref } from 'vue'
-import { ArrowLeft, Bot, ChartColumn, Download, FolderOpen, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Settings, Upload, Volume2 } from '@lucide/vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch, type Component } from 'vue'
+import { ArrowLeft, Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Terminal, Upload, Volume2 } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
+import type { GitEnvironment } from '../../../shared/desktop'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { DEFAULT_PLATFORM_SETTINGS, type PlatformSettings } from '../../../shared/platform-governance'
 import AgentSettings from './AgentSettings.vue'
@@ -15,7 +16,7 @@ import { sanitizeAppearance, type AppearanceMode, type AppearancePreferences } f
 import { useCurrency } from '../currency'
 import { useAppToast } from '../toast'
 import { playNotificationCue } from '../sound'
-import { platformSettingsState, savePlatformSettings } from '../platform-governance'
+import { platformSettingsSaving, platformSettingsState, savePlatformSettings } from '../platform-governance'
 import {
   sanitizeWorkbenchPreferences,
   workbenchPreferences,
@@ -74,16 +75,60 @@ const emit = defineEmits<{
   reorderAgents: [ids: readonly AgentId[]]
 }>()
 
-const sections = [
-  { id: 'general', label: '通用', icon: Settings, terms: ['货币', '费用', '历史保存', '工作副本', 'currency', '发送', '回车', '快捷键', '思考', '工具过程', '通知', '提醒', '提示音', '声音', '防休眠', 'caffeinate', 'awake', '链接', '浏览器', '代理', 'proxy', '自动归档', 'archive', 'worktree', '审批', '策略', 'webhook', '飞书', 'slack', '提示词', '片段'] },
-  { id: 'appearance', label: '外观', icon: Palette, terms: ['主题', '浅色', '深色', '跟随系统', '强调色', '背景', '前景', '界面字体', '代码字体', '字号', '光标', '预设', '密度', '缩放', 'zoom', '动画', '动态效果', '额度', '连字', '对比度', '半透明', '侧边栏', '终端配色', '导入', '导出', 'theme', 'light', 'dark', 'font', 'accent', 'preset', 'density', 'ligature'] },
-  { id: 'workspace', label: '工作区', icon: PanelLeft, terms: ['导航', '布局', '宽度', '对话栏', '自动换行', '行号', '差异', 'diff', '分栏', '统一', '终端', '文件', '默认视图', '自动保存', '缩进', 'tab', '换行', 'shell', '光标样式', '回滚', 'scrollback', '分支前缀', 'worktree'] },
-  { id: 'shortcuts', label: '键盘快捷键', icon: Keyboard, terms: ['按键', '组合键', '热键', '命令面板', 'keyboard', 'shortcuts'] },
-  { id: 'agents', label: 'Agent', icon: Bot, terms: ['代理', '安装', '账号', '模型', '程序', '连接', 'codex', 'claude', '记忆', '隔离', '隐藏', '停用'] },
-  { id: 'projects', label: '项目', icon: FolderOpen, terms: ['路径', '原生会话', '添加项目', '审批', '覆盖', '门禁', '验证', '规则', '同步', 'agents.md', 'claude.md', '定时', '巡检', 'worktree'] },
-  { id: 'usage', label: '用量与价格', icon: ChartColumn, terms: ['额度', '汇率', '价格', '费用', 'token', '预算', '上限', '单会话', '预警'] },
-  { id: 'about', label: '关于', icon: Info, terms: ['版本', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
+interface SectionItem {
+  id: string
+  label: string
+  icon: Component
+  terms: string[]
+}
+
+interface SectionGroup {
+  id: string
+  label: string
+  items: SectionItem[]
+}
+
+const sectionGroups: SectionGroup[] = [
+  {
+    id: 'app',
+    label: '应用',
+    items: [
+      { id: 'general', label: '通用', icon: Settings, terms: ['货币', '费用', '历史保存', '工作副本', 'currency', '发送', '回车', '快捷键', '思考', '工具过程', '防休眠', 'caffeinate', 'awake', '链接', '浏览器', '自动归档', 'archive', 'worktree', '提示词', '片段', 'snippet'] },
+      { id: 'appearance', label: '外观', icon: Palette, terms: ['主题', '浅色', '深色', '跟随系统', '强调色', '背景', '前景', '界面字体', '代码字体', '字号', '光标', '预设', '密度', '缩放', 'zoom', '动画', '动态效果', '额度', '连字', '对比度', '半透明', '侧边栏', '终端配色', '导入', '导出', 'theme', 'light', 'dark', 'font', 'accent', 'preset', 'density', 'ligature'] },
+      { id: 'notifications', label: '通知', icon: Bell, terms: ['通知', '提醒', '桌面通知', '提示音', '声音', '音效', 'sound', 'webhook', '飞书', 'slack', '推送'] },
+      { id: 'shortcuts', label: '键盘快捷键', icon: Keyboard, terms: ['按键', '组合键', '热键', '命令面板', 'keyboard', 'shortcuts'] },
+    ],
+  },
+  {
+    id: 'workbench',
+    label: '工作台',
+    items: [
+      { id: 'workspace', label: '工作区', icon: PanelLeft, terms: ['导航', '布局', '宽度', '对话栏', '自动换行', '行号', '差异', 'diff', '分栏', '统一', '文件', '默认视图', '自动保存', '缩进', 'tab', '换行', '编辑器'] },
+      { id: 'terminal', label: '终端与 Git', icon: Terminal, terms: ['终端', 'terminal', 'shell', 'zsh', 'bash', 'fish', '光标样式', '回滚', 'scrollback', '分支前缀', 'worktree', 'git'] },
+      { id: 'projects', label: '项目', icon: FolderOpen, terms: ['路径', '原生会话', '添加项目', '审批', '覆盖', 'worktree', 'worktreeinclude', '初始化', 'setup'] },
+      { id: 'governance', label: '治理与巡检', icon: ClipboardCheck, terms: ['门禁', '验证', 'typecheck', 'test', '规则', '同步', 'agents.md', 'claude.md', 'cursorrules', '定时', '巡检', 'schedule', 'cron'] },
+    ],
+  },
+  {
+    id: 'agent-billing',
+    label: 'Agent 与计费',
+    items: [
+      { id: 'agents', label: 'Agent', icon: Bot, terms: ['代理', '安装', '账号', '模型', '程序', '连接', 'codex', 'claude', '记忆', '隔离', '隐藏', '停用'] },
+      { id: 'security', label: '审批与协作', icon: ShieldCheck, terms: ['审批', '策略', '只读', '自动放行', '信任命令', '高危', '编排', 'mcp', '限流', '备用账号', 'review', 'code review', '协作', '自动化'] },
+      { id: 'usage', label: '用量与价格', icon: ChartColumn, terms: ['额度', '汇率', '价格', '费用', 'token', '预算', '上限', '单会话', '预警'] },
+    ],
+  },
+  {
+    id: 'system',
+    label: '系统',
+    items: [
+      { id: 'network', label: '网络与远程', icon: Globe, terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络', '伴侣', '手机', '移动', 'companion', '局域网', 'ssh', '远程', '主机', 'remote'] },
+      { id: 'about', label: '关于', icon: Info, terms: ['版本', 'git', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
+    ],
+  },
 ]
+
+const sections = sectionGroups.flatMap(group => group.items)
 
 interface SettingEntry {
   id: string
@@ -96,24 +141,28 @@ interface SettingEntry {
 const settingEntries: SettingEntry[] = [
   { id: 'general-send-shortcut', section: 'general', sectionLabel: '通用', label: '发送消息快捷键', terms: ['enter', 'command', 'ctrl', '发送', '换行', '回车'] },
   { id: 'general-expand-process', section: 'general', sectionLabel: '通用', label: '默认展开思考与工具过程', terms: ['思考', '推理', '工具调用', '展开', '折叠'] },
-  { id: 'general-notifications', section: 'general', sectionLabel: '通用', label: '后台会话完成与确认提醒', terms: ['通知', '提醒', '桌面通知', '权限', '后台'] },
-  { id: 'general-sound', section: 'general', sectionLabel: '通用', label: '通知提示音效', terms: ['声音', '音效', '提示音', 'sound', 'audio', '铃声'] },
   { id: 'general-keep-awake', section: 'general', sectionLabel: '通用', label: '防休眠（Keep Awake）', terms: ['防休眠', '休眠', '睡眠', 'caffeinate', 'awake', '保持唤醒'] },
   { id: 'general-link-routing', section: 'general', sectionLabel: '通用', label: '外部链接打开方式', terms: ['链接', '浏览器', '内置浏览器', '系统浏览器', 'link'] },
   { id: 'general-currency', section: 'general', sectionLabel: '通用', label: '费用换算货币', terms: ['currency', '货币', '汇率', '人民币', '美元'] },
   { id: 'general-history-mode', section: 'general', sectionLabel: '通用', label: '新会话历史保存', terms: ['历史', '保存', 'native', 'local'] },
   { id: 'general-isolated', section: 'general', sectionLabel: '通用', label: '新会话使用独立工作副本', terms: ['worktree', '独立工作副本', '隔离', 'git'] },
-  { id: 'general-proxy', section: 'general', sectionLabel: '通用', label: 'Agent 网络代理（HTTP / SOCKS）', terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络'] },
   { id: 'general-auto-archive', section: 'general', sectionLabel: '通用', label: '空闲会话自动归档', terms: ['归档', '自动归档', 'archive', '清理', '过期'] },
-  { id: 'general-approval-policy', section: 'general', sectionLabel: '通用', label: '统一审批策略与信任命令规则', terms: ['审批', '策略', '只读', '自动放行', '信任命令', '高危'] },
-  { id: 'general-webhook', section: 'general', sectionLabel: '通用', label: '外部通知 Webhook（飞书 / Slack）', terms: ['webhook', '通知', '飞书', 'slack', '推送'] },
   { id: 'general-snippets', section: 'general', sectionLabel: '通用', label: '常用提示词片段', terms: ['提示词', '片段', 'snippet', '模板'] },
+  { id: 'general-notifications', section: 'notifications', sectionLabel: '通知', label: '后台会话完成与确认提醒', terms: ['通知', '提醒', '桌面通知', '权限', '后台'] },
+  { id: 'general-sound', section: 'notifications', sectionLabel: '通知', label: '通知提示音效', terms: ['声音', '音效', '提示音', 'sound', 'audio', '铃声'] },
+  { id: 'general-webhook', section: 'notifications', sectionLabel: '通知', label: '外部通知 Webhook（飞书 / Slack）', terms: ['webhook', '通知', '飞书', 'slack', '推送'] },
   { id: 'agents-isolate-memory', section: 'agents', sectionLabel: 'Agent', label: '隔离外部 CLI 自动记忆', terms: ['记忆', 'memory', 'claude', 'codex', '隔离', '串味'] },
+  { id: 'general-approval-policy', section: 'security', sectionLabel: '审批与协作', label: '统一审批策略与信任命令规则', terms: ['审批', '策略', '只读', '自动放行', '信任命令', '高危'] },
+  { id: 'general-orchestration-automation', section: 'security', sectionLabel: '审批与协作', label: '多 Agent 协作自动化（编排 MCP / 自动切账号 / 自动评审）', terms: ['编排', 'mcp', '限流', '备用账号', 'code review', '评审', '协作', '自动化'] },
   { id: 'projects-approval-override', section: 'projects', sectionLabel: '项目', label: '项目级审批策略覆盖', terms: ['项目审批', '审批覆盖', '权限', '策略'] },
-  { id: 'projects-gates', section: 'projects', sectionLabel: '项目', label: '项目质量门禁（Verification Gates）', terms: ['门禁', '验证', 'typecheck', 'test', '自动修复'] },
-  { id: 'projects-rules', section: 'projects', sectionLabel: '项目', label: '跨 Agent 项目规则同步', terms: ['agents.md', 'claude.md', 'cursorrules', '规则同步'] },
-  { id: 'projects-schedules', section: 'projects', sectionLabel: '项目', label: '定时巡检任务', terms: ['定时', '巡检', 'schedule', 'cron'] },
+  { id: 'projects-worktree-setup', section: 'projects', sectionLabel: '项目', label: 'Worktree 环境初始化（.worktreeinclude + setup 脚本）', terms: ['worktree', 'worktreeinclude', '初始化', 'setup', 'env'] },
+  { id: 'projects-gates', section: 'governance', sectionLabel: '治理与巡检', label: '项目质量门禁（Verification Gates）', terms: ['门禁', '验证', 'typecheck', 'test', '自动修复'] },
+  { id: 'projects-rules', section: 'governance', sectionLabel: '治理与巡检', label: '跨 Agent 项目规则同步', terms: ['agents.md', 'claude.md', 'cursorrules', '规则同步'] },
+  { id: 'projects-schedules', section: 'governance', sectionLabel: '治理与巡检', label: '定时巡检任务', terms: ['定时', '巡检', 'schedule', 'cron'] },
   { id: 'usage-budget', section: 'usage', sectionLabel: '用量与价格', label: '费用预算护栏与单会话/日/月上限', terms: ['预算', '上限', '单会话', '预警', 'budget'] },
+  { id: 'general-proxy', section: 'network', sectionLabel: '网络与远程', label: 'Agent 网络代理（HTTP / SOCKS）', terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络'] },
+  { id: 'general-companion', section: 'network', sectionLabel: '网络与远程', label: '移动 / Web 审批伴侣（局域网）', terms: ['伴侣', '手机', '移动', 'companion', '局域网', '审批'] },
+  { id: 'general-remote-hosts', section: 'network', sectionLabel: '网络与远程', label: '远程执行主机（SSH）', terms: ['ssh', '远程', '主机', 'remote', 'worktree'] },
   { id: 'appearance-mode', section: 'appearance', sectionLabel: '外观', label: '主题模式（跟随系统 / 浅色 / 深色）', terms: ['浅色', '深色', '跟随系统', 'theme', 'light', 'dark'] },
   { id: 'appearance-presets', section: 'appearance', sectionLabel: '外观', label: '主题预设与自定义方案', terms: ['预设', '暖纸', '暗夜蓝', 'oled', '高对比', '自定义主题'] },
   { id: 'appearance-accent', section: 'appearance', sectionLabel: '外观', label: '强调色', terms: ['accent', '主色', '颜色', 'hex'] },
@@ -142,18 +191,29 @@ const settingEntries: SettingEntry[] = [
   { id: 'workspace-editor-tab-size', section: 'workspace', sectionLabel: '工作区', label: '代码缩进宽度（2 / 4 空格）', terms: ['缩进', 'tab', '空格', 'indent'] },
   { id: 'workspace-editor-newline', section: 'workspace', sectionLabel: '工作区', label: '保存时自动补末尾换行', terms: ['换行', 'newline', 'eof', '末尾'] },
   { id: 'workspace-diff-mode', section: 'workspace', sectionLabel: '工作区', label: '默认差异视图', terms: ['diff', '差异', '分栏', '统一'] },
-  { id: 'workspace-terminal-cursor', section: 'workspace', sectionLabel: '工作区', label: '内置终端光标样式', terms: ['终端', '光标', 'cursor', '块状', '竖线'] },
-  { id: 'workspace-terminal-scrollback', section: 'workspace', sectionLabel: '工作区', label: '内置终端回滚行数', terms: ['终端', '回滚', 'scrollback', '缓冲'] },
-  { id: 'workspace-terminal-shell', section: 'workspace', sectionLabel: '工作区', label: '自定义默认 Shell 路径', terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
-  { id: 'workspace-worktree-prefix', section: 'workspace', sectionLabel: '工作区', label: 'Worktree 默认分支前缀', terms: ['worktree', '分支前缀', 'branch', 'git'] },
+  { id: 'workspace-terminal-cursor', section: 'terminal', sectionLabel: '终端与 Git', label: '内置终端光标样式', terms: ['终端', '光标', 'cursor', '块状', '竖线'] },
+  { id: 'workspace-terminal-scrollback', section: 'terminal', sectionLabel: '终端与 Git', label: '内置终端回滚行数', terms: ['终端', '回滚', 'scrollback', '缓冲'] },
+  { id: 'workspace-terminal-shell', section: 'terminal', sectionLabel: '终端与 Git', label: '自定义默认 Shell 路径', terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
+  { id: 'workspace-worktree-prefix', section: 'terminal', sectionLabel: '终端与 Git', label: 'Worktree 默认分支前缀', terms: ['worktree', '分支前缀', 'branch', 'git'] },
+  { id: 'about-git', section: 'about', sectionLabel: '关于', label: 'Git 运行环境与安装引导', terms: ['git', '版本', '运行环境', '安装', 'xcode', '命令行'] },
   { id: 'about-data-backup', section: 'about', sectionLabel: '关于', label: '本地数据目录与全量配置备份导出/导入', terms: ['数据目录', '备份', '导出', '导入', 'backup', 'json', '迁移'] },
 ]
 
-const visibleSections = computed(() => {
+const visibleGroups = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
-  if (!query) return sections
-  return sections.filter(item => [item.label, ...item.terms].some(term => term.toLocaleLowerCase().includes(query)))
+  if (!query) return sectionGroups
+  return sectionGroups
+    .map(group => {
+      if (group.label.toLocaleLowerCase().includes(query)) return group
+      const items = group.items.filter(item =>
+        [item.label, ...item.terms].some(term => term.toLocaleLowerCase().includes(query)),
+      )
+      return items.length ? { ...group, items } : null
+    })
+    .filter((group): group is SectionGroup => Boolean(group))
 })
+
+const visibleSections = computed(() => visibleGroups.value.flatMap(group => group.items))
 
 const matchedSettings = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
@@ -166,6 +226,47 @@ const matchedSettings = computed(() => {
 const isSearching = computed(() => !!search.value.trim())
 const heading = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
 const title = computed(() => sections.find(item => item.id === section.value)?.label ?? '通用')
+const gitEnv = ref<GitEnvironment | null>(null)
+const gitEnvLoading = ref(false)
+const installingGitClt = ref(false)
+async function loadGitEnv(manual = false) {
+  if (gitEnvLoading.value || !window.desktop?.gitEnvironment) return
+  gitEnvLoading.value = true
+  try {
+    const result = await window.desktop.gitEnvironment()
+    gitEnv.value = result
+    if (manual) {
+      toast.notify(
+        result.installed
+          ? { title: `已检测到 Git${result.version ? ` ${result.version}` : ''}`, description: result.path ?? undefined, duration: 2800 }
+          : { title: '仍未检测到 Git', description: '完成安装后再点击「重新检测」即可。', duration: 3200 },
+      )
+    }
+  } catch {
+    gitEnv.value = { installed: false, version: null, path: null, canInstallClt: isMac }
+    if (manual) toast.notify({ title: '检测 Git 环境失败', tone: 'error', duration: 3000 })
+  } finally {
+    gitEnvLoading.value = false
+  }
+}
+async function installGitClt() {
+  if (installingGitClt.value || !window.desktop?.installGitClt) return
+  installingGitClt.value = true
+  try {
+    const result = await window.desktop.installGitClt()
+    toast.notify({ title: result.message, tone: result.ok ? 'info' : 'error', duration: 4500 })
+  } catch (cause) {
+    toast.notify({ title: cause instanceof Error ? cause.message : '无法唤起命令行工具安装向导', tone: 'error', duration: 3500 })
+  } finally {
+    installingGitClt.value = false
+  }
+}
+function openGitDownload() {
+  void window.desktop?.openExternal('https://git-scm.com/downloads')
+}
+watch(section, value => {
+  if (value === 'about' && !gitEnv.value) void loadGitEnv()
+}, { immediate: true })
 
 const sendShortcutOptions: { value: SendShortcutMode; label: string }[] = [
   { value: 'enter', label: 'Enter' },
@@ -231,6 +332,22 @@ function updateTerminalScrollback(value: string) {
 
 function testNotificationSound() {
   playNotificationCue('complete')
+}
+
+async function setAutoArchiveDays(value: string) {
+  const days = Number(value)
+  const next = structuredClone(platformSettingsState.value)
+  next.autoArchiveDays = Number.isFinite(days) && days > 0 ? Math.min(365, Math.round(days)) : null
+  try {
+    await savePlatformSettings(next)
+    toast.notify({
+      title: next.autoArchiveDays ? `已启用 ${next.autoArchiveDays} 天空闲自动归档` : '已关闭空闲会话自动归档',
+      tone: 'success',
+      duration: 2500,
+    })
+  } catch (cause) {
+    toast.notify({ title: cause instanceof Error ? cause.message : '保存自动归档设置失败', tone: 'error', duration: 3500 })
+  }
 }
 
 const backupInput = ref<HTMLInputElement>()
@@ -481,13 +598,16 @@ defineExpose({ select })
         <BButton variant="ghost" @click="emit('close')"><ArrowLeft aria-hidden="true" />返回应用</BButton>
       </div>
       <div ref="searchField" class="settings-sidebar-search">
-        <BSearchField v-model="search" label="搜索设置" placeholder="搜索设置（/）" hidden-label />
+        <BSearchField v-model="search" label="搜索设置" placeholder="搜索设置" hidden-label />
       </div>
       <BScrollArea label="设置分类" orientation="both" class="settings-nav-scroll" :viewport-attrs="{ role: 'navigation', tabindex: -1 }">
         <div class="settings-page-navigation" @keydown="handleNavKeydown">
-          <BButton v-for="item in visibleSections" :key="item.id" variant="ghost" :aria-current="section === item.id ? 'page' : undefined" @click="select(item.id)">
-            <component :is="item.icon" aria-hidden="true" />{{ item.label }}
-          </BButton>
+          <div v-for="group in visibleGroups" :key="group.id" class="settings-nav-group">
+            <p class="settings-nav-group-label">{{ group.label }}</p>
+            <BButton v-for="item in group.items" :key="item.id" variant="ghost" :aria-current="section === item.id ? 'page' : undefined" @click="select(item.id)">
+              <component :is="item.icon" aria-hidden="true" />{{ item.label }}
+            </BButton>
+          </div>
           <p v-if="isSearching && !visibleSections.length" class="settings-search-empty muted">没有匹配的设置</p>
         </div>
       </BScrollArea>
@@ -515,7 +635,7 @@ defineExpose({ select })
           <BButton v-if="section === 'agents'" size="sm" :disabled="!available || detectingAgents" :aria-busy="detectingAgents" @click="emit('detect')">
             <RefreshCw aria-hidden="true" />{{ detectingAgents ? '检测中…' : '检测本机 Agent' }}
           </BButton>
-          <BButton v-else-if="section === 'projects'" size="sm" :disabled="!available" @click="emit('addProject')">
+          <BButton v-else-if="section === 'projects' || (section === 'governance' && !projects.length)" size="sm" :disabled="!available" @click="emit('addProject')">
             <Plus aria-hidden="true" />添加项目
           </BButton>
         </div>
@@ -537,6 +657,71 @@ defineExpose({ select })
                 <span>默认展开思考与工具过程</span>
                 <BSwitch v-model="workbenchPreferences.expandProcessByDefault" label="默认展开思考与工具过程" />
               </div>
+              <div class="settings-row" data-setting-id="general-keep-awake">
+                <div class="settings-row-copy">
+                  <span>防休眠（Keep Awake）</span>
+                  <p class="muted">防止长任务或批量 Agent 运行期间系统进入自动休眠</p>
+                </div>
+                <BSegmentedControl v-model="workbenchPreferences.keepAwake" label="防休眠" :options="keepAwakeOptions" />
+              </div>
+              <div class="settings-row" data-setting-id="general-link-routing">
+                <div class="settings-row-copy">
+                  <span>外部链接打开方式</span>
+                  <p class="muted">控制文档或对话中外部链接默认打开位置</p>
+                </div>
+                <BSegmentedControl v-model="workbenchPreferences.linkRouting" label="外部链接打开方式" :options="linkRoutingOptions" />
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <h2 class="settings-group-title">新会话与维护</h2>
+            <div class="settings-card">
+              <div class="settings-row" data-setting-id="general-currency">
+                <span>费用换算货币</span>
+                <BSelectButton v-model="currency.preference.value" label="费用换算货币" :options="currency.options.value" :disabled="currency.saving.value" />
+              </div>
+              <div class="settings-row" data-setting-id="general-history-mode">
+                <span>新会话历史保存</span>
+                <BSelectButton v-model="historyMode" label="新会话历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" />
+              </div>
+              <div class="settings-row" data-setting-id="general-isolated">
+                <div class="settings-row-copy">
+                  <span>新会话使用独立工作副本</span>
+                  <p class="muted">在独立 Git worktree 中运行，不直接改动主工作区</p>
+                </div>
+                <BSwitch v-model="isolated" label="新会话使用独立工作副本" />
+              </div>
+              <div class="settings-row" data-setting-id="general-auto-archive">
+                <div class="settings-row-copy">
+                  <span>空闲会话自动归档</span>
+                  <p class="muted">定期将超过指定天数未活动且非运行中的会话自动归档</p>
+                </div>
+                <BSelectButton
+                  :model-value="String(platformSettingsState.autoArchiveDays ?? 0)"
+                  label="空闲会话自动归档"
+                  :disabled="!available || platformSettingsSaving"
+                  :options="[
+                    { value: '0', label: '关闭' },
+                    { value: '7', label: '7 天后归档' },
+                    { value: '14', label: '14 天后归档' },
+                    { value: '30', label: '30 天后归档' },
+                  ]"
+                  @update:model-value="setAutoArchiveDays"
+                />
+              </div>
+            </div>
+          </section>
+          <p v-if="currency.error.value" role="alert" class="inspection-error">{{ currency.error.value }}</p>
+          <PlatformGovernanceSettings mode="general" :agents="agents" :available="available" />
+        </template>
+
+        <AppearanceSettings v-else-if="section === 'appearance'" v-model:theme="theme" v-model:preferences="appearance" :effective-theme="effectiveTheme" />
+
+        <template v-else-if="section === 'notifications'">
+          <section class="settings-group">
+            <h2 class="settings-group-title">桌面提醒与提示音</h2>
+            <div class="settings-card">
               <div class="settings-row" data-setting-id="general-notifications">
                 <div class="settings-row-copy">
                   <span>后台会话完成与确认提醒</span>
@@ -558,48 +743,11 @@ defineExpose({ select })
                 <span>仅窗口未聚焦时播放提示音</span>
                 <BSwitch v-model="workbenchPreferences.soundOnlyUnfocused" label="仅窗口未聚焦时播放提示音" />
               </div>
-              <div class="settings-row" data-setting-id="general-keep-awake">
-                <div class="settings-row-copy">
-                  <span>防休眠（Keep Awake）</span>
-                  <p class="muted">防止长任务或批量 Agent 运行期间系统进入自动休眠</p>
-                </div>
-                <BSegmentedControl v-model="workbenchPreferences.keepAwake" label="防休眠" :options="keepAwakeOptions" />
-              </div>
-              <div class="settings-row" data-setting-id="general-link-routing">
-                <div class="settings-row-copy">
-                  <span>外部链接打开方式</span>
-                  <p class="muted">控制文档或对话中外部链接默认打开位置</p>
-                </div>
-                <BSegmentedControl v-model="workbenchPreferences.linkRouting" label="外部链接打开方式" :options="linkRoutingOptions" />
-              </div>
             </div>
           </section>
-
-          <section class="settings-group">
-            <h2 class="settings-group-title">新会话与费用</h2>
-            <div class="settings-card">
-              <div class="settings-row" data-setting-id="general-currency">
-                <span>费用换算货币</span>
-                <BSelectButton v-model="currency.preference.value" label="费用换算货币" :options="currency.options.value" :disabled="currency.saving.value" />
-              </div>
-              <div class="settings-row" data-setting-id="general-history-mode">
-                <span>新会话历史保存</span>
-                <BSelectButton v-model="historyMode" label="新会话历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" />
-              </div>
-              <div class="settings-row" data-setting-id="general-isolated">
-                <div class="settings-row-copy">
-                  <span>新会话使用独立工作副本</span>
-                  <p class="muted">在独立 Git worktree 中运行，不直接改动主工作区</p>
-                </div>
-                <BSwitch v-model="isolated" label="新会话使用独立工作副本" />
-              </div>
-            </div>
-          </section>
-          <p v-if="currency.error.value" role="alert" class="inspection-error">{{ currency.error.value }}</p>
-          <PlatformGovernanceSettings mode="general" :agents="agents" :available="available" />
+          <PlatformGovernanceSettings mode="notifications" :available="available" />
         </template>
 
-        <AppearanceSettings v-else-if="section === 'appearance'" v-model:theme="theme" v-model:preferences="appearance" :effective-theme="effectiveTheme" />
         <KeyboardShortcuts v-else-if="section === 'shortcuts'" />
 
         <template v-else-if="section === 'workspace'">
@@ -658,7 +806,9 @@ defineExpose({ select })
               </div>
             </div>
           </section>
+        </template>
 
+        <template v-else-if="section === 'terminal'">
           <section class="settings-group">
             <h2 class="settings-group-title">内置终端</h2>
             <div class="settings-card">
@@ -672,11 +822,12 @@ defineExpose({ select })
               </div>
             </div>
           </section>
-
-          <PlatformGovernanceSettings mode="workspace" :available="available" />
+          <PlatformGovernanceSettings mode="terminal" :available="available" />
         </template>
 
         <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" @reorder-agents="emit('reorderAgents', $event)" />
+
+        <PlatformGovernanceSettings v-else-if="section === 'security'" mode="security" standalone :agents="agents" :available="available" />
 
         <template v-else-if="section === 'projects'">
           <div v-if="projects.length" class="settings-card">
@@ -689,10 +840,17 @@ defineExpose({ select })
           <PlatformGovernanceSettings v-if="projects.length" mode="projects" :projects="projects" :agents="agents" :available="available" />
         </template>
 
+        <template v-else-if="section === 'governance'">
+          <PlatformGovernanceSettings v-if="projects.length" mode="governance" standalone :projects="projects" :agents="agents" :available="available" />
+          <p v-else class="muted">尚未添加项目，添加后可配置质量门禁、跨 Agent 规则同步与定时巡检。</p>
+        </template>
+
         <template v-else-if="section === 'usage'">
           <UsagePricingSettings :available="available" />
           <PlatformGovernanceSettings mode="budget" :available="available" />
         </template>
+
+        <PlatformGovernanceSettings v-else-if="section === 'network'" mode="network" standalone :available="available" />
 
         <template v-else-if="section === 'about'">
           <section class="settings-card settings-about-hero" aria-label="应用信息">
@@ -713,6 +871,26 @@ defineExpose({ select })
                   <span class="settings-about-status" :data-state="runtime.state" role="status">{{ runtimeLabel }}</span>
                   <BButton size="sm" variant="ghost" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
                   <BButton v-if="runtime.canForceRestart && !runtime.canRestart && runtime.state !== 'updating'" size="sm" variant="primary" @click="emit('restartRuntime')">立即切换后台</BButton>
+                </div>
+              </div>
+              <div class="settings-row" data-setting-id="about-git">
+                <div class="settings-row-copy">
+                  <span>Git</span>
+                  <p class="muted" :class="{ 'settings-about-git-path': gitEnv?.installed }">
+                    {{ gitEnv?.installed ? (gitEnv.path || '已就绪') : gitEnvLoading ? '正在检测…' : '未检测到 Git，安装后可使用代码差异、提交与独立副本' }}
+                  </p>
+                </div>
+                <div class="settings-about-runtime">
+                  <span class="settings-about-badge" :data-state="gitEnv?.installed ? 'installed' : gitEnvLoading ? 'loading' : 'missing'" role="status">
+                    {{ gitEnv?.installed ? `已安装${gitEnv.version ? ` ${gitEnv.version}` : ''}` : gitEnvLoading ? '检测中' : '未安装' }}
+                  </span>
+                  <template v-if="!gitEnvLoading && gitEnv && !gitEnv.installed">
+                    <BButton v-if="gitEnv.canInstallClt" size="sm" variant="primary" :disabled="installingGitClt" @click="installGitClt">
+                      {{ installingGitClt ? '正在唤起…' : '安装命令行工具' }}
+                    </BButton>
+                    <BButton size="sm" :variant="gitEnv.canInstallClt ? 'ghost' : 'primary'" @click="openGitDownload">下载 Git</BButton>
+                  </template>
+                  <BButton size="sm" variant="ghost" :disabled="gitEnvLoading" @click="loadGitEnv(true)">重新检测</BButton>
                 </div>
               </div>
             </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import SortableList from './SortableList.vue'
 import { Ellipsis, FolderOpen, Info, Plus, RefreshCw } from '@lucide/vue'
 import { computed, onUnmounted, ref } from 'vue'
@@ -225,9 +226,8 @@ function orderActions(node: NavigationTreeNode): MenuEntry[] {
   ]
 }
 function actions(node: NavigationTreeNode): MenuEntry[] {
+  if (node.kind !== 'project' || props.archived) return []
   const moves = orderActions(node)
-  if (node.kind !== 'project') return moves
-  if (props.archived) return []
   const agents = props.snapshot.agents.filter(agent => agent.supported)
   return [
     { id: 'refresh', label: '刷新会话', disabled: !props.available },
@@ -286,7 +286,7 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
 </script>
 
 <template>
-  <SortableList class="session-navigation-list" :item-bounds="itemBounds" @reorder="reorder">
+  <SortableList class="session-navigation-list" keyboard :item-bounds="itemBounds" @reorder="reorder">
     <template #default="{ draggedId }">
     <BTreeView
       v-if="tree.items.length"
@@ -320,6 +320,13 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
             <ActionButton class="project-tree-action navigation-row-menu" variant="ghost" size="sm" icon-only :label="item.label + ' 选项'">
               <Ellipsis aria-hidden="true" />
             </ActionButton>
+            <template #item="{ item: entry }">
+              <span v-if="entry.id.startsWith('create:')" class="navigation-menu-agent">
+                <AgentIcon :agent="entry.id.slice(7)" />
+                <span>{{ entry.label }}</span>
+              </span>
+              <template v-else>{{ entry.label }}</template>
+            </template>
           </BMenu>
           <ActionButton
             v-if="!archived && (node.kind === 'project' || node.kind === 'agent')"
@@ -350,9 +357,10 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
         </template>
       </template>
     </BTreeView>
-    <p v-else-if="query || archived && !preferences.projectsCollapsed" class="sidebar-empty">
-      {{ query ? '没有匹配的项目或会话' : '没有归档会话' }}
-    </p>
+    <div v-else-if="query || archived && !preferences.projectsCollapsed" class="sidebar-empty-state">
+      <EmptyStateIllustration :scene="query ? 'searchEmpty' : 'archivedEmpty'" class="sidebar-empty-illustration" />
+      <p class="sidebar-empty">{{ query ? '没有匹配的项目或会话' : '没有归档会话' }}</p>
+    </div>
     </template>
     <template #preview="{ id }">
       <template v-for="node in [tree.nodes.get(id)]" :key="id">
@@ -370,6 +378,22 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+.sidebar-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 12px 24px;
+  text-align: center;
+}
+.sidebar-empty-state .sidebar-empty {
+  margin: 0;
+  padding: 0;
+}
+.sidebar-empty-illustration {
+  --empty-state-illustration-width: clamp(88px, 54%, 118px);
 }
 .session-tree .au-tree-scroll {
   max-height: none;
@@ -452,6 +476,22 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
 .session-tree .project-tree-action .lucide {
   width: 15px;
   height: 15px;
+}
+.navigation-menu-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  --au-icon-size: 16px;
+}
+.navigation-menu-agent > :first-child {
+  flex: none;
+}
+.navigation-menu-agent > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .session-tree .navigation-session-label.session-link {
   display: flex;

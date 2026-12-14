@@ -30,7 +30,8 @@ import {
 import { useAppToast } from '../toast'
 
 const props = defineProps<{
-  mode: 'general' | 'workspace' | 'projects' | 'budget'
+  mode: 'general' | 'notifications' | 'terminal' | 'projects' | 'governance' | 'security' | 'network' | 'budget'
+  standalone?: boolean
   projects?: Project[]
   agents?: AgentInfo[]
   available: boolean
@@ -148,13 +149,6 @@ async function saveProxyAndMaintenance() {
   next.proxy.url = proxyUrlInput.value.trim()
   next.proxy.noProxy = proxyNoProxyInput.value.trim()
   await persist(next, '网络代理配置已保存')
-}
-
-async function setAutoArchiveDays(value: string) {
-  const days = Number(value)
-  const next = structuredClone(platformSettingsState.value)
-  next.autoArchiveDays = Number.isFinite(days) && days > 0 ? Math.min(365, Math.round(days)) : null
-  await persist(next, next.autoArchiveDays ? `已启用 ${next.autoArchiveDays} 天空闲自动归档` : '已关闭空闲会话自动归档')
 }
 
 async function saveWorkspaceRuntime() {
@@ -381,7 +375,7 @@ async function saveBudget() {
 
 watch(selectedProjectId, id => {
   hydrateWorktreeConfig()
-  if (props.mode === 'projects' && id) void loadRules()
+  if (props.mode === 'governance' && id) void loadRules()
 })
 
 // Companion & Remote SSH state
@@ -426,7 +420,7 @@ async function createRemoteWt(host: RemoteHost) {
 
 async function loadPhase3() {
   if (!window.desktop) return
-  if (props.mode === 'general') {
+  if (props.mode === 'network') {
     void window.desktop.companionStatus?.().then(s => { companion.value = s }).catch(() => {})
     void window.desktop.remoteHosts?.().then(list => { remoteHosts.value = list }).catch(() => {})
   }
@@ -497,68 +491,78 @@ async function deleteHost(id: string) {
   remoteHosts.value = await window.desktop.removeRemoteHost(id)
 }
 
+async function syncModeData(mode: typeof props.mode) {
+  if (mode === 'network') await loadPhase3()
+  if (mode === 'budget') await refreshPlatformBudget()
+  if (mode === 'governance' && selectedProjectId.value) await loadRules()
+}
+
+watch(() => props.mode, mode => {
+  void syncModeData(mode)
+})
+
 onMounted(async () => {
   await refreshPlatformSettings()
   hydrateLocalFields()
-  await loadPhase3()
-  if (props.mode === 'budget') await refreshPlatformBudget()
-  if (props.mode === 'projects' && selectedProjectId.value) await loadRules()
+  await syncModeData(props.mode)
 })
 </script>
 
 <template>
-  <div class="platform-governance">
+  <div class="platform-governance" :class="{ 'is-standalone': standalone }">
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
     <template v-if="mode === 'general'">
-      <section class="settings-group" data-setting-id="general-proxy">
-        <h2 class="settings-group-title">网络代理与会话维护</h2>
+      <section class="settings-group" data-setting-id="general-snippets">
+        <h2 class="settings-group-title">常用提示词片段</h2>
         <div class="settings-card">
-          <div class="settings-row">
+          <div v-for="snippet in platformSettingsState.promptSnippets" :key="snippet.id" class="settings-row">
             <div class="settings-row-copy">
-              <span>Agent 网络代理</span>
-              <p class="muted">自定义模式将自动向新建 Agent 子进程注入 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 与 NO_PROXY</p>
+              <span>{{ snippet.name }}</span>
+              <p class="muted">{{ snippet.content.slice(0, 120) }}</p>
             </div>
-            <BSegmentedControl
-              :model-value="platformSettingsState.proxy.mode"
-              label="Agent 网络代理"
-              :options="[
-                { value: 'system', label: '跟随系统' },
-                { value: 'custom', label: '自定义代理' },
-              ]"
-              @update:model-value="setProxyMode"
-            />
+            <BButton size="sm" variant="ghost" :disabled="!available" @click="removeSnippet(snippet.id)"><Trash2 aria-hidden="true" /></BButton>
           </div>
-          <div v-if="platformSettingsState.proxy.mode === 'custom'" class="settings-row gov-stack-row">
-            <div class="gov-two-col">
-              <BTextField v-model="proxyUrlInput" label="代理地址" placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:7891" :disabled="!available" />
-              <BTextField v-model="proxyNoProxyInput" label="NO_PROXY 例外列表" placeholder="localhost,127.0.0.1,.local" :disabled="!available" />
-            </div>
+          <div class="settings-row gov-stack-row">
+            <BTextField v-model="snippetName" label="新片段名称" placeholder="如：性能剖析 / PR 摘要" :disabled="!available" />
+            <BTextArea v-model="snippetContent" label="片段正文" placeholder="输入可一键插入对话草稿的常用指令…" :rows="2" :disabled="!available" />
             <div class="gov-row-end">
-              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveProxyAndMaintenance"><Save aria-hidden="true" />保存代理配置</BButton>
+              <BButton size="sm" :disabled="!available || !snippetName.trim() || !snippetContent.trim()" @click="addSnippet"><Plus aria-hidden="true" />添加片段</BButton>
             </div>
-          </div>
-          <div class="settings-row" data-setting-id="general-auto-archive">
-            <div class="settings-row-copy">
-              <span>空闲会话自动归档</span>
-              <p class="muted">后台定期将超过指定天数未活动且非运行中的会话自动归档，保持侧边栏整洁</p>
-            </div>
-            <BSelectButton
-              :model-value="String(platformSettingsState.autoArchiveDays ?? 0)"
-              label="空闲会话自动归档"
-              :disabled="!available || platformSettingsSaving"
-              :options="[
-                { value: '0', label: '关闭' },
-                { value: '7', label: '7 天后归档' },
-                { value: '14', label: '14 天后归档' },
-                { value: '30', label: '30 天后归档' },
-              ]"
-              @update:model-value="setAutoArchiveDays"
-            />
           </div>
         </div>
       </section>
+    </template>
 
+    <template v-else-if="mode === 'notifications'">
+      <section class="settings-group" data-setting-id="general-webhook">
+        <h2 class="settings-group-title">外部通知（Webhook）</h2>
+        <div class="settings-card">
+          <div class="settings-row">
+            <div class="settings-row-copy">
+              <span>启用 Webhook 通知</span>
+              <p class="muted">兼容飞书、Slack 或自定义 JSON Webhook，后台任务完成、等待审批或失败时推送</p>
+            </div>
+            <BSwitch v-model="platformSettingsState.webhook.enabled" label="启用 Webhook 通知" @update:model-value="saveWebhook" />
+          </div>
+          <div class="settings-row gov-stack-row">
+            <BTextField v-model="platformSettingsState.webhook.url" label="Webhook URL" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." :disabled="!available" />
+            <div class="gov-checks">
+              <BCheckbox v-model="platformSettingsState.webhook.notifyOnComplete" label="会话完成" />
+              <BCheckbox v-model="platformSettingsState.webhook.notifyOnAwaiting" label="等待确认" />
+              <BCheckbox v-model="platformSettingsState.webhook.notifyOnError" label="运行失败" />
+            </div>
+            <div class="gov-row-end">
+              <span v-if="webhookStatus" class="muted">{{ webhookStatus }}</span>
+              <BButton size="sm" variant="ghost" :disabled="!available || testingWebhook || !platformSettingsState.webhook.url.trim()" @click="testWebhook"><Send aria-hidden="true" />{{ testingWebhook ? '测试中…' : '测试发送' }}</BButton>
+              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveWebhook"><Save aria-hidden="true" />保存</BButton>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <template v-else-if="mode === 'security'">
       <section class="settings-group" data-setting-id="general-approval-policy">
         <h2 class="settings-group-title">统一审批策略</h2>
         <div class="settings-card">
@@ -636,48 +640,34 @@ onMounted(async () => {
           </div>
         </div>
       </section>
+    </template>
 
-      <section class="settings-group" data-setting-id="general-webhook">
-        <h2 class="settings-group-title">外部通知（Webhook）</h2>
+    <template v-else-if="mode === 'network'">
+      <section class="settings-group" data-setting-id="general-proxy">
+        <h2 class="settings-group-title">Agent 网络代理</h2>
         <div class="settings-card">
           <div class="settings-row">
             <div class="settings-row-copy">
-              <span>启用 Webhook 通知</span>
-              <p class="muted">兼容飞书、Slack 或自定义 JSON Webhook，后台任务完成、等待审批或失败时推送</p>
+              <span>代理模式</span>
+              <p class="muted">自定义模式将自动向新建 Agent 子进程注入 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 与 NO_PROXY</p>
             </div>
-            <BSwitch v-model="platformSettingsState.webhook.enabled" label="启用 Webhook 通知" @update:model-value="saveWebhook" />
+            <BSegmentedControl
+              :model-value="platformSettingsState.proxy.mode"
+              label="Agent 网络代理"
+              :options="[
+                { value: 'system', label: '跟随系统' },
+                { value: 'custom', label: '自定义代理' },
+              ]"
+              @update:model-value="setProxyMode"
+            />
           </div>
-          <div class="settings-row gov-stack-row">
-            <BTextField v-model="platformSettingsState.webhook.url" label="Webhook URL" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." :disabled="!available" />
-            <div class="gov-checks">
-              <BCheckbox v-model="platformSettingsState.webhook.notifyOnComplete" label="会话完成" />
-              <BCheckbox v-model="platformSettingsState.webhook.notifyOnAwaiting" label="等待确认" />
-              <BCheckbox v-model="platformSettingsState.webhook.notifyOnError" label="运行失败" />
+          <div v-if="platformSettingsState.proxy.mode === 'custom'" class="settings-row gov-stack-row">
+            <div class="gov-two-col">
+              <BTextField v-model="proxyUrlInput" label="代理地址" placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:7891" :disabled="!available" />
+              <BTextField v-model="proxyNoProxyInput" label="NO_PROXY 例外列表" placeholder="localhost,127.0.0.1,.local" :disabled="!available" />
             </div>
             <div class="gov-row-end">
-              <span v-if="webhookStatus" class="muted">{{ webhookStatus }}</span>
-              <BButton size="sm" variant="ghost" :disabled="!available || testingWebhook || !platformSettingsState.webhook.url.trim()" @click="testWebhook"><Send aria-hidden="true" />{{ testingWebhook ? '测试中…' : '测试发送' }}</BButton>
-              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveWebhook"><Save aria-hidden="true" />保存</BButton>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="settings-group" data-setting-id="general-snippets">
-        <h2 class="settings-group-title">常用提示词片段</h2>
-        <div class="settings-card">
-          <div v-for="snippet in platformSettingsState.promptSnippets" :key="snippet.id" class="settings-row">
-            <div class="settings-row-copy">
-              <span>{{ snippet.name }}</span>
-              <p class="muted">{{ snippet.content.slice(0, 120) }}</p>
-            </div>
-            <BButton size="sm" variant="ghost" :disabled="!available" @click="removeSnippet(snippet.id)"><Trash2 aria-hidden="true" /></BButton>
-          </div>
-          <div class="settings-row gov-stack-row">
-            <BTextField v-model="snippetName" label="新片段名称" placeholder="如：性能剖析 / PR 摘要" :disabled="!available" />
-            <BTextArea v-model="snippetContent" label="片段正文" placeholder="输入可一键插入对话草稿的常用指令…" :rows="2" :disabled="!available" />
-            <div class="gov-row-end">
-              <BButton size="sm" :disabled="!available || !snippetName.trim() || !snippetContent.trim()" @click="addSnippet"><Plus aria-hidden="true" />添加片段</BButton>
+              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveProxyAndMaintenance"><Save aria-hidden="true" />保存代理配置</BButton>
             </div>
           </div>
         </div>
@@ -760,9 +750,9 @@ onMounted(async () => {
       </section>
     </template>
 
-    <template v-else-if="mode === 'workspace'">
+    <template v-else-if="mode === 'terminal'">
       <section class="settings-group">
-        <h2 class="settings-group-title">终端路径与 Worktree 命名</h2>
+        <h2 class="settings-group-title">Shell 与 Worktree 命名</h2>
         <div class="settings-card">
           <div class="settings-row gov-stack-row" data-setting-id="workspace-terminal-shell">
             <div class="gov-two-col">
@@ -791,10 +781,10 @@ onMounted(async () => {
     <template v-else-if="mode === 'projects'">
       <section v-if="projects?.length" class="settings-group">
         <header class="settings-group-heading">
-          <h2 class="settings-group-title">项目治理（质量门禁 · 规则同步 · 定时巡检）</h2>
+          <h2 class="settings-group-title">项目运行配置</h2>
           <BSelectButton
             v-model="selectedProjectId"
-            label="选择治理项目"
+            label="选择配置项目"
             :options="projects.map(p => ({ value: p.id, label: p.name }))"
           />
         </header>
@@ -836,7 +826,22 @@ onMounted(async () => {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+    </template>
 
+    <template v-else-if="mode === 'governance'">
+      <section v-if="projects?.length" class="settings-group">
+        <header class="settings-group-heading">
+          <h2 class="settings-group-title">项目治理</h2>
+          <BSelectButton
+            v-model="selectedProjectId"
+            label="选择治理项目"
+            :options="projects.map(p => ({ value: p.id, label: p.name }))"
+          />
+        </header>
+
+        <div class="gov-project-stack">
           <div class="settings-card" data-setting-id="projects-gates">
             <div class="settings-row">
               <div class="settings-row-copy">
@@ -970,6 +975,7 @@ onMounted(async () => {
 
 <style scoped>
 .platform-governance { display: grid; gap: 20px; margin-top: 24px; }
+.platform-governance.is-standalone { margin-top: 0; }
 .gov-project-stack { display: grid; gap: 16px; }
 .gov-stack-row { flex-direction: column; align-items: stretch; gap: 10px; }
 .gov-stack-row > :deep(.au-segmented) { align-self: flex-start; max-width: 100%; }

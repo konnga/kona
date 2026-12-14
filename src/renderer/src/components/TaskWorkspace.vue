@@ -2,136 +2,38 @@
 import ActionButton from './ActionButton.vue'
 import { Menu } from '@lucide/vue'
 import type { PlanFeedback } from '../plan-feedback'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { BButton, BScrollArea, BSearchField, BSelectButton } from '@buddy-ui/vue'
+import { computed, ref, watch } from 'vue'
+import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
-import type { PendingWork, Task } from '../../../shared/tasks'
-import { pendingWork, sessionActive, TASK_LABELS, TASK_STATUSES } from '../../../shared/tasks'
-import { reviewLocation } from '../../../shared/code-reviews'
+import type { Task } from '../../../shared/tasks'
+import { sessionActive, TASK_LABELS, TASK_STATUSES } from '../../../shared/tasks'
 import TaskDetails from './TaskDetails.vue'
 import TaskCreateDialog from './TaskCreateDialog.vue'
 import AgentIcon from './AgentIcon.vue'
 import TaskPresetLibrary from './TaskPresetLibrary.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
-import type { PendingListPosition } from '../pending-list'
-const props = defineProps<{ snapshot: Snapshot; available: boolean; connectionError: string; initialTaskId: string; pendingPosition: PendingListPosition | null }>()
-const emit = defineEmits<{ openSession: [id: string]; openPending: [item: PendingWork, position: PendingListPosition]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; navigation: []; taskFeedback: [value: { sessionId: string; text: string }] }>()
+
+const props = defineProps<{ snapshot: Snapshot; available: boolean; connectionError: string; initialTaskId: string }>()
+const emit = defineEmits<{ openSession: [id: string]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; navigation: []; taskFeedback: [value: { sessionId: string; text: string }] }>()
+
 const tasks = computed(() => props.snapshot.tasks ?? [])
-const query = ref(props.pendingPosition?.query ?? '')
-const project = ref(props.pendingPosition?.project ?? 'all')
-const pendingType = ref(props.pendingPosition?.type ?? 'all')
-const view = ref('board'), pendingOnly = ref(!!props.pendingPosition)
-const taskScroll = ref<InstanceType<typeof BScrollArea>>()
-const pendingButton = ref<InstanceType<typeof BButton>>()
-const matchingPending = computed(() => {
-  const items = props.snapshot.pending ?? pendingWork(tasks.value, props.snapshot.sessions)
-  const search = query.value.trim().toLowerCase()
-  return items.filter(item => (project.value === 'all' || item.projectId === project.value) && `${item.title}\n${pendingTarget(item)}`.toLowerCase().includes(search))
-})
-const pending = computed(() => pendingType.value === 'all' ? matchingPending.value : matchingPending.value.filter(item => pendingKind(item) === pendingType.value))
-const pendingTypes = [
-  { value: 'all', label: '全部类型' },
-  { value: 'approval', label: '审批' },
-  { value: 'question', label: '待回答' },
-  { value: 'code-review', label: '代码复审' },
-  { value: 'review', label: '待验收' },
-  { value: 'failure', label: '运行失败' },
+const query = ref('')
+const project = ref('all')
+const view = ref<'board' | 'list'>('board')
+const viewOptions = [
+  { value: 'list', label: '列表' },
+  { value: 'board', label: '看板' },
 ]
-const hasPendingFilters = computed(() => project.value !== 'all' || query.value.trim() !== '' || pendingType.value !== 'all')
-watch(pendingType, () => taskScroll.value?.scrollTo({ top: 0 }))
+
 const filtered = computed(() => tasks.value.filter(task => (project.value === 'all' || task.projectId === project.value) && `${task.title}\n${task.goal}`.toLowerCase().includes(query.value.toLowerCase())))
-const showEmptyIllustration = computed(() => props.available && !props.connectionError && !pendingOnly.value && !tasks.value.length && project.value === 'all' && !query.value)
+const showEmptyIllustration = computed(() => props.available && !props.connectionError && !tasks.value.length && project.value === 'all' && !query.value)
 const emptyTaskHint = '创建任务，关联执行会话与验收结果。'
 const createOpen = ref(false), libraryOpen = ref(false), selectedId = ref('')
 const createButton = ref<InstanceType<typeof ActionButton>>()
 function beginCreate() { if (props.available && props.snapshot.projects.length) createOpen.value = true }
 defineExpose({ beginCreate })
 const selected = computed(() => tasks.value.find(task => task.id === selectedId.value) ?? null)
-const pendingLabels = { approval: '等待确认', question: '待回答', failure: '运行失败', review: '待验收', 'code-review': '待复审' }
-function pendingKind(item: PendingWork) {
-  return item.kind === 'approval' && item.request?.kind === 'question' ? 'question' : item.kind
-}
-function pendingLabel(item: PendingWork) {
-  return pendingLabels[pendingKind(item)]
-}
-function pendingTarget(item: PendingWork) {
-  if (item.kind === 'approval' && item.request) {
-    const { title, target, occurrence } = item.request
-    return [title, target, occurrence && '第 ' + occurrence + ' 条'].filter(Boolean).join(' · ')
-  }
-  if (item.kind === 'code-review') return `${item.review.path} · ${reviewLocation(item.review)}`
-  return ''
-}
-function hasDistinctTarget(item: PendingWork) {
-  return item.kind === 'approval' && Boolean(item.request?.target || item.request?.occurrence)
-}
-function pendingRows(viewport?: HTMLElement) {
-  return Array.from(viewport?.querySelectorAll<HTMLButtonElement>('button[data-pending-key]') ?? [])
-}
-async function clearPendingFilters() {
-  project.value = 'all'
-  pendingType.value = 'all'
-  query.value = ''
-  await nextTick()
-  taskScroll.value?.scrollTo({ top: 0 })
-  pendingButton.value?.$el?.focus({ preventScroll: true })
-}
-function savePendingPosition(row: HTMLButtonElement): PendingListPosition {
-  const viewport = taskScroll.value?.viewport
-  const rows = pendingRows(viewport)
-  return {
-    project: project.value,
-    query: query.value,
-    type: pendingType.value,
-    scrollTop: viewport?.scrollTop ?? 0,
-    rowKeys: rows.map(button => button.dataset.pendingKey!),
-    rowIndex: rows.indexOf(row),
-    rowOffset: viewport ? row.getBoundingClientRect().top - viewport.getBoundingClientRect().top : 0,
-  }
-}
-function restorePendingPosition(position: PendingListPosition) {
-  const viewport = taskScroll.value?.viewport
-  if (!viewport || !pendingOnly.value) return
 
-  const rows = new Map(pendingRows(viewport).map(row => [row.dataset.pendingKey!, row]))
-  const { rowKeys, rowIndex } = position
-  // The opened row may have been handled. Prefer its next surviving neighbor.
-  const key = rowKeys.slice(rowIndex).find(key => rows.has(key))
-    ?? rowKeys.slice(0, rowIndex).reverse().find(key => rows.has(key))
-  const row = key ? rows.get(key) : undefined
-  if (!row) {
-    taskScroll.value?.scrollTo({ top: position.scrollTop })
-    pendingButton.value?.$el?.focus({ preventScroll: true })
-    return
-  }
-
-  const offset = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-  const visibleOffset = Math.max(0, Math.min(position.rowOffset, viewport.clientHeight - row.offsetHeight))
-  taskScroll.value?.scrollTo({ top: viewport.scrollTop + offset - visibleOffset })
-  row.focus({ preventScroll: true })
-}
-onMounted(async () => {
-  await nextTick()
-  if (props.pendingPosition) restorePendingPosition(props.pendingPosition)
-})
-watch(pending, async items => {
-  const viewport = taskScroll.value?.viewport
-  const focused = document.activeElement
-  if (!pendingOnly.value || !(focused instanceof HTMLButtonElement) || !viewport?.contains(focused)) return
-  const key = focused.dataset.pendingKey
-  if (!key || items.some(item => item.key === key)) return
-  const position = savePendingPosition(focused)
-  await nextTick()
-  if (document.activeElement === document.body) restorePendingPosition(position)
-})
-function openPending(item: PendingWork, event: MouseEvent) {
-  if (item.kind === 'review') {
-    const task = tasks.value.find(task => task.id === item.taskId)
-    if (task) open(task)
-  } else if (event.currentTarget instanceof HTMLButtonElement) {
-    emit('openPending', item, savePendingPosition(event.currentTarget))
-  }
-}
 function projectName(id: string) { return props.snapshot.projects.find(project => project.id === id)?.name ?? '' }
 function taskAgent(task: Task) { return props.snapshot.sessions.find(session => session.id === task.currentSessionId)?.agentId ?? 'codex' }
 function activity(task: Task) {
@@ -141,7 +43,7 @@ function activity(task: Task) {
 function open(task: Task) { selectedId.value = task.id }
 watch(() => props.initialTaskId, id => { const task = tasks.value.find(task => task.id === id); if (task) open(task) }, { immediate: true })
 function onTaskCreated(task: Task, execute: boolean) {
-  project.value = task.projectId; query.value = ''; pendingOnly.value = false
+  project.value = task.projectId; query.value = ''
   if (execute) emit('execute', task)
   else open(task)
 }
@@ -152,34 +54,17 @@ function onTaskCreated(task: Task, execute: boolean) {
     <p v-if="connectionError" class="inspection-error" role="alert">{{ connectionError }}</p>
     <div class="task-toolbar">
       <BSelectButton v-model="project" label="任务项目" :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
-      <BSelectButton v-if="pendingOnly" v-model="pendingType" label="待处理类型" :options="pendingTypes" />
       <BSearchField v-model="query" label="搜索任务" hidden-label placeholder="搜索任务" />
-      <div class="task-view-buttons" role="group" aria-label="任务视图">
-        <BButton size="sm" :aria-pressed="!pendingOnly && view === 'list'" @click="view = 'list'; pendingOnly = false">列表</BButton>
-        <BButton size="sm" :aria-pressed="!pendingOnly && view === 'board'" @click="view = 'board'; pendingOnly = false">看板</BButton>
-        <BButton ref="pendingButton" size="sm" :aria-pressed="pendingOnly" @click="pendingOnly = true">待处理 {{ pendingOnly ? pending.length : matchingPending.length }}</BButton>
-      </div>
+      <BSegmentedControl v-model="view" label="任务视图" :options="viewOptions" />
     </div>
     <BScrollArea
       v-if="!showEmptyIllustration || view === 'board'"
-      ref="taskScroll"
-      :orientation="!pendingOnly && view === 'board' ? 'horizontal' : 'vertical'"
-      :label="!pendingOnly && view === 'board' ? '任务泳道' : '任务列表'"
+      :orientation="view === 'board' ? 'horizontal' : 'vertical'"
+      :label="view === 'board' ? '任务泳道' : '任务列表'"
       class="task-scroll"
       :class="{ 'task-scroll-empty-board': showEmptyIllustration }"
     >
-      <div v-if="pendingOnly" class="task-list">
-        <div v-if="!pending.length" class="task-empty pending-empty">
-          <p class="muted">{{ hasPendingFilters ? '没有符合筛选条件的待处理事项。' : '没有待处理事项。' }}</p>
-          <BButton v-if="hasPendingFilters" size="sm" @click="clearPendingFilters">清除筛选</BButton>
-        </div>
-        <BButton v-for="item in pending" :key="item.key" variant="ghost" class="task-row pending-row" :data-pending-key="item.key" :aria-label="[pendingLabel(item), item.title, pendingTarget(item)].filter(Boolean).join(' ')" @click="openPending(item, $event)">
-          <span v-if="hasDistinctTarget(item)"><strong>{{ pendingTarget(item) }}</strong><small>{{ item.title }}</small></span>
-          <span v-else><strong>{{ item.title }}</strong><small>{{ pendingTarget(item) || projectName(item.projectId) }}</small></span>
-          <span>{{ pendingLabel(item) }}</span>
-        </BButton>
-      </div>
-      <div v-else-if="view === 'board'" class="task-board">
+      <div v-if="view === 'board'" class="task-board">
         <BScrollArea v-for="status in TASK_STATUSES" :key="status" class="task-column" :data-status="status" :label="TASK_LABELS[status]">
           <h2 class="task-column-title"><span>{{ TASK_LABELS[status] }}</span><span class="task-column-count">{{ filtered.filter(task => task.status === status).length }}</span></h2>
           <BButton v-for="task in filtered.filter(task => task.status === status)" :key="task.id" variant="ghost" class="task-card" @click="open(task)">

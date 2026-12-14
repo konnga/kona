@@ -102,12 +102,12 @@ try {
   await expect(page.getByRole('dialog', { name: '命令面板' })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // Verify Settings page: 8 categories, direct search jump, appearance light/dark toggle, governance cards
+  // Verify Settings page: 13 grouped categories, direct search jump, appearance light/dark toggle, governance cards
   await page.keyboard.press(mod + '+,')
   const settings = page.getByRole('region', { name: '设置', exact: true })
   const nav = page.getByRole('navigation', { name: '设置分类', exact: true })
   await expect(settings).toBeVisible()
-  await expect(nav.getByRole('button')).toHaveCount(8)
+  await expect(nav.getByRole('button')).toHaveCount(13)
   const settingsSearch = settings.getByRole('searchbox', { name: '搜索设置', exact: true })
   await settingsSearch.fill('审批')
   await expect(settings.getByRole('region', { name: '匹配的设置项' })).toBeVisible()

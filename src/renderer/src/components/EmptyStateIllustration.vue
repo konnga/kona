@@ -5,6 +5,8 @@ import tasks from '../assets/illustrations/tasks.png'
 import gitClean from '../assets/illustrations/git-clean.png'
 import capabilitiesEmpty from '../assets/illustrations/capabilities-empty.png'
 import terminalEmpty from '../assets/illustrations/terminal-empty.png'
+import archivedEmpty from '../assets/illustrations/archived-empty.png'
+import searchEmpty from '../assets/illustrations/search-empty.png'
 
 const illustrations = {
   newConversation,
@@ -13,6 +15,8 @@ const illustrations = {
   gitClean,
   capabilitiesEmpty,
   terminalEmpty,
+  archivedEmpty,
+  searchEmpty,
 }
 defineProps<{ scene: keyof typeof illustrations }>()
 </script>
