@@ -13,7 +13,7 @@ import { AcpHistory } from '../src/service/agents/acp-history.ts'
 import { capabilityPolicy } from '../src/service/capability-scan.ts'
 import { AgentInstaller } from '../src/service/agent-installer.ts'
 import { agentCapabilitySummary } from '../src/shared/platform-governance.ts'
-import { agentBrand, agentInitials } from '../src/renderer/src/brand-identity.ts'
+import { agentBrand } from '../src/renderer/src/brand-identity.ts'
 
 test('agent catalog covers all AGENT_IDS and aligns all 18 Antumi/Orca ACP platforms', () => {
   assert.equal(new Set(catalog.map(a => a.id)).size, catalog.length)
@@ -52,11 +52,10 @@ test('agent catalog covers all AGENT_IDS and aligns all 18 Antumi/Orca ACP platf
 test('brand identity and capability policies cover aligned ACP platforms', () => {
   const branded = [
     'cursor', 'opencode', 'gemini', 'kimi', 'codebuddy', 'trae', 'qoder', 'qoder-cn',
-    'kiro', 'hermes', 'mcode', 'qwen-code', 'copilot', 'goose', 'kilo', 'cline',
+    'kiro', 'omp', 'hermes', 'mcode', 'qwen-code', 'copilot', 'goose', 'kilo', 'cline',
   ] as const
   for (const id of branded) assert(agentBrand(id), `expected LobeHub brand for ${id}`)
-  assert.equal(agentBrand('omp'), undefined)
-  assert.equal(agentInitials('omp'), 'OP')
+  assert.equal(agentBrand('omp'), 'pi')
   assert.equal(agentBrand('auggie'), undefined)
 
   for (const id of ['cursor', 'opencode', 'gemini', 'kimi', 'codebuddy', 'trae', 'omp', 'qwen-code', 'copilot'] as const) {

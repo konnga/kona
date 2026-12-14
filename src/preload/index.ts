@@ -23,6 +23,8 @@ const desktop: DesktopBridge = {
   setKeepAwake: enabled => ipcRenderer.send('window:keep-awake', enabled),
   setZoomFactor: factor => ipcRenderer.send('window:zoom', factor),
   openDataDirectory: () => ipcRenderer.invoke('app:open-data-dir'),
+  gitEnvironment: () => ipcRenderer.invoke('app:git-environment'),
+  installGitClt: () => ipcRenderer.invoke('app:install-git-clt'),
   onBrowserShortcut: listener => {
     const handler = (_event: Electron.IpcRendererEvent, action: Parameters<typeof listener>[0], tabId: string) => listener(action, tabId)
     ipcRenderer.on('window:browser-shortcut', handler)

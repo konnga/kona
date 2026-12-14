@@ -6,6 +6,7 @@ import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
 import { existsSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { registerImageIPC } from './image-ipc'
 import { writeFileCopy } from './file-copy'
@@ -57,6 +58,11 @@ const service = new ServiceClient(app.getPath('userData'), notice => {
   },
 })
 usageMonitor = createAgentUsageMonitor(service, async target => {
+  if (isWorkbuddyAgent(target.agentId)) {
+    const bound = target.sessionId ? ((await service.call({ method: 'sessions.get', id: target.sessionId })) as import('../shared/protocol').SessionDetail).session.profileId ?? '' : undefined
+    try { await attachWorkbuddyAccount(target.agentId, bound) } catch {}
+    return
+  }
   const profiles = await service.call({ method: 'agents.profiles', id: 'dsh' }) as import('../shared/agent-profiles').AgentProfileView
   const selected = target.sessionId ? ((await service.call({ method: 'sessions.get', id: target.sessionId })) as import('../shared/protocol').SessionDetail).session.profileId ?? '' : profiles.selectedId
   if (profiles.profiles.some(profile => profile.id === selected && profile.kind === 'api')) await service.call({ method: 'internal.profile-secrets', secrets: await profileCredentials.all() })
@@ -264,6 +270,43 @@ void app.whenReady().then(() => {
   ipcMain.handle('app:open-data-dir', async event => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     await shell.openPath(app.getPath('userData'))
+  })
+  ipcMain.handle('app:git-environment', async event => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const sep = process.platform === 'win32' ? ';' : ':'
+    const extra = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'] : process.platform === 'linux' ? ['/usr/local/bin', '/usr/bin'] : []
+    const envPath = [...new Set([...(process.env.PATH ?? '').split(sep).filter(Boolean), ...extra])].join(sep)
+    const run = (cmd: string, args: string[]) => new Promise<string | null>(resolve => {
+      execFile(cmd, args, { env: { ...process.env, PATH: envPath }, timeout: 3000, windowsHide: true }, (error, stdout) => {
+        resolve(error ? null : stdout.trim())
+      })
+    })
+    const [rawVersion, rawPath] = await Promise.all([
+      run('git', ['--version']),
+      run(process.platform === 'win32' ? 'where' : 'which', ['git']),
+    ])
+    if (!rawVersion) return { installed: false, version: null, path: null, canInstallClt: process.platform === 'darwin' }
+    const version = rawVersion.match(/git version\s+([0-9]+(?:\.[0-9]+)*)/i)?.[1] ?? rawVersion.replace(/^git version\s+/i, '').trim()
+    const resolvedPath = rawPath?.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? null
+    return { installed: true, version: version || null, path: resolvedPath, canInstallClt: false }
+  })
+  ipcMain.handle('app:install-git-clt', async event => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    if (process.platform !== 'darwin') return { ok: false, message: '仅 macOS 支持系统命令行工具一键安装，请通过官网下载 Git。' }
+    return await new Promise<{ ok: boolean; message: string }>(resolve => {
+      execFile('/usr/bin/xcode-select', ['--install'], { timeout: 5000 }, (error, _stdout, stderr) => {
+        const text = `${error?.message ?? ''} ${stderr ?? ''}`
+        if (!error) {
+          resolve({ ok: true, message: '已唤起系统命令行工具安装向导，安装完成后点击「重新检测」即可。' })
+          return
+        }
+        if (/already installed/i.test(text)) {
+          resolve({ ok: true, message: '命令行工具已安装，请点击「重新检测」刷新状态。' })
+          return
+        }
+        resolve({ ok: false, message: '无法唤起系统安装向导，请通过「下载 Git」前往官网安装。' })
+      })
+    })
   })
   app.on('will-quit', () => applyKeepAwake(false))
   ipcMain.handle('agent:choose-executable', async (event): Promise<string | null> => {

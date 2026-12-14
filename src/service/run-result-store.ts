@@ -52,6 +52,7 @@ export class RunResultStore {
     if (!report) return
     const usage = summary.tokens && tokens(summary.tokens.input, summary.tokens.output, summary.tokens.cacheRead, summary.tokens.cacheWrite, false, summary.tokens.total)
     this.save({ ...report, ...(endItemId ? { turnEndItemId: endItemId } : {}), turnSummary: { status: summary.status,
+      ...(summary.codexResumeBlock ? { codexResumeBlock: summary.codexResumeBlock } : {}),
       ...(Number.isFinite(summary.durationMs) && summary.durationMs! >= 0 ? { durationMs: summary.durationMs! } : {}),
       ...(Number.isFinite(summary.endedAt) ? { endedAt: summary.endedAt! } : {}),
       ...(usage ? { tokens: usage, tokenScope: summary.tokenScope === 'main' ? 'main' as const : 'all' as const } : {}),

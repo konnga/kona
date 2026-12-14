@@ -12,6 +12,16 @@ import type { WorkBuddyBridge } from './workbuddy'
 import type { DoubaoBridge } from './doubao'
 import type { WorkbuddyAccountBridge } from './workbuddy-account'
 import type { ImageCopyInput, ImageLocation } from './image-actions'
+export interface GitEnvironment {
+  installed: boolean
+  version: string | null
+  path: string | null
+  canInstallClt?: boolean
+}
+export interface GitInstallResult {
+  ok: boolean
+  message: string
+}
 export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
   windowVisible(): Promise<boolean>
   readonly isMac: boolean
@@ -20,6 +30,8 @@ export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, Age
   setKeepAwake?(enabled: boolean): void
   setZoomFactor?(factor: number): void
   openDataDirectory?(): Promise<void>
+  gitEnvironment?(): Promise<GitEnvironment>
+  installGitClt?(): Promise<GitInstallResult>
   onBrowserShortcut(listener: (action: WorkbenchShortcut, tabId: string) => void): () => void
   onWindowVisibility(listener: (visible: boolean) => void): () => void
   chooseProject(): Promise<string | null>

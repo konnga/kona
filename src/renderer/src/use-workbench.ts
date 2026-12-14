@@ -11,6 +11,7 @@ import type { ReviewDraftReference, ReviewFeedback } from './diff-review'
 import { REVIEW_COMMENT_PREFIX, submittedReviewComment, type CodeReviewInput } from '../../shared/code-reviews'
 
 type DraftReference = ({ kind: 'plan' } & PlanDraftReference) | ({ kind: 'review' } & ReviewDraftReference)
+type SubmittedDraft = { runId: string; text: string; files: Attachment[]; references: DraftReference[] }
 
 export function useWorkbench() {
   const snapshot = ref<Snapshot>({ projects: [], sessions: [], agents: [] })
@@ -87,6 +88,35 @@ export function useWorkbench() {
   const detectingAgents = ref(false)
   const detectedAgentCount = ref<number | null>(null)
   const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
+  const pendingCodex = new Map<string, SubmittedDraft>()
+  const unsent = reactive(new Map<string, SubmittedDraft>())
+  const hasUnsent = computed(() => unsent.get(activeId.value)?.runId === detail.value?.items.at(-1)?.runId && unsent.has(activeId.value))
+  function appendUnsent() {
+    const id = activeId.value, sent = unsent.get(id)
+    if (!sent || !hasUnsent.value) return
+    const files = [...(attachmentsBySession[id] ?? []), ...sent.files]
+    if (files.length > 10 || files.reduce((n, f) => n + f.size, 0) > 30 * 1024 * 1024) {
+      error.value = '请先移除部分附件，再追加未发消息。'
+      return
+    }
+    if (sent.text) appendReferences(id, sent.text, sent.references)
+    attachmentsBySession[id] = files
+    unsent.delete(id)
+  }
+  function settleCodexDraft(result: SessionDetail) {
+    const id = result.session.id, sent = pendingCodex.get(id)
+    if (!sent) return
+    const end = result.items.find(item => item.runId === sent.runId && item.presentation === 'turn-end')
+    if (!end || result.items.at(-1)?.runId !== sent.runId) return
+    pendingCodex.delete(id)
+    if (!end.turn?.codexResumeBlock) return
+    // The composer stays editable while starting. Never replace a newer edit.
+    if (!drafts[id] && !attachmentsBySession[id]?.length) {
+      setDraft(id, sent.text)
+      attachmentsBySession[id] = sent.files
+      referencesBySession[id] = sent.references
+    } else unsent.set(id, sent)
+  }
   const attachments = computed(() => attachmentsBySession[activeId.value || 'new'] ?? [])
   const draft = computed({ get: () => drafts[activeId.value || 'new'] ?? '', set: (text: string) => setDraft(activeId.value || 'new', text) })
   const references = computed(() => referencesBySession[activeId.value] ?? [])
@@ -140,6 +170,11 @@ export function useWorkbench() {
   }
   async function readSnapshot(): Promise<void> {
       snapshot.value = await api().snapshot(); connected.value = true
+      for (const [id, sent] of pendingCodex) {
+        const run = snapshot.value.latestRuns?.find(run => run.sessionId === id)
+        if (!run || run.id !== sent.runId || run.status === 'running') continue
+        if (run.status !== 'failed') pendingCodex.delete(id)
+      }
       runtime.value = await api().runtimeStatus()
       if (!restoredSelection) {
         restoredSelection = true
@@ -160,6 +195,7 @@ export function useWorkbench() {
       const id = activeId.value
       if (id) {
         const result = await api().session(id)
+        settleCodexDraft(result)
         if (activeId.value === id) {
           const detached = detail.value?.nativeTurnControl && !result.nativeTurnControl
           detail.value = result
@@ -178,6 +214,7 @@ export function useWorkbench() {
     activeId.value = id; detail.value = null; void native.select(null)
     if (id) await attempt(async () => {
       const result = await api().session(id)
+      settleCodexDraft(result)
       if (activeId.value === id) { detail.value = result; selectedContext(result); void native.select(result) }
     })
   }
@@ -197,6 +234,8 @@ export function useWorkbench() {
     let draftKey = activeId.value || 'new'
     let submittedDraft = drafts[draftKey] ?? ''
     const selectedAttachments = [...attachments.value]
+    const selectedReferences = [...references.value]
+    const resumingCodex = session.value?.agentId === 'codex' && !!session.value.nativeId
     const originalSelection = activeId.value
     const selectedModel = codexDrafts.get(originalSelection)
     const message = text.trim()
@@ -223,8 +262,10 @@ export function useWorkbench() {
         setDraft('new', ''); attachmentsBySession.new = []; draftKey = id
         if (activeId.value === originalSelection) { activeId.value = id; detail.value = { session, items: [] } }
       }
-      await api().send(id, message, selectedAttachments.map(file => file.id), reviews.length ? reviews : undefined,
+      const runId = await api().send(id, message, selectedAttachments.map(file => file.id), reviews.length ? reviews : undefined,
         selectedModel ? { ...selectedModel } : undefined)
+      unsent.delete(id)
+      if (resumingCodex && runId) pendingCodex.set(id, { runId, text: submittedDraft || message, files: selectedAttachments, references: selectedReferences })
       // Explicitly show current execution immediately; native reading resumes
       // only after the run settles and its transcript is available.
       if (activeId.value === id && transcript.sessionId !== id) void native.select(detail.value)
@@ -350,5 +391,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

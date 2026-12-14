@@ -18,6 +18,7 @@ import { CapabilityManagement } from './capability-management'
 import { mergeSkillGroupLists, readLocalSkillBuddyGroups } from './skillbuddy-groups'
 import type { CapabilityBatchInput, CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
 import { CodexDriver } from './agents/codex'
+import { CodexResumeBlocked } from './agents/codex-resume'
 import { CodexControlConnection, codexControlSocket } from './agents/codex-control'
 import { CodexTurnControls } from './codex-turn-controls'
 import type { NativeAccountAgent } from '../shared/agent-setup'
@@ -378,7 +379,7 @@ export class Manager {
     const profileId = session ? this.profiles.bound(session.id) : this.profiles.selected(id)
     if (this.accounts.signingIn(id)) return { agentId: id, profileId, state: 'unavailable' as const, detail: '正在登录，请完成后刷新额度。', windows: [], checkedAt: Date.now(), updatedAt: null }
     const profile = profileId ? this.profiles.get(profileId) : null
-    return this.usage.get({ agent, profileId, ...(profile ? { profileKind: profile.kind } : {}), revision: this.accounts.revision(id), cwd: this.store.home, environment: async () => ({ ...await this.profiles.environment(profileId, id === 'dsh' && !!profileId), ...(id === 'dsh' && profileId ? { KONA_USAGE_PROFILE: '1' } : {}) }) }, refresh ? 'manual' : mode ?? 'activation')
+    return this.usage.get({ agent, profileId, ...(profile ? { profileKind: profile.kind } : {}), revision: this.accounts.revision(id), cwd: this.store.home, environment: async () => ({ ...await this.profiles.environment(profileId, id === 'dsh' && !!profileId), ...(id === 'dsh' && profileId ? { KONA_USAGE_PROFILE: '1' } : {}) }), ...(isWorkbuddyAgent(id) ? { workbuddyCredential: () => this.accounts.workbuddyCredential(id, profileId) } : {}) }, refresh ? 'manual' : mode ?? 'activation')
   }
   sessionRuns(id: string, beforeRunId?: string) { return this.store.sessionRuns(id, beforeRunId) }
   private async checkResultFiles(cwd: string, files: RunArtifact[]) {
@@ -1031,7 +1032,7 @@ export class Manager {
     })
     this.changed({}); return result
   }
-  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection): void {
+  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection): string {
     this.taskQueue.guardManual(id)
     const seen = new Set<number>()
     const accepted = reviews.map(({ offset, ...review }) => {
@@ -1040,7 +1041,7 @@ export class Manager {
       seen.add(offset)
       return { ...review, comment }
     })
-    this.sendCore(id, text, attachmentIds, undefined, undefined, accepted, codexSelection)
+    return this.sendCore(id, text, attachmentIds, undefined, undefined, accepted, codexSelection)
   }
   codeReviews(id: string, before?: number) {
     this.store.session(id)
@@ -1055,7 +1056,7 @@ export class Manager {
     this.store.codeReviews.resolve(id, reviewId, resolved)
     this.changed({ sessionId: id, reason: 'code-review' })
   }
-  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection): void {
+  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection): string {
     if (this.runtimeInspections.has(id)) throw new Error('请等待此会话能力核验完成。')
     if (this.closing) throw new Error('后台正在退出')
     if (this.gitWrites.size) throw new Error('Git 操作正在进行，请完成后再发送任务。')
@@ -1089,6 +1090,7 @@ export class Manager {
     const job = this.execute(id, run, agent.command, prompt + attachment.context, codexSelection)
     this.jobs.set(id, job)
     void job.finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id) })
+    return runId
   }
   readAttachment(sessionId: string, attachmentId: string) { return readAttachment(this.store, sessionId, attachmentId) }
   importAttachment(input: AttachmentInput) { return importAttachment(this.store, input) }
@@ -1127,7 +1129,7 @@ export class Manager {
         const session = this.store.session(id)
         if (session.agentId === 'codex' && session.nativeId) {
           const thread = await this.history.use({ projectId: session.projectId, agentId: 'codex', cwd: session.cwd, profileId: this.profiles.bound(id) }, reader => reader.thread(session.nativeId!))
-          if (thread.active) throw new Error('原生会话正在其他客户端运行，可以查看；请等待结束后再发送新任务。')
+          if (thread.active) throw new CodexResumeBlocked('active')
           await checkInputs()
         }
         const launchBase = await this.accounts.launch({ agentId: session.agentId, command, cwd: session.cwd, model: codexSelection?.model ?? session.model, nativeId: session.nativeId, profileId: this.profiles.bound(session.id) })
@@ -1213,6 +1215,7 @@ export class Manager {
       this.store.endRun(run.id, state, failure?.message, endedAt)
       const fileChanges = runFileChangeSummary(this.store.runResults.report(run.id)?.artifacts ?? [])
       const summary: NonNullable<ChatItem['turn']> = { status: state, durationMs: Math.max(0, endedAt - run.startedAt), endedAt, ...(run.turnTokens ? { tokens: run.turnTokens, tokenScope: run.tokenScope ?? 'all' } : {}), ...(fileChanges ? { fileChanges } : {}) }
+      if (!run.cancelled && failure instanceof CodexResumeBlocked) summary.codexResumeBlock = failure.reason
       this.store.runResults.turnSummary(run.id, summary, [...run.items.values()].filter(item => item.kind === 'assistant' && item.nativeItemId).at(-1)?.nativeItemId)
       this.store.put({ id: `${run.id}:end`, sessionId: id, runId: run.id, kind: 'notice', presentation: 'turn-end', turn: summary, title: run.cancelled ? '已停止' : failure ? '运行失败' : '本轮完成', text: run.cancelled ? '已保留本次对话与输出。' : failure?.message ?? '', state: failure && !run.cancelled ? 'error' : 'done', createdAt: endedAt })
       this.store.state(id, failure && !run.cancelled ? 'error' : 'idle')

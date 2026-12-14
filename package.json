@@ -28,6 +28,8 @@
     "verify:doubao-ui": "node scripts/verify-doubao-ui.mjs",
     "verify:upgrade": "node scripts/verify-runtime-upgrade.mjs",
     "verify:codex-history": "node --import tsx scripts/verify-codex-native.mjs",
+    "codex:shared": "node scripts/codex-shared.mjs --launch-desktop",
+    "verify:codex-shared": "node --import tsx scripts/verify-codex-shared.mjs",
     "verify:codex-runtime": "node --import tsx scripts/verify-codex-runtime.mjs",
     "verify:review-feedback": "node --import tsx scripts/verify-review-feedback.mjs",
     "verify:codex-permissions": "node --import tsx scripts/verify-codex-permissions.mjs",
