@@ -59,28 +59,67 @@ onUnmounted(() => { generation++; void discard(plan.value) })
 <template>
   <BSheet :open="open" :title="title" description="" side="right" class="git-operation-panel" @update:open="!$event && close()" @close-auto-focus="returnFocus">
     <div class="git-operation-content">
-      <BSpinner v-if="loading || writing" :label="writing ? '执行 Git 操作' : '检查 Git 操作'" />
+      <div v-if="loading || writing" class="git-remote-loading"><BSpinner :label="writing ? '执行 Git 操作' : '检查 Git 操作'" size="sm" /></div>
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
       <template v-if="result">
-        <p role="status">{{ result.message }}</p>
-        <p><strong>{{ result.branch }}</strong><code v-if="result.head">{{ result.head }}</code></p>
-        <BScrollArea v-if="result.conflicts.length" label="新的冲突文件" class="git-operation-files"><code v-for="path in result.conflicts" :key="path">{{ path }}</code></BScrollArea>
-        <BDisclosureGroup v-model:open="recoveryOpen" label="本次恢复副本"><code class="git-recovery-path">{{ result.recoveryPath }}</code><p class="muted">保存操作前的文件、暂存内容及 Git 元数据，供手动恢复；不会自动还原。</p></BDisclosureGroup>
+        <section class="sheet-card">
+          <p role="status" class="git-push-result-msg" :data-status="result.status === 'completed' ? 'pushed' : 'uncertain'">{{ result.message }}</p>
+          <div class="sheet-context-bar">
+            <strong>{{ result.branch }}</strong>
+            <code v-if="result.head" class="history-oid-chip">{{ result.head }}</code>
+          </div>
+          <BScrollArea v-if="result.conflicts.length" label="新的冲突文件" class="git-operation-files">
+            <code v-for="path in result.conflicts" :key="path">{{ path }}</code>
+          </BScrollArea>
+        </section>
+        <section class="sheet-card">
+          <BDisclosureGroup v-model:open="recoveryOpen" label="本次恢复副本" variant="plain">
+            <code class="git-recovery-path">{{ result.recoveryPath }}</code>
+            <p class="muted">保存操作前的文件、暂存内容及 Git 元数据，供手动恢复；不会自动还原。</p>
+          </BDisclosureGroup>
+        </section>
       </template>
       <template v-else-if="plan">
-        <p><code>{{ plan.root }}</code></p>
-        <div class="git-operation-target"><span>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }}</span><code>{{ plan.fromOid }}</code><template v-if="action === 'abort'"><span>还原到 {{ plan.targetRef?.replace('refs/heads/', '') || '分离 HEAD' }}</span><code>{{ plan.targetOid }}</code></template></div>
-        <p v-if="action === 'continue'">提交当前暂存内容并继续原生 Git 操作；可能进入下一处冲突。沿用仓库提交说明、钩子和签名。</p>
-        <p v-else>中止会还原文件与暂存区，已编辑的冲突结果可能被移除。执行前保存本地恢复副本。</p>
+        <section class="sheet-card">
+          <dl class="sheet-kv-grid">
+            <div><dt>当前引用</dt><dd><strong>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }}</strong> <code class="history-oid-chip">{{ plan.fromOid }}</code></dd></div>
+            <div v-if="action === 'abort'"><dt>还原目标</dt><dd><strong>{{ plan.targetRef?.replace('refs/heads/', '') || '分离 HEAD' }}</strong> <code class="history-oid-chip">{{ plan.targetOid }}</code></dd></div>
+            <div class="sheet-kv-wide"><dt>仓库目录</dt><dd><code>{{ plan.root }}</code></dd></div>
+          </dl>
+          <p class="muted" v-if="action === 'continue'">提交当前暂存内容并继续原生 Git 操作；可能进入下一处冲突，沿用仓库提交说明、钩子和签名。</p>
+          <p class="muted" v-else>中止会还原文件与暂存区，已编辑的冲突结果可能被移除；执行前会保存本地恢复副本。</p>
+        </section>
         <p v-if="plan.blocked" class="inspection-error" role="alert">{{ plan.blocked }}</p>
         <p v-if="unsaved.length" class="inspection-error" role="alert">有 {{ unsaved.length }} 个未保存草稿，请先保存或放弃。</p>
-        <BScrollArea v-if="plan.files.length" label="操作涉及的文件" class="git-operation-files"><div v-for="file in plan.files" :key="file.path"><code>{{ file.path }}</code><span>{{ file.conflict ? '冲突' : file.index !== ' ' ? '已暂存' : file.worktree !== ' ' ? '未暂存' : action === 'abort' ? '还原' : '后续提交' }}</span></div></BScrollArea>
-        <BDisclosureGroup v-if="plan.commits.length" v-model:open="commitsOpen" label="涉及的提交"><div v-for="commit in plan.commits" :key="commit.oid" class="git-operation-commit"><code>{{ commit.oid.slice(0, 12) }}</code><span>{{ commit.subject }}</span></div></BDisclosureGroup>
-        <BDisclosureGroup v-if="plan.message && action === 'continue'" v-model:open="messageOpen" label="原生提交说明"><pre class="git-operation-message">{{ plan.message }}</pre></BDisclosureGroup>
+        <section v-if="plan.files.length" class="sheet-card sheet-card-flush">
+          <BScrollArea label="操作涉及的文件" class="git-operation-files">
+            <div v-for="file in plan.files" :key="file.path">
+              <code>{{ file.path }}</code>
+              <span class="sheet-pill" :data-tone="file.conflict ? 'danger' : 'neutral'">{{ file.conflict ? '冲突' : file.index !== ' ' ? '已暂存' : file.worktree !== ' ' ? '未暂存' : action === 'abort' ? '还原' : '后续提交' }}</span>
+            </div>
+          </BScrollArea>
+        </section>
+        <section v-if="plan.commits.length" class="sheet-card">
+          <BDisclosureGroup v-model:open="commitsOpen" label="涉及的提交" variant="plain">
+            <div v-for="commit in plan.commits" :key="commit.oid" class="git-operation-commit">
+              <code class="history-commit-sha">{{ commit.oid.slice(0, 12) }}</code>
+              <span>{{ commit.subject }}</span>
+            </div>
+          </BDisclosureGroup>
+        </section>
+        <section v-if="plan.message && action === 'continue'" class="sheet-card">
+          <BDisclosureGroup v-model:open="messageOpen" label="原生提交说明" variant="plain">
+            <pre class="git-operation-message">{{ plan.message }}</pre>
+          </BDisclosureGroup>
+        </section>
       </template>
     </div>
     <template #footer>
-      <template v-if="!result"><BButton v-if="plan" :variant="action === 'abort' ? 'danger' : 'primary'" :disabled="cannotApply" @click="apply">{{ action === 'abort' ? '确认中止' : '确认继续' }}</BButton><BButton :disabled="loading || writing || disabled" @click="prepare(true)">{{ error || plan ? '重新检查' : '检查 Git 操作' }}</BButton><BButton :disabled="writing" @click="close">取消</BButton></template>
+      <template v-if="!result">
+        <BButton :disabled="writing" @click="close">取消</BButton>
+        <BButton variant="secondary" :disabled="loading || writing || disabled" @click="prepare(true)">{{ error || plan ? '重新检查' : '检查 Git 操作' }}</BButton>
+        <BButton v-if="plan" :variant="action === 'abort' ? 'danger' : 'primary'" :disabled="cannotApply" @click="apply">{{ action === 'abort' ? '确认中止' : '确认继续' }}</BButton>
+      </template>
       <BButton v-else variant="primary" @click="close">{{ result.status === 'completed' ? '完成' : '查看当前状态' }}</BButton>
     </template>
   </BSheet>

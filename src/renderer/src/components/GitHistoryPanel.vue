@@ -367,21 +367,64 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
   <BSheet v-model:open="actionOpen" :title="actionTitle" description="" side="right" class="branch-operation">
     <div class="branch-operation-content">
       <p v-if="actionError" role="alert" class="inspection-error">{{ actionError }}</p>
-      <template v-if="actionKind === 'create'"><BTextField v-model="branchName" label="分支名称" placeholder="feature/my-change" :maxlength="240" :disabled="actionBusy" /><p>起点 <code>{{ startPoint }}</code></p><p class="muted">创建本地分支，当前工作目录保持原分支。需要时再切换。</p></template>
-      <template v-else-if="actionKind === 'switch'"><p>切换到 <strong>{{ targetRef.replace('refs/heads/', '') }}</strong></p><p v-if="unsaved.length" class="inspection-error">有 {{ unsaved.length }} 个未保存文件。</p></template>
-      <template v-else><p>删除本地分支 <strong>{{ targetRef.replace('refs/heads/', '') }}</strong></p><p class="muted">删除分支引用及其配置和引用日志，保留当前工作文件与远程分支。</p></template>
-      <BSpinner v-if="actionBusy" label="正在处理分支" />
-      <template v-if="plan?.deletion">
-        <p><code>{{ plan.targetOid }}</code></p><p><code>{{ plan.root }}</code></p>
-        <p>保留在 <strong>{{ plan.fromRef?.replace('refs/heads/', '') }}</strong> · <code>{{ plan.fromOid.slice(0, 12) }}</code></p>
+      <section v-if="actionKind === 'create'" class="sheet-card">
+        <BTextField v-model="branchName" label="分支名称" placeholder="feature/my-change" :maxlength="240" :disabled="actionBusy" />
+        <dl class="sheet-kv-grid">
+          <div class="sheet-kv-wide"><dt>起点提交</dt><dd><code class="history-oid-chip">{{ startPoint }}</code></dd></div>
+        </dl>
+        <p class="muted">创建本地分支，当前工作目录保持原分支，需要时再切换。</p>
+      </section>
+      <section v-else-if="actionKind === 'switch'" class="sheet-card">
+        <div class="sheet-context-bar">
+          <span class="muted">切换到</span>
+          <strong>{{ targetRef.replace('refs/heads/', '') }}</strong>
+        </div>
+        <p v-if="unsaved.length" class="inspection-error">有 {{ unsaved.length }} 个未保存文件。</p>
+      </section>
+      <section v-else class="sheet-card">
+        <div class="sheet-context-bar">
+          <span class="muted">删除本地分支</span>
+          <strong>{{ targetRef.replace('refs/heads/', '') }}</strong>
+        </div>
+        <p class="muted">删除分支引用及其配置和引用日志，保留当前工作文件与远程分支。</p>
+      </section>
+      <div v-if="actionBusy" class="git-remote-loading"><BSpinner label="正在处理分支" size="sm" /></div>
+      <section v-if="plan?.deletion" class="sheet-card">
+        <dl class="sheet-kv-grid">
+          <div><dt>保留在</dt><dd><strong>{{ plan.fromRef?.replace('refs/heads/', '') }}</strong> <code class="history-oid-chip">{{ plan.fromOid.slice(0, 12) }}</code></dd></div>
+          <div class="sheet-kv-wide"><dt>目标提交</dt><dd><code>{{ plan.targetOid }}</code></dd></div>
+          <div class="sheet-kv-wide"><dt>仓库目录</dt><dd><code>{{ plan.root }}</code></dd></div>
+        </dl>
         <p v-if="plan.deletion.blocked" role="alert" class="inspection-error">{{ plan.deletion.blocked }}</p>
-        <p v-else role="status">全部提交已合入当前分支。</p>
+        <p v-else role="status" class="sheet-pill" data-tone="success">全部提交已合入当前分支。</p>
         <p v-if="plan.deletion.upstreamRef" class="muted">本机上游 {{ plan.deletion.upstreamRef.replace(/^refs\/(heads|remotes)\//, '') }}<template v-if="plan.deletion.upstreamOid"> · {{ plan.deletion.upstreamOid.slice(0, 12) }} · 尚未合入 {{ plan.deletion.upstreamUnmergedCount }} 个提交</template><template v-else>（引用不存在）</template></p>
-        <BScrollArea v-if="plan.deletion.commits.length" label="尚未合入的提交" class="branch-operation-files"><div v-for="commit in plan.deletion.commits" :key="commit.oid"><code>{{ commit.oid.slice(0, 12) }}</code><span>{{ commit.subject || '（无提交说明）' }}</span></div></BScrollArea>
+        <BScrollArea v-if="plan.deletion.commits.length" label="尚未合入的提交" class="branch-operation-files">
+          <div v-for="commit in plan.deletion.commits" :key="commit.oid">
+            <code class="history-commit-sha">{{ commit.oid.slice(0, 12) }}</code>
+            <span>{{ commit.subject || '（无提交说明）' }}</span>
+          </div>
+        </BScrollArea>
         <p v-if="plan.deletion.unmergedCount > plan.deletion.commits.length" class="muted">显示最近 {{ plan.deletion.commits.length }} 条，共 {{ plan.deletion.unmergedCount }} 条。</p>
-      </template>
-      <template v-else-if="plan"><p><code>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }} · {{ plan.fromOid.slice(0, 12) }}</code> → <code>{{ plan.targetRef.replace('refs/heads/', '') }} · {{ plan.targetOid.slice(0, 12) }}</code></p><p><code>{{ plan.root }}</code></p><template v-if="plan.action.kind === 'switch'"><p class="muted">将更新 {{ plan.files.length }} 个文件。当前任务基线和原生会话保留；切换后需重新核对任务结果。</p><BScrollArea label="分支切换文件" class="branch-operation-files"><div v-for="file in plan.files" :key="file.path"><code>{{ file.path }}</code><span>{{ file.status }}</span></div></BScrollArea></template></template>
+      </section>
+      <section v-else-if="plan" class="sheet-card">
+        <p class="pull-request-route"><code>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }} · {{ plan.fromOid.slice(0, 12) }}</code> → <code>{{ plan.targetRef.replace('refs/heads/', '') }} · {{ plan.targetOid.slice(0, 12) }}</code></p>
+        <code class="muted">{{ plan.root }}</code>
+        <template v-if="plan.action.kind === 'switch'">
+          <p class="muted">将更新 {{ plan.files.length }} 个文件。当前任务基线和原生会话保留；切换后需重新核对任务结果。</p>
+          <BScrollArea label="分支切换文件" class="branch-operation-files">
+            <div v-for="file in plan.files" :key="file.path">
+              <code>{{ file.path }}</code>
+              <span class="sheet-pill">{{ file.status }}</span>
+            </div>
+          </BScrollArea>
+        </template>
+      </section>
     </div>
-    <template #footer><BButton v-if="!plan" variant="primary" :disabled="actionBusy || loading || (actionKind === 'create' && !branchName.trim())" @click="recheck">{{ actionError ? '重新检查' : '检查分支' }}</BButton><BButton v-else :variant="actionKind === 'delete' ? 'danger' : 'primary'" :disabled="actionBusy || !!plan.deletion?.blocked || (plan.action.kind === 'switch' && !!unsaved.length)" @click="apply">{{ actionKind === 'create' ? '创建分支' : actionKind === 'delete' ? '确认删除' : '确认切换' }}</BButton><BButton v-if="plan?.deletion?.blocked" :disabled="actionBusy || loading" @click="recheckDeletion">重新检查</BButton><BButton :disabled="actionBusy" @click="actionOpen = false">取消</BButton></template>
+    <template #footer>
+      <BButton :disabled="actionBusy" @click="actionOpen = false">取消</BButton>
+      <BButton v-if="plan?.deletion?.blocked" variant="secondary" :disabled="actionBusy || loading" @click="recheckDeletion">重新检查</BButton>
+      <BButton v-if="!plan" variant="primary" :disabled="actionBusy || loading || (actionKind === 'create' && !branchName.trim())" @click="recheck">{{ actionError ? '重新检查' : '检查分支' }}</BButton>
+      <BButton v-else :variant="actionKind === 'delete' ? 'danger' : 'primary'" :disabled="actionBusy || !!plan.deletion?.blocked || (plan.action.kind === 'switch' && !!unsaved.length)" @click="apply">{{ actionKind === 'create' ? '创建分支' : actionKind === 'delete' ? '确认删除' : '确认切换' }}</BButton>
+    </template>
   </BSheet>
 </template>

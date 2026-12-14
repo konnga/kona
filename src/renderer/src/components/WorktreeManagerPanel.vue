@@ -69,13 +69,15 @@ onMounted(() => { void refresh() })
 <template>
   <div class="worktree-panel">
     <div class="worktree-toolbar">
-      <BSelectButton
-        v-model="projectFilter"
-        label="按项目筛选"
-        :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
-      />
-      <BCheckbox v-model="onlyCleanable" label="仅显示可安全清理项" />
-      <BCheckbox v-model="deleteBranch" label="同时删除已合入分支" />
+      <div class="worktree-toolbar-filters">
+        <BSelectButton
+          v-model="projectFilter"
+          label="按项目筛选"
+          :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
+        />
+        <BCheckbox v-model="onlyCleanable" label="仅可清理" />
+        <BCheckbox v-model="deleteBranch" label="同时删分支" />
+      </div>
       <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
     </div>
 
@@ -121,7 +123,8 @@ onMounted(() => { void refresh() })
 
 <style scoped>
 .worktree-panel { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
-.worktree-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.worktree-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.worktree-toolbar-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .worktree-scroll { flex: 1; min-height: 0; }
 .worktree-row { align-items: center; }
 .worktree-copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
@@ -130,7 +133,7 @@ onMounted(() => { void refresh() })
 .worktree-branch { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font: 12px var(--au-font-mono); }
 .worktree-path { font: 12px var(--au-font-mono); color: var(--au-text-secondary); overflow-wrap: anywhere; }
 .worktree-pill { padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); color: var(--au-text-secondary); }
-.worktree-pill.ok { background: color-mix(in srgb, #30a46c 16%, transparent); color: var(--au-text); }
-.worktree-pill.warn { background: color-mix(in srgb, #d97706 16%, transparent); color: var(--au-text); }
+.worktree-pill.ok { background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); }
+.worktree-pill.warn { background: color-mix(in srgb, var(--au-warning) 14%, transparent); color: var(--au-warning); }
 .worktree-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 </style>

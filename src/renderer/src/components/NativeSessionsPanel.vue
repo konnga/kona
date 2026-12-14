@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
+import { ChevronLeft } from '@lucide/vue'
 import ConversationTimeline from './ConversationTimeline.vue'
 import { captureConversationScroll, restoreConversationScroll } from '../conversation-scroll'
 import type { AgentId, AgentInfo, ChatItem, Project, Session } from '../../../shared/protocol'
@@ -102,22 +103,44 @@ async function link(): Promise<void> {
   <BSheet v-model:open="open" :title="selected?.title ?? (scopedProject ? `${scopedProject.name} 的原生会话` : '原生会话')" description="" side="right" class="native-sessions-panel">
     <div class="native-sessions-content">
       <template v-if="!selected">
-        <BSelectButton v-model="agentId" label="原生会话 Agent" :options="historyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy || linking" @update:model-value="list()" />
-        <BSelectButton v-if="!scopedProject" v-model="project" label="原生会话项目" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
-        <form class="native-search" @submit.prevent="list()"><BSearchField v-model="query" label="搜索原生会话" placeholder="搜索会话" :disabled="busy" /><BButton type="submit" :disabled="busy || !project || !available">查询</BButton></form>
-        <p v-if="!available" class="muted">先在 Agent 设置中配置支持原生历史的 Agent。</p>
-        <p v-else-if="!project" class="muted">先添加项目，再查看对应目录的原生会话。</p>
-        <div class="native-thread-list"><BButton v-for="thread in threads" :key="thread.id" variant="ghost" class="native-thread" :disabled="busy" @click="read(thread.id)"><span>{{ thread.title }}</span><time v-if="thread.updatedAt">{{ new Date(thread.updatedAt).toLocaleDateString() }}</time></BButton></div>
-        <p v-if="!busy && available && project && !threads.length && !error" class="muted">{{ listCursor ? '本页没有匹配会话，可继续加载。' : `此项目没有匹配的 ${agentName} 会话。` }}</p>
-        <BButton v-if="listCursor" :disabled="busy" @click="list(true)">更多会话</BButton>
+        <div class="native-filters">
+          <div class="native-select-row" :data-single="!!scopedProject || undefined">
+            <BSelectButton v-model="agentId" label="原生会话 Agent" :options="historyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy || linking" @update:model-value="list()" />
+            <BSelectButton v-if="!scopedProject" v-model="project" label="原生会话项目" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
+          </div>
+          <form class="native-search" @submit.prevent="list()">
+            <BSearchField v-model="query" label="搜索原生会话" hidden-label placeholder="搜索会话" :disabled="busy" />
+            <BButton variant="secondary" size="sm" type="submit" :disabled="busy || !project || !available">查询</BButton>
+          </form>
+        </div>
+        <p v-if="!available" class="git-remote-empty-card">先在 Agent 设置中配置支持原生历史的 Agent。</p>
+        <p v-else-if="!project" class="git-remote-empty-card">先添加项目，再查看对应目录的原生会话。</p>
+        <div v-else-if="threads.length" class="native-thread-list">
+          <BButton v-for="thread in threads" :key="thread.id" variant="ghost" class="native-thread" :disabled="busy" @click="read(thread.id)">
+            <span>{{ thread.title }}</span>
+            <time v-if="thread.updatedAt">{{ new Date(thread.updatedAt).toLocaleDateString('zh-CN') }}</time>
+          </BButton>
+        </div>
+        <p v-if="!busy && available && project && !threads.length && !error" class="git-remote-empty-card">{{ listCursor ? '本页没有匹配会话，可继续加载。' : `此项目没有匹配的 ${agentName} 会话。` }}</p>
+        <div v-if="listCursor" class="native-more-row">
+          <BButton variant="secondary" size="sm" :disabled="busy" @click="list(true)">更多会话</BButton>
+        </div>
       </template>
       <template v-else>
-        <div class="native-history-actions"><BButton size="sm" :disabled="busy || linking" @click="list()">返回列表</BButton><BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton></div>
-        <BScrollArea ref="historyScroll" label="原生会话历史" class="native-history-scroll" @scroll="onHistoryScroll"><div class="native-history-items"><ConversationTimeline ref="historyTimeline" :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" /><p v-if="!busy && !items.length && !error" class="muted">尚无消息。</p></div></BScrollArea>
-        <p v-if="selected.active" class="muted">原生会话正在运行，可以查看；发送新任务需等待当前运行结束。</p>
-        <p v-else class="muted">继续前请结束其他客户端中的同一任务。旧历史由 {{ agentName }} 保管。</p>
+        <div class="native-history-actions">
+          <BButton variant="ghost" size="sm" :disabled="busy || linking" @click="list()"><ChevronLeft aria-hidden="true" />返回列表</BButton>
+          <BButton variant="ghost" size="sm" :aria-pressed="records" @click="records = !records">{{ records ? '精简会话' : '逐条记录' }}</BButton>
+        </div>
+        <BScrollArea ref="historyScroll" label="原生会话历史" class="native-history-scroll" @scroll="onHistoryScroll">
+          <div class="native-history-items">
+            <ConversationTimeline ref="historyTimeline" :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" />
+            <p v-if="!busy && !items.length && !error" class="muted history-empty">尚无消息。</p>
+          </div>
+        </BScrollArea>
+        <p v-if="selected.active" class="muted native-history-hint">原生会话正在运行，可以查看；发送新任务需等待当前运行结束。</p>
+        <p v-else class="muted native-history-hint">继续前请结束其他客户端中的同一任务，旧历史由 {{ agentName }} 保管。</p>
       </template>
-      <BSpinner v-if="busy" label="正在读取原生历史" size="sm" />
+      <div v-if="busy" class="git-remote-loading"><BSpinner label="正在读取原生历史" size="sm" /></div>
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
     </div>
     <template v-if="selected" #footer><BButton variant="primary" :disabled="busy || linking" @click="link">{{ linking ? '正在打开…' : '在 Kona 中打开' }}</BButton></template>
