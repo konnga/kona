@@ -46,19 +46,51 @@ watch(() => props.open, async value => { if (value) { opener = document.activeEl
   <BSheet :open="open" title="角色与模板" description="" side="right" class="preset-library" @update:open="!$event && close()" @close-auto-focus="focus">
     <div class="preset-form">
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-      <div class="task-actions"><BButton :aria-pressed="kind === 'role'" :disabled="busy" @click="changeKind('role')">Agent 角色</BButton><BButton :aria-pressed="kind === 'template'" :disabled="busy" @click="changeKind('template')">任务模板</BButton></div>
-      <BSelectButton :model-value="id" :label="kind === 'role' ? '已保存角色' : '已保存模板'" :options="[{ value: 'new', label: kind === 'role' ? '新建角色' : '新建模板' }, ...options.map(v => ({ value: v.id, label: v.name + (v.archived ? '（已归档）' : '') }))]" :disabled="busy" @update:model-value="choose" />
-      <BTextField v-model="name" :label="kind === 'role' ? '角色名称' : '模板名称'" :maxlength="100" :disabled="disabled" />
-      <BTextArea v-if="kind === 'role'" v-model="instructions" label="职责与工作约定" :rows="6" :max-rows="12" :maxlength="12000" :disabled="disabled" />
-      <template v-if="kind === 'role'"><BTextArea v-model="skillNames" label="所需 Skills（每行一个名称）" :disabled="disabled"/><BTextArea v-model="mcpNames" label="所需 MCP（每行一个名称）" :disabled="disabled"/><p class="muted">创建任务时固定引用；执行前检查配置候选，不自动启用或授予权限。</p></template>
-      <template v-else><BTextField v-model="title" label="默认任务名称" :maxlength="200" :disabled="disabled" /><BTextArea v-model="goal" label="默认目标与验收要求" :rows="4" :maxlength="20000" :disabled="disabled" /><BTextArea v-model="plan" label="默认计划" :maxlength="20000" :disabled="disabled" /><BSelectButton v-model="roleId" label="默认角色" :options="[{ value: 'none', label: '不使用角色' }, ...data.roles.filter(r => !r.archived || r.id === roleId).map(r => ({ value: r.id, label: r.name + (r.archived ? '（已归档）' : '') }))]" :disabled="disabled" /></template>
-      <BSelectButton :model-value="agentId" label="默认 Agent" :options="snapshot.agents.map(a => ({ value: a.id, label: a.name + (!a.installed || !a.supported ? '（未就绪）' : '') }))" :disabled="disabled" @update:model-value="selectAgent" />
-      <BTextField v-model="model" label="默认模型" placeholder="留空沿用 Agent 默认模型" :maxlength="4096" :disabled="disabled" />
-      <BSelectButton v-model="historyMode" label="默认历史保存" :options="[{ value: 'local', label: '同时保留 Kona 运行记录' }, ...(NATIVE_HISTORY_AGENTS.includes(agentId) ? [{ value: 'native', label: '由 Agent 保存' }] : [])]" :disabled="disabled" />
-      <BCheckbox v-if="kind === 'template'" v-model="isolated" label="新任务默认使用独立工作副本" :disabled="disabled" />
-      <p class="muted">{{ kind === 'role' ? '职责作为普通任务输入，工具权限仍由 Agent 审批。' : '载入模板会填写任务表单，创建与执行仍需分别操作。' }} 修改只影响之后创建的任务。</p>
-      <p v-if="discardClose" role="alert">有未保存修改，关闭前请保存或确认放弃。</p>
+      <div class="preset-top-bar">
+        <div class="sheet-segmented" role="group" aria-label="预设类型">
+          <BButton variant="ghost" size="sm" :aria-pressed="kind === 'role'" :disabled="busy" @click="changeKind('role')">Agent 角色</BButton>
+          <BButton variant="ghost" size="sm" :aria-pressed="kind === 'template'" :disabled="busy" @click="changeKind('template')">任务模板</BButton>
+        </div>
+        <BSelectButton class="preset-existing-select" :model-value="id" :label="kind === 'role' ? '已保存角色' : '已保存模板'" :options="[{ value: 'new', label: kind === 'role' ? '新建角色' : '新建模板' }, ...options.map(v => ({ value: v.id, label: v.name + (v.archived ? '（已归档）' : '') }))]" :disabled="busy" @update:model-value="choose" />
+      </div>
+      <section class="sheet-card">
+        <BTextField v-model="name" :label="kind === 'role' ? '角色名称' : '模板名称'" :maxlength="100" :disabled="disabled" />
+        <BTextArea v-if="kind === 'role'" v-model="instructions" label="职责与工作约定" :rows="6" :max-rows="12" :maxlength="12000" :disabled="disabled" />
+        <template v-else>
+          <BTextField v-model="title" label="默认任务名称" :maxlength="200" :disabled="disabled" />
+          <BTextArea v-model="goal" label="默认目标与验收要求" :rows="4" :maxlength="20000" :disabled="disabled" />
+          <BTextArea v-model="plan" label="默认计划" :maxlength="20000" :disabled="disabled" />
+          <BSelectButton v-model="roleId" label="默认角色" :options="[{ value: 'none', label: '不使用角色' }, ...data.roles.filter(r => !r.archived || r.id === roleId).map(r => ({ value: r.id, label: r.name + (r.archived ? '（已归档）' : '') }))]" :disabled="disabled" />
+        </template>
+      </section>
+      <section v-if="kind === 'role'" class="sheet-card">
+        <div class="preset-fields-row">
+          <BTextArea v-model="skillNames" label="所需 Skills（每行一个名称）" :disabled="disabled" />
+          <BTextArea v-model="mcpNames" label="所需 MCP（每行一个名称）" :disabled="disabled" />
+        </div>
+        <p class="muted">创建任务时固定引用；执行前检查配置候选，不自动启用或授予权限。</p>
+      </section>
+      <section class="sheet-card">
+        <div class="preset-fields-row">
+          <BSelectButton :model-value="agentId" label="默认 Agent" :options="snapshot.agents.map(a => ({ value: a.id, label: a.name + (!a.installed || !a.supported ? '（未就绪）' : '') }))" :disabled="disabled" @update:model-value="selectAgent" />
+          <BTextField v-model="model" label="默认模型" placeholder="留空沿用 Agent 默认模型" :maxlength="4096" :disabled="disabled" />
+        </div>
+        <BSelectButton v-model="historyMode" label="默认历史保存" :options="[{ value: 'local', label: '同时保留 Kona 运行记录' }, ...(NATIVE_HISTORY_AGENTS.includes(agentId) ? [{ value: 'native', label: '由 Agent 保存' }] : [])]" :disabled="disabled" />
+        <BCheckbox v-if="kind === 'template'" v-model="isolated" label="新任务默认使用独立工作副本" :disabled="disabled" />
+        <p class="muted">{{ kind === 'role' ? '职责作为普通任务输入，工具权限仍由 Agent 审批。' : '载入模板会填写任务表单，创建与执行仍需分别操作。' }}修改只影响之后创建的任务。</p>
+      </section>
+      <p v-if="discardClose" role="alert" class="git-remote-banner">有未保存修改，关闭前请保存或确认放弃。</p>
     </div>
-    <template #footer><BButton variant="primary" :disabled="disabled || !name.trim() || (kind === 'role' ? !instructions.trim() : !title.trim() || !goal.trim())" @click="save">{{ kind === 'role' ? '保存角色' : '保存模板' }}</BButton><BButton v-if="dirty" :disabled="busy" @click="cancelEdit">取消编辑</BButton><BButton v-if="id !== 'new'" :disabled="busy || dirty || !available" @click="archive">{{ archived ? '恢复归档' : '归档' }}</BButton><BButton :disabled="busy" @click="close">关闭</BButton><BButton v-if="discardClose" :disabled="busy" @click="emit('update:open', false)">放弃修改并关闭</BButton></template>
+    <template #footer>
+      <div class="preset-footer-left">
+        <BButton v-if="id !== 'new'" variant="ghost" :disabled="busy || dirty || !available" @click="archive">{{ archived ? '恢复归档' : '归档' }}</BButton>
+        <BButton v-if="dirty" variant="ghost" :disabled="busy" @click="cancelEdit">取消编辑</BButton>
+      </div>
+      <div class="preset-footer-right">
+        <BButton v-if="discardClose" variant="danger" :disabled="busy" @click="emit('update:open', false)">放弃修改并关闭</BButton>
+        <BButton :disabled="busy" @click="close">关闭</BButton>
+        <BButton variant="primary" :disabled="disabled || !name.trim() || (kind === 'role' ? !instructions.trim() : !title.trim() || !goal.trim())" @click="save">{{ kind === 'role' ? '保存角色' : '保存模板' }}</BButton>
+      </div>
+    </template>
   </BSheet>
 </template>

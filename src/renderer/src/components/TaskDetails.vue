@@ -86,7 +86,11 @@ onUnmounted(() => { generation++; mounted = false })
   <PanelFrame :open="!!task" title="任务详情" :embedded="embedded" :inline="!!resultMode" @update:open="emit('update:open', $event)">
       <div v-if="selected" class="task-detail">
         <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-        <div class="task-detail-heading"><h3 v-if="resultMode">任务验收</h3><h2 v-else>{{ selected.title }}</h2><span>{{ TASK_LABELS[selected.status] }}</span></div>
+        <div class="task-detail-heading">
+          <h3 v-if="resultMode">任务验收</h3>
+          <h2 v-else>{{ selected.title }}</h2>
+          <span class="sheet-pill" :data-tone="selected.status === 'accepted' ? 'success' : selected.status === 'review' ? 'warning' : selected.status === 'in_progress' ? 'accent' : 'neutral'">{{ TASK_LABELS[selected.status] }}</span>
+        </div>
         <p v-if="!resultMode && activity(selected)" role="status" class="muted">{{ activity(selected) }}</p>
         <template v-if="editing"><BTextField v-model="editTitle" label="任务名称" :maxlength="200" :disabled="busy" /><BTextArea v-model="editGoal" label="目标与验收要求" :maxlength="20000" :disabled="busy" /><BTextArea v-model="editPlan" label="计划" :maxlength="20000" :disabled="busy" /><p v-if="staleEdit" role="alert" class="inspection-error">任务已变化。草稿已保留，请取消编辑后重新读取。</p><div class="task-actions"><BButton :disabled="!editable || staleEdit || !editTitle.trim() || !editGoal.trim()" @click="save">保存任务</BButton><BButton variant="ghost" :disabled="busy" @click="editing = false">取消编辑</BButton></div></template>
         <BDisclosureGroup v-if="!resultMode && selected.presets?.role" v-model:open="roleOpen" variant="plain" :label="`任务角色：${selected.presets.role.name}`"><pre class="preset-copy">{{ selected.presets.role.instructions }}</pre><p v-if="selected.presets.role.capabilities?.skills.length">Skills：{{ selected.presets.role.capabilities.skills.join('、') }}</p><p v-if="selected.presets.role.capabilities?.mcp.length">MCP：{{ selected.presets.role.capabilities.mcp.join('、') }}</p></BDisclosureGroup>

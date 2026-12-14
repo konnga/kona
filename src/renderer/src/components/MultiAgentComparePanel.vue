@@ -154,10 +154,7 @@ onMounted(() => { void load() })
   <div class="compare-panel">
     <section class="compare-composer settings-card">
       <div class="compare-composer-head">
-        <div>
-          <h3>多 Agent 并行对比（同题多解）</h3>
-          <p class="muted">为每个选中的 Agent 自动创建独立 Git Worktree 并行执行，完成后对比改动、状态与门禁结果并择优采纳。</p>
-        </div>
+        <h3>多 Agent 并行对比</h3>
         <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />刷新</BButton>
       </div>
       <div class="compare-form-grid">
@@ -341,7 +338,7 @@ onMounted(() => { void load() })
 .compare-run-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .compare-run-header strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .compare-run-header span.muted { display: block; font-size: 12px; margin-top: 2px; }
-.compare-winner-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, #30a46c 16%, transparent); color: var(--au-text); font-size: 12px; }
+.compare-winner-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); font-size: 12px; font-weight: 500; }
 .compare-winner-pill svg { width: 13px; height: 13px; }
 .compare-prompt { margin: 0; font-size: 13px; color: var(--au-text-secondary); white-space: pre-wrap; max-height: 72px; overflow: hidden; }
 .compare-candidates { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
@@ -351,8 +348,8 @@ onMounted(() => { void load() })
 .compare-candidate-state { font-size: 12px; color: var(--au-text-secondary); }
 .compare-candidate-meta { font-size: 12px; color: var(--au-text-secondary); }
 .compare-candidate-gates { display: flex; flex-wrap: wrap; gap: 4px; }
-.gate-badge { padding: 2px 7px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-text); }
-.gate-badge[data-passed] { background: color-mix(in srgb, #30a46c 16%, transparent); }
+.gate-badge { padding: 2px 7px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-danger); }
+.gate-badge[data-passed] { background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); }
 .compare-candidate-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
 @media (max-width: 767px) { .compare-form-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

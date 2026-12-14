@@ -169,10 +169,7 @@ onUnmounted(() => { clearInterval(pollTimer) })
   <div class="blind-review-panel">
     <section class="blind-composer settings-card">
       <div class="blind-composer-head">
-        <div>
-          <h3>只读多 Agent 盲答讨论 &amp; 起草盲审</h3>
-          <p class="muted">动手改代码前，先让多个 Agent 只读盲答互评或盲审方案（防止锚定效应与互吹），定稿后一键转为任务或并行对比开发。</p>
-        </div>
+        <h3>盲答讨论与方案盲审</h3>
         <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />刷新</BButton>
       </div>
 
@@ -382,17 +379,17 @@ onUnmounted(() => { clearInterval(pollTimer) })
 .blind-session-head span.muted { display: block; font-size: 12px; margin-top: 2px; }
 .blind-session-status { display: flex; align-items: center; gap: 6px; }
 .blind-status-pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); }
-.blind-status-pill[data-status='completed'] { background: color-mix(in srgb, #30a46c 16%, transparent); }
-.blind-status-pill[data-status='paused'] { background: color-mix(in srgb, #d97706 16%, transparent); }
-.blind-status-pill[data-status='failed'] { background: color-mix(in srgb, var(--au-danger) 15%, transparent); }
+.blind-status-pill[data-status='completed'] { background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); }
+.blind-status-pill[data-status='paused'] { background: color-mix(in srgb, var(--au-warning) 14%, transparent); color: var(--au-warning); }
+.blind-status-pill[data-status='failed'] { background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-danger); }
 .blind-topic { margin: 0; font-size: 13px; color: var(--au-text-secondary); white-space: pre-wrap; }
 .blind-posts { display: grid; gap: 8px; }
 .blind-post { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--au-line); border-radius: 8px; background: var(--au-bg); }
 .blind-post[data-stage='summary'] { border-color: var(--au-accent-border, var(--au-line)); background: var(--au-accent-subtle, var(--au-bg)); }
 .blind-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .blind-stage-tag { padding: 1px 7px; border-radius: 5px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; }
-.blind-verdict { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, #d97706 18%, transparent); }
-.blind-verdict[data-verdict='approve'] { background: color-mix(in srgb, #30a46c 18%, transparent); }
+.blind-verdict { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--au-warning) 14%, transparent); color: var(--au-warning); }
+.blind-verdict[data-verdict='approve'] { background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); }
 .blind-verdict svg { width: 12px; height: 12px; }
 .blind-post-content { margin: 0; font: 12px/1.55 var(--au-font); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
 .blind-session-footer { display: grid; gap: 10px; border-top: 1px solid var(--au-line); padding-top: 10px; }

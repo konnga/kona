@@ -114,14 +114,59 @@ onUnmounted(() => { clearPlan(); if (timer) clearInterval(timer) })
     </section>
   </section>
   <BSheet :open="depsOpen" title="任务依赖" description="" side="right" class="delegation-sheet" @update:open="!$event && close()" @close-auto-focus="focus">
-    <div class="delegation-form"><p v-if="error" role="alert" class="inspection-error">{{ error }}</p><BSelectButton v-model="editedChild" label="后续任务" :options="editableChildren.map(c => ({ value: c.task.id, label: c.task.title }))" :disabled="busy" /><p>所选前置任务验收并回传最新结果后，才能运行这个任务。</p><BCheckbox v-for="child in children.filter(c => c.task.id !== editedChild)" :key="child.task.id" :label="child.task.title" :model-value="dependencies.includes(child.task.id)" :disabled="busy" @update:model-value="toggleDependency(child.task.id, $event)" /></div>
-    <template #footer><BButton variant="primary" :disabled="busy || !editedChild" @click="saveDependencies">保存依赖</BButton><BButton :disabled="busy" @click="close">取消</BButton></template>
+    <div class="delegation-form">
+      <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+      <section class="sheet-card">
+        <BSelectButton v-model="editedChild" label="后续任务" :options="editableChildren.map(c => ({ value: c.task.id, label: c.task.title }))" :disabled="busy" />
+        <p class="muted">所选前置任务验收并回传最新结果后，才能运行这个任务。</p>
+        <div class="delegation-checklist">
+          <BCheckbox v-for="child in children.filter(c => c.task.id !== editedChild)" :key="child.task.id" :label="child.task.title" :model-value="dependencies.includes(child.task.id)" :disabled="busy" @update:model-value="toggleDependency(child.task.id, $event)" />
+        </div>
+      </section>
+    </div>
+    <template #footer>
+      <BButton :disabled="busy" @click="close">取消</BButton>
+      <BButton variant="primary" :disabled="busy || !editedChild" @click="saveDependencies">保存依赖</BButton>
+    </template>
   </BSheet>
   <BSheet :open="queueOpen" title="安排执行队列" description="" side="right" class="delegation-sheet" @update:open="!$event && close()" @close-auto-focus="focus">
-    <div class="delegation-form"><p v-if="error" role="alert" class="inspection-error">{{ error }}</p><BSelectButton v-model="limit" label="并发上限" :options="[1, 2, 3, 4].map(value => ({ value: String(value), label: String(value) }))" :disabled="busy" /><BCheckbox v-for="child in editableChildren" :key="child.task.id" :label="child.task.title" :model-value="selected.includes(child.task.id)" :disabled="busy" @update:model-value="toggle(child.task.id, $event)" />
-      <p>确认后会按依赖自动发送已保存的任务目标和计划；会话草稿保持不变，工具权限仍逐项确认。依赖结果会附在对应任务输入中，文件不会自动合并。</p>
-      <BSpinner v-if="busy" :label="writing ? '启动队列' : '检查队列'" />
-      <section v-if="plan" aria-label="队列确认预览" class="delegation-preview"><strong>{{ plan.entries.length }} 个任务 · 并发上限 {{ plan.concurrency }}</strong><article v-for="entry in plan.entries" :key="entry.taskId" class="task-queue-preview"><strong>{{ entry.title }}</strong><p>{{ entry.agentId }} · {{ entry.model || '默认模型' }}</p><code>{{ entry.cwd }}</code><p v-if="entry.dependencies.length">前置：{{ entry.dependencies.map(title).join('、') }}</p><section v-if="entry.role"><strong>角色：{{ entry.role.name }}</strong><BScrollArea class="task-queue-text" label="角色说明"><pre>{{ entry.role.instructions }}</pre></BScrollArea><p v-if="entry.role.capabilities?.skills.length">Skills：{{ entry.role.capabilities.skills.join('、') }}</p><p v-if="entry.role.capabilities?.mcp.length">MCP：{{ entry.role.capabilities.mcp.join('、') }}</p></section><BScrollArea class="task-queue-text" label="任务目标"><pre>{{ entry.goal }}</pre></BScrollArea><BScrollArea v-if="entry.plan" class="task-queue-text" label="任务计划"><pre>{{ entry.plan }}</pre></BScrollArea></article></section>
-    </div><template #footer><BButton v-if="plan" variant="primary" :disabled="busy" @click="apply">确认启动队列</BButton><BButton :disabled="busy || !selected.length" @click="prepare">{{ plan || error ? '重新检查队列' : '检查队列' }}</BButton><BButton :disabled="writing" @click="close">取消</BButton></template>
+    <div class="delegation-form">
+      <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+      <section class="sheet-card">
+        <BSelectButton v-model="limit" label="并发上限" :options="[1, 2, 3, 4].map(value => ({ value: String(value), label: String(value) }))" :disabled="busy" />
+        <div class="delegation-checklist">
+          <BCheckbox v-for="child in editableChildren" :key="child.task.id" :label="child.task.title" :model-value="selected.includes(child.task.id)" :disabled="busy" @update:model-value="toggle(child.task.id, $event)" />
+        </div>
+        <p class="muted">确认后会按依赖自动发送已保存的任务目标和计划；工具权限仍逐项确认，文件不会自动合并。</p>
+      </section>
+      <div v-if="busy" class="git-remote-loading"><BSpinner :label="writing ? '启动队列' : '检查队列'" size="sm" /></div>
+      <section v-if="plan" aria-label="队列确认预览" class="sheet-card delegation-preview">
+        <div class="sheet-card-head">
+          <strong>队列预览</strong>
+          <span class="sheet-pill" data-tone="accent">{{ plan.entries.length }} 个任务 · 并发上限 {{ plan.concurrency }}</span>
+        </div>
+        <article v-for="entry in plan.entries" :key="entry.taskId" class="task-queue-preview">
+          <div class="sheet-card-head">
+            <strong>{{ entry.title }}</strong>
+            <span class="sheet-pill">{{ entry.agentId }} · {{ entry.model || '默认模型' }}</span>
+          </div>
+          <code>{{ entry.cwd }}</code>
+          <p v-if="entry.dependencies.length" class="muted">前置：{{ entry.dependencies.map(title).join('、') }}</p>
+          <section v-if="entry.role" class="delegation-role-box">
+            <strong>角色：{{ entry.role.name }}</strong>
+            <BScrollArea class="task-queue-text" label="角色说明"><pre>{{ entry.role.instructions }}</pre></BScrollArea>
+            <p v-if="entry.role.capabilities?.skills.length" class="muted">Skills：{{ entry.role.capabilities.skills.join('、') }}</p>
+            <p v-if="entry.role.capabilities?.mcp.length" class="muted">MCP：{{ entry.role.capabilities.mcp.join('、') }}</p>
+          </section>
+          <BScrollArea class="task-queue-text" label="任务目标"><pre>{{ entry.goal }}</pre></BScrollArea>
+          <BScrollArea v-if="entry.plan" class="task-queue-text" label="任务计划"><pre>{{ entry.plan }}</pre></BScrollArea>
+        </article>
+      </section>
+    </div>
+    <template #footer>
+      <BButton :disabled="writing" @click="close">取消</BButton>
+      <BButton variant="secondary" :disabled="busy || !selected.length" @click="prepare">{{ plan || error ? '重新检查队列' : '检查队列' }}</BButton>
+      <BButton v-if="plan" variant="primary" :disabled="busy" @click="apply">确认启动队列</BButton>
+    </template>
   </BSheet>
 </template>

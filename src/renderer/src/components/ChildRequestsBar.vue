@@ -310,7 +310,7 @@ defineExpose({ openDispatch })
     </div>
   </div>
 
-  <BSheet v-model:open="dispatchOpen" title="派发协作子 Agent" description="在后台派发只读分析或独立 Worktree 开发子 Agent；结束后自动将结果回传到当前会话，子 Agent 的权限审批也会收口到本页处理。" side="right">
+  <BSheet v-model:open="dispatchOpen" title="派发协作子 Agent" description="" side="right" class="dispatch-sheet">
     <div class="dispatch-form">
       <p v-if="dispatchError" role="alert" class="inspection-error">{{ dispatchError }}</p>
       <BSegmentedControl
@@ -339,12 +339,12 @@ defineExpose({ openDispatch })
       </div>
     </div>
     <template #footer>
+      <BButton variant="ghost" :disabled="dispatching" @click="dispatchOpen = false">取消</BButton>
       <BButton variant="primary" :disabled="!available || dispatching || !dispatchGoal.trim() || !readyAgents.length" @click="submitDispatch">
         <BSpinner v-if="dispatching" size="sm" label="正在派发" />
         <Play v-else aria-hidden="true" />
         派发并运行
       </BButton>
-      <BButton variant="ghost" :disabled="dispatching" @click="dispatchOpen = false">取消</BButton>
     </template>
   </BSheet>
 </template>
@@ -357,8 +357,8 @@ defineExpose({ openDispatch })
   background: var(--au-surface);
 }
 .child-card-approval {
-  border-color: color-mix(in srgb, #d97706 45%, var(--au-line));
-  background: color-mix(in srgb, #d97706 7%, var(--au-surface));
+  border-color: color-mix(in srgb, var(--au-warning) 45%, var(--au-line));
+  background: color-mix(in srgb, var(--au-warning) 7%, var(--au-surface));
 }
 .child-card-question {
   border-color: var(--au-accent-border, var(--au-line));
@@ -370,8 +370,8 @@ defineExpose({ openDispatch })
   padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600;
 }
 .child-card-badge svg { width: 12px; height: 12px; }
-.child-card-badge.approval { background: color-mix(in srgb, #d97706 20%, transparent); color: var(--au-text); }
-.child-card-badge.question { background: color-mix(in srgb, var(--au-accent) 18%, transparent); color: var(--au-text); }
+.child-card-badge.approval { background: color-mix(in srgb, var(--au-warning) 16%, transparent); color: var(--au-warning); }
+.child-card-badge.question { background: color-mix(in srgb, var(--au-accent) 16%, transparent); color: var(--au-accent-text, var(--au-text)); }
 .child-jump { margin-left: auto; }
 .child-card-body { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .child-card-body code { padding: 1px 5px; border-radius: 4px; background: var(--au-bg); font: 12px var(--au-font-mono); }
@@ -390,8 +390,8 @@ defineExpose({ openDispatch })
 .child-worker-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--au-text-tertiary); }
 .child-worker-chip[data-status='running'] .child-worker-dot { background: var(--au-accent); }
 .child-worker-chip[data-status='awaiting_approval'] .child-worker-dot,
-.child-worker-chip[data-status='awaiting_caller'] .child-worker-dot { background: #d97706; }
-.child-worker-chip[data-status='completed'] .child-worker-dot { background: #30a46c; }
+.child-worker-chip[data-status='awaiting_caller'] .child-worker-dot { background: var(--au-warning); }
+.child-worker-chip[data-status='completed'] .child-worker-dot { background: var(--au-success); }
 .child-worker-chip[data-status='failed'] .child-worker-dot { background: var(--au-danger); }
 .child-worker-name {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
