@@ -178,38 +178,61 @@ defineExpose({
     <p v-if="error" class="capability-error" role="alert">
       {{ error }} <BButton size="sm" variant="ghost" @click="load">重新读取</BButton>
     </p>
-    <template v-if="editing">
+    <section v-if="editing" class="sheet-card cap-group-editor">
       <BTextField v-model="name" label="技能包名称" :maxlength="120" />
       <BTextField v-model="description" label="说明（可选）" :maxlength="200" />
       <BTextArea v-model="members" label="Skill 名称（每行一个）" :rows="7" />
-      <div class="cap-actions">
+      <div class="cap-group-editor-actions">
         <BButton size="sm" :disabled="busy" @click="editing = false">取消</BButton>
         <BButton size="sm" variant="primary" :disabled="busy || !name.trim()" @click="submit">保存技能包</BButton>
       </div>
-    </template>
+    </section>
     <template v-else>
-      <article v-for="group in snapshot.groups" :key="group.name" class="capability-item">
-        <div class="cap-actions">
-          <strong>{{ group.name }}</strong>
-          <BButton size="sm" @click="emit('use', group)">查看成员（{{ group.skills.length }}）</BButton>
-        </div>
-        <p v-if="group.description">{{ group.description }}</p>
-        <div class="cap-action-line">
-          <BButton variant="ghost" size="sm" @click="edit(group)">编辑</BButton>
-          <BButton variant="ghost" size="sm" @click="exportGroup(group)">导出 JSON</BButton>
-          <BButton variant="ghost" size="sm" @click="removal = group.name">删除技能包</BButton>
-        </div>
-        <div v-if="removal === group.name" class="cap-actions">
-          <span>移除这个分组？安装的 Skill 会保留。</span>
-          <BButton size="sm" @click="removal = ''">取消</BButton>
-          <BButton
-            size="sm"
-            :disabled="busy"
-            @click="save(snapshot.groups.filter((g) => g.name !== group.name))"
-          >确认删除</BButton>
-        </div>
-      </article>
-      <p v-if="!busy && !snapshot.groups.length" class="capability-empty">还没有技能包</p>
+      <div v-if="snapshot.groups.length" class="cap-group-cards">
+        <article v-for="group in snapshot.groups" :key="group.name" class="cap-group-row">
+          <div class="cap-group-row-main">
+            <div class="cap-group-row-head">
+              <strong>{{ group.name }}</strong>
+              <BButton size="sm" variant="secondary" @click="emit('use', group)">查看成员（{{ group.skills.length }}）</BButton>
+            </div>
+            <p v-if="group.description" class="cap-group-desc">{{ group.description }}</p>
+            <div class="cap-action-line">
+              <BButton variant="ghost" size="sm" @click="edit(group)">编辑</BButton>
+              <BButton variant="ghost" size="sm" @click="exportGroup(group)">导出 JSON</BButton>
+              <BButton variant="ghost" size="sm" class="cap-group-danger" @click="removal = group.name">删除技能包</BButton>
+            </div>
+          </div>
+          <div v-if="removal === group.name" class="cap-group-confirm">
+            <span>移除这个分组？安装的 Skill 会保留。</span>
+            <div class="cap-group-confirm-actions">
+              <BButton size="sm" variant="ghost" @click="removal = ''">取消</BButton>
+              <BButton
+                size="sm"
+                variant="danger"
+                :disabled="busy"
+                @click="save(snapshot.groups.filter((g) => g.name !== group.name))"
+              >确认删除</BButton>
+            </div>
+          </div>
+        </article>
+      </div>
+      <p v-if="!busy && !snapshot.groups.length" class="cap-group-empty">还没有技能包</p>
     </template>
   </div>
 </template>
+<style scoped>
+.cap-group-editor { max-width: 560px; }
+.cap-group-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cap-group-cards { border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 8px); overflow: hidden; background: var(--au-surface); }
+.cap-group-row { display: grid; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--au-line); min-width: 0; }
+.cap-group-row:last-child { border-bottom: 0; }
+.cap-group-row-main { display: grid; gap: 6px; min-width: 0; }
+.cap-group-row-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cap-group-row-head strong { font-size: 13.5px; font-weight: 600; }
+.cap-group-desc { margin: 0; font-size: 12.5px; color: var(--au-text-secondary); line-height: 1.5; }
+.cap-group-danger { color: var(--au-text-secondary); }
+.cap-group-danger:hover:not(:disabled) { color: var(--au-danger); }
+.cap-group-confirm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: var(--au-radius-small); border: 1px solid color-mix(in srgb, var(--au-danger) 30%, var(--au-line)); background: color-mix(in srgb, var(--au-danger) 6%, var(--au-surface)); font-size: 12.5px; }
+.cap-group-confirm-actions { display: flex; gap: 6px; }
+.cap-group-empty { margin: 0; padding: 28px 16px; border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 8px); color: var(--au-text-secondary); font-size: 12.5px; text-align: center; }
+</style>

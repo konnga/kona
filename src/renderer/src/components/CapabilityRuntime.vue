@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
+import { Activity } from '@lucide/vue'
 import type { Session } from '../../../shared/protocol'
 import type { CapabilityRuntimeReport } from '../../../shared/capability-management'
 const props = defineProps<{ session: Session; kind: 'skill' | 'mcp' }>()
@@ -33,27 +34,64 @@ async function inspect() {
 }
 </script>
 <template>
-  <div class="cap-stack">
-    <p>读取现有 Codex 会话的原生清单。MCP 发现可能建立连接。</p>
-    <div>
-      <BButton :disabled="busy" @click="inspect">{{ busy ? '正在核验…' : '核验当前进程' }}</BButton>
-    </div>
+  <div class="cap-runtime-view">
+    <section class="sheet-card cap-runtime-bar">
+      <div class="cap-runtime-bar-copy">
+        <Activity aria-hidden="true" />
+        <p class="muted">读取现有 Codex 会话的原生清单。MCP 发现可能建立连接。</p>
+      </div>
+      <BButton variant="secondary" size="sm" :disabled="busy" @click="inspect">{{ busy ? '正在核验…' : '核验当前进程' }}</BButton>
+    </section>
     <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
-    <template v-if="report"
-      ><small>{{ new Date(report.checkedAt).toLocaleString() }} · {{ report.detail }}</small>
-      <template v-if="kind === 'mcp'"
-        ><article v-for="server in report.servers" :key="server.name" class="capability-item">
-          <strong>{{ server.name }} · {{ server.status }}</strong>
-          <p>认证：{{ server.auth }}</p>
-          <p>工具：{{ server.tools.join('、') || '无' }}</p>
-        </article></template
-      >
-      <template v-else
-        ><article v-for="skill in report.skills" :key="skill.path" class="capability-item">
-          <strong>{{ skill.name }} · {{ skill.enabled ? '启用' : '停用' }}</strong
-          ><code>{{ skill.path }}</code>
-        </article></template
-      >
+    <template v-if="report">
+      <div class="cap-runtime-meta">
+        <span>{{ new Date(report.checkedAt).toLocaleString('zh-CN') }}</span>
+        <span v-if="report.detail">· {{ report.detail }}</span>
+      </div>
+      <div v-if="kind === 'mcp'" class="cap-runtime-cards">
+        <article v-for="server in report.servers" :key="server.name" class="cap-runtime-row">
+          <div class="cap-runtime-row-head">
+            <strong>{{ server.name }}</strong>
+            <span class="sheet-pill" :data-tone="server.status === 'ready' || server.status === 'connected' ? 'success' : 'neutral'">{{ server.status }}</span>
+          </div>
+          <p class="cap-meta">认证：{{ server.auth }}</p>
+          <div class="cap-runtime-tools">
+            <span class="cap-meta">工具：</span>
+            <template v-if="server.tools.length">
+              <code v-for="tool in server.tools" :key="tool" class="cap-runtime-chip">{{ tool }}</code>
+            </template>
+            <span v-else class="cap-meta">无</span>
+          </div>
+        </article>
+        <p v-if="!report.servers.length" class="cap-runtime-empty">当前进程未报告 MCP 服务。</p>
+      </div>
+      <div v-else class="cap-runtime-cards">
+        <article v-for="skill in report.skills" :key="skill.path" class="cap-runtime-row">
+          <div class="cap-runtime-row-head">
+            <strong>{{ skill.name }}</strong>
+            <span class="sheet-pill" :data-tone="skill.enabled ? 'success' : 'warning'">{{ skill.enabled ? '启用' : '停用' }}</span>
+          </div>
+          <code class="capability-path">{{ skill.path }}</code>
+        </article>
+        <p v-if="!report.skills.length" class="cap-runtime-empty">当前进程未报告 Skill。</p>
+      </div>
     </template>
   </div>
 </template>
+<style scoped>
+.cap-runtime-view { display: grid; gap: 14px; min-width: 0; }
+.cap-runtime-bar { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.cap-runtime-bar-copy { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.cap-runtime-bar-copy :deep(.lucide) { width: 15px; height: 15px; color: var(--au-text-secondary); flex: none; }
+.cap-runtime-bar-copy p { margin: 0; font-size: 12.5px; }
+.cap-runtime-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--au-text-secondary); font-variant-numeric: tabular-nums; }
+.cap-runtime-cards { border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 8px); overflow: hidden; background: var(--au-surface); }
+.cap-runtime-row { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--au-line); min-width: 0; }
+.cap-runtime-row:last-child { border-bottom: 0; }
+.cap-runtime-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cap-runtime-row-head strong { font-size: 13px; font-weight: 550; }
+.cap-runtime-row p { margin: 0; }
+.cap-runtime-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.cap-runtime-chip { padding: 1px 7px; border-radius: 999px; background: var(--au-surface-muted); font: 11.5px/1.45 var(--au-font-mono); color: var(--au-text); }
+.cap-runtime-empty { margin: 0; padding: 18px; text-align: center; font-size: 12.5px; color: var(--au-text-secondary); }
+</style>

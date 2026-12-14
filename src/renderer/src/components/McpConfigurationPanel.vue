@@ -51,31 +51,61 @@ onBeforeUnmount(() => { generation++; void discard() })
 <template>
   <BSheet :open="open" :title="target ? '修改 MCP 配置' : 'MCP 恢复副本'" description="" side="right" class="mcp-configuration-panel" :close-on-outside="!writing" @update:open="!$event && close()" @close-auto-focus="focus">
     <div class="mcp-configuration-content">
-      <BSpinner v-if="loading || writing" :label="writing ? '正在应用配置' : '正在检查配置'" />
+      <div v-if="loading || writing" class="git-remote-loading"><BSpinner :label="writing ? '正在应用配置' : '正在检查配置'" size="sm" /></div>
       <p v-if="error" class="capability-error" role="alert">{{ error }}</p>
-      <template v-if="plan">
-        <strong>{{ plan.name }}</strong><code>{{ plan.path }}</code>
-        <div class="mcp-configuration-change"><span>{{ state(plan.before) }}</span><span aria-hidden="true">→</span><strong>{{ state(plan.after) }}</strong></div>
-        <p>{{ plan.action === 'restore' ? '恢复修改前的完整文件；当前文件变化时会拒绝覆盖。' : '只修改这个条目的启用状态。应用前保存完整恢复副本。' }}</p>
-        <p>同一项目的原生 Codex 也会读取此文件。已有 Kona 进程将在下次发送时重启；信任、覆盖及实际加载仍需核验。</p>
+      <section v-if="plan" class="sheet-card">
+        <div class="sheet-card-head">
+          <strong>{{ plan.name }}</strong>
+          <span class="sheet-pill">{{ plan.action === 'restore' ? '恢复副本' : '启停配置' }}</span>
+        </div>
+        <code class="mcp-config-path">{{ plan.path }}</code>
+        <div class="mcp-configuration-change">
+          <span class="sheet-pill">{{ state(plan.before) }}</span>
+          <span class="muted" aria-hidden="true">→</span>
+          <span class="sheet-pill" :data-tone="plan.after ? 'success' : 'warning'">{{ state(plan.after) }}</span>
+        </div>
+        <p class="muted">{{ plan.action === 'restore' ? '恢复修改前的完整文件；当前文件变化时会拒绝覆盖。' : '只修改这个条目的启用状态，应用前保存完整恢复副本。' }}</p>
+        <p class="muted">同一项目的原生 Codex 也会读取此文件；已有 Kona 进程将在下次发送时重启。</p>
         <p v-if="unsaved" role="alert" class="capability-error">此工作目录有未保存草稿，请先保存或放弃。</p>
         <p v-if="['starting', 'running', 'awaiting', 'stopping'].includes(session.state)" class="capability-error">请先结束当前任务再应用。</p>
-      </template>
-      <template v-if="result"><p role="status">{{ result.message }}</p><code>{{ result.path }}</code><p>恢复副本</p><code>{{ result.recoveryPath }}</code></template>
+      </section>
+      <section v-if="result" class="sheet-card">
+        <p role="status" class="git-push-result-msg" data-status="pushed">{{ result.message }}</p>
+        <dl class="sheet-kv-grid">
+          <div class="sheet-kv-wide"><dt>配置文件</dt><dd><code>{{ result.path }}</code></dd></div>
+          <div class="sheet-kv-wide"><dt>恢复副本</dt><dd><code>{{ result.recoveryPath }}</code></dd></div>
+        </dl>
+      </section>
       <div v-if="!plan && !loading && !writing" class="mcp-recoveries">
-        <p v-if="!target && !recoveries.length">此会话没有恢复副本。</p>
-        <article v-for="item in recoveries" :key="item.id"><div class="capability-row"><strong>{{ item.name }}</strong><BButton v-if="item.status === 'applied' || item.status === 'prepared'" size="sm" @click="prepare(item)">检查恢复</BButton><span v-else>{{ item.status === 'restored' ? '已恢复' : '未应用' }}</span></div><code>{{ item.path }}</code><time>{{ new Date(item.createdAt).toLocaleString() }}</time></article>
+        <p v-if="!target && !recoveries.length" class="git-remote-empty-card">此会话没有恢复副本。</p>
+        <div v-else-if="recoveries.length" class="mcp-recovery-cards">
+          <article v-for="item in recoveries" :key="item.id" class="mcp-recovery-row">
+            <div class="capability-row">
+              <strong>{{ item.name }}</strong>
+              <BButton v-if="item.status === 'applied' || item.status === 'prepared'" variant="secondary" size="sm" @click="prepare(item)">检查恢复</BButton>
+              <span v-else class="sheet-pill">{{ item.status === 'restored' ? '已恢复' : '未应用' }}</span>
+            </div>
+            <code>{{ item.path }}</code>
+            <time>{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</time>
+          </article>
+        </div>
       </div>
     </div>
-    <template #footer><BButton v-if="plan" variant="primary" :disabled="cannotApply" @click="apply">{{ plan.action === 'restore' ? '恢复此配置' : '应用此修改' }}</BButton><BButton :disabled="writing" @click="close">{{ plan || loading ? '取消' : '关闭' }}</BButton></template>
+    <template #footer>
+      <BButton :disabled="writing" @click="close">{{ plan || loading ? '取消' : '关闭' }}</BButton>
+      <BButton v-if="plan" variant="primary" :disabled="cannotApply" @click="apply">{{ plan.action === 'restore' ? '恢复此配置' : '应用此修改' }}</BButton>
+    </template>
   </BSheet>
 </template>
 <style>
 .au-sheet.mcp-configuration-panel { --au-drawer-width: 540px; }
-.mcp-configuration-content, .mcp-recoveries { display: grid; gap: 18px; font-size: 13px; line-height: 1.6; }
-.mcp-configuration-content p { margin: 0; }
+.mcp-configuration-panel .au-sheet-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.mcp-configuration-content, .mcp-recoveries { display: flex; flex-direction: column; gap: 14px; font-size: 13px; line-height: 1.6; min-width: 0; }
+.mcp-configuration-content p { margin: 0; font-size: 12.5px; }
 .mcp-configuration-content code { font: 12px/1.6 var(--au-font-mono); overflow-wrap: anywhere; color: var(--au-text-secondary); }
-.mcp-configuration-change { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; padding: 20px; border: 1px solid var(--au-line); border-radius: var(--au-radius-md); }
-.mcp-recoveries article { display: grid; gap: 8px; border-top: 1px solid var(--au-line); padding-top: 14px; }
-.mcp-recoveries time { color: var(--au-text-secondary); font-size: 12px; }
+.mcp-configuration-change { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 8px); background: color-mix(in srgb, var(--au-surface-muted) 50%, var(--au-surface)); }
+.mcp-recovery-cards { border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 8px); overflow: hidden; background: var(--au-surface); }
+.mcp-recovery-row { display: grid; gap: 5px; padding: 12px 14px; border-bottom: 1px solid var(--au-line); }
+.mcp-recovery-row:last-child { border-bottom: 0; }
+.mcp-recovery-row time { color: var(--au-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 </style>

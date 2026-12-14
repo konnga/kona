@@ -122,12 +122,12 @@ const environmentRequirements = computed(() => (primaryMcp.value?.referenceNames
 function isWritable(inst: Installation): boolean {
   return !!inst.item.targetId && !inst.inventory.context.archived
 }
-function canNativeToggle(inst: Installation): boolean {
-  if (!isWritable(inst)) return false
-  return !!inst.inventory.report.targets.find((t) => t.id === inst.item.targetId)?.toggle
-}
 function canLegacyToggle(inst: Installation): boolean {
-  return !canNativeToggle(inst) && mcp(inst).toggleSupported && !inst.inventory.context.id.startsWith('capability:')
+  return mcp(inst).toggleSupported && !inst.inventory.context.id.startsWith('capability:')
+}
+function canNativeToggle(inst: Installation): boolean {
+  if (!isWritable(inst) || canLegacyToggle(inst)) return false
+  return !!inst.inventory.report.targets.find((t) => t.id === inst.item.targetId)?.toggle
 }
 function basename(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path
@@ -338,48 +338,96 @@ function openUrl(url: string) {
     </section>
   </section>
 
-  <section v-else class="cap-stack">
-    <h3 v-if="showTitle">{{ group.name }}</h3>
-    <small v-if="group.drift">同名内容不同</small>
-    <article v-for="inst in group.installs" :key="inst.key" class="capability-item">
-      <div class="cap-actions">
-        <strong class="cap-agent"
-          ><AgentIcon :agent="inst.inventory.context.agentId" />{{ inst.inventory.agentName }}</strong
+  <section v-else class="cap-mcp-detail cap-skill-detail">
+    <header v-if="showTitle || hasDrift || writableInstalls.length || group.installs[0]" class="cap-mcp-head">
+      <div class="cap-mcp-title-row">
+        <h3 v-if="showTitle" class="cap-mcp-title">{{ group.name }}</h3>
+        <span v-if="hasDrift" class="cap-mcp-pill cap-mcp-pill-warn">
+          <TriangleAlert aria-hidden="true" />同名内容不同
+        </span>
+      </div>
+      <div class="cap-mcp-head-actions">
+        <BButton
+          v-if="!hasDrift && group.installs[0]"
+          variant="secondary"
+          size="sm"
+          class="cap-mcp-sync-btn"
+          :disabled="busy"
+          @click="emit('batch', 'sync', [group.installs[0]!])"
         >
-        <CapabilityInstallationMenu
-          :kind="kind" :installs="[inst]" :label="inst.inventory.agentName + ' 安装操作'" :busy="busy"
-          @edit="emit('edit', $event)" @batch="(action, installs) => emit('batch', action, installs)"
-        />
+          <ArrowRightLeft aria-hidden="true" />同步到
+        </BButton>
+        <ActionButton
+          v-if="writableInstalls.length"
+          variant="ghost"
+          size="sm"
+          icon-only
+          class="cap-mcp-danger-btn"
+          label="从所有可写位置移除"
+          :disabled="busy"
+          @click="emit('batch', 'remove', writableInstalls)"
+        >
+          <Trash2 aria-hidden="true" />
+        </ActionButton>
       </div>
-      <div class="cap-meta">
-        {{ scopeLabel(inst.item.scope)
-        }}<template v-if="inst.item.origin !== inst.item.scope">
-          · {{ scopeLabel(inst.item.origin) }}</template
-        >{{ inst.item.enabled === false ? ' · 已停用' : '' }}{{ !inst.item.targetId ? ' · 只读' : '' }}
+    </header>
+
+    <section class="cap-mcp-section cap-mcp-section-last">
+      <div class="cap-mcp-section-head">
+        <h4 class="cap-mcp-section-title">安装位置</h4>
+        <span class="cap-mcp-count">{{ group.installs.length }}</span>
       </div>
-      <p v-if="skill(inst).description">{{ skill(inst).description }}</p>
-      <code class="capability-path">{{ inst.item.path }}</code>
-      <p v-if="skill(inst).problem" class="capability-error">{{ skill(inst).problem }}</p>
-      <div>
-        <BButton size="sm" variant="ghost" :disabled="busy || !skill(inst).hash" @click="inspect(inst)">{{
-          inspected === inst.key ? '收起正文' : '查看正文'
-        }}</BButton>
+      <div class="cap-mcp-installs">
+        <article v-for="inst in group.installs" :key="inst.key" class="capability-item cap-skill-install">
+          <div class="cap-skill-install-row">
+            <AgentIcon :agent="inst.inventory.context.agentId" class="cap-mcp-agent-icon" />
+            <div class="cap-mcp-install-body">
+              <div class="cap-mcp-install-top">
+                <strong class="cap-mcp-agent-name">{{ inst.inventory.agentName }}</strong>
+                <span class="cap-meta">
+                  {{ scopeLabel(inst.item.scope)
+                  }}<template v-if="inst.item.origin !== inst.item.scope"> · {{ scopeLabel(inst.item.origin) }}</template>
+                </span>
+                <span v-if="!inst.item.targetId" class="cap-mcp-badge">只读</span>
+                <span v-if="inst.item.enabled === false" class="cap-mcp-badge cap-mcp-badge-warn">已停用</span>
+              </div>
+              <p v-if="skill(inst).description" class="cap-skill-desc">{{ skill(inst).description }}</p>
+              <div class="cap-mcp-install-sub">
+                <code class="cap-mcp-file" :title="inst.item.path">{{ inst.item.path }}</code>
+              </div>
+              <p v-if="skill(inst).problem" class="capability-error">{{ skill(inst).problem }}</p>
+            </div>
+            <div class="cap-mcp-install-actions">
+              <BButton size="sm" variant="ghost" :disabled="busy || !skill(inst).hash" @click="inspect(inst)">{{
+                inspected === inst.key ? '收起正文' : '查看正文'
+              }}</BButton>
+              <CapabilityInstallationMenu
+                :kind="kind"
+                :installs="[inst]"
+                :label="inst.inventory.agentName + ' 安装操作'"
+                :busy="busy"
+                @edit="emit('edit', $event)"
+                @batch="(action, installs) => emit('batch', action, installs)"
+              />
+            </div>
+          </div>
+          <div v-if="inspected === inst.key" class="cap-skill-preview">
+            <BSpinner v-if="loading" label="正在读取 Skill" size="sm" />
+            <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
+            <BSelectButton
+              v-if="fileOptions.length > 1"
+              v-model="file"
+              label="Skill 文件"
+              :options="fileOptions"
+            />
+            <BScrollArea v-if="preview && preview.text !== null" :label="preview.path" class="capability-body">
+              <pre>{{ preview.text }}</pre>
+            </BScrollArea>
+            <p v-if="preview?.note" class="cap-meta">{{ preview.note }}</p>
+          </div>
+        </article>
       </div>
-      <div v-if="inspected === inst.key" class="cap-stack">
-        <BSpinner v-if="loading" label="正在读取 Skill" />
-        <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
-        <BSelectButton
-          v-if="fileOptions.length > 1"
-          v-model="file"
-          label="Skill 文件"
-          :options="fileOptions"
-        />
-        <BScrollArea v-if="preview && preview.text !== null" :label="preview.path" class="capability-body">
-          <pre>{{ preview.text }}</pre>
-        </BScrollArea>
-        <p v-if="preview?.note">{{ preview.note }}</p>
-      </div>
-    </article>
+    </section>
   </section>
 </template>
 <style scoped>
@@ -676,5 +724,35 @@ function openUrl(url: string) {
 }
 .cap-mcp-power-btn[data-enabled]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--au-success) 18%, transparent);
+}
+.cap-skill-install {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--au-line);
+  background: var(--au-surface);
+}
+.cap-skill-install:last-child {
+  border-bottom: 0;
+}
+.cap-skill-install-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.cap-skill-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--au-text);
+  overflow-wrap: anywhere;
+}
+.cap-skill-preview {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--au-line);
+  min-width: 0;
 }
 </style>
