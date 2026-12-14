@@ -695,20 +695,28 @@ defineExpose({ select })
         </template>
 
         <template v-else-if="section === 'about'">
-          <div class="settings-card">
-            <div class="settings-row settings-about-brand"><BrandMark /><strong>Kona</strong><span>{{ version }}</span></div>
-            <div class="settings-row">
-              <div class="settings-row-copy">
-                <span>后台连接</span>
-                <p v-if="runtime.detail" class="muted">{{ runtime.detail }}</p>
+          <section class="settings-card settings-about-hero" aria-label="应用信息">
+            <BrandMark class="settings-about-logo" />
+            <h2 class="settings-about-name">Kona</h2>
+            <span class="settings-about-version">v{{ version }}</span>
+          </section>
+
+          <section class="settings-group">
+            <h2 class="settings-group-title">运行环境</h2>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <span>后台连接</span>
+                  <p v-if="runtime.detail" class="muted">{{ runtime.detail }}</p>
+                </div>
+                <div class="settings-about-runtime">
+                  <span class="settings-about-status" :data-state="runtime.state" role="status">{{ runtimeLabel }}</span>
+                  <BButton size="sm" variant="ghost" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
+                  <BButton v-if="runtime.canForceRestart && !runtime.canRestart && runtime.state !== 'updating'" size="sm" variant="primary" @click="emit('restartRuntime')">立即切换后台</BButton>
+                </div>
               </div>
-              <span role="status">{{ runtimeLabel }}</span>
             </div>
-          </div>
-          <div class="settings-runtime-actions">
-            <BButton size="sm" :disabled="runtime.state === 'updating' || runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
-            <BButton v-if="runtime.canForceRestart && !runtime.canRestart && runtime.state !== 'updating'" size="sm" variant="primary" @click="emit('restartRuntime')">立即切换后台</BButton>
-          </div>
+          </section>
 
           <section class="settings-group" data-setting-id="about-data-backup">
             <h2 class="settings-group-title">数据与配置迁移</h2>

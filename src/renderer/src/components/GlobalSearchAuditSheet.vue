@@ -89,7 +89,7 @@ const outcomeLabels: Record<string, string> = {
 </script>
 
 <template>
-  <BSheet v-model:open="open" title="全局检索与操作审计" description="跨项目、跨 Agent 全文搜索历史对话与工具记录，或核查平台审批与自动化操作流水。" side="right">
+  <BSheet v-model:open="open" title="全局检索与操作审计" description="" side="right">
     <div class="global-sheet">
       <BSegmentedControl
         v-model="tab"
@@ -190,8 +190,8 @@ const outcomeLabels: Record<string, string> = {
 .audit-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .audit-kind { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font-size: 12px; color: var(--au-text-secondary); }
 .audit-outcome { padding: 1px 7px; border-radius: 999px; font-size: 12px; background: var(--au-surface-muted); }
-.audit-outcome[data-outcome='allowed'], .audit-outcome[data-outcome='passed'], .audit-outcome[data-outcome='auto-allowed'] { background: color-mix(in srgb, #30a46c 16%, transparent); }
-.audit-outcome[data-outcome='denied'], .audit-outcome[data-outcome='failed'] { background: color-mix(in srgb, var(--au-danger) 15%, transparent); }
+.audit-outcome[data-outcome='allowed'], .audit-outcome[data-outcome='passed'], .audit-outcome[data-outcome='auto-allowed'] { background: color-mix(in srgb, var(--au-success) 14%, transparent); color: var(--au-success); }
+.audit-outcome[data-outcome='denied'], .audit-outcome[data-outcome='failed'] { background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-danger); }
 .audit-time { margin-left: auto; font-size: 12px; }
 .audit-target { margin: 0; font: 12px var(--au-font-mono); color: var(--au-text); overflow-wrap: anywhere; }
 .audit-detail { margin: 0; font-size: 12px; }

@@ -840,18 +840,18 @@ function onDrop(event: DragEvent) {
 .appearance-code-preview .tok-num { color: var(--kona-code-number); }
 .appearance-code-preview .tok-fn { color: var(--kona-code-function); }
 .mini-diff { display: grid; gap: 2px; font: 12px/1.45 var(--au-font-mono); }
-.mini-diff-del { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, #e5484d 14%, transparent); color: var(--au-text); }
-.mini-diff-add { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, #30a46c 16%, transparent); color: var(--au-text); }
+.mini-diff-del { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--au-danger) 14%, transparent); color: var(--au-text); }
+.mini-diff-add { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--au-success) 16%, transparent); color: var(--au-text); }
 
 .appearance-contrast-warning {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin-bottom: 14px; padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, #d97706 40%, var(--au-line));
+  border: 1px solid color-mix(in srgb, var(--au-warning) 40%, var(--au-line));
   border-radius: 10px;
-  background: color-mix(in srgb, #d97706 10%, var(--au-surface));
+  background: color-mix(in srgb, var(--au-warning) 10%, var(--au-surface));
   color: var(--au-text); font-size: 12px;
 }
-.appearance-contrast-warning svg { flex: none; width: 15px; height: 15px; color: #d97706; }
+.appearance-contrast-warning svg { flex: none; width: 15px; height: 15px; color: var(--au-warning); }
 .appearance-contrast-warning > span { flex: 1; min-width: 180px; }
 
 .appearance-theme-fields { overflow: hidden; border: 1px solid var(--au-line); border-radius: 12px; background: var(--au-surface); }

@@ -307,12 +307,12 @@ function summary(entry: WorkEntry) {
 .overview-heading h1 { flex: 1; margin: 0; font-size: 24px; }
 .overview-budget-alert {
   display: flex; align-items: center; gap: 8px; padding: 9px 12px;
-  border: 1px solid color-mix(in srgb, #d97706 42%, var(--au-line));
+  border: 1px solid color-mix(in srgb, var(--au-warning) 42%, var(--au-line));
   border-radius: 10px;
-  background: color-mix(in srgb, #d97706 10%, var(--au-surface));
+  background: color-mix(in srgb, var(--au-warning) 10%, var(--au-surface));
   font-size: 12px;
 }
-.overview-budget-alert svg { width: 15px; height: 15px; color: #d97706; flex: none; }
+.overview-budget-alert svg { width: 15px; height: 15px; color: var(--au-warning); flex: none; }
 .overview-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .overview-filters .au-search-field { flex: 1; min-width: 180px; }
 .overview-scroll { flex: 1; min-height: 0; }

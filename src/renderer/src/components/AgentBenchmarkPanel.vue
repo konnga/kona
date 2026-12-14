@@ -38,10 +38,7 @@ onMounted(() => { void refresh() })
 <template>
   <div class="benchmark-panel">
     <div class="benchmark-head">
-      <div>
-        <h3>私有项目 Agent 效能基准</h3>
-        <p class="muted">基于你本机的真实运行记录、质量门禁结果、多 Agent 并行对比胜出率与近 30 日预估费用自动聚合。</p>
-      </div>
+      <h3>Agent 效能基准</h3>
       <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
     </div>
 
