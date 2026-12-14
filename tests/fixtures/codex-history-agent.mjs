@@ -35,7 +35,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       const start = params.cursor?.type === 'item' ? entries.findIndex(entry => entry.item.id === params.cursor.itemId) + 1 : Number(params.cursor ?? 0), count = fixture.pageSize ?? params.limit ?? 50
       ok({ data: entries.slice(start, start + count), nextCursor: start + count < entries.length ? String(start + count) : null }); break
     }
-    case 'thread/resume': ok({ thread: { ...thread, id: fixture.resumedId ?? params.threadId } }); break
+    case 'thread/resume':
+      if (fixture.writerBusy) send({ jsonrpc: '2.0', id: request.id, error: { code: -32600, message: `thread ${params.threadId} already has an active writer` } })
+      else ok({ thread: { ...thread, id: fixture.resumedId ?? params.threadId } })
+      break
     case 'turn/start': {
       fixture.items[params.threadId] ??= []
       fixture.items[params.threadId].push(

@@ -27,6 +27,7 @@ const activeStates = new Set(['starting', 'running', 'awaiting', 'stopping'])
 const livePollAgents = new Set(['codex', 'claude'])
 function incompleteRun(detail: SessionDetail | null): boolean {
   const last = detail?.items.at(-1)
+  if (last?.turn?.codexResumeBlock) return false
   return detail?.session.state === 'error' || last?.title === '已停止' || last?.title === '运行失败' || last?.title === '运行已中断'
 }
 type Reader = Pick<RuntimeBridge, 'nativeHistory'>
@@ -92,7 +93,7 @@ export class NativeTranscript {
       const previousRun = previous?.items.find(item => item.kind === 'user')?.runId
       const nextRun = detail.items.find(item => item.kind === 'user')?.runId
       if (this.state.source === 'native' && this.state.hasSnapshot) { this.state.runtimePrefix = [...this.state.items]; this.retainedRun = previousRun ?? '' }
-      else if (previousRun && nextRun && previousRun !== nextRun && previousRun !== this.retainedRun) { this.state.runtimePrefix = [...new Map([...this.state.runtimePrefix, ...previous!.items].map(item => [item.id, item])).values()]; this.retainedRun = previousRun }
+      else if (previousRun && nextRun && previousRun !== nextRun && previousRun !== this.retainedRun && !previous?.items.at(-1)?.turn?.codexResumeBlock) { this.state.runtimePrefix = [...new Map([...this.state.runtimePrefix, ...previous!.items].map(item => [item.id, item])).values()]; this.retainedRun = previousRun }
     }
     this.detail = detail; this.wasRunning = this.running()
     if (this.wasRunning) {
@@ -104,7 +105,7 @@ export class NativeTranscript {
       // A failed/cancelled run can have locally recorded output the vendor never
       // persisted. Keep that visible; offer the native view without hiding it.
       if (incompleteRun(detail)) return
-      void this.load(false, true, true)
+      void this.load(false, true, !detail.items.at(-1)?.turn?.codexResumeBlock)
     }
   }
   showRuntime(): void {

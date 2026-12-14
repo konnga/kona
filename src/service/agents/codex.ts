@@ -17,6 +17,7 @@ import { applyCodexQuestionReplies, codexQuestionReplyText } from './codex-async
 import { codexGoal, readCodexGoal } from './codex-goal'
 import type { CodexThreadState } from '../../shared/native-history'
 import { activeCodexTurn, codexControlThread, initializeCodex } from './codex-control'
+import { CodexResumeBlocked, resumeCodexThread } from './codex-resume'
 
 export class CodexDriver extends Driver {
   private thread = ''
@@ -52,11 +53,17 @@ export class CodexDriver extends Driver {
   }
   async ready(): Promise<void> {
     await initializeCodex(this.process)
-    const result = await this.process.request(this.launch.nativeId ? 'thread/resume' : 'thread/start', { ...(this.launch.nativeId ? { threadId: this.launch.nativeId } : {}), ...(this.launch.probe ? { ephemeral: true } : {}), cwd: this.launch.cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(this.launch.model ? { model: this.launch.model } : {}) }).catch(error => {
-      if (this.launch.nativeId && error instanceof Error && error.message.includes('already has an active writer')) throw new Error('原客户端仍持有此会话。请在原客户端关闭会话后，再在 Kona 继续。', { cause: error })
-      throw error
-    })
+    const { nativeId, cwd, model, probe } = this.launch
+    const params = { cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(model ? { model } : {}) }
+    const result = nativeId
+      ? await this.resume(nativeId, params)
+      : await this.process.request('thread/start', { ...params, ...(probe ? { ephemeral: true } : {}) })
     await this.bindThread(result)
+  }
+  private resume(threadId: string, overrides: Frame = {}): Promise<Frame> {
+    return resumeCodexThread(threadId,
+      () => this.process.request('thread/resume', { threadId, excludeTurns: true, ...overrides }),
+      () => this.closing || this.stopping || !this.process.alive)
   }
   async resumeSharedThread(): Promise<boolean> {
     const id = this.launch.nativeId
@@ -65,9 +72,9 @@ export class CodexDriver extends Driver {
     const existing = await codexControlThread(this.process, id, this.cwd).catch(() => null)
     if (!existing) return false
     const status = record(existing?.status).type
-    if (status === 'active') throw new Error('原 Codex 会话仍在运行，请先接手当前轮次。')
+    if (status === 'active') throw new CodexResumeBlocked('active')
     if (status !== 'idle') return false
-    const result = await this.process.request('thread/resume', { threadId: id, excludeTurns: true })
+    const result = await this.resume(id)
     const thread = record(result.thread)
     if (thread.id !== id || thread.cwd !== existing.cwd || record(thread.status).type !== 'idle') throw new Error('Codex 会话的执行状态已变化，请刷新后再试。')
     await this.bindThread(result)
@@ -192,8 +199,10 @@ export class CodexDriver extends Driver {
       const submit = async () => {
         if (this.shared) {
           const existing = await codexControlThread(this.process, this.thread, this.cwd)
-          if (record(existing?.status).type !== 'idle') throw new Error('原 Codex 会话仍在运行，或共享连接已断开。')
+          if (record(existing?.status).type === 'active') throw new CodexResumeBlocked('active')
+          if (record(existing?.status).type !== 'idle') throw new Error('原 Codex 会话已关闭，或共享连接已断开。')
         }
+        if (this.stopping || this.closing) throw new Error('已停止发送。')
         return this.process.request('turn/start', {
           threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }],
           ...(selection ? { model: selection.model, effort: selection.effort } : {}),
