@@ -1,9 +1,18 @@
 import type { AgentInfo, Session } from '../../shared/protocol'
-import type { AgentUsage, AgentUsageWindow } from '../../shared/agent-usage'
+import type { AgentCreditBucket, AgentCredits, AgentUsage, AgentUsageWindow } from '../../shared/agent-usage'
 
 export function agentUsageContext(agent: AgentInfo, session: Session | null) {
   const current = session?.agentId === agent.id ? session : null
-  return JSON.stringify([agent.id, agent.command, agent.version, agent.accountRevision, current ? current.profileId ?? '' : agent.selectedProfile?.id ?? '', agent.nativeAccount?.state])
+  return JSON.stringify([agent.id, agent.command, agent.version, agent.accountRevision, agent.accountConnected, current ? current.profileId ?? '' : agent.selectedProfile?.id ?? '', agent.nativeAccount?.state])
+}
+export function primaryCreditBucket(credits: AgentCredits | undefined): AgentCreditBucket | undefined {
+  if (!credits?.buckets.length) return undefined
+  return credits.buckets.find(bucket => bucket.id === 'total') ?? credits.buckets[0]
+}
+export function formatCredits(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  if (Math.abs(value - Math.round(value)) < 0.005) return Math.round(value).toLocaleString('zh-CN')
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
 }
 export function usageHeadline(windows: AgentUsageWindow[]) {
   const first = windows.find(window => window.durationMinutes === 300) ?? windows[0]

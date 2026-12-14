@@ -271,7 +271,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-metric-body { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .usage-metric-body > div { flex: 1; min-width: 0; min-height: 54px; }
 .usage-metric strong { display: block; font-size: clamp(22px, 2.2vw, 28px); line-height: 1.1; font-weight: 650; letter-spacing: -.035em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.usage-metric-cost.au-button { min-height: 0; padding: 0; border-radius: 4px; justify-content: flex-start; }
+.usage-metric-cost.au-button[data-variant='ghost'] { min-height: 0; padding: 0; border-radius: 4px; justify-content: flex-start; color: var(--au-text); }
 .usage-metric small { display: block; font-size: 12px; color: var(--au-text-secondary); margin-top: 7px; white-space: nowrap; }
 .usage-sparkline { width: 66px; height: 30px; flex: none; margin-bottom: 1px; }
 .usage-charts, .usage-distributions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

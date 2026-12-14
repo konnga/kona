@@ -3,12 +3,13 @@ import { z } from 'zod'
 import type { ServiceClient } from './service-client'
 import type { AgentUsage, AgentUsageTarget } from '../shared/agent-usage'
 import { AGENT_IDS } from '../shared/protocol'
+import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
 import { AgentUsageMonitor } from './agent-usage-monitor'
 
 const subscription = z.object({ id: z.string().min(1).max(100), targets: z.array(z.object({ agentId: z.enum(AGENT_IDS), sessionId: z.string().min(1).max(500).optional() }).strict()).max(AGENT_IDS.length) }).strict().refine(value => new Set(value.targets.map(target => target.agentId)).size === value.targets.length)
 export function createAgentUsageMonitor(service: ServiceClient, beforeBalanceRead?: (target: AgentUsageTarget) => Promise<void>) {
   return new AgentUsageMonitor(async (target, mode) => {
-    if (target.agentId === 'dsh' && mode !== 'cached') await beforeBalanceRead?.(target)
+    if ((target.agentId === 'dsh' || isWorkbuddyAgent(target.agentId)) && mode !== 'cached') await beforeBalanceRead?.(target)
     return await service.call({ method: 'agents.usage', id: target.agentId, sessionId: target.sessionId, ...(mode === 'manual' ? { refresh: true } : { mode }) }) as AgentUsage
   }, () => service.status().state === 'connected')
 }

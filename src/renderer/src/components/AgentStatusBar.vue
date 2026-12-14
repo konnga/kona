@@ -7,8 +7,8 @@ import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
 import type { AgentId, AgentInfo, Session } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
-import { usageRemaining, type AgentUsage, type AgentUsageWindow } from '../../../shared/agent-usage'
-import { agentUsageContext, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
+import { usageRemaining, type AgentCreditBucket, type AgentUsage, type AgentUsageWindow } from '../../../shared/agent-usage'
+import { agentUsageContext, formatCredits, primaryCreditBucket, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
 import { nativeMoney } from '../../../shared/currency'
 import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
@@ -50,9 +50,34 @@ function quotaPercent(window: AgentUsageWindow) {
   return usageRemaining(window)
 }
 const quotaModeLabel = computed(() => workbenchPreferences.usageDisplayMode === 'used' ? '已用' : '剩余')
+function primaryCredit(agent: AgentInfo) { return primaryCreditBucket(usage(agent)?.credits) }
+function creditUsedPercent(bucket: AgentCreditBucket) {
+  if (!bucket.total || bucket.total <= 0) return 0
+  return Math.max(0, Math.min(100, (bucket.used / bucket.total) * 100))
+}
+function creditLow(bucket: AgentCreditBucket) {
+  return !!bucket.total && bucket.total > 0 && bucket.remaining / bucket.total <= 0.2
+}
+function creditSummaryValue(bucket: AgentCreditBucket) {
+  if (bucket.total === null) return formatCredits(bucket.remaining)
+  return workbenchPreferences.usageDisplayMode === 'used'
+    ? `${formatCredits(bucket.used)}/${formatCredits(bucket.total)}`
+    : formatCredits(bucket.remaining)
+}
+function creditDetailText(bucket: AgentCreditBucket) {
+  if (bucket.total === null) return `${formatCredits(bucket.remaining)} 积分`
+  const value = workbenchPreferences.usageDisplayMode === 'used' ? bucket.used : bucket.remaining
+  return `${quotaModeLabel.value} ${formatCredits(value)} / ${formatCredits(bucket.total)}`
+}
+function expiryText(bucket: AgentCreditBucket) {
+  if (!bucket.expiresAt) return ''
+  const date = new Date(bucket.expiresAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+  return bucket.expiringAmount ? `${formatCredits(bucket.expiringAmount)} 积分将于 ${date} 过期` : `${date} 过期`
+}
 function buttonLabel(agent: AgentInfo) {
-  const value = usage(agent), windows = headline(agent)
+  const value = usage(agent), windows = headline(agent), credit = primaryCredit(agent)
   if (value?.balance) return `${agent.name}，${value.state === 'stale' ? '上次' : ''}账号余额 ${value.balance.amounts.map(amount => nativeMoney(amount.total, amount.currency)).join('，')}，查看详情`
+  if (credit) return `${agent.name}，${value?.state === 'stale' ? '上次' : ''}${quotaModeLabel.value}积分 ${creditSummaryValue(credit)}，查看详情`
   return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}${quotaModeLabel.value}额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${quotaPercent(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
 }
 function time(value: number) { return new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -126,6 +151,10 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
                 <span class="agent-status-quota"><span>余额</span><span>{{ nativeMoney(usage(agent)!.balance!.amounts[0]!.total, usage(agent)!.balance!.amounts[0]!.currency) }}</span></span>
                 <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
               </template>
+              <template v-else-if="primaryCredit(agent)">
+                <span class="agent-status-quota" :data-low="creditLow(primaryCredit(agent)!) || undefined"><span>积分</span><span>{{ creditSummaryValue(primaryCredit(agent)!) }}</span></span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+              </template>
               <template v-else-if="headline(agent).length">
                 <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ quotaPercent(window) }}%</span><template v-if="agent.id === 'antigravity' && window.resetsAt !== null"><span class="agent-status-reset-separator" aria-hidden="true">·</span><span class="agent-status-reset">{{ compactReset(window.resetsAt) }}</span></template></span>
                 <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
@@ -135,9 +164,30 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
             </BButton>
           </template>
           <div class="agent-usage-content">
-            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}</h2><div><ActionButton variant="ghost" size="sm" icon-only :label="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only label="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></ActionButton></div></header>
+            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}<span v-if="usage(agent)?.credits?.plan" class="agent-usage-plan">{{ usage(agent)!.credits!.plan }}</span></h2><div><ActionButton variant="ghost" size="sm" icon-only :label="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only label="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></ActionButton></div></header>
             <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || '后台离线，连接后可读取额度。' }}</p>
             <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? '正在读取原生账号额度…' : usage(agent)?.detail ?? '尚未读取额度。' }}<span v-if="usage(agent)?.state === 'stale'"> 当前显示上次成功读取的额度。</span></p>
+            <div v-if="usage(agent)?.credits?.buckets.length" class="agent-usage-group">
+              <div v-for="bucket in usage(agent)!.credits!.buckets" :key="bucket.id" class="agent-usage-window" :data-credit-kind="bucket.id">
+                <div class="agent-usage-window-heading">
+                  <span>{{ bucket.label }}</span>
+                  <span class="agent-usage-window-value">{{ creditDetailText(bucket) }}</span>
+                </div>
+                <BMeter
+                  v-if="bucket.total !== null"
+                  :value="workbenchPreferences.usageDisplayMode === 'used' ? creditUsedPercent(bucket) : 100 - creditUsedPercent(bucket)"
+                  :label="bucket.label"
+                  :show-value="false"
+                  :low="workbenchPreferences.usageDisplayMode === 'used' ? 50 : 20"
+                  :high="workbenchPreferences.usageDisplayMode === 'used' ? 80 : 50"
+                  :optimum="workbenchPreferences.usageDisplayMode === 'used' ? 0 : 100"
+                />
+                <div v-if="bucket.resetsAt !== null || bucket.expiresAt" class="agent-usage-credit-sub">
+                  <span v-if="bucket.resetsAt !== null" class="agent-usage-reset">{{ reset(bucket.resetsAt) }}</span>
+                  <span v-if="bucket.expiresAt" class="agent-usage-reset">{{ expiryText(bucket) }}</span>
+                </div>
+              </div>
+            </div>
             <div v-for="group in groups(agent)" :key="group.name" class="agent-usage-group">
               <strong v-if="agent.id === 'antigravity' || groups(agent).length > 1">{{ group.name }}</strong>
               <div v-for="window in group.windows" :key="window.id" class="agent-usage-window">
@@ -198,6 +248,8 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-usage-content { display: grid; gap: 16px; }
 .agent-usage-header { display: flex; align-items: center; justify-content: space-between; }
 .agent-usage-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--au-text); font-size: 18px; font-weight: 600; --au-icon-size: 20px; }
+.agent-usage-plan { padding: 1px 7px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 11.5px; font-weight: 500; line-height: 1.5; }
+.agent-usage-credit-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
 .agent-usage-header > div { display: flex; align-items: center; gap: 4px; }
 .agent-usage-reset { margin: 0; font-size: 12px; color: var(--au-text-secondary); line-height: 1.6; }
 .agent-usage-message { margin: 0; font-size: 12px; line-height: 1.7; color: var(--au-text-secondary); }

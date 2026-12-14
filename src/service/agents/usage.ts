@@ -4,12 +4,14 @@ import { promisify } from 'node:util'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentId } from '../../shared/protocol'
+import { isWorkbuddyAgent, type WorkbuddyRuntimeCredential } from '../../shared/workbuddy-runtime'
 import { usageWindowLabel, type AgentUsage, type AgentUsageWindow } from '../../shared/agent-usage'
 import { JsonProcess, record } from './json-process'
 import { readDeepseekBalance } from './deepseek-balance'
+import { readWorkbuddyCredits } from './workbuddy-credits'
 
 const exec = promisify(execFile)
-export type UsageResult = Pick<AgentUsage, 'state' | 'detail' | 'windows' | 'balance' | 'failureKind' | 'retryAt' | 'automaticPaused'>
+export type UsageResult = Pick<AgentUsage, 'state' | 'detail' | 'windows' | 'balance' | 'credits' | 'failureKind' | 'retryAt' | 'automaticPaused'>
 const unavailable = (failureKind: AgentUsage['failureKind'] = 'network'): UsageResult => ({ state: 'unavailable', detail: '暂时无法读取额度，请检查原客户端后刷新。', windows: [], ...(failureKind ? { failureKind } : {}) })
 const signedOut = (): UsageResult => ({ state: 'signed-out', detail: '需要在原客户端登录后刷新额度；自动读取已暂停。', windows: [], failureKind: 'login-required', automaticPaused: true })
 const unsupported = (detail = '此 Agent 暂未提供可读取的额度接口。'): UsageResult => ({ state: 'unsupported', detail, windows: [] })
@@ -162,12 +164,13 @@ async function claudeUsage(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise
   } catch { return unavailable() }
   finally { token = ''; credential = '' }
 }
-export async function readAgentUsage(id: AgentId, command: string | null, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<UsageResult> {
+export async function readAgentUsage(id: AgentId, command: string | null, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, workbuddyCredential?: WorkbuddyRuntimeCredential): Promise<UsageResult> {
   if (!command) return { state: 'not-installed', detail: '本机尚未安装此 Agent。', windows: [] }
   if (signal.aborted) return unavailable()
   if (id === 'codex') return codexUsage(command, cwd, env, signal)
   if (id === 'antigravity') return antigravityUsage(command, env, signal)
   if (id === 'claude') return claudeUsage(env, signal)
   if (id === 'dsh') return readDeepseekBalance(env, signal)
+  if (isWorkbuddyAgent(id)) return readWorkbuddyCredits(id, workbuddyCredential, signal)
   return unsupported()
 }
