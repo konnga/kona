@@ -40,7 +40,10 @@ import huggingface from '@lobehub/icons-static-svg/icons/huggingface-color.svg?u
 import together from '@lobehub/icons-static-svg/icons/together-color.svg?url'
 import volcengine from '@lobehub/icons-static-svg/icons/volcengine-color.svg?url'
 import antgroup from '@lobehub/icons-static-svg/icons/antgroup-color.svg?url'
+import anthropic from '@lobehub/icons-static-svg/icons/anthropic.svg?url'
 import openai from '@lobehub/icons-static-svg/icons/openai.svg?url'
+import openrouter from '@lobehub/icons-static-svg/icons/openrouter.svg?url'
+import ollama from '@lobehub/icons-static-svg/icons/ollama.svg?url'
 import pi from '@lobehub/icons-static-svg/icons/pi.svg?url'
 import zai from '@lobehub/icons-static-svg/icons/zai.svg?url'
 import kimi from '@lobehub/icons-static-svg/icons/kimi.svg?url'
@@ -107,7 +110,10 @@ export const BRAND_ICONS = {
   together: { src: together },
   volcengine: { src: volcengine },
   antgroup: { src: antgroup },
+  anthropic: { src: anthropic, monochrome: true },
   openai: { src: openai, monochrome: true },
+  openrouter: { src: openrouter, monochrome: true },
+  ollama: { src: ollama, monochrome: true },
   pi: { src: pi, monochrome: true },
   zai: { src: zai, monochrome: true },
   kimi: { src: kimi, monochrome: true },

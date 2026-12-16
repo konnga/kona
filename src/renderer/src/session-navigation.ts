@@ -26,6 +26,8 @@ export type NavigationTreeNode = TreeNode & (
   | { kind: 'more'; projectId: string; agentId?: AgentId }
   | { kind: 'scan-error'; projectId: string; agent: NavigationAgent }
 );
+export type SessionNode = Extract<NavigationTreeNode, { kind: 'session' }>;
+export type SessionRowAction = { rename: string } | 'pin' | 'unread' | 'read' | 'archive' | 'restore' | 'fork' | 'split';
 
 export const recentSessionLimit = 5;
 export const additionalSessionLimit = 10;

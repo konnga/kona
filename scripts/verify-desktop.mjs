@@ -157,7 +157,7 @@ try {
   await page.getByRole('button', { name: '会话操作', exact: true }).click()
   await page.getByRole('menuitem', { name: '重命名', exact: true }).click()
   await page.getByRole('textbox', { name: '会话名称', exact: true }).fill('已验证的会话')
-  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('textbox', { name: '会话名称', exact: true }).press('Enter')
   await page.getByRole('heading', { name: '已验证的会话', exact: true }).waitFor()
   await page.getByRole('button', { name: /^Agent/ }).click()
   await page.getByRole('dialog', { name: 'Agent', exact: true }).waitFor()

@@ -6,6 +6,7 @@ import { setImmediate as yieldLoop } from 'node:timers/promises'
 import { readUsageDatabase } from './usage-database'
 import { Decompress } from 'fzstd'
 import type { AgentProfile } from '../shared/agent-profiles'
+import { parseProviderProfileId } from '../shared/model-providers'
 import { USAGE_AGENT_LABELS, type UsageFile } from '../shared/usage-dashboard'
 import { usageHash, UsageParser, USAGE_PARSER_VERSION, type UsageAgent } from './usage-parsers'
 import { UsageStore, type UsageRoot } from './usage-store'
@@ -45,7 +46,11 @@ export function usageRoots(home: string, profiles: AgentProfile[], env = process
       try { const path = join(appData, product, 'data-directory/state.json'); if (statSync(path).size < 65536) { const value = JSON.parse(readFileSync(path, 'utf8')); if (value.version === 1 && typeof value.activeHome === 'string' && isAbsolute(value.activeHome)) homes.push(['dsh', '', product, value.activeHome]) } } catch {}
     }
   }
-  for (const p of profiles) if (['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai'].includes(p.agentId)) homes.push([p.agentId as UsageAgent, p.id, p.name, join(home, 'accounts', p.id)])
+  for (const p of profiles) if (['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai'].includes(p.agentId)) {
+    const parsed = parseProviderProfileId(p.id)
+    const dir = parsed ? `provider-${parsed.providerId}-${parsed.agentId}` : p.id
+    homes.push([p.agentId as UsageAgent, p.id, p.name, join(home, 'accounts', dir)])
+  }
   const roots: UsageRoot[] = homes.flatMap(([agent, profileId, label, path]) => (agent === 'codex' ? ['sessions', 'archived_sessions'] : agent === 'claude' || agent.startsWith('workbuddy') ? ['projects'] : agent === 'zcode' ? ['cli/db'] : ['sessions']).map(dir => ({
     id: usageHash([agent, profileId, path, dir]), agent, profileId, label: `${USAGE_AGENT_LABELS[agent]} · ${label}${dir === 'archived_sessions' ? ' · 归档' : ''}`, path: join(path, dir),
     ...(agent.startsWith('workbuddy') ? { database: join(path, 'workbuddy.db') } : agent === 'zcode' ? { database: join(path, 'cli/db/db.sqlite') } : {}),

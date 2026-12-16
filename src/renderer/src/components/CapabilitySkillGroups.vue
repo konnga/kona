@@ -100,7 +100,7 @@ async function syncSkillBuddy() {
     snapshot.value = { revision: result.revision, groups: result.groups }
     editing.value = false
     if (!result.found) {
-      toast.notify({ title: '未检测到本机 SkillBuddy 技能包', tone: 'neutral', duration: 3000 })
+      toast.notify({ title: '未检测到本机 SkillBuddy 技能包', tone: 'info', duration: 3000 })
     } else if (result.added || result.updated) {
       const parts = [
         result.added ? `新增 ${result.added} 个` : '',
@@ -108,7 +108,7 @@ async function syncSkillBuddy() {
       ].filter(Boolean)
       toast.notify({ title: `已从 SkillBuddy 同步技能包（${parts.join('，')}）`, tone: 'success', duration: 3200 })
     } else {
-      toast.notify({ title: '已是最新，无需更新', tone: 'neutral', duration: 2400 })
+      toast.notify({ title: '已是最新，无需更新', tone: 'info', duration: 2400 })
     }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '同步 SkillBuddy 技能包失败。'

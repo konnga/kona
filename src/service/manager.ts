@@ -12,12 +12,16 @@ import { NativeHistoryService } from './native-history-service'
 import { AgentInstaller } from './agent-installer'
 import { AgentUsageReader } from './agent-usage'
 import { AgentProfiles } from './agent-profiles'
+import { ModelProviders } from './model-providers'
+import { PROVIDER_CAPABLE_AGENTS, parseProviderProfileId, providerAppliesToAgent } from '../shared/model-providers'
 import { AgentAccounts, type AccountSelection } from './agent-accounts'
 import type { AgentProfile } from '../shared/agent-profiles'
 import { CapabilityManagement } from './capability-management'
 import { mergeSkillGroupLists, readLocalSkillBuddyGroups } from './skillbuddy-groups'
 import type { CapabilityBatchInput, CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
+import { AcpDriver } from './agents/acp'
 import { CodexDriver } from './agents/codex'
+import { ClaudeDriver } from './agents/claude'
 import { CodexResumeBlocked } from './agents/codex-resume'
 import { CodexControlConnection, codexControlSocket } from './agents/codex-control'
 import { CodexTurnControls } from './codex-turn-controls'
@@ -28,13 +32,13 @@ import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative } from 'node:path'
 import { GLOBAL_TERMINAL_SESSION_ID } from '../shared/terminal'
-import type { AgentId, AgentInfo, AgentProbe, AttachmentInput, ChatItem, CreateSession, PermissionAnswer, ServiceNotice, Session, Snapshot } from '../shared/protocol'
+import type { AgentId, AgentInfo, AgentProbe, Attachment, AttachmentInput, ChatItem, CreateSession, ExecutionMode, PermissionAnswer, ServiceNotice, Session, Snapshot } from '../shared/protocol'
 import { Store } from './store'
 import { agentId, discoverAgents } from './agents/catalog'
 import { Driver, type DriverEvent } from './agents/driver'
 import { createDriver } from './agents/factory'
 import { changes, diff, prepareWorkspace } from './workspace'
-import { attachmentContext, attachmentImagePath, importAttachment, readAttachment } from './attachments'
+import { attachmentContext, attachmentImagePath, importAttachment, readAttachment, resolveAttachmentMedia } from './attachments'
 import type { ImageLocation } from '../shared/image-actions'
 import { CodexHistory } from './agents/codex-history'
 import { ClaudeHistory } from './agents/claude-history'
@@ -42,7 +46,7 @@ import { CodexRolloutWatch } from './agents/codex-rollout-watch'
 import { DshHistory } from './agents/dsh-history'
 import { NATIVE_HISTORY_AGENTS } from '../shared/native-history'
 import type { NativeListInput, NativeReadInput, NativeImageInput, NativeItemInput, NativeSubagentInput } from '../shared/native-history'
-import { MODEL_CATALOG_AGENTS, type AgentModel, type CodexModelSelection } from '../shared/agent-models'
+import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '../shared/agent-models'
 import { checkDefaultModel } from './agents/model-check'
 import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
 import type { WorkbuddyAgent } from '../shared/workbuddy-account'
@@ -61,6 +65,7 @@ import type { DependencyInput, QueueEntry, QueueTarget } from '../shared/task-qu
 import { rolePrompt, type AgentRoleContent, type TaskTemplateContent } from '../shared/task-presets'
 import { McpConfiguration } from './mcp-configuration'
 import { AgentCapabilities } from './agent-capabilities'
+import { AgentInstructions } from './agent-instructions'
 import { readSkillBundle } from './installed-skill'
 import { capabilityContext, capabilityContextId } from './capability-context'
 import type { GitOutgoingInput } from '../shared/git-remotes'
@@ -81,7 +86,7 @@ import { RunActivity } from './work-activity'
 import type { WorkActivity } from '../shared/work-overview'
 
 type RunItem = ChatItem & { approvalTarget?: string }
-interface Running { id: string; startedAt: number; turnTokens?: SessionTokens; tokenScope?: 'all' | 'main'; cancelled: boolean; items: Map<string, RunItem>; activity: RunActivity; driver: Driver | null; taskId: string | null; inputs: DependencyInput[]; queueTarget: QueueTarget | null; queueBatchId: string | null }
+interface Running { id: string; startedAt: number; turnTokens?: SessionTokens; tokenScope?: 'all' | 'main'; cancelled: boolean; items: Map<string, RunItem>; activity: RunActivity; driver: Driver | null; taskId: string | null; inputs: DependencyInput[]; queueTarget: QueueTarget | null; queueBatchId: string | null; executionMode: ExecutionMode }
 
 function pendingRequests(items: Iterable<RunItem>): PendingRequest[] {
   const groups = new Map<string, { count: number }>()
@@ -117,12 +122,14 @@ export class Manager {
   async usagePriceSave(rule: import('../shared/usage-dashboard').UsagePriceRule, remove: boolean, revision: string) { await this.usageDashboardService.savePrice(rule, remove, revision); this.changed({ reason: 'usage-pricing' }) }
   async usageRetrySource(id: string) { const result = await this.usageDashboardService.retrySource(id); this.changed({ reason: 'usage-collected' }); return result }
   private usage = new AgentUsageReader()
+  readonly providers: ModelProviders
   readonly profiles: AgentProfiles
   readonly installer: AgentInstaller
   private agents: AgentInfo[] = []
   private accounts: AgentAccounts
   private profileJobs = new Set<Promise<unknown>>()
   private drivers = new Map<string, Driver>()
+  private driverModes = new Map<string, ExecutionMode>()
   private sessionGitReader = new SessionGitReader()
   private metrics: SessionMetricsService
   sessionGit(id: string, refresh = false) { return this.sessionGitReader.read(this.store.session(id).cwd, refresh) }
@@ -151,6 +158,7 @@ export class Manager {
   private delegations: Delegations
   private taskQueue: TaskQueue
   private capabilities: AgentCapabilities
+  private instructions: AgentInstructions
   private runtimeInspections = new Map<string, Promise<CapabilityRuntimeReport>>()
   private capabilityManagement: CapabilityManagement
   private mcpConfiguration: McpConfiguration
@@ -173,7 +181,8 @@ export class Manager {
     }
   }
   constructor(readonly store: Store, private changed: (notice: ServiceNotice) => void, onTerminalData?: (event: import('../shared/terminal').TerminalStreamEvent) => void) {
-    this.profiles = new AgentProfiles(store)
+    this.providers = new ModelProviders(store)
+    this.profiles = new AgentProfiles(store, this.providers)
     this.usageDashboardService = new UsageDashboardService(store, this.profiles)
     this.accounts = new AgentAccounts(store.home, this.profiles, {
       changed: () => this.changed({}),
@@ -193,6 +202,7 @@ export class Manager {
     this.pullRequests = new PullRequests(store)
     this.delegations = new Delegations(store)
     this.capabilities = new AgentCapabilities(store.home)
+    this.instructions = new AgentInstructions(store.home)
     this.mcpConfiguration = new McpConfiguration(store.home, this.capabilities)
     this.capabilityManagement = new CapabilityManagement(store.home, this.capabilities)
     this.taskQueue = new TaskQueue(store, this.delegations, {
@@ -293,6 +303,58 @@ export class Manager {
     this.changed({})
   }
   removeAgentProfile(id: import('../shared/protocol').AgentId, profileId: string) { this.assertProfileIdle(id); this.profiles.remove(id, profileId); this.accounts.invalidate(agentId(id)); this.changed({}) }
+  listModelProviders() { return this.providers.list() }
+  async saveModelProvider(input: unknown) {
+    const saved = await this.providers.save(input)
+    const affectedAgents = new Set<AgentId>()
+    for (const id of PROVIDER_CAPABLE_AGENTS) {
+      const parsed = parseProviderProfileId(this.profiles.selected(id))
+      if (parsed?.providerId === saved.id) {
+        if (!providerAppliesToAgent(saved, id)) this.profiles.select(id, '')
+        affectedAgents.add(id)
+      }
+    }
+    for (const session of this.store.sessions()) {
+      const parsed = parseProviderProfileId(session.profileId ?? '')
+      if (parsed?.providerId === saved.id) affectedAgents.add(session.agentId)
+    }
+    for (const id of affectedAgents) {
+      await this.releaseAccountDrivers(id, true)
+      this.accounts.invalidate(id)
+    }
+    this.changed({})
+    return saved
+  }
+  async toggleModelProvider(id: string, enabled: boolean) {
+    const updated = this.providers.toggle(id, enabled)
+    for (const agent of PROVIDER_CAPABLE_AGENTS) {
+      const parsed = parseProviderProfileId(this.profiles.selected(agent))
+      if (parsed?.providerId === id) {
+        if (!enabled) this.profiles.select(agent, '')
+        await this.releaseAccountDrivers(agent, true)
+        this.accounts.invalidate(agent)
+      }
+    }
+    this.changed({})
+    return updated
+  }
+  removeModelProvider(id: string) {
+    const affected: AgentId[] = []
+    for (const agent of PROVIDER_CAPABLE_AGENTS) {
+      const parsed = parseProviderProfileId(this.profiles.selected(agent))
+      if (parsed?.providerId === id) {
+        this.assertProfileIdle(agent)
+        affected.push(agent)
+      }
+    }
+    this.providers.remove(id)
+    for (const agent of affected) this.accounts.invalidate(agent)
+    this.changed({})
+  }
+  testModelProvider(id: string) { return this.providers.testConnection(id) }
+  fetchModelProviderModels(id: string) { return this.providers.fetchModels(id) }
+  testModelProviderDirect(target: import('./model-providers').ProviderProbeTarget) { return this.providers.testConnectionDirect(target) }
+  fetchModelProviderModelsDirect(target: import('./model-providers').ProviderProbeTarget) { return this.providers.fetchModelsDirect(target) }
   startAgentInstall(id: import('../shared/protocol').AgentId, planId: string) { this.assertProfileIdle(id); this.installer.start(id, planId) }
   private invalidateAccountChecks(id: string) {
     this.usage.invalidate(id)
@@ -510,7 +572,7 @@ export class Manager {
   activeCount(): number {
     const services = Number(this.usageDashboardService.active) + this.usage.activeCount() + this.installer.activeCount()
       + this.accounts.activeCount() + this.history.activeCount() + this.terminalManager.activeCount() + this.taskQueue.activeCount()
-      + this.capabilities.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount()
+      + this.capabilities.activeCount() + this.instructions.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount()
     const execution = this.runs.size + this.codexTurns.ids().length + this.jobs.size + this.probes.size + this.modelLoads.size + this.modelChecks.size
     const workspace = this.gitWrites.size + this.fileWrites.size + this.resultJobs.size + this.terminalStarting
     return services + execution + workspace + this.profileJobs.size + this.runtimeInspections.size
@@ -558,6 +620,41 @@ export class Manager {
     const next = { revision: current.revision + 1, groups: merged.groups }
     this.store.setSetting('capability.skill-groups', JSON.stringify(next))
     return { ...next, added: merged.added, updated: merged.updated, found: incoming.length }
+  }
+  private instructionProjectRoots(): string[] {
+    return this.store.projects().map(project => project.path)
+  }
+  scanInstructions() {
+    return this.instructions.scan(this.instructionProjectRoots())
+  }
+  readInstruction(path: string) {
+    return this.instructions.read(path, this.instructionProjectRoots())
+  }
+  effectiveInstructionChain(
+    surface: import('../shared/agent-instructions').InstructionSurfaceRef,
+    projectRoot: string,
+    targetDirectory: string,
+    includeGlobal = true,
+  ) {
+    return this.instructions.effectiveChain(surface, projectRoot, targetDirectory, this.instructionProjectRoots(), includeGlobal)
+  }
+  prepareInstructionWrite(path: string, content: string, expectedHash: string | null) {
+    return this.instructions.prepareWrite(path, content, expectedHash, this.instructionProjectRoots())
+  }
+  prepareInstructionDelete(path: string, expectedHash: string) {
+    return this.instructions.prepareDelete(path, expectedHash, this.instructionProjectRoots())
+  }
+  prepareInstructionBridge(sourcePath: string, expectedHash: string) {
+    return this.instructions.prepareBridge(sourcePath, expectedHash, this.instructionProjectRoots())
+  }
+  applyInstructionPlan(planId: string) {
+    return this.instructions.applyPlan(planId, this.instructionProjectRoots())
+  }
+  discardInstructionPlan(planId: string) {
+    this.instructions.discardPlan(planId)
+  }
+  restoreInstruction(operationId: string) {
+    return this.instructions.restore(operationId, this.instructionProjectRoots())
   }
   inspectMarketSkill(item: import('../shared/capability-market').SkillMarketItem, choice?: import('../shared/capability-market').SkillMarketChoice) { return this.capabilities.inspectMarketSkill(item, choice) }
   discoverLocalMcpPackages() { return this.capabilities.packages(this.store.projects().map(project => project.path)) }
@@ -674,7 +771,15 @@ export class Manager {
   }
   sessionModels(id: string): Promise<AgentModel[]> {
     const session = this.store.session(id)
-    return this.loadModels(session.agentId, session.cwd, this.profiles.bound(id))
+    const boundProfile = this.profiles.bound(id)
+    const customModels = this.profiles.providerModels(boundProfile, session.agentId)
+    if (customModels) return Promise.resolve(customModels)
+    const live = this.drivers.get(id)
+    if (live instanceof AcpDriver && live.process.alive && !this.staleDrivers.has(id) && !this.runs.has(id) && !this.closing) {
+      this.guardAccount(session.agentId)
+      return live.models()
+    }
+    return this.loadModels(session.agentId, session.cwd, boundProfile)
   }
   private loadModels(id: import('../shared/protocol').AgentId, cwd: string, boundProfile?: string): Promise<AgentModel[]> {
     this.guardAccount(id)
@@ -682,6 +787,8 @@ export class Manager {
     if (this.closing) return Promise.reject(new Error('后台正在退出'))
     const selection = this.accounts.selection(id)
     const profileId = boundProfile ?? selection.profileId
+    const customModels = this.profiles.providerModels(profileId, id)
+    if (customModels) return Promise.resolve(customModels)
     const key = `${id}\0${cwd}\0${profileId}`, pending = this.modelLoads.get(key)
     if (pending) return pending
     if (!MODEL_CATALOG_AGENTS.includes(id)) return Promise.reject(new Error('此 Agent 暂不支持模型目录，可手动填写模型名称。'))
@@ -753,7 +860,7 @@ export class Manager {
     switch (input.kind) {
       case 'native': return this.withNativeImage(input, reader => reader.imagePath(input.nativeId, input.turnId, input.itemId, input.index, input.revision))
       case 'attachment': return attachmentImagePath(this.store, input.sessionId, input.attachmentId, input.revision)
-      case 'workspace': return verifiedImagePath(this.store.session(input.sessionId).cwd, input.path, input.revision)
+      case 'workspace': return verifiedImagePath(this.store.workspace(input.sessionId).cwd, input.path, input.revision)
     }
   }
   nativeHistory(input: NativeReadInput) {
@@ -881,7 +988,7 @@ export class Manager {
     this.accounts.assertCurrent(selection)
     const agent = this.agents.find(a => a.id === input.agentId)
     if (!agent?.supported || !agent.command) throw new Error('该 Agent 尚未就绪，请在 Agent 设置中检查安装路径')
-    if (isWorkbuddyAgent(agent.id) && !this.accounts.workbuddyCredential(agent.id, selection.profileId)) throw new Error('请先登录对应版本的 WorkBuddy。')
+    if (isWorkbuddyAgent(agent.id) && !parseProviderProfileId(selection.profileId) && !this.accounts.workbuddyCredential(agent.id, selection.profileId)) throw new Error('请先登录对应版本的 WorkBuddy。')
     if (input.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(input.agentId)) throw new Error('此 Agent 尚不能读取原生历史，请选择保留 Kona 运行记录。')
     const project = this.store.project(input.projectId)
     if (input.historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
@@ -931,7 +1038,7 @@ export class Manager {
   private delegationAgent(input: DelegateInput) {
     const agent = this.agents.find(agent => agent.id === input.agentId)
     if (!agent?.supported || !agent.command) throw new Error('执行 Agent 尚未就绪，请先检查安装路径。')
-    if (isWorkbuddyAgent(agent.id) && !this.accounts.workbuddyCredential(agent.id, this.profiles.selected(agent.id))) throw new Error('请先登录对应 WorkBuddy 账号。')
+    if (isWorkbuddyAgent(agent.id) && !parseProviderProfileId(this.profiles.selected(agent.id)) && !this.accounts.workbuddyCredential(agent.id, this.profiles.selected(agent.id))) throw new Error('请先登录对应 WorkBuddy 账号。')
     if (input.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(agent.id)) throw new Error('这个 Agent 尚不支持原生历史，请选择 Kona 运行记录。')
   }
   prepareDelegation(parentId: string, revision: number, input: DelegateInput) {
@@ -1032,7 +1139,7 @@ export class Manager {
     })
     this.changed({}); return result
   }
-  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection): string {
+  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection, executionMode: ExecutionMode = 'default'): string {
     this.taskQueue.guardManual(id)
     const seen = new Set<number>()
     const accepted = reviews.map(({ offset, ...review }) => {
@@ -1041,7 +1148,7 @@ export class Manager {
       seen.add(offset)
       return { ...review, comment }
     })
-    return this.sendCore(id, text, attachmentIds, undefined, undefined, accepted, codexSelection)
+    return this.sendCore(id, text, attachmentIds, undefined, undefined, accepted, codexSelection, executionMode)
   }
   codeReviews(id: string, before?: number) {
     this.store.session(id)
@@ -1056,13 +1163,17 @@ export class Manager {
     this.store.codeReviews.resolve(id, reviewId, resolved)
     this.changed({ sessionId: id, reason: 'code-review' })
   }
-  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection): string {
+  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection, executionMode: ExecutionMode = 'default'): string {
     if (this.runtimeInspections.has(id)) throw new Error('请等待此会话能力核验完成。')
     if (this.closing) throw new Error('后台正在退出')
     if (this.gitWrites.size) throw new Error('Git 操作正在进行，请完成后再发送任务。')
     if (this.fileWrites.size) throw new Error('文件正在保存，请完成后再发送任务。')
     const session = this.store.session(id)
-    if (updatedSelection && session.agentId !== 'codex') throw new Error('此会话不支持 Codex 模型设置。')
+    if (updatedSelection) {
+      if (!SESSION_MODEL_AGENTS.includes(session.agentId)) throw new Error('此会话暂不支持切换模型。')
+      if (session.agentId !== 'codex' && updatedSelection.effort !== null) throw new Error('此 Agent 暂不支持思考强度设置。')
+    }
+    const previousModel = updatedSelection && session.agentId !== 'codex' ? session.model : undefined
     const codexSelection = updatedSelection ?? (session.agentId === 'codex' ? this.store.codexSelection(id) : undefined)
     this.guardAccount(session.agentId)
     if (this.resultJobs.size) throw new Error('结果仍在处理，请完成后再操作。')
@@ -1073,7 +1184,7 @@ export class Manager {
     if (competing) throw new Error(`这个工作目录已有会话在运行（${competing.title}）。请先停止它，或使用独立工作副本。`)
     const agent = this.agents.find(a => a.id === session.agentId)
     if (!agent?.supported || !agent.command) throw new Error('Agent 不可用，请重新检测安装')
-    if (isWorkbuddyAgent(agent.id)) {
+    if (isWorkbuddyAgent(agent.id) && !parseProviderProfileId(this.profiles.bound(id))) {
       const credential = this.accounts.workbuddyCredential(agent.id, this.profiles.bound(id))
       if (!credential || credential.expiresAt <= Date.now()) throw new Error('WorkBuddy 账号未登录或已过期。')
     }
@@ -1084,10 +1195,10 @@ export class Manager {
     if (entry && (!task || task.revision !== entry.target.taskRevision || session.id !== entry.target.sessionId || this.store.taskQueue.entry(entry.id).state !== 'running')) throw new Error('排队任务已变化。')
     const prompt = task ? rolePrompt(task.presets?.role, this.taskQueue.prompt(task.id, text || '查看附件', inputs)) : text || '查看附件'
     const runId = this.store.startRun(id, prompt, attachment.attachments, { inputs, ...(entry ? { entryId: entry.id } : {}) }, reviews, updatedSelection)
-    const run: Running = { id: runId, startedAt: Date.now(), cancelled: false, items: new Map(), activity: new RunActivity(id, runId, session.cwd), driver: null, taskId: task?.id ?? null, inputs, queueTarget: entry?.target ?? null, queueBatchId: entry?.batchId ?? null }
+    const run: Running = { id: runId, startedAt: Date.now(), cancelled: false, items: new Map(), activity: new RunActivity(id, runId, session.cwd), driver: null, taskId: task?.id ?? null, inputs, queueTarget: entry?.target ?? null, queueBatchId: entry?.batchId ?? null, executionMode }
     this.activityFailures.delete(id)
     this.runs.set(id, run); this.changed({ sessionId: id })
-    const job = this.execute(id, run, agent.command, prompt + attachment.context, codexSelection)
+    const job = this.execute(id, run, agent.command, prompt, attachment.attachments, codexSelection, previousModel)
     this.jobs.set(id, job)
     void job.finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id) })
     return runId
@@ -1103,9 +1214,10 @@ export class Manager {
     }
     catch { return null }
   }
-  private async execute(id: string, run: Running, command: string, text: string, codexSelection?: CodexModelSelection): Promise<void> {
+  private async execute(id: string, run: Running, command: string, text: string, attachments: readonly Attachment[] = [], codexSelection?: CodexModelSelection, previousModel?: string): Promise<void> {
     let dshBefore: Awaited<ReturnType<Manager['dshTurnMetrics']>> = null
     let failure: Error | undefined
+    let promptStarted = false
     try {
       const checkInputs = async () => {
         if (run.taskId) await this.taskQueue.checkInputs(run.taskId, run.inputs)
@@ -1124,7 +1236,10 @@ export class Manager {
         if (missing.length || inventory.truncated) throw new Error(`角色所需能力缺失、被禁用或无法确认：${missing.join('、') || '清单不完整'}。请先检查 Skills 与 MCP。`)
       }
       let driver = this.drivers.get(id)
-      if (driver && this.staleDrivers.delete(id)) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); driver = undefined }
+      const previousMode = this.driverModes.get(id) ?? 'default'
+      const modeBucket = (mode: ExecutionMode) => (mode === 'plan' || mode === 'full-access' ? mode : 'standard')
+      const modeNeedsRestart = Boolean(driver) && modeBucket(previousMode) !== modeBucket(run.executionMode) && this.store.session(id).agentId !== 'zcode'
+      if (driver && (this.staleDrivers.delete(id) || modeNeedsRestart)) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); this.driverModes.delete(id); driver = undefined }
       if (!driver?.process.alive) {
         const session = this.store.session(id)
         if (session.agentId === 'codex' && session.nativeId) {
@@ -1153,6 +1268,7 @@ export class Manager {
           ...(mcpServer ? { mcpServer: { ...mcpServer, env: { ...mcpServer.env, KONA_SESSION_ID: session.id } } } : {}),
           ...(extraDirs.length ? { extraDirs } : {}),
           ...(govSettings.isolateNativeMemory ? { isolateNativeMemory: true } : {}),
+          executionMode: run.executionMode,
         }
         const emit = (event: DriverEvent) => { if (this.drivers.get(id) === driver) this.event(id, event) }
         const socket = session.agentId === 'codex' && session.nativeId ? await codexControlSocket(session.cwd, launch.env ?? {}) : null
@@ -1173,23 +1289,42 @@ export class Manager {
         if (!driver?.process.alive) {
           if (this.closing || run.cancelled) throw new Error('运行已取消')
           driver = createDriver(session.agentId, launch, emit)
-          run.driver = driver; this.drivers.set(id, driver)
+          run.driver = driver; this.drivers.set(id, driver); this.driverModes.set(id, run.executionMode)
           await driver.ready()
+        } else {
+          this.driverModes.set(id, run.executionMode)
         }
-      } else run.driver = driver
+      } else {
+        run.driver = driver
+        if (driver instanceof AcpDriver) {
+          const targetModel = codexSelection?.model || this.store.session(id).model
+          if (targetModel && !driver.matchesModel(targetModel)) await driver.setModel(targetModel)
+        }
+      }
       await checkInputs()
       if (run.cancelled) throw new Error('已停止')
       if (this.store.session(id).agentId === 'dsh') dshBefore = await this.dshTurnMetrics(id)
       if (run.cancelled || this.closing) throw new Error('已停止')
       this.store.state(id, 'running'); this.changed({ sessionId: id })
+      const media = await resolveAttachmentMedia(this.store, attachments)
       const attachedMd = this.attachedProjects.contextMarkdown(id)
-      const effectivePrompt = attachedMd ? `${attachedMd}\n\n${text}` : text
-      if (driver instanceof CodexDriver) await driver.prompt(effectivePrompt, codexSelection)
+      const planHint = run.executionMode === 'plan' && !(driver instanceof ClaudeDriver)
+        ? '[只读规划模式] 请仅做只读分析并给出清晰实施方案，不要修改文件或执行会产生副作用的命令。\n\n'
+        : ''
+      const supportsNativeImages = driver instanceof CodexDriver || driver instanceof ClaudeDriver
+      const basePrompt = `${planHint}${text}${supportsNativeImages ? media.fileContext : media.allContext}`
+      const effectivePrompt = attachedMd ? `${attachedMd}\n\n${basePrompt}` : basePrompt
+      promptStarted = true
+      if (driver instanceof CodexDriver) await driver.prompt(effectivePrompt, codexSelection, media.images)
+      else if (driver instanceof ClaudeDriver) await driver.prompt(effectivePrompt, media.images)
       else await driver.prompt(effectivePrompt)
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error))
+      if (!promptStarted && previousModel !== undefined && this.store.session(id).model !== previousModel) {
+        this.store.setModel(id, previousModel)
+      }
       const driver = run.driver ?? this.drivers.get(id)
-      driver?.dispose(); this.drivers.delete(id)
+      driver?.dispose(); this.drivers.delete(id); this.driverModes.delete(id)
       await driver?.process.closed
     } finally {
       if (this.runs.get(id) !== run) return
@@ -1270,6 +1405,13 @@ export class Manager {
   private event(id: string, event: DriverEvent): void {
     if (event.type === 'codex-thread-updated') { this.changed({ sessionId: id }); return }
     if (event.type === 'native') { this.store.nativeId(id, event.id); return }
+    if (event.type === 'model') {
+      if (event.model && this.store.session(id).model !== event.model) {
+        this.store.setModel(id, event.model)
+        this.changed({ sessionId: id })
+      }
+      return
+    }
     const run = this.runs.get(id)
     if (!run) return
     if (event.type === 'turn-usage') { if (event.tokens) { run.turnTokens = event.tokens; run.tokenScope = event.scope } else { delete run.turnTokens; delete run.tokenScope }; return }
@@ -1318,17 +1460,44 @@ export class Manager {
             void Promise.resolve(run.driver.answer({ sessionId: id, requestId: item.requestId!, allowed: false })).catch(() => {})
           }
         })
-      } else if (this.governance.shouldAutoApprove(currentSession, item.title, targetText)) {
+      } else if (run.executionMode === 'plan') {
         this.governance.recordAudit({
           sessionId: id,
           sessionTitle: currentSession.title,
           projectId: currentSession.projectId,
           agentId: currentSession.agentId,
           kind: 'approval',
-          action: `策略自动放行：${item.title || '审批请求'}`,
+          action: `只读规划模式自动拦截：${item.title || '审批请求'}`,
+          target: targetText.slice(0, 240),
+          outcome: 'denied',
+          detail: '当前会话处于只读规划模式，已拒绝写入或执行操作',
+        })
+        queueMicrotask(() => {
+          if (!run.cancelled && run.driver && this.runs.get(id) === run) {
+            void Promise.resolve(run.driver.answer({ sessionId: id, requestId: item.requestId!, allowed: false })).catch(() => {})
+          }
+        })
+      } else if (run.executionMode === 'full-access' || run.executionMode === 'auto' || this.governance.shouldAutoApprove(currentSession, item.title, targetText)) {
+        const modeLabel = run.executionMode === 'full-access'
+          ? '完全访问模式放行'
+          : run.executionMode === 'auto'
+            ? '会话自动批准放行'
+            : '策略自动放行'
+        const modeDetail = run.executionMode === 'full-access'
+          ? '当前会话开启了完全访问模式'
+          : run.executionMode === 'auto'
+            ? '当前会话开启了自动批准模式'
+            : '命中平台审批信任策略'
+        this.governance.recordAudit({
+          sessionId: id,
+          sessionTitle: currentSession.title,
+          projectId: currentSession.projectId,
+          agentId: currentSession.agentId,
+          kind: 'approval',
+          action: `${modeLabel}：${item.title || '审批请求'}`,
           target: targetText.slice(0, 240),
           outcome: 'auto-allowed',
-          detail: '命中平台审批信任策略',
+          detail: modeDetail,
         })
         queueMicrotask(() => {
           if (!run.cancelled && run.driver && this.runs.get(id) === run) {
@@ -1395,7 +1564,7 @@ export class Manager {
     if (this.gitWrites.size) throw new Error('请等待 Git 操作完成。')
     if (this.fileWrites.size) throw new Error('请等待文件保存完成。')
     if (this.runs.has(id)) throw new Error('请先停止会话')
-    this.drivers.get(id)?.dispose(); this.drivers.delete(id)
+    this.drivers.get(id)?.dispose(); this.drivers.delete(id); this.driverModes.delete(id)
     this.codexTurns.detach(id)
     this.store.archive(id, archived); this.changed({ sessionId: id })
   }
@@ -1593,6 +1762,7 @@ export class Manager {
   gitComparison(id: string, from: string | null, to: string) { return gitHistory.gitComparison(this.store.workspace(id).cwd, from, to, true) }
   gitBranchComparison(id: string, base: string, tip: string) { return gitHistory.gitBranchComparison(this.store.workspace(id).cwd, base, tip) }
   gitHistoryPatch(id: string, from: string | null, to: string, path: string) { return gitHistory.gitHistoryPatch(this.store.workspace(id).cwd, from, to, path) }
+  gitHistoryFile(id: string, oid: string, path: string) { return gitHistory.gitHistoryFile(this.store.workspace(id).cwd, oid, path) }
   gitPreview(id: string, path: string, side: GitSide, revision: string) { return gitWorkspace.gitPreview(this.store.workspace(id).cwd, path, side, revision) }
   private gitWrite<T>(id: string, action: (cwd: string) => Promise<T>): Promise<T> {
     if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error('后台正在退出或已有 Git／文件保存操作，请稍后重试。'))
@@ -1771,6 +1941,7 @@ export class Manager {
     await accountsStopped
     // Finish configuration and workspace mutations before releasing execution resources.
     await this.capabilityManagement.close()
+    await this.instructions.close()
     await this.mcpConfiguration.close()
     await this.capabilities.close()
     await this.taskQueue.close()
@@ -1798,6 +1969,7 @@ export class Manager {
     await this.sessionGitReader.close()
     await this.accounts.close()
     this.profiles.close()
+    this.providers.close()
     this.store.close()
   }
 }

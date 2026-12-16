@@ -14,7 +14,7 @@ import {
   BSwitch,
 } from '@buddy-ui/vue'
 import {
-  Blocks, CheckCheck, ChevronLeft, ChevronRight, Download, Ellipsis, Filter, Folder, History,
+  Blocks, CheckCheck, ChevronLeft, ChevronRight, Download, Ellipsis, FileText, Filter, Folder, History,
   Layers, LayoutGrid, ListTree, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Server, TriangleAlert, X,
 } from '@lucide/vue'
 import type { AgentId, AgentInfo, Project, Session } from '../../../shared/protocol'
@@ -44,6 +44,7 @@ import CapabilitySources from './CapabilitySources.vue'
 import CapabilityRuntime from './CapabilityRuntime.vue'
 import CapabilityBatchPanel from './CapabilityBatchPanel.vue'
 import CapabilitySkillGroups from './CapabilitySkillGroups.vue'
+import CapabilityInstructionsPanel from './CapabilityInstructionsPanel.vue'
 
 const props = defineProps<{
   open: boolean
@@ -53,8 +54,8 @@ const props = defineProps<{
   agents: AgentInfo[]
   projects: Project[]
 }>()
-const emit = defineEmits<{ resource: [kind: 'skills' | 'mcp', page: 'installed' | 'groups'] }>()
-const { agents, catalog, busy, complete, issues, groupCount, load, cancel } = useCapabilityLibrary(props)
+const emit = defineEmits<{ resource: [kind: 'skills' | 'mcp', page: 'installed' | 'groups' | 'instructions'] }>()
+const { agents, catalog, busy, complete, issues, groupCount, instructionCount, load, cancel } = useCapabilityLibrary(props)
 const agent = ref<AgentId | 'all'>(props.session?.agentId ?? 'all')
 const scope = ref('all'),
   view = ref('installed'),
@@ -178,17 +179,23 @@ const views = computed(() => [
   { value: 'skills', label: 'Skills', icon: Blocks, count: count(librarySkills.value.length) },
   { value: 'groups', label: '技能包', icon: Layers, count: groupCount.value ?? undefined },
   { value: 'mcp', label: 'MCP Servers', icon: Server, count: count(libraryMcp.value.length) },
+  { value: 'instructions', label: 'AI 指令', icon: FileText, count: instructionCount.value ?? undefined },
 ])
 const resourcePage = computed(() => props.kind === 'skill' ? 'skills' : 'mcp')
 const sidebarPage = computed(() => view.value === 'groups' ? 'groups'
-  : view.value === 'installed' && (agent.value !== 'all' || scope.value !== 'all') ? '' : resourcePage.value)
+  : view.value === 'instructions' ? 'instructions'
+    : view.value === 'installed' && (agent.value !== 'all' || scope.value !== 'all') ? '' : resourcePage.value)
 const visited = ref(new Set([view.value]))
 watch(view, (value) => visited.value.add(value))
-function showPage(page: 'installed' | 'groups') {
+function showPage(page: 'installed' | 'groups' | 'instructions') {
   if (page === 'installed') browse('all', 'all')
-  else view.value = 'groups'
+  else view.value = page
 }
 function navigate(value: string) {
+  if (value === 'instructions') {
+    view.value = 'instructions'
+    return
+  }
   const kind = value === 'mcp' ? 'mcp' : 'skills'
   const page = value === 'groups' ? 'groups' : 'installed'
   if (kind !== resourcePage.value) emit('resource', kind, page)
@@ -274,7 +281,7 @@ const group = computed(() => {
   return row && groups.value.find((g) => g.name === row.name)
 })
 const showList = computed(() => !group.value || splitMcp.value)
-const titles: Record<string, string> = { groups: '技能包', market: '发现', sources: '扫描来源', runtime: '运行时' }
+const titles: Record<string, string> = { groups: '技能包', instructions: 'AI 指令', market: '发现', sources: '扫描来源', runtime: '运行时' }
 const missingMembers = computed(
   () => preset.value?.skills.filter((name) => !groups.value.some((g) => g.name === name)) ?? [],
 )
@@ -443,6 +450,7 @@ function checkRow(installs: Installation[], value: boolean) {
 let detailNode = ''
 const detailBack = ref<InstanceType<typeof ActionButton>>()
 const skillGroupsRef = ref<InstanceType<typeof CapabilitySkillGroups>>()
+const instructionsRef = ref<InstanceType<typeof CapabilityInstructionsPanel>>()
 const groupImportMenu = [
   { id: 'sync-skillbuddy', label: '从本机 SkillBuddy 同步' },
   { id: 'import-json', label: '导入技能包 JSON…' },
@@ -510,7 +518,7 @@ const changed = () => configurationChanged()
           <h2 :title="group.name">{{ group.name }}</h2>
         </div>
         <div v-else class="cap-page-heading">
-          <ActionButton v-if="view !== 'groups'" variant="ghost" size="sm" icon-only label="返回清单" @click="view = 'installed'"><ChevronLeft aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="view !== 'groups' && view !== 'instructions'" variant="ghost" size="sm" icon-only label="返回清单" @click="view = 'installed'"><ChevronLeft aria-hidden="true" /></ActionButton>
           <h2>{{ titles[view] }}</h2>
         </div>
         <div class="cap-head-actions">
@@ -523,16 +531,18 @@ const changed = () => configurationChanged()
               <ActionButton size="sm" icon-only variant="ghost" label="导入技能包"><Download aria-hidden="true" /></ActionButton>
             </BMenu>
           </template>
+          <ActionButton v-if="view === 'instructions'" size="sm" icon-only variant="ghost" label="新建 AI 指令"
+            @click="instructionsRef?.openCreate()"><Plus aria-hidden="true" /></ActionButton>
           <ActionButton
             size="sm"
             icon-only
             variant="ghost"
-            :label="busy ? '取消扫描' : '刷新'"
-            @click="view === 'groups' ? skillGroupsRef?.reload() : busy ? cancel() : load()"
+            :label="view !== 'instructions' && view !== 'groups' && busy ? '取消扫描' : '刷新'"
+            @click="view === 'instructions' ? instructionsRef?.reload() : view === 'groups' ? skillGroupsRef?.reload() : busy ? cancel() : load()"
           >
-            <X v-if="busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
+            <X v-if="view !== 'instructions' && view !== 'groups' && busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
           </ActionButton>
-          <BMenu :items="menu" @select="more">
+          <BMenu v-if="view !== 'instructions'" :items="menu" @select="more">
             <ActionButton size="sm" icon-only variant="ghost" label="管理菜单"><Ellipsis aria-hidden="true" /></ActionButton>
           </BMenu>
           <ActionButton size="sm" icon-only variant="ghost" :label="sidebarCollapsed ? '展开管理侧栏' : '收起管理侧栏'"
@@ -541,7 +551,7 @@ const changed = () => configurationChanged()
           </ActionButton>
         </div>
       </header>
-      <div v-if="sidebarCollapsed && contextLabel && view !== 'groups'" class="cap-current-context">
+      <div v-if="sidebarCollapsed && contextLabel && view !== 'groups' && view !== 'instructions'" class="cap-current-context">
         <BButton size="sm" variant="ghost" title="选择 Agent 和范围" @click="collapsedOverride = false">
           {{ contextLabel }}
         </BButton>
@@ -673,6 +683,16 @@ const changed = () => configurationChanged()
       <BScrollArea v-if="visited.has('groups')" v-show="view === 'groups'" class="cap-scroll" label="技能包">
         <CapabilitySkillGroups ref="skillGroupsRef" :selected="presetMembers" :active="open && view === 'groups'" @use="useGroup" @count="groupCount = $event" />
       </BScrollArea>
+      <CapabilityInstructionsPanel
+        v-if="visited.has('instructions')"
+        v-show="view === 'instructions'"
+        ref="instructionsRef"
+        :active="open && view === 'instructions'"
+        :agents="agents"
+        :projects="projects"
+        :session="session"
+        @count="instructionCount = $event"
+      />
     </section>
   </section>
   <BSheet

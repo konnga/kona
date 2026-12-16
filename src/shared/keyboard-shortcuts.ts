@@ -1,6 +1,7 @@
 // Mod is Command on macOS and Control on Windows and Linux.
 export const workbenchShortcuts = {
   newConversation: { group: '会话与任务', label: '新建会话', keys: 'Mod+N' },
+  splitPane: { group: '会话与任务', label: '拆分对话面板', keys: 'Mod+\\' },
   newTask: { group: '会话与任务', label: '新建任务', keys: 'Mod+Shift+N' },
   searchSessions: { group: '会话与任务', label: '搜索项目与会话', keys: 'Mod+K' },
   findMessages: { group: '会话与任务', label: '搜索当前会话的消息', keys: 'Mod+F' },

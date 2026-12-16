@@ -8,6 +8,7 @@ export const AGENT_IDS = [
 ] as const
 export type AgentId = typeof AGENT_IDS[number]
 export type SessionState = 'idle' | 'starting' | 'running' | 'awaiting' | 'stopping' | 'error'
+export type ExecutionMode = 'default' | 'plan' | 'auto' | 'full-access'
 export type ItemKind = 'user' | 'assistant' | 'thinking' | 'tool' | 'approval' | 'question' | 'notice'
 export type ItemState = 'running' | 'done' | 'error' | 'pending' | 'approved' | 'denied' | 'expired'
 export type HistoryMode = 'native' | 'local'
@@ -84,12 +85,13 @@ export interface ServiceNotice { sessionId?: string; reason?: string }
 export interface ServiceDescriptor { port: number; token: string; pid: number; version: 1 }
 
 import type { CapabilityManagementBridge } from './capability-management'
+import type { AgentInstructionsBridge } from './agent-instructions'
 import type { RunResultsBridge } from './run-results'
 import type { SessionMetricsBridge } from './session-metrics'
 import type { PlatformBridge } from './platform-governance'
 import type { OrchestrationBridge } from './orchestration'
 import type { Phase3Bridge } from './phase3'
-export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, AgentInstructionsBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>
@@ -109,7 +111,7 @@ export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, Platfo
   addProject(path: string): Promise<Project>
   createSession(input: CreateSession): Promise<Session>
   session(id: string): Promise<SessionDetail>
-  send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[], codexSelection?: import('./agent-models').CodexModelSelection): Promise<string | void>
+  send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[], codexSelection?: import('./agent-models').CodexModelSelection, executionMode?: ExecutionMode): Promise<string | void>
   codeReviews(id: string, before?: number): Promise<CodeReviewPage>
   codeReview(id: string, reviewId: string): Promise<CodeReview | null>
   resolveCodeReview(id: string, reviewId: string, resolved: boolean): Promise<void>

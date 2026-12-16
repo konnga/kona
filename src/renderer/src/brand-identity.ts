@@ -36,6 +36,15 @@ export function agentBrand(agent: string): BrandId | undefined {
   return lookup(agentBrands, normalize(agent))
 }
 
+const providerBrands: Readonly<Record<string, BrandId>> = {
+  anthropic: 'anthropic', openai: 'openai', deepseek: 'deepseek', zhipu: 'zhipu',
+  moonshot: 'kimi', minimax: 'minimax', openrouter: 'openrouter', ollama: 'ollama',
+}
+
+export function providerBrand(presetId?: string): BrandId | undefined {
+  return presetId ? lookup(providerBrands, presetId) : undefined
+}
+
 // Sources without a LobeHub mark get their own neutral initials.
 export function agentInitials(agent: string): string | undefined {
   const key = normalize(agent)
@@ -119,4 +128,53 @@ export function modelBrand(model: string): BrandId | undefined {
     if (brand) return brand
   }
   return undefined
+}
+
+export interface ModelVendorInfo {
+  key: string
+  label: string
+  brand?: BrandId
+}
+
+const VENDOR_BY_BRAND: Readonly<Partial<Record<BrandId, ModelVendorInfo>>> = {
+  claude: { key: 'anthropic', label: 'Anthropic', brand: 'claude' },
+  anthropic: { key: 'anthropic', label: 'Anthropic', brand: 'claude' },
+  openai: { key: 'openai', label: 'OpenAI', brand: 'openai' },
+  gemini: { key: 'google', label: 'Google', brand: 'gemini' },
+  google: { key: 'google', label: 'Google', brand: 'gemini' },
+  gemma: { key: 'google', label: 'Google', brand: 'gemini' },
+  deepseek: { key: 'deepseek', label: 'DeepSeek', brand: 'deepseek' },
+  zhipu: { key: 'zhipu', label: '智谱 GLM', brand: 'zhipu' },
+  zai: { key: 'zhipu', label: '智谱 GLM', brand: 'zhipu' },
+  minimax: { key: 'minimax', label: 'MiniMax', brand: 'minimax' },
+  grok: { key: 'xai', label: 'xAI', brand: 'grok' },
+  kimi: { key: 'moonshot', label: 'Moonshot / Kimi', brand: 'kimi' },
+  moonshot: { key: 'moonshot', label: 'Moonshot / Kimi', brand: 'kimi' },
+  qwen: { key: 'qwen', label: '通义千问', brand: 'qwen' },
+  alibaba: { key: 'qwen', label: '通义千问', brand: 'qwen' },
+  meta: { key: 'meta', label: 'Meta', brand: 'meta' },
+  mistral: { key: 'mistral', label: 'Mistral', brand: 'mistral' },
+  doubao: { key: 'bytedance', label: '字节豆包', brand: 'doubao' },
+  bytedance: { key: 'bytedance', label: '字节豆包', brand: 'doubao' },
+  volcengine: { key: 'bytedance', label: '字节豆包', brand: 'doubao' },
+  hunyuan: { key: 'tencent', label: '腾讯混元', brand: 'hunyuan' },
+  stepfun: { key: 'stepfun', label: '阶跃星辰', brand: 'stepfun' },
+  cohere: { key: 'cohere', label: 'Cohere', brand: 'cohere' },
+  yi: { key: 'yi', label: '零一万物', brand: 'yi' },
+  baidu: { key: 'baidu', label: '百度文心', brand: 'baidu' },
+  nvidia: { key: 'nvidia', label: 'NVIDIA', brand: 'nvidia' },
+  perplexity: { key: 'perplexity', label: 'Perplexity', brand: 'perplexity' },
+  aws: { key: 'aws', label: 'Amazon', brand: 'aws' },
+  xiaomimimo: { key: 'xiaomi', label: '小米 MiMo', brand: 'xiaomimimo' },
+  antgroup: { key: 'antgroup', label: '蚂蚁百灵', brand: 'antgroup' },
+  longcat: { key: 'meituan', label: '美团 LongCat', brand: 'longcat' },
+  ai21: { key: 'ai21', label: 'AI21', brand: 'ai21' },
+  workbuddy: { key: 'workbuddy', label: 'WorkBuddy', brand: 'workbuddy' },
+  cursor: { key: 'cursor', label: 'Cursor', brand: 'cursor' },
+}
+
+export function modelVendor(model: string): ModelVendorInfo {
+  const brand = modelBrand(model)
+  if (!brand) return { key: 'other', label: '其他模型' }
+  return VENDOR_BY_BRAND[brand] ?? { key: brand, label: brand, brand }
 }

@@ -31,6 +31,7 @@ export function useSessionNavigation() {
     sort: (saved.sort === 'manual' ? 'manual' : 'recent') as SessionSort,
     sessionOrders: Object.fromEntries(Object.entries(record(saved.sessionOrders)).map(([key, value]) => [key, stringList(value)])),
     pinned: stringList(saved.pinned),
+    completedUnread: stringList(saved.completedUnread),
   })
   const limits = reactive<Record<string, number>>({})
   watch(preferences, () => { try { localStorage.setItem(storageKey, JSON.stringify(preferences)) } catch {} })

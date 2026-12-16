@@ -8,6 +8,7 @@ import {
   chmodSync,
   writeFileSync,
   readFileSync,
+  utimesSync,
   rmSync,
   realpathSync,
 } from "node:fs";
@@ -130,7 +131,9 @@ const linked = store.linkNative(p1.id, "codex", "linked", "本地标题保留"),
   archived = store.linkNative(p1.id, "codex", "archived", "已归档原生会话");
 store.archive(archived.id, true);
 store.close();
-const env = { ...process.env, KONA_HOME: data, KONA_TEST_MODE: "1" };
+const account = join(home, 'codex-home');
+mkdirSync(join(account, 'sessions'), { recursive: true });
+const env = { ...process.env, KONA_HOME: data, CODEX_HOME: account, KONA_TEST_MODE: "1" };
 delete env.ELECTRON_RUN_AS_NODE;
 let app, page, pid, server;
 const errors = [],
@@ -250,6 +253,35 @@ try {
   pid = JSON.parse(readFileSync(join(data, "service.json"), "utf8")).pid;
   const nav = page.locator(".navigation");
   const tree = nav.getByRole("tree", { name: "项目与会话", exact: true });
+  const treeViewport = root => root.locator('.session-tree[data-virtual] .au-tree-scroll > .au-scroll-area-viewport');
+  const sessionViewport = treeViewport(nav);
+  const scrollTree = end => sessionViewport.evaluate((el, end) => { el.scrollTop = end ? el.scrollHeight : 0 }, end);
+  async function readVirtualRows(viewport = sessionViewport, selector = '.session-link, .navigation-more') {
+    return viewport.evaluate(async (el, selector) => {
+      const rows = new Map();
+      if (!el.clientHeight) throw new Error('Session viewport has no height');
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      for (let top = 0; ; top += el.clientHeight) {
+        el.scrollTop = top;
+        await frame();
+        const mounted = el.querySelectorAll('[data-tree-index]');
+        const height = mounted[0].getBoundingClientRect().height;
+        if (mounted.length > Math.ceil(el.clientHeight / height) + 8) throw new Error('Tree exceeded the virtual window');
+        for (const item of mounted) {
+          const label = item.querySelector(selector);
+          if (!label) continue;
+          rows.set(Number(item.dataset.treeIndex), {
+            project: label.dataset.projectId, agent: label.dataset.agentId,
+            id: label.dataset.nativeId ?? label.dataset.sessionId, more: label.classList.contains('navigation-more'),
+          });
+        }
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) break;
+      }
+      el.scrollTop = 0;
+      await frame();
+      return [...rows.values()];
+    }, selector);
+  }
   const projectNode = tree.getByRole("treeitem", { name: "minicode", exact: true });
   const otherNode = tree.getByRole("treeitem", { name: "ai-tank", exact: true });
   const folderLabels = tree.locator(".navigation-project-label[data-project-id]");
@@ -270,11 +302,59 @@ try {
     await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
   }
 
-  await expect(otherNode).toHaveAttribute("aria-expanded", "true");
+  await expect(dshSessions.first()).toBeAttached();
+  await expect.poll(async () => {
+    await scrollTree(true);
+    return otherNode.evaluateAll(rows => rows[0]?.getAttribute('aria-expanded'));
+  }).toBe('true');
   await otherNode.click();
+  await scrollTree(false);
   await expect(dshGroup).toHaveAttribute("aria-level", "2");
   await expect(dshSessions).toHaveCount(5);
   await expect(chat("本地标题保留")).toBeVisible();
+  const preview = page.locator('.session-summary');
+  const context = page.locator('.session-context-menu');
+  const linkedRow = chat('本地标题保留');
+  const externalRow = chat('Codex 项目原生会话');
+  await externalRow.hover();
+  await expect(preview).toContainText('Codex 项目原生会话');
+  await expect(preview).toContainText('minicode');
+  await expect(preview).toHaveAttribute('data-side', 'right');
+  await shot('session-hover');
+  const rowBox = await externalRow.boundingBox();
+  await externalRow.click({ button: 'right' });
+  await expect(preview).toBeHidden();
+  await expect(context).toBeVisible();
+  await expect(context.getByRole('menuitem', { name: '在分屏中打开' })).toBeEnabled();
+  const menuBox = await context.boundingBox();
+  assert(rowBox && menuBox && Math.abs(menuBox.y - (rowBox.y + rowBox.height / 2)) < 12);
+  assert(Math.abs(menuBox.x - (rowBox.x + rowBox.width / 2)) < 12);
+  await context.getByRole('menuitem', { name: '复制' }).hover();
+  await expect(page.getByRole('menuitem', { name: '工作目录' })).toBeVisible();
+  await shot('session-menu');
+  await page.keyboard.press('Escape');
+  await expect(context).toBeHidden();
+  const titleField = root => root.getByRole('textbox', { name: '会话名称', exact: true });
+  await externalRow.click({ button: 'right' });
+  await expect(context).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(titleField(tree)).toBeFocused();
+  assert.equal(await titleField(tree).evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'Codex 项目原生会话');
+  await shot('rename-row');
+  await titleField(tree).fill('取消未关联会话改名');
+  await titleField(tree).press('Escape');
+  await expect(externalRow).toBeVisible();
+  assert.equal((await page.evaluate(() => window.desktop.snapshot())).sessions.length, 2);
+  await linkedRow.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '标记为未读' }).click();
+  await expect(linkedRow.locator('[data-completed]')).toBeVisible();
+  await expect(nav.locator('.agent-dock-group[data-group="completed"]')).toHaveCount(0);
+  await tree.getByRole('treeitem', { name: '本地标题保留', exact: true }).press('Shift+F10');
+  await expect(context.getByRole('menuitem', { name: '标记为已读' })).toBeVisible();
+  await page.keyboard.press('u');
+  await expect(linkedRow.locator('[data-completed]')).toHaveCount(0);
+  await expect(tree.locator('[aria-selected="true"]')).toHaveCount(0);
+  await nav.locator('.agent-dock-disclosure[aria-expanded="true"]').click();
   await expect(dshGroup.getByRole("button", { name: "在 minicode 新建 DeepSeek Harness 会话", exact: true })).toBeVisible();
   for (const item of await dshSessions.evaluateAll(items => items.map(row => row.closest("[role=treeitem]")?.getAttribute("aria-level")))) assert.equal(item, "3");
   await dshGroup.focus();
@@ -285,7 +365,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await expect(dshSessions).toHaveCount(5);
   await more.and(tree.locator('[data-agent-id="dsh"]')).click();
-  await expect(dshSessions).toHaveCount(15);
+  await expect.poll(async () => (await readVirtualRows()).filter(row => row.project === p1.id && row.agent === 'dsh' && !row.more).length).toBe(15);
   await expect(chat("本地标题保留")).toBeVisible();
   await dshGroup.locator(".navigation-agent-label").click();
   await dshGroup.locator(".navigation-agent-label").click();
@@ -302,6 +382,10 @@ try {
   await verifyLines(tree);
   await shot("grouped-light");
   await page.emulateMedia({ colorScheme: "dark" });
+  await linkedRow.hover();
+  await expect(preview).toHaveAttribute('data-theme', 'dark');
+  await shot('session-hover-dark');
+  await page.mouse.move(500, 500);
   await shot("grouped-dark");
   await page.emulateMedia({ colorScheme: "light" });
   await otherNode.click();
@@ -319,26 +403,53 @@ try {
   await expect(chat("同一个已关联会话")).toHaveCount(0);
   await expect(chat("已归档原生会话")).toHaveCount(0);
   await expect(nav.getByRole("button", { name: "不属于项目", exact: true })).toHaveCount(0);
+  await scrollTree(true);
   await expect(rows(p2.id).and(tree.getByRole("button", { name: "第二项目 Codex 会话", exact: true }))).toBeVisible();
+  await scrollTree(false);
+  await expect(projectNode).toBeAttached();
   assert.equal((await page.evaluate(() => window.desktop.snapshot())).sessions.length, 2);
   await verifyLines(tree);
 
-  for (const count of [15, 25, 35]) {
+  const projectRows = async () => (await readVirtualRows()).filter(row => row.project === p1.id);
+  for (const count of [15, 25, 35, 37]) {
+    await scrollTree(true);
     await more.click();
-    await expect(primaryRows).toHaveCount(count);
+    await expect.poll(async () => (await projectRows()).filter(row => !row.more).length).toBe(count);
   }
-  await more.click();
-  await expect(primaryRows.filter({ hasText: /^DSH 任务/ })).toHaveCount(34);
-  await expect(more).toHaveCount(0);
+  const allRows = await projectRows();
+  assert.equal(new Set(allRows.filter(row => row.agent === 'dsh').map(row => row.id)).size, 34);
+  assert(!allRows.some(row => row.more));
+  assert(await primaryRows.count() < allRows.length);
+  await projectNode.focus();
+  await page.keyboard.press('End');
+  await expect(tree.locator('[role=treeitem]:focus')).toBeInViewport();
+  await expect(projectNode).toHaveCount(0);
+  await page.keyboard.press('Home');
+  await expect(projectNode).toBeFocused();
   await expect(chat("原客户端运行中")).toBeEnabled();
-  const codexIndex = await primaryRows.evaluateAll(elements => elements.findIndex(el => el.dataset.nativeId === "external"));
-  const dshIndex = await primaryRows.evaluateAll(elements => elements.findIndex(el => el.dataset.nativeId === "dsh-33"));
+  const codexIndex = allRows.findIndex(row => row.id === 'external');
+  const dshIndex = allRows.findIndex(row => row.id === 'dsh-33');
   assert(codexIndex >= 0 && dshIndex >= 0 && codexIndex < dshIndex, "different Agents share one activity order");
+
+  await scrollTree(false);
+  await externalRow.hover();
+  await expect(preview).toBeVisible();
+  // Scroll less than a row so the pointer stays over the same session.
+  await sessionViewport.evaluate(el => el.scrollBy({ top: 6, behavior: 'instant' }));
+  await expect(preview).toBeHidden();
 
   await chat("Codex 项目原生会话").click();
   await expect(page.locator(".transcript:not(.transcript-current-work)")).toContainText("REAL_READER_FIXTURE_HISTORY");
   const selected = tree.getByRole("treeitem", { name: "Codex 项目原生会话", exact: true });
   await expect(selected).toHaveAttribute("aria-selected", "true");
+  await page.getByRole('button', { name: '会话操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
+  const headerField = titleField(page.locator('.conversation-heading'));
+  await expect(headerField).toBeFocused();
+  await shot('rename-header');
+  await headerField.fill('   ');
+  await headerField.press('Enter');
+  await expect(page.locator('.conversation-heading h1')).toHaveText('Codex 项目原生会话');
   await selected.focus();
   await selected.press("ArrowLeft");
   await expect(projectNode).toBeFocused();
@@ -370,10 +481,10 @@ try {
   assert.equal((await page.evaluate(() => window.desktop.snapshot())).sessions.length, 4);
   for (const path of [first, second]) assert(!calls(path).some(call =>
     ["thread/start", "thread/resume", "turn/start"].includes(call.method)));
-  await nav.getByRole("button", { name: "归档", exact: true }).click();
+  await setGrouping(nav, "显示已归档");
   await expect(chat("已归档原生会话")).toBeVisible();
   await expect(chat("Codex 项目原生会话")).toHaveCount(0);
-  await nav.getByRole("button", { name: "返回会话", exact: true }).click();
+  await setGrouping(nav, "显示已归档");
 
   const history = join(first, ".native-history-fixture.json");
   const old = JSON.parse(readFileSync(history, "utf8"));
@@ -415,8 +526,7 @@ try {
   await nav.getByRole("button", { name: "会话排序", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "手动排序", exact: true }).click();
   const firstTitles = await primaryRows.evaluateAll(elements => elements.map(el => el.getAttribute("aria-label")));
-  await tree.getByRole("button", { name: firstTitles[0] + " 选项", exact: true }).click();
-  await page.getByRole("menuitem", { name: "下移", exact: true }).click();
+  await primaryRows.first().press('Alt+ArrowDown');
   await expect(primaryRows.first()).toHaveAttribute("aria-label", firstTitles[1]);
 
   const sessionMenu = page.getByRole("button", { name: "会话操作", exact: true });
@@ -451,7 +561,7 @@ try {
   await expect(page.locator(".agent-usage-popover")).toHaveCount(0);
   await page.emulateMedia({ colorScheme: "light" });
 
-  await nav.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "Agent", exact: true }).click();
   const agentSettings = page.locator('.agent-settings [data-sort-group="已检测到"]');
   const settingsOrder = () => agentSettings.evaluateAll(items => items.map(item => item.dataset.sortId));
@@ -479,6 +589,19 @@ try {
   await page.getByRole("button", { name: "打开会话导航", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "会话", exact: true });
   const drawerTree = sheet.getByRole("tree", { name: "项目与会话", exact: true });
+  const drawerRow = drawerTree.locator('.session-link').first();
+  await drawerRow.hover();
+  await expect(preview).toBeVisible();
+  const bounds = await preview.boundingBox();
+  assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await shot('session-hover-narrow');
+  await drawerRow.click({ button: 'right' });
+  await expect(context).toHaveAttribute('data-theme', 'dark');
+  await expect(context.getByRole('menuitem', { name: '在分屏中打开' })).toHaveCount(0);
+  await shot('session-menu-narrow');
+  await page.keyboard.press('Escape');
+  await expect(context).toBeHidden();
+  await expect(sheet).toBeVisible();
   await expect(drawerTree.getByRole("treeitem", { name: "ai-tank", exact: true })).toHaveAttribute("aria-expanded", "false");
   await expect(drawerTree.getByRole("treeitem", { name: "置顶", exact: true })).toBeVisible();
   const drawerFolders = drawerTree.locator(".navigation-project-label[data-project-id]");
@@ -491,16 +614,115 @@ try {
   await verifyLines(drawerTree);
   await shot("narrow");
   await setGrouping(sheet, "按 Agent 分组");
-  await expect(agents(drawerTree)).toHaveCount(3);
-  await expect.poll(() => agentIds(drawerTree)).toEqual(savedAgents);
+  const drawerAgentIds = async () => (await readVirtualRows(treeViewport(sheet), '.navigation-agent-label'))
+    .filter(row => row.project === p1.id).map(row => row.agent);
+  await expect.poll(drawerAgentIds).toEqual(savedAgents);
   await verifyLines(drawerTree);
   await shot("grouped-narrow");
   await page.reload();
   await page.getByRole("button", { name: "打开会话导航", exact: true }).click();
-  await expect(agents(drawerTree)).toHaveCount(3);
+  await expect.poll(drawerAgentIds).toEqual(savedAgents);
+  const inactive = drawerTree.locator(`.session-link[data-session-id="${linked.id}"]`);
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '重命名' }).click();
+  const drawerField = titleField(drawerTree);
+  await expect(drawerField).toBeFocused();
+  await expect(drawerField).toHaveValue('本地标题保留');
+  await shot('rename-narrow-dark');
+  await drawerField.fill('取消改名');
+  await drawerField.press('Escape');
+  await expect(inactive).toHaveText('本地标题保留');
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '重命名' }).click();
+  await drawerField.fill('重命名另一条会话');
+  await drawerField.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(drawerField).toBeFocused();
+  await drawerField.press('Enter');
+  await expect(inactive).toHaveText('重命名另一条会话');
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '重命名' }).click();
+  await drawerField.fill('  失焦保存  ');
+  await sheet.getByRole('heading', { name: '会话', exact: true }).click();
+  await expect(inactive).toHaveText('失焦保存');
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '置顶' }).click();
+  await expect(drawerTree.locator('.session-link').nth(1)).toHaveAttribute('data-session-id', linked.id);
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '归档' }).click();
+  await expect(inactive).toHaveCount(0);
+  await expect(drawerTree.locator('[aria-current="page"]')).toHaveAttribute('data-native-id', 'dsh-0');
+  await setGrouping(sheet, '显示已归档');
+  await inactive.click({ button: 'right' });
+  await context.getByRole('menuitem', { name: '恢复会话' }).click();
+  await expect(inactive).toHaveCount(0);
+  await setGrouping(sheet, '显示已归档');
+  await expect(inactive).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Run only the isolated test CLI configured above, while a different conversation is selected.
+  assert.equal(await page.evaluate(async () => (await window.desktop.snapshot()).agents.find(a => a.id === 'codex').command), codex);
+  await page.evaluate(id => window.desktop.send(id, 'navigation fixture'), linked.id);
+  const completedGroup = root => root.locator('.agent-dock-group[data-group="completed"]');
+  const badge = nav.locator('.agent-dock-badge[data-tone="completed"]');
+  const linkedDot = tree.locator(`.session-link[data-session-id="${linked.id}"] [data-completed]`);
+  await expect(badge).toContainText('已完成1', { timeout: 15000 });
+  await expect(linkedDot).toBeVisible();
+  await nav.locator('.agent-dock-disclosure').click();
+  await expect(completedGroup(nav).locator('.agent-dock-row')).toHaveAttribute('data-session-id', linked.id);
+  await expect(completedGroup(nav).locator('.agent-dock-dot')).toBeVisible();
+  await expect(nav.locator(`.agent-dock-group[data-group="idle"] [data-session-id="${linked.id}"]`)).toHaveCount(0);
+  await shot('completed-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await shot('completed-light');
+  await page.reload();
+  await expect(completedGroup(nav).locator('.agent-dock-row')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByRole('button', { name: '打开会话导航', exact: true }).click();
+  await completedGroup(sheet).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(completedGroup(sheet).locator('.agent-dock-row')).toBeInViewport({ ratio: 1 });
+  await shot('completed-narrow');
+  await completedGroup(sheet).locator('.agent-dock-row').click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.conversation-heading h1')).toHaveText('失焦保存');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(completedGroup(nav)).toHaveCount(0);
+  await expect(linkedDot).toHaveCount(0);
+  await expect(nav.locator(`.agent-dock-group[data-group="idle"] [data-session-id="${linked.id}"] .agent-dock-ring`)).toBeVisible();
+  const rollout = join(account, 'sessions', 'external.jsonl');
+  const fixture = JSON.parse(readFileSync(history, 'utf8'));
+  const finished = native('finished', first, '外部任务已完成');
+  finished.path = rollout;
+  finished.updatedAt = Math.floor(Date.now() / 1000);
+  writeFileSync(rollout, [
+    { type: 'session_meta', payload: { id: finished.id, cwd: first } },
+    { type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'task_complete', turn_id: 'finished-turn' } },
+  ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  fixture.threads.unshift(finished);
+  writeFileSync(history, JSON.stringify(fixture));
+  const refreshProject = async () => {
+    await projectMenu();
+    await page.getByRole('menuitem', { name: '刷新会话', exact: true }).click();
+  };
+  await refreshProject();
+  await expect(completedGroup(nav)).toContainText(finished.name, { timeout: 10000 });
+  const staleTime = new Date(Date.now() - 180000);
+  utimesSync(rollout, staleTime, staleTime);
+  finished.name = '外部任务刷新后';
+  writeFileSync(history, JSON.stringify(fixture));
+  await refreshProject();
+  await expect(completedGroup(nav)).toContainText(finished.name, { timeout: 10000 });
+  await completedGroup(nav).locator('.agent-dock-row').click();
+  await expect(page.locator('.conversation-heading h1')).toHaveText(finished.name);
+  await expect(completedGroup(nav)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('kona.navigation.sessions')).completedUnread)).toEqual([]);
   assert.deepEqual(errors, []);
   report.passed = true;
   report.checks = [
+    'Background completion, collapsed badge, reload, narrow drawer selection and return to idle',
+    'External completion survives expired activity and clears on linking and viewing',
+    'Virtual row limit, complete paged traversal, Home/End focus and preview dismissal on scroll',
+    "Session summaries, right-click and keyboard menus, unread status, rename, pin, archive and restore without switching sessions",
     "Default Agent groups, independent collapse and pagination, and persisted view choice",
     "Sidebar Agent drag order reflects in status bar and drawer",
     "Project-wide activity order with Agent marks, five-row preview and ten-row pagination",

@@ -165,7 +165,7 @@ defineExpose({ refresh, showFolder, focusTree })
       <p v-if="result.truncated" role="status">仅显示部分结果，请缩小搜索范围。</p>
     </BScrollArea>
     <div v-show="!term" ref="viewport" class="file-tree-viewport">
-      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" label="工作目录文件" show-lines virtual :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0])">
+      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" label="工作目录文件" show-lines virtual sticky-scroll :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0])">
         <template #icon="{ item, expanded: open }"><FileEntryIcon :path="item.id === root ? folder : item.id" :root="item.id === root" :kind="item.id === root ? 'directory' : entries.get(item.id)?.kind ?? 'file'" :expanded="open" /></template>
       </BTreeView>
     </div>

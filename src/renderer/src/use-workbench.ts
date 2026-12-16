@@ -1,17 +1,19 @@
 import { agentCanStart } from '../../shared/agent-setup'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import type { AgentId, Attachment, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
+import type { AgentId, Attachment, ExecutionMode, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
 import type { CodexModelSelection } from '../../shared/agent-models'
 import { runtimeUpdateRequired, type RuntimeStatus } from '../../shared/runtime'
 import { NativeTranscript, emptyNativeTranscript } from './native-transcript'
 import { sessionStatusReadable } from './session-status-read'
-import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
+import { NATIVE_HISTORY_AGENTS, type NativeReadInput } from '../../shared/native-history'
 import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from './diff-review'
 import { REVIEW_COMMENT_PREFIX, submittedReviewComment, type CodeReviewInput } from '../../shared/code-reviews'
+import { forgetAttachmentPreview, importComposerAttachments } from './composer-attachments'
 
 type DraftReference = ({ kind: 'plan' } & PlanDraftReference) | ({ kind: 'review' } & ReviewDraftReference)
 type SubmittedDraft = { runId: string; text: string; files: Attachment[]; references: DraftReference[] }
+export interface QueuedFollowUp { id: string; text: string; attachments: Attachment[]; executionMode: ExecutionMode; createdAt: number }
 
 export function useWorkbench() {
   const snapshot = ref<Snapshot>({ projects: [], sessions: [], agents: [] })
@@ -88,6 +90,12 @@ export function useWorkbench() {
   const detectingAgents = ref(false)
   const detectedAgentCount = ref<number | null>(null)
   const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
+  const executionModesBySession = reactive<Record<string, ExecutionMode>>({})
+  const queuedBySession = reactive<Record<string, QueuedFollowUp[]>>({})
+  const userStoppedSessions = new Set<string>()
+  const drainingSessions = new Set<string>()
+  const previousSessionStates = new Map<string, string>()
+  let queueSeq = 1
   const pendingCodex = new Map<string, SubmittedDraft>()
   const unsent = reactive(new Map<string, SubmittedDraft>())
   const hasUnsent = computed(() => unsent.get(activeId.value)?.runId === detail.value?.items.at(-1)?.runId && unsent.has(activeId.value))
@@ -118,6 +126,11 @@ export function useWorkbench() {
     } else unsent.set(id, sent)
   }
   const attachments = computed(() => attachmentsBySession[activeId.value || 'new'] ?? [])
+  const executionMode = computed<ExecutionMode>({
+    get: () => executionModesBySession[activeId.value || 'new'] ?? 'default',
+    set: (mode: ExecutionMode) => { executionModesBySession[activeId.value || 'new'] = mode },
+  })
+  const queuedMessages = computed<QueuedFollowUp[]>(() => activeId.value ? (queuedBySession[activeId.value] ?? []) : [])
   const draft = computed({ get: () => drafts[activeId.value || 'new'] ?? '', set: (text: string) => setDraft(activeId.value || 'new', text) })
   const references = computed(() => referencesBySession[activeId.value] ?? [])
   const planReferences = computed(() => references.value.filter(reference => reference.kind === 'plan'))
@@ -238,6 +251,7 @@ export function useWorkbench() {
     const resumingCodex = session.value?.agentId === 'codex' && !!session.value.nativeId
     const originalSelection = activeId.value
     const selectedModel = codexDrafts.get(originalSelection)
+    const selectedMode = executionModesBySession[originalSelection || 'new'] ?? 'default'
     const message = text.trim()
     const reviews: CodeReviewInput[] = []
     for (const reference of reviewReferences.value) {
@@ -258,12 +272,15 @@ export function useWorkbench() {
           codexDrafts.set(id, selectedModel)
         }
         setDraft(id, text); attachmentsBySession[id] = selectedAttachments
+        if (selectedMode !== 'default') executionModesBySession[id] = selectedMode
+        delete executionModesBySession.new
         submittedDraft = text
         setDraft('new', ''); attachmentsBySession.new = []; draftKey = id
         if (activeId.value === originalSelection) { activeId.value = id; detail.value = { session, items: [] } }
       }
+      userStoppedSessions.delete(id)
       const runId = await api().send(id, message, selectedAttachments.map(file => file.id), reviews.length ? reviews : undefined,
-        selectedModel ? { ...selectedModel } : undefined)
+        selectedModel ? { ...selectedModel } : undefined, selectedMode)
       unsent.delete(id)
       if (resumingCodex && runId) pendingCodex.set(id, { runId, text: submittedDraft || message, files: selectedAttachments, references: selectedReferences })
       // Explicitly show current execution immediately; native reading resumes
@@ -286,22 +303,22 @@ export function useWorkbench() {
     attaching.value = true
     try {
       const imported = await attempt(async () => {
-        if (files.length + previous.length > 10) throw new Error('最多添加 10 个附件。')
-        if (files.some(file => file.size > 10 * 1024 * 1024)) throw new Error('每个附件不能超过 10 MB。')
-        if ([...files, ...previous].reduce((total, file) => total + file.size, 0) > 30 * 1024 * 1024) throw new Error('附件总大小不能超过 30 MB。')
-        for (const file of files) {
-          const data = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(new Error(`无法读取 ${file.name}`)); reader.readAsDataURL(file)
-          })
-          const attached = await api().importAttachment({ name: file.name, data })
-          attachmentsBySession[key] = [...(attachmentsBySession[key] ?? []), attached]
-        }
+        await importComposerAttachments(
+          files,
+          previous,
+          input => api().importAttachment(input),
+          attached => { attachmentsBySession[key] = [...(attachmentsBySession[key] ?? []), attached] },
+        )
         return true
       })
       return imported === true
     } finally { attaching.value = false }
   }
-  function removeAttachment(id: string): void { const key = activeId.value || 'new'; attachmentsBySession[key] = (attachmentsBySession[key] ?? []).filter(file => file.id !== id) }
+  function removeAttachment(id: string): void {
+    const key = activeId.value || 'new'
+    attachmentsBySession[key] = (attachmentsBySession[key] ?? []).filter(file => file.id !== id)
+    forgetAttachmentPreview(id)
+  }
   function appendFeedback(id: string, text: string): void { setDraft(id, drafts[id] ? `${drafts[id]}\n\n${text}` : text) }
   function appendReferences(id: string, text: string, added: DraftReference[]): void {
     appendFeedback(id, text)
@@ -327,7 +344,95 @@ export function useWorkbench() {
     sending.value = false
     return success === true
   }
-  async function stop(): Promise<void> { if (activeId.value) await attempt(() => api().stop(activeId.value)) }
+  function enqueueFollowUp(textOverride?: string): boolean {
+    const id = activeId.value
+    if (!id || !running.value || externalRunning.value || attaching.value) return false
+    const text = (textOverride ?? drafts[id] ?? '').trim()
+    const files = [...(attachmentsBySession[id] ?? [])]
+    if (!text && !files.length) return false
+    const item: QueuedFollowUp = {
+      id: `q-${Date.now()}-${queueSeq++}`,
+      text,
+      attachments: files,
+      executionMode: executionModesBySession[id] ?? 'default',
+      createdAt: Date.now(),
+    }
+    queuedBySession[id] = [...(queuedBySession[id] ?? []), item]
+    setDraft(id, '')
+    attachmentsBySession[id] = []
+    return true
+  }
+  function removeQueuedFollowUp(queueId: string, sessionId = activeId.value): void {
+    if (!sessionId) return
+    const list = queuedBySession[sessionId] ?? []
+    const removed = list.find(item => item.id === queueId)
+    queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
+    for (const file of removed?.attachments ?? []) forgetAttachmentPreview(file.id)
+  }
+  function editQueuedFollowUp(queueId: string, sessionId = activeId.value): void {
+    if (!sessionId) return
+    const list = queuedBySession[sessionId] ?? []
+    const target = list.find(item => item.id === queueId)
+    if (!target) return
+    queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
+    const currentText = drafts[sessionId] ?? ''
+    setDraft(sessionId, currentText && target.text ? `${target.text}\n\n${currentText}` : (target.text || currentText))
+    if (target.attachments.length) {
+      attachmentsBySession[sessionId] = [...target.attachments, ...(attachmentsBySession[sessionId] ?? [])]
+    }
+  }
+  function takeQueuedFollowUp(queueId: string, sessionId = activeId.value): QueuedFollowUp | null {
+    if (!sessionId) return null
+    const list = queuedBySession[sessionId] ?? []
+    const target = list.find(item => item.id === queueId) ?? null
+    if (target) queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
+    return target
+  }
+  async function drainQueuedFollowUp(sessionId: string): Promise<void> {
+    if (drainingSessions.has(sessionId) || userStoppedSessions.has(sessionId)) return
+    const list = queuedBySession[sessionId]
+    if (!list?.length) return
+    const [next, ...rest] = list
+    if (!next) return
+    drainingSessions.add(sessionId)
+    queuedBySession[sessionId] = rest
+    try {
+      const selectedModel = codexDrafts.get(sessionId)
+      await api().send(
+        sessionId,
+        next.text,
+        next.attachments.map(file => file.id),
+        undefined,
+        selectedModel ? { ...selectedModel } : undefined,
+        next.executionMode,
+      )
+      native.runAccepted(sessionId)
+      await refresh()
+      if (selectedModel && codexDrafts.get(sessionId) === selectedModel) codexDrafts.delete(sessionId)
+    } catch (cause) {
+      queuedBySession[sessionId] = [next, ...(queuedBySession[sessionId] ?? [])]
+      error.value = cause instanceof Error ? cause.message : '排队消息发送失败。'
+    } finally {
+      drainingSessions.delete(sessionId)
+    }
+  }
+  watch(() => snapshot.value.sessions.map(item => `${item.id}:${item.state}:${item.archived ? 1 : 0}`).join('|'), () => {
+    for (const item of snapshot.value.sessions) {
+      const previous = previousSessionStates.get(item.id)
+      previousSessionStates.set(item.id, item.state)
+      const wasRunning = previous !== undefined && ['starting', 'running', 'awaiting', 'stopping'].includes(previous)
+      if (wasRunning && item.state === 'idle' && !item.archived) {
+        if (userStoppedSessions.delete(item.id)) continue
+        if (queuedBySession[item.id]?.length) void drainQueuedFollowUp(item.id)
+      }
+      if (item.state === 'error' || item.archived) userStoppedSessions.delete(item.id)
+    }
+  })
+  async function stop(): Promise<void> {
+    if (!activeId.value) return
+    userStoppedSessions.add(activeId.value)
+    await attempt(() => api().stop(activeId.value))
+  }
   async function takeOverNativeTurn(turnId: string): Promise<void> {
     const id = activeId.value
     if (!id || takingOver.value) return
@@ -340,27 +445,35 @@ export function useWorkbench() {
     if (id) await attempt(() => api().stopNativeTurn(id, turnId))
   }
   async function answer(input: PermissionAnswer): Promise<void> { await attempt(async () => { await api().answer(input); await refresh() }) }
-  async function archive(): Promise<void> {
-    if (!session.value) return
-    await attempt(async () => { await api().archive(activeId.value, !session.value!.archived); await refresh() })
+  async function archive(id: string, archived: boolean) {
+    return attempt(async () => { await api().archive(id, archived); await refresh(); return true })
   }
-  async function rename(title: string): Promise<void> { if (activeId.value) await attempt(async () => { await api().rename(activeId.value, title); await refresh() }) }
+  async function rename(target: string | Omit<NativeReadInput, 'cursor'>, title: string) {
+    await attempt(async () => {
+      const id = typeof target === 'string' ? target : (await api().linkNativeSession(target)).id
+      await api().rename(id, title)
+      await refresh()
+    })
+  }
   async function configure(id: AgentId, command: string): Promise<void> { await attempt(async () => { await api().configureAgent(id, command); await refresh() }) }
   async function probeAgent(id: AgentId): Promise<void> {
     if (probing[id]) return
     probing[id] = true
     try { await attempt(async () => { await api().probeAgent(id); await refresh() }) } finally { probing[id] = false }
   }
-  async function detect(): Promise<void> {
-    if (detectingAgents.value) return
+  async function detect(): Promise<number | null> {
+    if (detectingAgents.value) return null
     detectingAgents.value = true
     detectedAgentCount.value = null
+    let detected: number | null = null
     try {
       await attempt(async () => {
         const agents = await api().refreshAgents()
         await refresh()
-        detectedAgentCount.value = agents.filter(agent => agent.supported && agent.installed).length
+        detected = agents.filter(agent => agent.supported && agent.installed).length
+        detectedAgentCount.value = detected
       })
+      return detected
     } finally {
       detectingAgents.value = false
     }
@@ -391,5 +504,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

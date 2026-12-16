@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
-import { X, PanelLeft, RefreshCw, Search, Link, Eye, Ellipsis } from '@lucide/vue'
+import { X, PanelLeft, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen } from '@lucide/vue'
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
-import { BAlertDialog, BBreadcrumb, BButton, BCheckbox, BPopover, BScrollArea, BSheet, BSpinner, BSplitView } from '@buddy-ui/vue'
+import { BAlertDialog, BBreadcrumb, BButton, BCheckbox, BContextMenu, BPopover, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
 import FileExplorer from './FileExplorer.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
+import ImageViewer from './ImageViewer.vue'
+import { imageSource, svgPreviewFile, type ViewerImage } from '../image-viewer'
+import { isSvgText } from '../../../shared/image-actions'
 import { workspaceFolderName } from '../workspace-tabs'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { FilePreview } from '../../../shared/files'
@@ -51,7 +54,7 @@ const fileDraft = computed(() => props.session ? fileDrafts.get(draftKey(props.s
 const active = computed(() => fileDraft.value?.base ?? tabs.value.find(tab => tab.path === activePath.value))
 const dirty = computed(() => !!fileDraft.value && fileDraft.value.text !== fileDraft.value.base.text)
 const code = ref<InstanceType<typeof CodeEditor>>()
-async function findInFile() { markdownPreview.value = false; await nextTick(); code.value?.find() }
+async function findInFile() { markdownPreview.value = false; svgSourceMode.value = true; await nextTick(); code.value?.find() }
 const reviewBack = ref<InstanceType<typeof BButton>>()
 const discardTarget = ref<{ sessionId: string; path: string; close: boolean; useDisk: boolean } | null>(null)
 const discardOpen = ref(false)
@@ -63,7 +66,35 @@ const canSave = computed(() => editable.value && dirty.value && !fileDraft.value
   && !['starting', 'running', 'awaiting', 'stopping'].includes(props.session?.state ?? ''))
 const isDirty = (path: string) => { const draft = props.session && fileDrafts.get(draftKey(props.session.id, path)); return !!draft && draft.text !== draft.base.text }
 const markdownPreview = ref(false)
+const svgSourceMode = ref(false)
 const isMarkdown = computed(() => active.value?.kind === 'text' && /\.(md|markdown)$/i.test(active.value.path))
+const isSvg = computed(() => active.value?.kind === 'text' && /\.svg$/i.test(active.value.path) && isSvgText(fileDraft.value?.text ?? active.value.text))
+const svgPreview = computed(() => isSvg.value && !svgSourceMode.value)
+function toViewerImage(tab: FilePreview): ViewerImage | null {
+  const location = props.session?.id ? { kind: 'workspace' as const, sessionId: props.session.id, path: tab.path, revision: tab.revision } : undefined
+  if (tab.kind === 'image') {
+    return { id: tab.path, alt: tab.path, file: tab, ...(location ? { location } : {}) }
+  }
+  if (tab.kind === 'text' && /\.svg$/i.test(tab.path)) {
+    const draft = props.session ? fileDrafts.get(draftKey(props.session.id, tab.path)) : undefined
+    const text = draft?.text ?? tab.text
+    if (!isSvgText(text)) return null
+    const file = svgPreviewFile(tab.path, text, draft ? `${tab.revision}:draft` : tab.revision)
+    return { id: tab.path, alt: tab.path, file, ...(!draft && location ? { location } : {}) }
+  }
+  return null
+}
+const viewerImages = computed<ViewerImage[]>(() =>
+  tabs.value.flatMap(tab => {
+    const item = toViewerImage(tab)
+    return item ? [item] : []
+  }),
+)
+const activeViewerImage = computed<ViewerImage | null>(() => {
+  const file = active.value
+  if (!file) return null
+  return viewerImages.value.find(item => item.id === file.path) ?? toViewerImage(file)
+})
 const lines = computed(() => active.value?.kind === 'text' ? active.value.text.split('\n') : [])
 const range = computed(() => anchor.value !== null && focus.value !== null ? [Math.min(anchor.value, focus.value), Math.max(anchor.value, focus.value)] as const : null)
 interface SavedFiles { paths: string[]; activePath: string; treeWidth?: number; wrap?: boolean }
@@ -107,7 +138,7 @@ async function read(path: string) {
   } catch (value) { if (seq === readGeneration && scope === generation) error.value = failure(value) }
   finally { if (seq === readGeneration) loading.value = false }
 }
-function rangeReset() { anchor.value = null; focus.value = null; markdownPreview.value = false }
+function rangeReset() { anchor.value = null; focus.value = null; markdownPreview.value = false; svgSourceMode.value = false }
 function selectTab(path: string) {
   clearAutoSave()
   error.value = ''; notice.value = ''
@@ -140,6 +171,99 @@ function closeTab(path: string) {
   const draft = fileDrafts.get(draftKey(id, path)); if (draft?.saving) return
   if (isDirty(path)) { discardTarget.value = { sessionId: id, path, close: true, useDisk: false }; return }
   discardDraft(id, path); removeTab(path)
+}
+function closeTabsBatch(paths: string[]) {
+  const id = props.session?.id; if (!id || !paths.length) return
+  const targets = new Set(paths)
+  let skipped = 0
+  const removable = new Set<string>()
+  for (const path of targets) {
+    const draft = fileDrafts.get(draftKey(id, path))
+    if (draft?.saving || isDirty(path)) { skipped++; continue }
+    discardDraft(id, path)
+    removable.add(path)
+  }
+  if (removable.size) {
+    const previousIndex = tabs.value.findIndex(tab => tab.path === activePath.value)
+    tabs.value = tabs.value.filter(tab => !removable.has(tab.path))
+    if (removable.has(activePath.value)) {
+      const next = tabs.value[Math.min(Math.max(previousIndex, 0), tabs.value.length - 1)]?.path ?? ''
+      activePath.value = next
+      if (next) void selectTab(next)
+      else { readGeneration++; loading.value = false; rangeReset() }
+    }
+  }
+  if (skipped) notice.value = `已跳过 ${skipped} 个未保存文件。`
+}
+function joinWorkspacePath(cwd: string, relative: string) {
+  const sep = cwd.includes('\\') && !cwd.includes('/') ? '\\' : '/'
+  const base = cwd.replace(/[\\/]+$/, '')
+  const tail = relative.replace(/^[\\/]+/, '').split('/').join(sep)
+  return base ? `${base}${sep}${tail}` : tail
+}
+function tabContextItems(tab: FilePreview, index: number): MenuEntry[] {
+  const hasOthers = tabs.value.length > 1
+  const hasRight = index < tabs.value.length - 1
+  const items: MenuEntry[] = [
+    { id: 'close', label: '关闭' },
+    { id: 'close-others', label: '关闭其他', disabled: !hasOthers },
+    { id: 'close-right', label: '关闭右侧', disabled: !hasRight },
+    { id: 'close-all', label: '关闭全部' },
+    { id: 'copy-path', label: '复制相对路径', separatorBefore: true },
+    { id: 'copy-abs-path', label: '复制绝对路径', disabled: !props.session?.cwd },
+    { id: 'reveal-tree', label: '在目录树中定位' },
+  ]
+  const revealableImage = tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path) && isSvgText(tab.text))
+  if (revealableImage && props.session?.id && window.desktop?.revealImage) {
+    items.push({ id: 'reveal-os', label: window.desktop.isMac ? '在 Finder 中显示' : '在文件管理器中显示' })
+  }
+  if (props.embedded && props.session && !props.session.archived) {
+    items.push({ id: 'reference', label: '引用文件路径到会话', separatorBefore: true })
+  }
+  return items
+}
+const tabMenuIcons: Record<string, unknown> = {
+  close: X,
+  'close-others': CircleX,
+  'close-right': ArrowRightToLine,
+  'close-all': Trash2,
+  'copy-path': Copy,
+  'copy-abs-path': ClipboardCopy,
+  'reveal-tree': FolderTree,
+  'reveal-os': FolderOpen,
+  reference: Link,
+}
+async function runTabAction(action: string, tab: FilePreview, index: number) {
+  error.value = ''; notice.value = ''
+  if (action === 'close') { closeTab(tab.path); return }
+  if (action === 'close-others') { closeTabsBatch(tabs.value.filter(item => item.path !== tab.path).map(item => item.path)); return }
+  if (action === 'close-right') { closeTabsBatch(tabs.value.slice(index + 1).map(item => item.path)); return }
+  if (action === 'close-all') { closeTabsBatch(tabs.value.map(item => item.path)); return }
+  if (action === 'copy-path' || action === 'copy-abs-path') {
+    const text = action === 'copy-abs-path' && props.session?.cwd ? joinWorkspacePath(props.session.cwd, tab.path) : tab.path
+    try {
+      await navigator.clipboard.writeText(text)
+      notice.value = action === 'copy-abs-path' ? '已复制绝对路径。' : '已复制相对路径。'
+    } catch { error.value = '无法写入剪贴板。' }
+    return
+  }
+  if (action === 'reveal-tree') {
+    const slash = tab.path.lastIndexOf('/')
+    const folder = slash > 0 ? tab.path.slice(0, slash) : '/'
+    explorerOpen.value = true
+    await nextTick()
+    await explorer.value?.showFolder(folder)
+    return
+  }
+  if (action === 'reveal-os' && (tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path))) && props.session?.id) {
+    try { await window.desktop?.revealImage({ kind: 'workspace', sessionId: props.session.id, path: tab.path, revision: tab.revision }) }
+    catch (cause) { error.value = failure(cause) }
+    return
+  }
+  if (action === 'reference' && props.session && !props.session.archived) {
+    emit('reference', { sessionId: props.session.id, text: `请查看工作目录中的文件 ${JSON.stringify(tab.path)}。` })
+    notice.value = '已加入会话草稿。'
+  }
 }
 function change(text: string) {
   const file = active.value
@@ -231,7 +355,7 @@ async function openFiles() {
     appliedTarget = target
     await nextTick()
     if (props.open && target === props.fileTarget) {
-      if (target.line && active.value?.kind === 'text' && active.value.path === target.path) { markdownPreview.value = false; await nextTick(); code.value?.revealLine(target.line) }
+      if (target.line && active.value?.kind === 'text' && active.value.path === target.path) { markdownPreview.value = false; svgSourceMode.value = true; await nextTick(); code.value?.revealLine(target.line) }
       else if (reviewBack.value) (reviewBack.value.$el as HTMLElement).focus()
       else if (editable.value) code.value?.focus()
     }
@@ -253,10 +377,25 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
         <ActionButton variant="ghost" size="sm" icon-only label="切换文件目录" hint="显示或隐藏文件目录" :aria-expanded="explorerOpen" @click="explorerOpen = !explorerOpen"><PanelLeft aria-hidden="true" /></ActionButton>
         <BScrollArea class="file-tab-scroll" label="文件标签" orientation="horizontal" :viewport-attrs="{ tabindex: -1 }">
           <div ref="tablist" class="file-tabs" role="tablist" aria-label="文件标签">
-            <div v-for="(tab, index) in tabs" :key="tab.path" class="file-tab" :data-active="activePath === tab.path || undefined">
+            <BContextMenu
+              v-for="(tab, index) in tabs"
+              :key="tab.path"
+              class="file-tab"
+              :data-active="activePath === tab.path || undefined"
+              tabindex="-1"
+              :label="`文件标签 ${tab.path}`"
+              :items="tabContextItems(tab, index)"
+              @select="runTabAction($event, tab, index)"
+            >
               <BButton :id="`${filePanelId}-tab-${index}`" role="tab" :tabindex="activePath === tab.path ? 0 : -1" :aria-selected="activePath === tab.path" :aria-controls="filePanelId" :aria-label="tab.path" :title="tab.path" variant="ghost" size="sm" @keydown="tabKey($event, index)" @click="activateFile(tab.path)"><FileEntryIcon :path="tab.path" /><span>{{ filename(tab.path) }}</span><span v-if="isDirty(tab.path)" class="file-dirty-dot" aria-label="未保存">●</span></BButton>
               <ActionButton variant="ghost" size="sm" icon-only :label="`关闭文件 ${tab.path}`" hint="关闭文件" @click="closeTab(tab.path)"><X aria-hidden="true" /></ActionButton>
-            </div>
+              <template #item="{ item }">
+                <span class="file-tab-menu-item">
+                  <component :is="tabMenuIcons[item.id]" v-if="tabMenuIcons[item.id]" class="file-tab-menu-icon" aria-hidden="true" />
+                  <span>{{ item.label }}</span>
+                </span>
+              </template>
+            </BContextMenu>
           </div>
         </BScrollArea>
         <BButton v-if="fileTarget && returnLabel" ref="reviewBack" size="sm" variant="ghost" @click="emit('returnToReview')">{{ returnLabel }}</BButton>
@@ -282,6 +421,7 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
               <BBreadcrumb label="文件路径" :items="breadcrumbs" :title="active.path" @navigate="navigateFolder" />
             </BScrollArea>
             <ActionButton v-if="isMarkdown" variant="ghost" size="sm" icon-only :label="markdownPreview ? '查看源码' : '预览 Markdown'" @click="markdownPreview = !markdownPreview; anchor = null; focus = null"><Eye aria-hidden="true" /></ActionButton>
+            <ActionButton v-if="isSvg" variant="ghost" size="sm" icon-only :label="svgSourceMode ? '预览 SVG' : '查看源码'" @click="svgSourceMode = !svgSourceMode; anchor = null; focus = null"><Eye v-if="svgSourceMode" aria-hidden="true" /><Code2 v-else aria-hidden="true" /></ActionButton>
             <ActionButton variant="ghost" size="sm" icon-only :label="dirty ? '读取磁盘版本' : '刷新文件'" :disabled="loading || busy || !!fileDraft?.saving" @click="read(active!.path)"><RefreshCw aria-hidden="true" /></ActionButton>
           </div>
           <div v-if="dirty || fileDraft?.saving" class="file-edit-actions">
@@ -293,10 +433,35 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
           <p v-else-if="active?.kind === 'text' && draftLimitReached" class="muted">{{ draftLimitMessage }}</p>
           <BSpinner v-if="loading" label="读取文件" />
           <template v-else-if="active?.kind === 'text'">
-            <BScrollArea v-if="isMarkdown && markdownPreview" label="Markdown 预览" class="file-content"><MarkdownMessage class="file-markdown" :text="fileDraft?.text ?? active.text" /></BScrollArea>
-            <div v-show="!markdownPreview" role="region" :aria-label="editable ? '文件编辑' : '文件预览'" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @select-line="selectLine" @quote="quoteSelection" /></div>
+            <ImageViewer v-if="svgPreview && activeViewerImage" :images="viewerImages" v-slot="{ open: preview }">
+              <BScrollArea label="SVG 预览" orientation="both" class="file-content">
+                <button
+                  type="button"
+                  class="image-viewer-trigger file-image-trigger"
+                  aria-haspopup="dialog"
+                  :aria-label="`查看大图 ${active.path}`"
+                  @click="preview(activeViewerImage.id, $event)"
+                >
+                  <img class="file-image file-svg-image" :src="imageSource(activeViewerImage.file)" :alt="active.path" draggable="false" />
+                </button>
+              </BScrollArea>
+            </ImageViewer>
+            <BScrollArea v-else-if="isMarkdown && markdownPreview" label="Markdown 预览" class="file-content"><MarkdownMessage class="file-markdown" :text="fileDraft?.text ?? active.text" /></BScrollArea>
+            <div v-show="!markdownPreview && !svgPreview" role="region" :aria-label="editable ? '文件编辑' : '文件预览'" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @select-line="selectLine" @quote="quoteSelection" /></div>
           </template>
-          <BScrollArea v-else-if="active?.kind === 'image'" label="图片预览" orientation="both" class="file-content"><img class="file-image" :src="`data:${active.mime};base64,${active.data}`" :alt="active.path" /></BScrollArea>
+          <ImageViewer v-else-if="active?.kind === 'image' && activeViewerImage" :images="viewerImages" v-slot="{ open: preview }">
+            <BScrollArea label="图片预览" orientation="both" class="file-content">
+              <button
+                type="button"
+                class="image-viewer-trigger file-image-trigger"
+                aria-haspopup="dialog"
+                :aria-label="`查看大图 ${active.path}`"
+                @click="preview(activeViewerImage.id, $event)"
+              >
+                <img class="file-image" :src="imageSource(active)" :alt="active.path" draggable="false" />
+              </button>
+            </BScrollArea>
+          </ImageViewer>
           <p v-else-if="active?.kind === 'unsupported'" class="muted">{{ active.reason }}</p>
           <div v-else class="file-preview-empty"><span>{{ explorerOpen ? '选择左侧文件查看内容' : '打开目录以选择文件' }}</span></div>
           <section v-if="fileDraft?.disk" class="file-disk-version"><strong>磁盘版本</strong><div v-if="fileDraft.disk.kind === 'text'" role="region" aria-label="磁盘版本" class="file-content file-code-content"><CodeEditor :key="fileDraft.disk.revision" :text="fileDraft.disk.text" :path="fileDraft.disk.path" :wrap="wrap" :editable="false" /></div><p v-else class="muted">磁盘文件已不再是可编辑文本。</p><p class="muted">先将需要保留的磁盘改动合并到草稿，再更新保存基准。</p><div class="file-edit-actions"><BButton size="sm" :disabled="fileDraft.disk.kind !== 'text' || !fileDraft.disk.saveRevision || fileDraft.saving" @click="rebaseDraft">已合并，更新基准</BButton><BButton size="sm" :disabled="fileDraft.saving" @click="askDiscard(true)">采用磁盘版本</BButton></div></section>

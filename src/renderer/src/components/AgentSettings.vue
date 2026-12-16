@@ -13,7 +13,7 @@ import { moveNavigationItem } from '../session-navigation'
 import { platformSettingsSaving, platformSettingsState, refreshPlatformSettings, savePlatformSettings } from '../platform-governance'
 import { useAppToast } from '../toast'
 const props = defineProps<{ agents: AgentInfo[]; available: boolean; detectedCount: number | null }>()
-const emit = defineEmits<{ changed: []; workbuddy: []; doubao: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const emit = defineEmits<{ changed: []; workbuddy: []; doubao: []; openProviders: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const toast = useAppToast()
 const expanded = ref<AgentId>()
 const contentId = useId()
@@ -162,7 +162,7 @@ function reorder(source: string, target: string, after: boolean) {
           </div>
         </div>
         <div v-if="entry.agent.supported" v-show="expanded === entry.agent.id" :id="`${contentId}-${entry.agent.id}`" class="agent-settings-content" role="region" :aria-label="`${entry.agent.name} 设置`">
-          <AgentSetupContent v-if="expanded === entry.agent.id" :agent="entry.agent" :available="available" open in-settings @changed="emit('changed')" />
+          <AgentSetupContent v-if="expanded === entry.agent.id" :agent="entry.agent" :available="available" open in-settings @changed="emit('changed')" @open-providers="emit('openProviders')" />
         </div>
       </div>
     </template>

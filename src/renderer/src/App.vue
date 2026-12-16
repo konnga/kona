@@ -3,11 +3,15 @@ import ActionButton from './components/ActionButton.vue'
 import BrandMark from './components/BrandMark.vue'
 import ComposerActionHints from './components/ComposerActionHints.vue'
 import ComposerAgentPicker from './components/ComposerAgentPicker.vue'
+import ComposerAttachments from './components/ComposerAttachments.vue'
+import ComposerModePicker from './components/ComposerModePicker.vue'
 import ComposerModelPicker from './components/ComposerModelPicker.vue'
+import ComposerQueueBar from './components/ComposerQueueBar.vue'
+import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { ArrowUpRight, AtSign, ChevronLeft, ChevronUp, ChevronDown, CornerDownRight, Plus, SlidersHorizontal, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote, Users } from '@lucide/vue'
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
-import { BButton, BCheckbox, BCommandPalette, BMenu, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BTextField, BToast, type CommandItem } from '@buddy-ui/vue'
+import { ArrowUpRight, AtSign, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, GitBranch, ListPlus, Maximize2, Minimize2, Plus, SlidersHorizontal, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote, Users } from '@lucide/vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
+import { BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BToast, type CommandItem } from '@buddy-ui/vue'
 import { AgentComposer } from '@buddy-ui/agent'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
@@ -26,6 +30,14 @@ import { shortcutText, useWorkbenchShortcuts } from './keyboard-shortcuts'
 import type { ConversationWorkspace } from './conversation-workspace'
 import { openBrowserKey } from './browser-context'
 import { imageFile, imageViewerActionsKey } from './image-viewer'
+import { useComposerMediaDrop } from './composer-attachments'
+import {
+  createPromptHistoryNavigator,
+  extractPromptHistory,
+  matchSlashDraft,
+  type ComposerSlashCommandId,
+  type ComposerSlashSkill,
+} from './composer-slash'
 import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
 import { reviewLocation, type ReviewDraftReference, type ReviewFeedback } from './diff-review'
 import SessionWorkspace from './components/SessionWorkspace.vue'
@@ -39,10 +51,34 @@ import SessionCollaboration from './components/SessionCollaboration.vue'
 import { canHandoff, handoffTargets } from './work-overview'
 import { useNativeDiscovery } from './use-native-discovery'
 import { discoveryKey } from './native-discovery'
-import { nativeNavigationKey, navigationGroups, replaceNavigationOrder } from './session-navigation'
+import { nativeNavigationKey, navigationGroups, replaceNavigationOrder, type SessionNode, type SessionRowAction } from './session-navigation'
 import { useSessionNavigation, type SessionSort } from './use-session-navigation'
+import { completedSince, nativeTurns } from './session-completions'
 import type { NativeThread } from '../../shared/native-history'
 import SessionNavigation from './components/SessionNavigation.vue'
+import SessionTitleEditor from './components/SessionTitleEditor.vue'
+import SidebarAgentOverview from './components/SidebarAgentOverview.vue'
+import SplitConversationPane from './components/SplitConversationPane.vue'
+import {
+  clampOverlayWorkspaceWidth,
+  DEFAULT_OVERLAY_WORKSPACE_PERCENT,
+  MAX_SPLIT_PANES,
+  normalizeSplitWeights,
+  readOverlayWorkspaceWidth,
+  readPersistedSplitState,
+  resizeSplitWeights,
+  saveOverlayWorkspaceWidth,
+  savePersistedSplitState,
+  type SplitPaneEntry,
+} from './split-panes'
+import {
+  cancelSessionDrag,
+  registerSessionDropHandler,
+  resolveSessionDropTarget,
+  sessionDragState,
+  type SessionDragPayload,
+  type SessionDropTarget,
+} from './session-drag'
 import NavigationActions from './components/NavigationActions.vue'
 import NavigationProjectsHeader from './components/NavigationProjectsHeader.vue'
 import NavigationResize from './components/NavigationResize.vue'
@@ -54,13 +90,13 @@ import SessionStatusBar from './components/SessionStatusBar.vue'
 import { sessionStatusReadable } from './session-status-read'
 import { APPEARANCE_PRESETS, appearanceRootStyle, appearanceStyle, readAppearance, type AppearanceMode } from './appearance'
 import { platformSettingsState, refreshPlatformSettings } from './platform-governance'
+import { provideAppMessage } from './message'
 import { provideAppToast } from './toast'
 import { workbenchPreferences } from './workbench-preferences'
 import { playNotificationCue } from './sound'
 import GlobalSearchAuditSheet from './components/GlobalSearchAuditSheet.vue'
 import ChildRequestsBar from './components/ChildRequestsBar.vue'
 import ComposerMentionPopup from './components/ComposerMentionPopup.vue'
-import type { AgentProfile } from '../../shared/agent-profiles'
 import type { AttachedProject, AttachedProjectMode } from '../../shared/phase3'
 import { dirtyFiles } from './file-drafts'
 import { codexResumeMessages } from '../../shared/codex-resume'
@@ -74,17 +110,31 @@ import AgentSetupPanel from './components/AgentSetupPanel.vue'
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '../../shared/agent-setup'
 import type { AgentId, Session } from '../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
-import { MODEL_CATALOG_AGENTS, type AgentModel, type CodexModelSelection } from '../../shared/agent-models'
+import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '../../shared/agent-models'
 
 const work = useWorkbench()
+const appMessage = provideAppMessage()
 const appToast = provideAppToast()
+async function detectAgentsWithMessage() {
+  if (work.detectingAgents.value) return
+  const msgId = 'settings:detect-agents'
+  appMessage.loading('正在检测本机 Agent…', { id: msgId })
+  const count = await work.detect()
+  if (count === null) {
+    appMessage.error(work.error.value || '检测本机 Agent 失败', { id: msgId, duration: 4500, closable: true })
+  } else if (count === 0) {
+    appMessage.info('检测完成，未找到本机 Agent 程序', { id: msgId, duration: 3200 })
+  } else {
+    appMessage.success(`检测完成，找到 ${count} 个本机 Agent`, { id: msgId, duration: 3200 })
+  }
+}
 const { planReferences, reviewReferences, codexSelection } = work
 const discoveryAvailable = computed(() => work.connected.value && work.runtime.value.state === 'connected')
 const discovery = useNativeDiscovery(work.snapshot, discoveryAvailable)
 const sessionNavigation = useSessionNavigation()
 const openingNative = ref(''), nativeOpenError = ref<{ projectId: string; agentId: AgentId; message: string } | null>(null)
 let navigationRevision = 0
-async function openDiscovered(projectId: string, thread: NativeThread) {
+async function linkDiscovered(projectId: string, thread: NativeThread) {
   const revision = ++navigationRevision, group = discovery.state[discoveryKey(projectId, thread.agentId)]
   if (!group || !window.desktop) return
   const key = nativeNavigationKey(projectId, thread.agentId, group.profileId, thread.id)
@@ -92,11 +142,19 @@ async function openDiscovered(projectId: string, thread: NativeThread) {
   try {
     const linked = await window.desktop.linkNativeSession({ projectId, agentId: thread.agentId, nativeId: thread.id })
     await work.refresh()
-    if (revision === navigationRevision && discovery.state[discoveryKey(projectId, thread.agentId)]?.stamp === group.stamp) await select(linked.id)
+    if (revision === navigationRevision && discovery.state[discoveryKey(projectId, thread.agentId)]?.stamp === group.stamp) return linked
   } catch (cause) { if (revision === navigationRevision) nativeOpenError.value = { projectId, agentId: thread.agentId, message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法打开原生会话。' } }
   finally { if (openingNative.value === key) openingNative.value = '' }
 }
-const { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, activeId, projectId, agentId, model, isolated, attachments, attaching, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, runtime } = work
+async function openDiscovered(projectId: string, thread: NativeThread) {
+  const linked = await linkDiscovered(projectId, thread)
+  if (linked) await selectFromNavigation(linked.id)
+}
+async function splitDiscovered(projectId: string, thread: NativeThread) {
+  const linked = await linkDiscovered(projectId, thread)
+  if (linked) openInSplitPane(linked.id)
+}
+const { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, activeId, projectId, agentId, model, isolated, executionMode, queuedMessages, attachments, attaching, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, runtime } = work
 const agentOrder = computed(() => sessionNavigation.preferences.agentOrder)
 const orderedAgents = computed(() => {
   const ranks = new Map(agentOrder.value.map((id, index) => [id, index]))
@@ -203,16 +261,17 @@ async function sendInParallelWorktree() {
   await work.send(text)
 }
 async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value) composer.value?.focus() }
-const sidebarOpen = ref(false), showArchived = ref(false), renameOpen = ref(false)
+const sidebarOpen = ref(false), showArchived = ref(false)
 const preferencesOpen = ref(false), preferencesSection = ref('general')
 const settingsPage = ref<InstanceType<typeof SettingsPage>>()
 const taskPage = ref<InstanceType<typeof TaskWorkspace>>()
+const usagePage = ref<InstanceType<typeof UsageDashboard>>()
 const navigationSearch = ref<InstanceType<typeof NavigationProjectsHeader>>()
 const drawerSearch = ref<InstanceType<typeof NavigationProjectsHeader>>()
 const messageSearch = ref<InstanceType<typeof BSearchField>>()
 const navigationToggle = ref<InstanceType<typeof ActionButton>>()
 let drawerOpener: HTMLElement | null = null
-let searchAfterMenuFor: string | null = null
+let afterSessionMenu: { id: string; action: 'search' | 'rename' } | null = null
 let preferencesReturn: HTMLElement | null = null
 function openPreferences() {
   if (preferencesOpen.value) return
@@ -230,7 +289,7 @@ const workbuddyOpen = ref(false)
 const doubaoOpen = ref(false)
 const nativeOpen = ref(false), nativeTarget = ref<Session | null>(null)
 const nativeProjectId = ref(''), nativeAgentId = ref<AgentId>('codex')
-const query = ref(''), newTitle = ref('')
+const query = ref(''), editingTitleId = ref('')
 const composer = ref<InstanceType<typeof AgentComposer>>()
 const modelSettings = ref(false)
 const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
@@ -238,6 +297,477 @@ const handoffOpen = ref(false), handoffInstruction = ref(''), handoffTarget = re
 const handoffSourceId = ref(''), overview = ref<InstanceType<typeof WorkOverview>>()
 watch(activeId, id => { if (handoffOpen.value && id !== handoffSourceId.value) handoffOpen.value = false })
 const { root: conversationRoot, compact, navigationCollapsed, navigationWidth, navigationDisplayWidth, navigationMax, navigationDesktop, workspaceOpen, desktopOpen, preferredSplit, splitWidth, splitMin, splitMax, revealConversation: revealConversationLayout } = useWorkspaceLayout()
+
+// Multi-column split panes & right-side workspace overlay drawer
+const secondaryPanes = ref<SplitPaneEntry[]>([])
+const focusedPaneId = ref<string>('primary')
+const zoomedPaneId = ref<string | null>(null)
+const paneWeights = ref<number[]>([100])
+const paneItemsMap = reactive<Record<string, import('../../shared/protocol').ChatItem[]>>({})
+const splitPaneRefs = new Map<string, InstanceType<typeof SplitConversationPane>>()
+const overlayWorkspaceWidth = ref<number | null>(readOverlayWorkspaceWidth())
+const panesContainer = ref<HTMLElement>()
+let restoredSplitPanes = false
+
+const isMultiPane = computed(() => secondaryPanes.value.length > 0 && !compact.value)
+const workspaceOverlayMode = computed(() => isMultiPane.value)
+const canAddSplitPane = computed(() => !compact.value && secondaryPanes.value.length + 1 < MAX_SPLIT_PANES)
+const openSessionIds = computed(() => [activeId.value, ...secondaryPanes.value.map(pane => pane.sessionId)].filter(Boolean))
+const focusedSecondaryPane = computed(() => secondaryPanes.value.find(pane => pane.id === focusedPaneId.value) ?? null)
+const focusedSessionId = computed(() => focusedSecondaryPane.value ? focusedSecondaryPane.value.sessionId : activeId.value)
+const focusedWorkspaceSession = computed(() => (
+  focusedSecondaryPane.value
+    ? (snapshot.value.sessions.find(item => item.id === focusedSecondaryPane.value!.sessionId) ?? null)
+    : session.value
+))
+const focusedWorkspaceProject = computed(() => {
+  const pane = focusedSecondaryPane.value
+  if (!pane) return !activeId.value ? activeProject.value ?? null : null
+  if (pane.sessionId) return null
+  const pid = pane.projectId || projectId.value
+  return snapshot.value.projects.find(project => project.id === pid) ?? null
+})
+const focusedWorkspaceItems = computed(() => (
+  focusedSecondaryPane.value
+    ? (paneItemsMap[focusedSecondaryPane.value.id] ?? [])
+    : displayedItems.value
+))
+const focusedWorkspaceTask = computed(() => {
+  const sid = focusedSessionId.value
+  return sid ? snapshot.value.tasks?.find(task => task.sessionIds.includes(sid)) ?? null : null
+})
+const focusedWorkspaceRefreshing = computed(() => (
+  focusedSecondaryPane.value
+    ? (splitPaneRefs.get(focusedSecondaryPane.value.id)?.isRefreshing() ?? false)
+    : (loading.value || transcript.loading || transcript.waitingForRuntime)
+))
+const workspaceOverlayContext = computed(() => {
+  if (!workspaceOverlayMode.value) return null
+  const target = focusedWorkspaceSession.value
+  if (target) {
+    const project = snapshot.value.projects.find(item => item.id === target.projectId)?.name
+    return { title: target.title || '新会话', ...(project ? { project } : {}), agentId: target.agentId }
+  }
+  const proj = focusedWorkspaceProject.value
+  return { title: '新会话', ...(proj ? { project: proj.name } : {}) }
+})
+const conversationStyle = computed(() => (
+  workspaceOverlayMode.value
+    ? { '--kona-overlay-workspace-width': overlayWorkspaceWidth.value ? `${overlayWorkspaceWidth.value}px` : `${DEFAULT_OVERLAY_WORKSPACE_PERCENT}%` }
+    : undefined
+))
+
+function persistSplitLayout() {
+  savePersistedSplitState({
+    sessionIds: secondaryPanes.value.map(pane => pane.sessionId).filter(Boolean),
+    weights: paneWeights.value,
+  })
+}
+
+watch(() => snapshot.value.sessions, sessions => {
+  if (!restoredSplitPanes && sessions.length) {
+    restoredSplitPanes = true
+    const persisted = readPersistedSplitState()
+    const validIds = persisted.sessionIds.filter(id => id && id !== activeId.value && sessions.some(item => item.id === id && !item.archived))
+    if (validIds.length) {
+      secondaryPanes.value = validIds.map(id => ({ id: 'pane-' + crypto.randomUUID().slice(0, 8), sessionId: id }))
+      paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length, persisted.weights)
+    }
+    return
+  }
+  if (!secondaryPanes.value.length) return
+  const activeSessionIds = new Set(sessions.filter(item => !item.archived).map(item => item.id))
+  const remaining = secondaryPanes.value.filter(pane => !pane.sessionId || activeSessionIds.has(pane.sessionId))
+  if (remaining.length !== secondaryPanes.value.length) {
+    secondaryPanes.value = remaining
+    paneWeights.value = normalizeSplitWeights(1 + remaining.length)
+    if (!remaining.some(pane => pane.id === focusedPaneId.value)) focusedPaneId.value = 'primary'
+    if (zoomedPaneId.value && zoomedPaneId.value !== 'primary' && !remaining.some(pane => pane.id === zoomedPaneId.value)) zoomedPaneId.value = null
+    persistSplitLayout()
+  }
+})
+
+function focusPane(id: string) {
+  if (id === 'primary' || secondaryPanes.value.some(pane => pane.id === id)) {
+    focusedPaneId.value = id
+  }
+}
+
+function openInSplitPane(sessionId = '', projectOverride?: string) {
+  preferencesOpen.value = false
+  usageOpen.value = false
+  overviewOpen.value = false
+  tasksOpen.value = false
+  sidebarOpen.value = false
+
+  if (sessionId) {
+    if (activeId.value === sessionId) {
+      focusedPaneId.value = 'primary'
+      if (zoomedPaneId.value && zoomedPaneId.value !== 'primary') zoomedPaneId.value = null
+      return
+    }
+    const existing = secondaryPanes.value.find(pane => pane.sessionId === sessionId)
+    if (existing) {
+      focusedPaneId.value = existing.id
+      if (zoomedPaneId.value && zoomedPaneId.value !== existing.id) zoomedPaneId.value = null
+      return
+    }
+  }
+
+  const enteringMultiPane = secondaryPanes.value.length === 0
+  if (enteringMultiPane && workspaceOpen.value) {
+    workspaceOpen.value = false
+    workspaceExpanded.value = false
+  }
+
+  zoomedPaneId.value = null
+  if (secondaryPanes.value.length + 1 < MAX_SPLIT_PANES) {
+    const id = 'pane-' + crypto.randomUUID().slice(0, 8)
+    secondaryPanes.value = [...secondaryPanes.value, { id, sessionId, ...(projectOverride ? { projectId: projectOverride } : activeProject.value ? { projectId: activeProject.value.id } : {}) }]
+    paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
+    focusedPaneId.value = id
+    persistSplitLayout()
+    if (!sessionId) void nextTick(() => splitPaneRefs.get(id)?.focusComposer())
+    return
+  }
+
+  const target = [...secondaryPanes.value].reverse().find(pane => pane.id !== focusedPaneId.value) ?? secondaryPanes.value.at(-1)
+  if (target) {
+    target.sessionId = sessionId
+    focusedPaneId.value = target.id
+    persistSplitLayout()
+    if (!sessionId) void nextTick(() => splitPaneRefs.get(target.id)?.focusComposer())
+  }
+}
+
+async function selectFromNavigation(id: string) {
+  if (completedUnreadIds.value.includes(id)) {
+    terminalMaximized.value = false
+    revealConversation()
+  }
+  clearCompletedUnread(id)
+  if (!isMultiPane.value || !id) {
+    await select(id)
+    return
+  }
+  if (activeId.value === id) {
+    focusPane('primary')
+    usageOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; sidebarOpen.value = false
+    if (zoomedPaneId.value && zoomedPaneId.value !== 'primary') zoomedPaneId.value = null
+    return
+  }
+  const existing = secondaryPanes.value.find(pane => pane.sessionId === id)
+  if (existing) {
+    focusPane(existing.id)
+    usageOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; sidebarOpen.value = false
+    if (zoomedPaneId.value && zoomedPaneId.value !== existing.id) zoomedPaneId.value = null
+    return
+  }
+  if (focusedSecondaryPane.value) {
+    focusedSecondaryPane.value.sessionId = id
+    usageOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; sidebarOpen.value = false
+    persistSplitLayout()
+    return
+  }
+  await select(id)
+}
+
+async function closePane(paneId: string) {
+  if (paneId === 'primary') {
+    const promoted = secondaryPanes.value[0]
+    if (!promoted) return
+    const rest = secondaryPanes.value.slice(1)
+    delete paneItemsMap[promoted.id]
+    secondaryPanes.value = rest
+    paneWeights.value = normalizeSplitWeights(1 + rest.length)
+    if (focusedPaneId.value === promoted.id || !rest.some(pane => pane.id === focusedPaneId.value)) focusedPaneId.value = 'primary'
+    if (zoomedPaneId.value === promoted.id || rest.length === 0) zoomedPaneId.value = null
+    persistSplitLayout()
+    await select(promoted.sessionId)
+    return
+  }
+  const index = secondaryPanes.value.findIndex(pane => pane.id === paneId)
+  if (index < 0) return
+  delete paneItemsMap[paneId]
+  const next = secondaryPanes.value.filter(pane => pane.id !== paneId)
+  secondaryPanes.value = next
+  paneWeights.value = normalizeSplitWeights(1 + next.length)
+  if (focusedPaneId.value === paneId) {
+    focusedPaneId.value = next[index - 1]?.id ?? 'primary'
+  }
+  if (zoomedPaneId.value === paneId || next.length === 0) zoomedPaneId.value = null
+  persistSplitLayout()
+}
+
+function toggleZoomPane(paneId: string) {
+  zoomedPaneId.value = zoomedPaneId.value === paneId ? null : paneId
+  focusPane(paneId)
+}
+
+function paneFlexStyle(index: number) {
+  if (!isMultiPane.value || zoomedPaneId.value) return undefined
+  const weight = paneWeights.value[index] ?? (100 / (1 + secondaryPanes.value.length))
+  return { flex: `${weight} 1 0%` }
+}
+
+function startPaneResize(dividerIndex: number, event: PointerEvent) {
+  const container = panesContainer.value
+  if (!container || event.button !== 0) return
+  event.preventDefault()
+  const totalWidth = container.getBoundingClientRect().width
+  if (totalWidth <= 0) return
+  const startX = event.clientX
+  const startWeights = normalizeSplitWeights(1 + secondaryPanes.value.length, paneWeights.value)
+  const move = (moveEvent: PointerEvent) => {
+    const deltaPercent = ((moveEvent.clientX - startX) / totalWidth) * 100
+    paneWeights.value = resizeSplitWeights(startWeights, dividerIndex, deltaPercent)
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+    window.removeEventListener('pointercancel', stop)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    persistSplitLayout()
+  }
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+}
+
+function resetPaneWeights() {
+  paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
+  persistSplitLayout()
+}
+
+function startOverlayResize(event: PointerEvent) {
+  const container = conversationRoot.value
+  if (!container || event.button !== 0) return
+  event.preventDefault()
+  const containerWidth = container.getBoundingClientRect().width
+  const currentWidth = overlayWorkspaceWidth.value ?? Math.round((containerWidth * DEFAULT_OVERLAY_WORKSPACE_PERCENT) / 100)
+  const startX = event.clientX
+  const move = (moveEvent: PointerEvent) => {
+    const delta = startX - moveEvent.clientX
+    overlayWorkspaceWidth.value = clampOverlayWorkspaceWidth(currentWidth + delta, containerWidth)
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+    window.removeEventListener('pointercancel', stop)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    if (overlayWorkspaceWidth.value) saveOverlayWorkspaceWidth(overlayWorkspaceWidth.value)
+  }
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+}
+
+function resetOverlayWidth() {
+  overlayWorkspaceWidth.value = null
+  try { localStorage.removeItem('kona.layout.overlayWorkspaceWidth') } catch {}
+}
+
+function handleOverlayEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !workspaceOverlayMode.value || !workspaceOpen.value) return
+  const blockingOverlay = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))
+    .some(el => el.getClientRects().length)
+  if (blockingOverlay) return
+  event.preventDefault()
+  void setWorkspaceOpen(false)
+}
+onMounted(() => window.addEventListener('keydown', handleOverlayEscape))
+onUnmounted(() => window.removeEventListener('keydown', handleOverlayEscape))
+
+function handlePaneWorkspaceToggle(paneId: string, view?: string) {
+  const alreadyFocused = focusedPaneId.value === paneId
+  focusPane(paneId)
+  if (!view) {
+    void setWorkspaceOpen(!(alreadyFocused && workspaceOpen.value))
+    return
+  }
+  if (view === 'browser') {
+    void openBrowser()
+    return
+  }
+  openWorkspace(view)
+}
+
+function handlePaneOpenFile(paneId: string, path: string, line?: number) {
+  focusPane(paneId)
+  workspaceOpen.value = true
+  void nextTick(() => workspace.value?.openFile(path, undefined, line))
+}
+
+function handlePaneOpenChanges(paneId: string, path?: string) {
+  focusPane(paneId)
+  workspaceOpen.value = true
+  void nextTick(() => workspace.value?.openChanges(path))
+}
+
+function handleSecondarySessionCreated(pane: SplitPaneEntry, id: string) {
+  pane.sessionId = id
+  persistSplitLayout()
+  void work.refresh()
+}
+
+function resolveDropAt(x: number, y: number): SessionDropTarget | null {
+  if (compact.value || preferencesOpen.value || overviewOpen.value || tasksOpen.value || usageOpen.value) return null
+  const host = conversationRoot.value
+  if (!host) return null
+  const hostRect = host.getBoundingClientRect()
+  const paneEls = panesContainer.value
+    ? Array.from(panesContainer.value.querySelectorAll<HTMLElement>(':scope > .conversation-primary, :scope > .split-pane'))
+        .filter(el => el.getClientRects().length > 0)
+    : []
+  const paneRects = paneEls.map(el => {
+    const r = el.getBoundingClientRect()
+    return { left: r.left, top: r.top, width: r.width, height: r.height }
+  })
+  const paneCount = isMultiPane.value && !zoomedPaneId.value ? 1 + secondaryPanes.value.length : 1
+  return resolveSessionDropTarget(
+    x,
+    y,
+    { left: hostRect.left, top: hostRect.top, width: hostRect.width, height: hostRect.height },
+    paneRects,
+    paneCount,
+  )
+}
+
+const sessionDropTarget = computed<SessionDropTarget | null>(() => {
+  if (!sessionDragState.active || !sessionDragState.payload) return null
+  return resolveDropAt(sessionDragState.x, sessionDragState.y)
+})
+
+const sessionDragGhostStyle = computed(() => (
+  sessionDragState.active && sessionDragState.payload && !sessionDragState.hideGhost
+    ? {
+        left: `${Math.min(Math.max(8, sessionDragState.x + 12), window.innerWidth - 220)}px`,
+        top: `${Math.min(Math.max(8, sessionDragState.y - 14), window.innerHeight - 40)}px`,
+      }
+    : undefined
+))
+
+async function dropSessionAtTarget(sessionId: string, target: SessionDropTarget) {
+  if (!sessionId) return
+  preferencesOpen.value = false
+  usageOpen.value = false
+  overviewOpen.value = false
+  tasksOpen.value = false
+  sidebarOpen.value = false
+
+  if (activeId.value === sessionId) {
+    focusPane('primary')
+    if (zoomedPaneId.value && zoomedPaneId.value !== 'primary') zoomedPaneId.value = null
+    return
+  }
+  const existing = secondaryPanes.value.find(pane => pane.sessionId === sessionId)
+  if (existing) {
+    focusPane(existing.id)
+    if (zoomedPaneId.value && zoomedPaneId.value !== existing.id) zoomedPaneId.value = null
+    return
+  }
+
+  if (target.mode === 'replace') {
+    if (target.paneIndex === 0) {
+      focusPane('primary')
+      await select(sessionId)
+      return
+    }
+    const pane = secondaryPanes.value[target.paneIndex - 1]
+    if (pane) {
+      pane.sessionId = sessionId
+      focusPane(pane.id)
+      persistSplitLayout()
+    }
+    return
+  }
+
+  if (secondaryPanes.value.length + 1 >= MAX_SPLIT_PANES) {
+    const pane = secondaryPanes.value[Math.min(secondaryPanes.value.length - 1, Math.max(0, target.paneIndex - 1))]
+    if (pane) {
+      pane.sessionId = sessionId
+      focusPane(pane.id)
+      persistSplitLayout()
+    }
+    return
+  }
+
+  const enteringMultiPane = secondaryPanes.value.length === 0
+  if (enteringMultiPane && workspaceOpen.value) {
+    workspaceOpen.value = false
+    workspaceExpanded.value = false
+  }
+  zoomedPaneId.value = null
+
+  if (target.insertIndex === 0) {
+    const previousPrimaryId = activeId.value
+    const shiftedId = 'pane-' + crypto.randomUUID().slice(0, 8)
+    secondaryPanes.value = [
+      { id: shiftedId, sessionId: previousPrimaryId, ...(activeProject.value ? { projectId: activeProject.value.id } : {}) },
+      ...secondaryPanes.value,
+    ]
+    paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
+    focusPane('primary')
+    await select(sessionId)
+    persistSplitLayout()
+    return
+  }
+
+  const newPaneId = 'pane-' + crypto.randomUUID().slice(0, 8)
+  const insertAt = Math.min(secondaryPanes.value.length, Math.max(0, target.insertIndex - 1))
+  const next = [...secondaryPanes.value]
+  next.splice(insertAt, 0, { id: newPaneId, sessionId })
+  secondaryPanes.value = next
+  paneWeights.value = normalizeSplitWeights(1 + next.length)
+  focusPane(newPaneId)
+  persistSplitLayout()
+}
+
+async function handleSessionDrop(payload: SessionDragPayload, x: number, y: number) {
+  const target = resolveDropAt(x, y)
+  if (!target) return
+  if (payload.kind === 'session') {
+    await dropSessionAtTarget(payload.sessionId, target)
+    return
+  }
+  const revision = ++navigationRevision
+  const group = discovery.state[discoveryKey(payload.projectId, payload.thread.agentId)]
+  if (!group || !window.desktop) return
+  const key = nativeNavigationKey(payload.projectId, payload.thread.agentId, group.profileId, payload.thread.id)
+  openingNative.value = key
+  nativeOpenError.value = null
+  try {
+    const linked = await window.desktop.linkNativeSession({
+      projectId: payload.projectId,
+      agentId: payload.thread.agentId,
+      nativeId: payload.thread.id,
+    })
+    await work.refresh()
+    if (revision === navigationRevision && discovery.state[discoveryKey(payload.projectId, payload.thread.agentId)]?.stamp === group.stamp) {
+      await dropSessionAtTarget(linked.id, target)
+    }
+  } catch (cause) {
+    if (revision === navigationRevision) {
+      nativeOpenError.value = {
+        projectId: payload.projectId,
+        agentId: payload.thread.agentId,
+        message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法打开原生会话。',
+      }
+    }
+  } finally {
+    if (openingNative.value === key) openingNative.value = ''
+  }
+}
+
+onMounted(() => registerSessionDropHandler((payload, x, y) => { void handleSessionDrop(payload, x, y) }))
+onUnmounted(() => { registerSessionDropHandler(null); cancelSessionDrag() })
+
 const workspaceView = ref('new')
 const workspace = ref<InstanceType<typeof SessionWorkspace>>()
 const canExpandWorkspace = computed(() => workspaceView.value !== 'skills' && workspaceView.value !== 'mcp')
@@ -246,7 +776,11 @@ const workspaceExpanded = computed({
   get: () => workspaceOpen.value && canExpandWorkspace.value && expandedConversationWorkspace.value,
   set: (expanded: boolean) => { expandedConversationWorkspace.value = expanded },
 })
-function revealConversation() { workspaceExpanded.value = false; revealConversationLayout() }
+function revealConversation() {
+  workspaceExpanded.value = false
+  if (workspaceOverlayMode.value) workspaceOpen.value = false
+  revealConversationLayout()
+}
 const globalTerminal = ref<InstanceType<typeof GlobalTerminalDock>>()
 const terminalOpen = ref(false)
 const terminalMaximized = ref(false)
@@ -274,6 +808,14 @@ const conversationWorkspace = computed<ConversationWorkspace | undefined>(() => 
   }
 })
 async function browserReference(text: string) {
+  if (focusedSecondaryPane.value) {
+    const pane = splitPaneRefs.get(focusedSecondaryPane.value.id)
+    pane?.appendDraft(text)
+    revealConversation()
+    await nextTick()
+    pane?.focusComposer()
+    return
+  }
   if (activeId.value) work.appendFeedback(activeId.value, text)
   else draft.value += `${draft.value ? '\n\n' : ''}${text}`
   revealConversation(); await nextTick(); composer.value?.focus()
@@ -282,6 +824,15 @@ async function browserCapture(shot: { name: string; data: string }) {
   try {
     const bytes = Uint8Array.from(atob(shot.data), c => c.charCodeAt(0))
     const file = new File([bytes], shot.name, { type: 'image/png' })
+    if (focusedSecondaryPane.value) {
+      const pane = splitPaneRefs.get(focusedSecondaryPane.value.id)
+      const ok = await pane?.attachFiles([file])
+      if (ok) {
+        revealConversation(); await nextTick(); pane?.focusComposer()
+        appToast.notify({ title: '已将网页截图添加到对话附件', tone: 'success', duration: 2500 })
+      }
+      return
+    }
     const ok = await work.attach([file])
     if (ok) {
       revealConversation(); await nextTick(); composer.value?.focus()
@@ -301,7 +852,7 @@ function openWorkspace(view = workspaceView.value) {
 }
 const lastCapabilityKind = ref<'skills' | 'mcp'>('skills')
 watch(workspaceView, view => { if (view === 'skills' || view === 'mcp') lastCapabilityKind.value = view })
-function openCapabilityTab(kind: 'skills' | 'mcp' = lastCapabilityKind.value) { lastCapabilityKind.value = kind; terminalMaximized.value = false; sidebarOpen.value = false; preferencesOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; usageOpen.value = false; workspaceOpen.value = true; void nextTick(() => workspace.value?.openCapabilityTab(kind)) }
+function openCapabilityTab(kind: 'skills' | 'mcp' = lastCapabilityKind.value, page?: 'installed' | 'groups' | 'instructions') { lastCapabilityKind.value = kind; terminalMaximized.value = false; sidebarOpen.value = false; preferencesOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; usageOpen.value = false; workspaceOpen.value = true; void nextTick(() => workspace.value?.openCapabilityTab(kind, page)) }
 async function setWorkspaceOpen(open: boolean) {
   const focused = document.activeElement
   const restoreToggleFocus = focused?.classList.contains('workspace-toggle') || (!open && focused?.closest('.session-workspace')) || (open && compact.value && focused?.closest('.conversation-primary'))
@@ -309,6 +860,12 @@ async function setWorkspaceOpen(open: boolean) {
   if (!open) workspaceExpanded.value = false
   if (!restoreToggleFocus) return
   await nextTick()
+  if (workspaceOverlayMode.value) {
+    const selector = open ? '.session-workspace .workspace-toggle' : '.conversation-panes [data-focused] .workspace-toggle'
+    const toggle = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(button => button.getClientRects().length)
+    toggle?.focus()
+    return
+  }
   const toggle = [...document.querySelectorAll<HTMLButtonElement>('.conversation .workspace-toggle')].find(button => button.getClientRects().length)
   toggle?.focus()
 }
@@ -357,6 +914,12 @@ watch([overviewOpen, tasksOpen, usageOpen], ([overview, tasks, usage]) => {
 })
 watch(() => [activeId.value, overviewOpen.value, tasksOpen.value, usageOpen.value, preferencesOpen.value], () => { terminalMaximized.value = false })
 const pendingCount = computed(() => (snapshot.value.pending ?? pendingWork(snapshot.value.tasks ?? [], snapshot.value.sessions)).length)
+const activeAgentCount = computed(() => snapshot.value.sessions.filter(item => !item.archived && ['starting', 'running', 'stopping'].includes(item.state)).length)
+const observedNativeActivity = computed(() => (
+  transcript.source === 'native' && transcript.activity && session.value?.nativeId
+    ? { sessionId: session.value.id, nativeId: session.value.nativeId, activity: transcript.activity }
+    : null
+))
 const sessionTask = computed(() => snapshot.value.tasks?.find(task => task.sessionIds.includes(activeId.value)))
 const collaboration = ref<InstanceType<typeof SessionCollaboration>>()
 const hasCollaboration = ref(false)
@@ -473,13 +1036,14 @@ const composerThread = computed(() => {
   }
 })
 const composerModel = computed(() => composerThread.value?.model || session.value?.model)
-const composerModelPickerVisible = computed(() => !!activeAgent.value && (activeAgent.value.id === 'codex' || (!session.value && MODEL_CATALOG_AGENTS.includes(activeAgent.value.id))))
+const canSelectSessionModel = computed(() => !!activeAgent.value && SESSION_MODEL_AGENTS.includes(activeAgent.value.id))
+const composerModelPickerVisible = computed(() => !!activeAgent.value && (canSelectSessionModel.value || (!session.value && MODEL_CATALOG_AGENTS.includes(activeAgent.value.id))))
 const composerModelSelection = computed<CodexModelSelection | null>({
-  get: () => activeAgent.value?.id === 'codex'
+  get: () => activeAgent.value?.id === 'codex' || (session.value && canSelectSessionModel.value)
     ? codexSelection.value
     : (model.value ? { model: model.value, effort: null } : null),
   set(value) {
-    if (activeAgent.value?.id === 'codex') codexSelection.value = value
+    if (activeAgent.value?.id === 'codex' || (session.value && canSelectSessionModel.value)) codexSelection.value = value
     else model.value = value?.model ?? ''
   },
 })
@@ -494,7 +1058,18 @@ watch(sessionTask, task => { if (!task && workspaceView.value === 'task') worksp
 const states = { idle: '就绪', starting: '启动中', running: '正在处理', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
 const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? '查看临时记录' : '查看运行记录') : '查看原生历史', disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? '返回精简会话' : '查看逐条记录' }, { id: 'search', label: '搜索已加载消息', shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: '附加多仓库 / 只读参考目录', disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: '转为任务（启用计划与验收）', disabled: !!sessionTask.value || !!session.value?.archived || !connected.value }, { id: 'rename', label: '重命名' }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? '取消置顶' : '置顶会话', disabled: !!session.value?.archived }, { id: 'handoff', label: '移交给其他 Agent', disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? '恢复会话' : '归档会话', disabled: running.value }])
 const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!projectId.value && !!activeAgent.value?.supported))
-const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value)
+const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value && !nativeTurnControl.value)
+const composerMedia = useComposerMediaDrop({
+  disabled: () => !canAddImageToChat.value,
+  existingAttachments: () => attachments.value,
+  onAttach: work.attach,
+  onError: message => { error.value = message },
+})
+function insertPastedAttachmentText(payload: { id: string; text: string }) {
+  draft.value = draft.value ? `${draft.value.replace(/\n+$/, '')}\n${payload.text}` : payload.text
+  work.removeAttachment(payload.id)
+  void nextTick(() => composer.value?.focus())
+}
 provide(imageViewerActionsKey, {
   canAddToChat: canAddImageToChat,
   openTab(image) {
@@ -572,6 +1147,22 @@ async function openOverviewPending(item: PendingWork) {
     openWorkspace('changes')
   }
 }
+async function openSidebarPending(item: PendingWork) {
+  if (item.kind === 'review') {
+    await openSessionResult(item.sessionId, snapshot.value.latestRuns?.find(run => run.sessionId === item.sessionId)?.id, false)
+    return
+  }
+  revealConversation()
+  await select(item.sessionId, false, item.kind === 'approval')
+  if (session.value?.id !== item.sessionId || tasksOpen.value || overviewOpen.value) return
+  if (item.kind === 'approval') await focusRequest(item.request)
+  else if (item.kind === 'failure') await work.showRuntime()
+  else if (item.kind === 'code-review') {
+    reviewReference.value = null
+    sentReviewTarget.value = { id: item.review.id }
+    openWorkspace('changes')
+  }
+}
 function applyDefaultWorkspaceView() {
   if (compact.value || workbenchPreferences.defaultWorkspaceView === 'closed') return
   openWorkspace(workbenchPreferences.defaultWorkspaceView)
@@ -612,33 +1203,46 @@ async function collaborationFeedback(value: { sessionId: string; text: string })
   await nextTick()
   if (activeId.value === value.sessionId && !overviewOpen.value && !usageOpen.value && !tasksOpen.value) composer.value?.focus()
 }
+async function onSessionAction(node: SessionNode, action: SessionRowAction) {
+  const { row, projectId } = node
+  if (action === 'read') return clearCompletedUnread(node.id)
+  if (typeof action === 'object') {
+    const target = row.session?.id ?? (row.thread && { projectId, agentId: row.agentId, nativeId: row.thread.id })
+    if (target) await work.rename(target, action.rename)
+    return
+  }
+  const target = row.session ?? (row.thread && await linkDiscovered(projectId, row.thread))
+  if (!target) return
+  if (action === 'split') openInSplitPane(target.id)
+  else if (action === 'unread') manualUnread.add(target.id)
+  else if (action === 'fork') await forkLastMessage(target.id)
+  else await manageSession(target, action)
+}
+async function manageSession(target: Session, action: 'pin' | 'archive' | 'restore') {
+  if (action === 'pin') {
+    if (target.archived) return
+    sessionNavigation.togglePinned(target.id)
+    revealSessionInNavigation(target)
+  } else if (action === 'restore') {
+    await work.archive(target.id, false)
+  } else if (action === 'archive' && await work.archive(target.id, true)) {
+    appToast.notify({
+      title: `已归档「${target.title}」`,
+      duration: 5000,
+      action: { label: '撤销', altText: '撤销归档会话' },
+      onAction: () => { void work.archive(target.id, false) },
+    })
+  }
+}
 async function menu(id: string): Promise<void> {
   if (id === 'history-source') await reading.toggleSource()
   else if (id === 'records') recordView.value = !recordView.value
-  else if (id === 'search') searchAfterMenuFor = activeId.value
-  else if (id === 'pin' && session.value && !session.value.archived) {
-    sessionNavigation.togglePinned(session.value.id)
-    revealSessionInNavigation(session.value)
-  }
-  else if (id === 'archive') {
-    const target = session.value
-    const wasArchived = !!target?.archived
-    await work.archive()
-    if (!wasArchived && target && !error.value) {
-      appToast.notify({
-        title: `已归档「${target.title}」`,
-        duration: 5000,
-        action: { label: '撤销', altText: '撤销归档会话' },
-        onAction: () => {
-          void window.desktop?.archive(target.id, false).then(() => work.refresh())
-        },
-      })
-    }
-  }
+  else if (id === 'search' || id === 'rename') afterSessionMenu = { id: activeId.value, action: id }
+  else if (session.value && (id === 'pin' || id === 'archive'))
+    await manageSession(session.value, id === 'archive' && session.value.archived ? 'restore' : id)
   else if (id === 'handoff') openHandoff()
   else if (id === 'attached-projects') void openAttachedProjects()
   else if (id === 'promote-task') await promoteCurrentSession()
-  else { newTitle.value = session.value?.title ?? ''; renameOpen.value = true }
 }
 
 const attachedOpen = ref(false)
@@ -725,16 +1329,39 @@ async function handoff(): Promise<void> {
   }
 }
 function feedback(value: { sessionId: string; text: string }): void {
+  const secondary = secondaryPanes.value.find(pane => pane.sessionId === value.sessionId)
+    ?? (workspaceProjectId(value.sessionId) !== null ? focusedSecondaryPane.value : null)
+  if (secondary) {
+    const pane = splitPaneRefs.get(secondary.id)
+    pane?.appendDraft(value.text)
+    revealConversation()
+    void nextTick(() => pane?.focusComposer())
+    return
+  }
   const project = workspaceProjectId(value.sessionId)
   if (project === null) work.appendFeedback(value.sessionId, value.text)
   else if (!activeId.value && projectId.value === project) work.appendFeedback('new', value.text)
+  if (workspaceOverlayMode.value) {
+    revealConversation()
+    void nextTick(() => composer.value?.focus())
+  }
 }
 async function reviewFeedback(value: ReviewFeedback) {
+  const secondary = secondaryPanes.value.find(pane => pane.sessionId === value.sessionId)
+  if (secondary) {
+    const pane = splitPaneRefs.get(secondary.id)
+    pane?.appendDraft(value.text)
+    revealConversation()
+    await nextTick()
+    pane?.focusComposer()
+    return
+  }
   if (workspaceProjectId(value.sessionId) !== null) {
     feedback(value)
     return
   }
   work.appendReviewFeedback(value)
+  if (workspaceOverlayMode.value) revealConversation()
   await nextTick()
   if (activeId.value === value.sessionId && !tasksOpen.value) composer.value?.focus()
 }
@@ -772,14 +1399,20 @@ function openReviewReference(reference: ReviewDraftReference) {
 async function returnToDraft() {
   revealConversation()
   await nextTick()
-  composer.value?.focus()
+  if (focusedSecondaryPane.value) splitPaneRefs.get(focusedSecondaryPane.value.id)?.focusComposer()
+  else composer.value?.focus()
 }
 function referenceMessage(text: string) { if (activeId.value) work.appendFeedback(activeId.value, `关于以下消息：\n${text.split('\n').map(line => `> ${line}`).join('\n')}\n\n`) }
 watch(activeId, () => {
+  editingTitleId.value = ''
   resultTarget.value = null
   draftReference.value = null; reviewReference.value = null; sentReviewTarget.value = null
 })
-async function rename(): Promise<void> { await work.rename(newTitle.value); if (!error.value) renameOpen.value = false }
+function finishTitleEdit(title?: string) {
+  const id = editingTitleId.value
+  editingTitleId.value = ''
+  if (id && title) void work.rename(id, title)
+}
 function openNative(target: Session | null = null, id = target?.projectId ?? session.value?.projectId ?? projectId.value): void {
   nativeTarget.value = target; nativeProjectId.value = id
   nativeAgentId.value = target?.agentId ?? snapshot.value.sessions.filter(entry => entry.projectId === id && NATIVE_HISTORY_AGENTS.includes(entry.agentId)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.agentId ?? agentId.value
@@ -817,11 +1450,12 @@ async function findMessages() {
   messageSearch.value?.focus()
 }
 function onSessionMenuClose(event: Event) {
-  const id = searchAfterMenuFor
-  searchAfterMenuFor = null
-  if (!id || id !== session.value?.id || !inWorkbench()) return
+  const pending = afterSessionMenu
+  afterSessionMenu = null
+  if (!pending || pending.id !== session.value?.id || !inWorkbench()) return
   event.preventDefault()
-  void findMessages()
+  if (pending.action === 'rename') editingTitleId.value = pending.id
+  else void findMessages()
 }
 
 function toggleTerminal() {
@@ -887,10 +1521,100 @@ const tabsVisible = computed(() => inWorkbench() && workspaceOpen.value && !(ter
 watch(tabsVisible, visible => window.desktop?.setWorkspaceTabsVisible?.(visible), { immediate: true })
 onUnmounted(() => window.desktop?.setWorkspaceTabsVisible?.(false))
 
+const promptHistory = createPromptHistoryNavigator()
+let navigatingPromptHistory = false
+const composerPromptHistory = computed(() => extractPromptHistory(displayedItems.value))
+watch(activeId, () => { promptHistory.reset() })
+watch(draft, value => {
+  if (!navigatingPromptHistory) promptHistory.reset()
+  if (slashDismissedDraft.value !== null && slashDismissedDraft.value !== value) slashDismissedDraft.value = null
+  if (mentionDismissedDraft.value !== null && mentionDismissedDraft.value !== value) mentionDismissedDraft.value = null
+})
+
+function cycleExecutionMode() {
+  // Never enter full-access via Shift+Tab; cycling from full-access safely returns to default.
+  const order: ('default' | 'plan' | 'auto')[] = ['default', 'plan', 'auto']
+  const idx = order.indexOf(executionMode.value as 'default' | 'plan' | 'auto')
+  executionMode.value = idx < 0 ? 'default' : order[(idx + 1) % order.length]!
+}
+
 function handleComposerKeydown(event: KeyboardEvent) {
-  if (workbenchPreferences.sendShortcut !== 'mod-enter') return
-  if (event.isComposing || event.keyCode === 229 || event.key !== 'Enter') return
+  if (event.isComposing || event.keyCode === 229) return
   if (!(event.target instanceof HTMLTextAreaElement)) return
+  const textarea = event.target
+
+  // 1. Slash command popup keyboard navigation
+  if (slashOpen.value) {
+    if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); slashPopup.value?.move(1); return }
+    if (event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); slashPopup.value?.move(-1); return }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (slashPopup.value?.hasItems()) {
+        event.preventDefault(); event.stopPropagation(); slashPopup.value.selectActive(); return
+      }
+    }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); slashDismissedDraft.value = draft.value; return }
+  }
+
+  // 2. @ mention popup keyboard navigation
+  if (mentionOpen.value) {
+    if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); mentionPopup.value?.move(1); return }
+    if (event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); mentionPopup.value?.move(-1); return }
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (mentionPopup.value?.hasItems()) {
+        event.preventDefault(); event.stopPropagation(); mentionPopup.value.selectActive(); return
+      }
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation()
+      mentionManualOpen.value = false
+      mentionDismissedDraft.value = draft.value
+      return
+    }
+  }
+
+  // 3. Shift+Tab cycles execution mode (Default -> Plan -> Auto)
+  if (event.key === 'Tab' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault(); event.stopPropagation()
+    cycleExecutionMode()
+    return
+  }
+
+  // 4. ArrowUp / ArrowDown navigates sent prompt history
+  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    const atStart = textarea.selectionStart === 0 && textarea.selectionEnd === 0
+    const atEnd = textarea.selectionStart === textarea.value.length && textarea.selectionEnd === textarea.value.length
+    const canStepUp = event.key === 'ArrowUp' && atStart && (draft.value === '' || promptHistory.cursor.value !== null)
+    const canStepDown = event.key === 'ArrowDown' && promptHistory.cursor.value !== null && atEnd
+    if (canStepUp || canStepDown) {
+      const next = promptHistory.step(event.key === 'ArrowUp' ? 'up' : 'down', composerPromptHistory.value, draft.value)
+      if (next !== null) {
+        event.preventDefault(); event.stopPropagation()
+        navigatingPromptHistory = true
+        draft.value = next
+        void nextTick(() => {
+          textarea.selectionStart = textarea.selectionEnd = next.length
+          navigatingPromptHistory = false
+        })
+        return
+      }
+    }
+  }
+
+  // 5. Running follow-up queue on Enter / Cmd+Enter
+  if (event.key === 'Enter' && canQueueFollowUp.value) {
+    const wantsQueue = workbenchPreferences.sendShortcut === 'mod-enter'
+      ? ((event.metaKey || event.ctrlKey) && !event.altKey)
+      : (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey)
+    if (wantsQueue) {
+      event.preventDefault(); event.stopPropagation()
+      enqueueFollowUpWithFeedback()
+      return
+    }
+  }
+
+  // 6. Existing mod-enter send shortcut
+  if (workbenchPreferences.sendShortcut !== 'mod-enter') return
+  if (event.key !== 'Enter') return
   if ((event.metaKey || event.ctrlKey) && !event.altKey) {
     event.preventDefault()
     event.stopPropagation()
@@ -910,10 +1634,13 @@ const conversationBody = ref<HTMLElement>()
 const conversationSelection = ref<{ text: string; top: number; left: number } | null>(null)
 
 function clearConversationSelection() {
-  conversationSelection.value = null
+  if (conversationSelection.value) conversationSelection.value = null
 }
 
-function updateConversationSelection() {
+async function updateConversationSelection() {
+  // Shift-click can finish before the browser dispatches selectionchange.
+  timeline.value?.retainSelection?.()
+  await nextTick()
   const host = conversationBody.value
   const transcriptEl = conversationContent.value
   if (!host || !transcriptEl || !activeId.value) {
@@ -958,39 +1685,49 @@ async function quoteConversationSelection() {
 
 watch(activeId, clearConversationSelection)
 
-const completedUnreadIds = ref<string[]>([])
+const trackingSince = Date.now()
+const completedUnreadIds = computed(() => sessionNavigation.preferences.completedUnread)
+const manualUnread = reactive(new Set<string>())
+const unreadIds = computed(() => [...completedUnreadIds.value, ...manualUnread])
 function markCompletedUnread(id: string) {
-  if (!completedUnreadIds.value.includes(id)) completedUnreadIds.value = [...completedUnreadIds.value, id]
+  manualUnread.delete(id)
+  if (!completedUnreadIds.value.includes(id)) completedUnreadIds.value.push(id)
 }
 function clearCompletedUnread(id: string) {
-  if (completedUnreadIds.value.includes(id)) completedUnreadIds.value = completedUnreadIds.value.filter(item => item !== id)
+  manualUnread.delete(id)
+  const index = completedUnreadIds.value.indexOf(id)
+  if (index >= 0) completedUnreadIds.value.splice(index, 1)
 }
+const visibleSessionId = computed(() => inWorkbench() && !sidebarOpen.value && !workspaceExpanded.value
+  && !(compact.value && workspaceOpen.value) && !(terminalOpen.value && terminalMaximized.value)
+  ? focusedSessionId.value : '')
 function clearVisibleCompletedUnread() {
-  if (activeId.value && inWorkbench()) clearCompletedUnread(activeId.value)
+  if (visibleSessionId.value && document.hasFocus()) clearCompletedUnread(visibleSessionId.value)
 }
-watch(() => [activeId.value, preferencesOpen.value, usageOpen.value, tasksOpen.value, overviewOpen.value], clearVisibleCompletedUnread)
+watch(visibleSessionId, clearVisibleCompletedUnread)
 onMounted(() => { window.addEventListener('focus', clearVisibleCompletedUnread) })
 onUnmounted(() => { window.removeEventListener('focus', clearVisibleCompletedUnread) })
 
-const previousSessionStates = new Map<string, Session['state']>()
-let sessionStatesInitialized = false
-watch(() => snapshot.value.sessions, sessions => {
-  if (!sessionStatesInitialized) {
-    for (const item of sessions) previousSessionStates.set(item.id, item.state)
-    sessionStatesInitialized = true
-    return
-  }
-  const activeIds = new Set(sessions.map(item => item.id))
-  if (completedUnreadIds.value.some(id => !activeIds.has(id))) {
-    completedUnreadIds.value = completedUnreadIds.value.filter(id => activeIds.has(id))
-  }
-  for (const item of sessions) {
-    if (item.archived || item.state === 'starting' || item.state === 'running') {
-      clearCompletedUnread(item.id)
+watch(snapshot, (current, previous) => {
+  const completed = completedSince(previous, current, trackingSince)
+  const previousStates = new Map(previous.sessions.map(item => [item.id, item.state]))
+  const idleIds = new Set(current.sessions.filter(item => !item.archived && item.state === 'idle').map(item => item.id))
+  const nativeUnread = new Set(completedUnreadIds.value.filter(id => id.startsWith('native:')))
+  for (const id of unreadIds.value) if (!nativeUnread.has(id) && !idleIds.has(id)) clearCompletedUnread(id)
+  for (const item of current.sessions) {
+    // Linking changes the row key, even when the native activity record has already expired.
+    if (nativeUnread.size && item.nativeId) {
+      const key = nativeNavigationKey(item.projectId, item.agentId, item.profileId ?? '', item.nativeId)
+      if (nativeUnread.has(key)) {
+        clearCompletedUnread(key)
+        if (idleIds.has(item.id)) markCompletedUnread(item.id)
+      }
     }
-    const prev = previousSessionStates.get(item.id)
-    if ((prev === 'running' || prev === 'starting') && prev !== item.state) {
-      const away = item.id !== activeId.value || !inWorkbench() || !document.hasFocus()
+    if (item.archived) continue
+    const prev = previousStates.get(item.id)
+    const justCompleted = item.state === 'idle' && completed.has(item.id)
+    if (justCompleted || (prev === 'running' || prev === 'starting') && prev !== item.state) {
+      const away = item.id !== visibleSessionId.value || !document.hasFocus()
       const playCue = (kind: 'complete' | 'awaiting' | 'error') => {
         if (workbenchPreferences.soundEnabled && (!workbenchPreferences.soundOnlyUnfocused || !document.hasFocus())) {
           playNotificationCue(kind)
@@ -1014,7 +1751,7 @@ watch(() => snapshot.value.sessions, sessions => {
             new Notification('Kona · 会话等待确认', { body: item.title })
           }
         }
-      } else if (item.state === 'idle' && away) {
+      } else if (justCompleted && away) {
         markCompletedUnread(item.id)
         playCue('complete')
         if (workbenchPreferences.desktopNotifications) {
@@ -1026,7 +1763,7 @@ watch(() => snapshot.value.sessions, sessions => {
             action: { label: '查看', altText: '跳转到已完成的会话' },
             onAction: () => {
               preferencesOpen.value = false
-              void select(item.id)
+              void selectFromNavigation(item.id)
             },
           })
           if (!document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
@@ -1051,8 +1788,23 @@ watch(() => snapshot.value.sessions, sessions => {
       }
     }
   }
-  previousSessionStates.clear()
-  for (const item of sessions) previousSessionStates.set(item.id, item.state)
+})
+
+const seenNativeCompletions = new Map<string, string>()
+watch(() => nativeTurns(snapshot.value, discovery.state, observedNativeActivity.value), turns => {
+  const sessions = new Map(snapshot.value.sessions.map(item => [item.id, item]))
+  const runs = new Map(snapshot.value.latestRuns?.map(run => [run.sessionId, run]))
+  for (const [key, { id, activity }] of turns) {
+    const local = sessions.get(id)
+    // Kona's own runs have an authoritative result; don't notify twice via a later native scan.
+    const run = runs.get(id)
+    if (local && (local.archived || local.state !== 'idle' || run && (run.endedAt ?? Infinity) >= activity.startedAt)) continue
+    if (activity.state === 'running' || activity.state === 'cancelled' || activity.state === 'failed') clearCompletedUnread(id)
+    if (activity.state !== 'completed' || seenNativeCompletions.get(key) === activity.turnId) continue
+    seenNativeCompletions.set(key, activity.turnId)
+    if ((activity.endedAt ?? activity.updatedAt) >= trackingSince && (id !== visibleSessionId.value || !document.hasFocus()))
+      markCompletedUnread(id)
+  }
 })
 
 function cycleTheme() {
@@ -1067,12 +1819,67 @@ const globalSheetOpen = ref(false)
 const globalSheetTab = ref<'search' | 'audit'>('search')
 const childRequestsBar = ref<InstanceType<typeof ChildRequestsBar>>()
 
-// Composer @ mention popup
+// Composer @ mention & / slash command popups
+const mentionPopup = ref<InstanceType<typeof ComposerMentionPopup>>()
+const slashPopup = ref<InstanceType<typeof ComposerSlashPopup>>()
 const mentionManualOpen = ref(false)
+const mentionDismissedDraft = ref<string | null>(null)
+const slashDismissedDraft = ref<string | null>(null)
 const mentionMatch = computed(() => /(?:^|\s)@([^\s@]{0,60})$/.exec(draft.value))
-const mentionOpen = computed(() => mentionManualOpen.value || Boolean(mentionMatch.value))
+const mentionOpen = computed(() => !session.value?.archived && (mentionManualOpen.value || (Boolean(mentionMatch.value) && mentionDismissedDraft.value !== draft.value)))
 const mentionQuery = computed(() => mentionMatch.value?.[1] ?? '')
 const mentionWorkspaceId = computed(() => activeId.value || (projectId.value ? `project:${projectId.value}` : ''))
+const slashQuery = computed(() => matchSlashDraft(draft.value))
+const slashOpen = computed(() => !session.value?.archived && !mentionManualOpen.value && slashQuery.value !== null && slashDismissedDraft.value !== draft.value)
+
+function handleSlashCommand(id: ComposerSlashCommandId) {
+  switch (id) {
+    case 'plan':
+    case 'default':
+    case 'auto':
+    case 'full-access':
+      executionMode.value = id
+      draft.value = ''
+      break
+    case 'review':
+      draft.value = '请审查当前工作区的代码改动，重点排查正确性缺陷、边界条件、安全隐患与性能问题，并给出具体修复建议。'
+      break
+    case 'compact':
+      draft.value = '请整理并压缩当前会话进展：总结已完成的工作、关键技术决策、当前遗留问题及下一步计划。'
+      break
+    case 'diff':
+      draft.value = ''
+      openWorkspace('commit')
+      return
+    case 'worktree':
+      draft.value = ''
+      isolated.value = !isolated.value
+      break
+    case 'delegate':
+      draft.value = ''
+      childRequestsBar.value?.openDispatch()
+      return
+    case 'new':
+      draft.value = ''
+      void newConversation()
+      return
+    case 'skills':
+      draft.value = ''
+      openCapabilityTab()
+      return
+    case 'providers':
+      draft.value = ''
+      preferencesSection.value = 'providers'
+      openPreferences()
+      return
+  }
+  void nextTick(() => composer.value?.focus())
+}
+
+function handleSlashSkill(skill: ComposerSlashSkill) {
+  draft.value = `/${skill.name} `
+  void nextTick(() => composer.value?.focus())
+}
 
 function replaceTrailingMention(replacement: string) {
   const match = mentionMatch.value
@@ -1096,11 +1903,32 @@ function handleMentionDelegate(targetAgentId: AgentId) {
   childRequestsBar.value?.openDispatch(targetAgentId)
 }
 
-// Mid-turn steer (Codex / Claude)
+// Mid-turn steer (Codex / Claude) & Follow-up Queue
 const steering = ref(false)
 const canSteerCurrent = computed(() =>
   Boolean(session.value && running.value && !nativeTurnControl.value && ['codex', 'claude'].includes(session.value.agentId) && draft.value.trim()),
 )
+const canQueueFollowUp = computed(() =>
+  Boolean(session.value && running.value && !nativeTurnControl.value && !attaching.value && (draft.value.trim() || attachments.value.length)),
+)
+function enqueueFollowUpWithFeedback() {
+  work.enqueueFollowUp()
+}
+async function steerQueuedMessage(queueId: string) {
+  if (!session.value || steering.value || !window.desktop?.steer) return
+  const item = queuedMessages.value.find(entry => entry.id === queueId)
+  if (!item?.text) return
+  steering.value = true
+  try {
+    await window.desktop.steer(session.value.id, item.text)
+    work.takeQueuedFollowUp(queueId)
+    appToast.notify({ title: '已向运行中的轮次发送插话', tone: 'success', duration: 2500 })
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '插话发送失败。'
+  } finally {
+    steering.value = false
+  }
+}
 async function steerCurrentTurn() {
   if (!session.value || !canSteerCurrent.value || steering.value || !window.desktop?.steer) return
   const text = draft.value.trim()
@@ -1117,18 +1945,28 @@ async function steerCurrentTurn() {
 }
 
 // Edit & Fork message
-const forkOpen = ref(false), forkItemId = ref(''), forkText = ref(''), forking = ref(false)
-function openFork(payload: { itemId: string; text: string }) {
-  if (!session.value || running.value || session.value.archived) return
+const forkOpen = ref(false), forkSessionId = ref(''), forkItemId = ref(''), forkText = ref(''), forking = ref(false)
+async function forkLastMessage(id: string) {
+  if (!window.desktop) return
+  try {
+    const source = await window.desktop.session(id)
+    const message = [...source.items].reverse().find(item => item.kind === 'user' && item.text.trim())
+    if (!message) return appToast.notify({ title: '没有可分叉的用户消息' })
+    openFork({ itemId: message.id, text: message.text }, source.session)
+  } catch { appToast.notify({ title: '无法读取会话消息', tone: 'error' }) }
+}
+function openFork(payload: { itemId: string; text: string }, source = session.value) {
+  if (!source || source.archived || !['idle', 'error'].includes(source.state)) return
+  forkSessionId.value = source.id
   forkItemId.value = payload.itemId
   forkText.value = payload.text
   forkOpen.value = true
 }
 async function confirmFork() {
-  if (!session.value || !forkItemId.value || !forkText.value.trim() || forking.value || !window.desktop?.forkSession) return
+  if (!forkSessionId.value || !forkItemId.value || !forkText.value.trim() || forking.value || !window.desktop?.forkSession) return
   forking.value = true
   try {
-    const forked = await window.desktop.forkSession(session.value.id, forkItemId.value, forkText.value.trim())
+    const forked = await window.desktop.forkSession(forkSessionId.value, forkItemId.value, forkText.value.trim())
     forkOpen.value = false
     await work.refresh()
     await select(forked.id)
@@ -1140,30 +1978,8 @@ async function confirmFork() {
   }
 }
 
-// Smart rate-limit / failure recovery: alternative profiles
 const resumeBlock = computed(() => session.value?.state === 'error' && session.value.agentId === 'codex'
   ? detail.value?.items.at(-1)?.turn?.codexResumeBlock : undefined)
-const alternativeProfiles = ref<AgentProfile[]>([])
-watch([() => session.value?.state, () => activeAgent.value?.id], async ([state, id]) => {
-  alternativeProfiles.value = []
-  if (state !== 'error' || resumeBlock.value || !id || !window.desktop?.agentProfiles) return
-  try {
-    const view = await window.desktop.agentProfiles(id)
-    const currentId = view.selectedId || activeAgent.value?.selectedProfile?.id || ''
-    alternativeProfiles.value = view.profiles.filter(p => p.id !== currentId)
-  } catch {}
-}, { immediate: true })
-
-async function switchToBackupProfile(profile: AgentProfile) {
-  if (!activeAgent.value || !window.desktop?.selectAgentProfile) return
-  try {
-    await window.desktop.selectAgentProfile(activeAgent.value.id, profile.id)
-    await work.refresh()
-    appToast.notify({ title: `已切换至备用配置「${profile.name}」`, description: '现在可以直接重发或继续对话', tone: 'success', duration: 3500 })
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '切换备用账号失败。'
-  }
-}
 function openGlobalSheet(tab: 'search' | 'audit') {
   globalSheetTab.value = tab
   globalSheetOpen.value = true
@@ -1196,10 +2012,12 @@ const commandItems = computed<CommandItem[]>(() => {
   const projectMap = new Map(snapshot.value.projects.map(p => [p.id, p.name]))
   const items: CommandItem[] = [
     { id: 'action:new-conversation', label: '新建会话', group: '常用操作', shortcut: shortcutText('newConversation'), keywords: ['new', 'chat', '对话'] },
+    { id: 'action:split-pane', label: '拆分对话面板', group: '常用操作', shortcut: shortcutText('splitPane'), disabled: !canAddSplitPane.value, keywords: ['split', 'pane', '分屏', '多栏'] },
     { id: 'action:new-task', label: '新建任务', group: '常用操作', shortcut: shortcutText('newTask'), disabled: !snapshot.value.projects.length, keywords: ['task', '任务'] },
     { id: 'action:open-overview', label: '打开总览', group: '常用操作', keywords: ['overview', '工作台', '待处理'] },
     { id: 'action:open-tasks', label: '打开任务', group: '常用操作', keywords: ['tasks', '看板', '列表'] },
     { id: 'action:open-usage', label: '打开用量', group: '常用操作', keywords: ['usage', '统计'] },
+    { id: 'action:open-instructions', label: '管理 AI 指令', group: '常用操作', keywords: ['instructions', 'agents.md', 'claude.md', 'rules', '指令', '规则'] },
     { id: 'action:toggle-workspace', label: workspaceOpen.value ? '收起工作区' : '展开工作区', group: '常用操作', shortcut: shortcutText('toggleWorkspace'), keywords: ['workspace', '分屏'] },
     { id: 'action:toggle-terminal', label: terminalOpen.value ? '隐藏终端' : '打开终端', group: '常用操作', shortcut: shortcutText('toggleTerminal'), keywords: ['terminal', 'shell'] },
     { id: 'action:open-browser', label: '打开浏览器', group: '常用操作', keywords: ['browser', 'web'] },
@@ -1211,6 +2029,7 @@ const commandItems = computed<CommandItem[]>(() => {
     { id: 'action:dispatch-worker', label: '派发协作子 Agent（只读 / Worktree）', group: '多 Agent 协作', disabled: !session.value || !!session.value?.archived, keywords: ['worker', 'delegate', '委派', '子任务', '协作'] },
     { id: 'action:blind-review', label: '多 Agent 盲答讨论 / 起草盲审', group: '多 Agent 协作', keywords: ['blind', 'review', 'roundtable', '盲审', '圆桌', '讨论'] },
     { id: 'action:multi-compare', label: '多 Agent 并行对比（同题多解）', group: '多 Agent 协作', keywords: ['compare', 'race', '对比', '并行'] },
+    { id: 'action:worktrees', label: '管理 Git Worktree 副本', group: '多 Agent 协作', keywords: ['worktree', '分支', '副本', '清理'] },
     { id: 'action:benchmarks', label: '私有项目 Agent 效能基准', group: '多 Agent 协作', keywords: ['benchmark', '效能', '基准', '通过率', '胜出率'] },
     { id: 'action:inbox', label: '打开事项收件箱（GitHub Issues / Linear）', group: '多 Agent 协作', keywords: ['inbox', 'issue', 'github', 'linear', '收件箱'] },
     { id: 'action:attached-projects', label: '管理会话附加多仓库 / 只读参考目录', group: '多 Agent 协作', disabled: !session.value || !!session.value?.archived, keywords: ['multi-repo', 'reference', '多仓库', '只读参考'] },
@@ -1284,6 +2103,7 @@ const commandItems = computed<CommandItem[]>(() => {
 
 async function runCommand(id: string) {
   if (id === 'action:new-conversation') return newConversation()
+  if (id === 'action:split-pane') { openInSplitPane(); return }
   if (id === 'action:new-task') {
     preferencesOpen.value = false
     if (!tasksOpen.value) openTasks()
@@ -1294,6 +2114,7 @@ async function runCommand(id: string) {
   if (id === 'action:open-overview') { preferencesOpen.value = false; openOverview(); return }
   if (id === 'action:open-tasks') { preferencesOpen.value = false; openTasks(); return }
   if (id === 'action:open-usage') { preferencesOpen.value = false; openUsage(); return }
+  if (id === 'action:open-instructions') { openCapabilityTab('skills', 'instructions'); return }
   if (id === 'action:toggle-workspace') { preferencesOpen.value = false; return setWorkspaceOpen(!workspaceOpen.value) }
   if (id === 'action:toggle-terminal') { preferencesOpen.value = false; return toggleTerminal() }
   if (id === 'action:open-browser') { preferencesOpen.value = false; return openBrowser() }
@@ -1303,10 +2124,11 @@ async function runCommand(id: string) {
   if (id === 'action:audit-log') { openGlobalSheet('audit'); return }
   if (id === 'action:promote-session') { preferencesOpen.value = false; return promoteCurrentSession() }
   if (id === 'action:dispatch-worker') { preferencesOpen.value = false; childRequestsBar.value?.openDispatch(); return }
-  if (id === 'action:blind-review') { preferencesOpen.value = false; openOverview(); await nextTick(); overview.value?.openMode('blind-review'); return }
-  if (id === 'action:multi-compare') { preferencesOpen.value = false; openOverview(); await nextTick(); overview.value?.openMode('compare'); return }
-  if (id === 'action:benchmarks') { preferencesOpen.value = false; openOverview(); await nextTick(); overview.value?.openMode('benchmarks'); return }
-  if (id === 'action:inbox') { preferencesOpen.value = false; openOverview(); await nextTick(); overview.value?.openMode('inbox'); return }
+  if (id === 'action:blind-review') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('blind-review'); return }
+  if (id === 'action:multi-compare') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('compare'); return }
+  if (id === 'action:worktrees') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('worktrees'); return }
+  if (id === 'action:benchmarks') { preferencesOpen.value = false; openUsage(); await nextTick(); usagePage.value?.openSection('benchmarks'); return }
+  if (id === 'action:inbox') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('inbox'); return }
   if (id === 'action:attached-projects') { preferencesOpen.value = false; return openAttachedProjects() }
   if (id.startsWith('snippet:')) {
     const snippet = platformSettingsState.value.promptSnippets.find(item => item.id === id.slice(8))
@@ -1332,7 +2154,6 @@ async function runCommand(id: string) {
         ...(preset.palette.syntax ? { syntax: { ...preset.palette.syntax } } : {}),
       },
     }
-    appToast.notify({ title: `已应用「${preset.name}」`, duration: 3000 })
     return
   }
   if (id.startsWith('custom-theme:')) {
@@ -1346,7 +2167,6 @@ async function runCommand(id: string) {
         ...(saved.palette.syntax ? { syntax: { ...saved.palette.syntax } } : {}),
       },
     }
-    appToast.notify({ title: `已应用「${saved.name}」`, duration: 3000 })
     return
   }
   if (id.startsWith('settings:')) {
@@ -1368,6 +2188,7 @@ async function runCommand(id: string) {
 
 useWorkbenchShortcuts({
   newConversation: { run: newConversation },
+  splitPane: { when: () => inWorkbench() && canAddSplitPane.value, run: () => openInSplitPane() },
   newTask: {
     when: () => connected.value && runtime.value.state === 'connected' && snapshot.value.projects.length > 0,
     run: async () => {
@@ -1401,25 +2222,58 @@ useWorkbenchShortcuts({
 <template>
   <BProvider :theme="theme" material="solid" class="workspace" :style="workspaceStyle" :data-density="appearance.density" :data-reduced-motion="workbenchPreferences.reducedMotion || undefined" :data-code-wrap="workbenchPreferences.codeWrap || undefined" :data-pointer-cursors="appearance.pointerCursors ? 'enabled' : 'disabled'" :data-translucent-sidebar="activeAppearance.translucentSidebar || undefined" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
     <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" aria-label="会话导航">
-      <header class="navigation-brand"><BrandMark /><strong>Kona</strong><ActionButton ref="navigationToggle" side="right" shortcut="toggleNavigation" class="navigation-collapse" variant="ghost" size="sm" icon-only :label="navigationCollapsed ? '展开会话导航' : '收起会话导航'" :aria-expanded="!navigationCollapsed" @click="toggleNavigation"><PanelLeft aria-hidden="true" /></ActionButton></header>
+      <header class="navigation-brand">
+        <div class="navigation-brand-identity"><BrandMark /><strong>Kona</strong></div>
+        <ActionButton ref="navigationToggle" side="right" shortcut="toggleNavigation" class="navigation-collapse" variant="ghost" size="sm" icon-only :label="navigationCollapsed ? '展开会话导航' : '收起会话导航'" :aria-expanded="!navigationCollapsed" @click="toggleNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
+      </header>
       <ActionButton side="right" shortcut="newConversation" variant="ghost" class="new-conversation" :icon-only="navigationCollapsed" label="新会话" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="newConversation"><Plus aria-hidden="true" /><span class="navigation-label">新会话</span></ActionButton>
-      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action overview-nav" :icon-only="navigationCollapsed" label="总览" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" /><span class="navigation-label">总览</span><span v-if="pendingCount" class="nav-count">{{ pendingCount }}</span></ActionButton>
+      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action overview-nav" :icon-only="navigationCollapsed" label="总览" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" /><span class="navigation-label">总览</span><span v-if="pendingCount" class="nav-count">{{ pendingCount }}</span><span v-if="pendingCount || activeAgentCount || completedUnreadIds.length" class="overview-nav-dot" :data-attention="pendingCount ? '' : undefined" aria-hidden="true" /></ActionButton>
       <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action task-nav" :icon-only="navigationCollapsed" label="任务" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" /><span class="navigation-label">任务</span></ActionButton>
       <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action usage-nav" :icon-only="navigationCollapsed" label="用量" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" /><span class="navigation-label">用量</span></ActionButton>
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="toggleArchivedNavigation" ref="navigationSearch" v-model="query" :active="navigationDesktop && !navigationCollapsed && !preferencesOpen" />
-      <BScrollArea label="会话列表" class="sessions-scroll">
-        <SessionNavigation :navigation="sessionNavigation" :completed-ids="completedUnreadIds" @reorder-agents="reorderAgents" :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
-      </BScrollArea>
+      <SessionNavigation :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
+      <SidebarAgentOverview
+        :snapshot="navigationSnapshot"
+        :discovery="discovery.state"
+        :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId"
+        :open-session-ids="openSessionIds"
+        :opening="openingNative"
+        :available="discoveryAvailable"
+        :observed-activity="observedNativeActivity"
+        :completed-ids="completedUnreadIds"
+        :manual-unread="manualUnread"
+        @select="selectFromNavigation"
+        @open-pending="openSidebarPending"
+        @open-native="openDiscovered"
+        @split-session="openInSplitPane"
+        @split-native="splitDiscovered"
+        @open-overview="openOverview"
+      />
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
-    <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="work.detect" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
-    <UsageDashboard v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
+    <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
+    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
     <WorkOverview ref="overview" v-show="overviewOpen && !preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
-    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" />
-    <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :data-history-source="transcript.source" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
-      <BSplitView v-model="splitWidth" label="对话与工作区分屏" primary-label="对话工作区" secondary-label="任务与文件工作区" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen" class="conversation-split" :class="{ 'with-workspace': workspaceOpen }">
-      <template #primary><div class="conversation-primary" :class="{ 'conversation-start': !session && !displayedItems.length && !hasCollaboration }" :style="{ '--conversation-content-width': `${conversationWidth}px` }">
+    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
+    <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
+      <BSplitView v-model="splitWidth" label="对话与工作区分屏" primary-label="对话工作区" secondary-label="任务与文件工作区" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
+      <template #primary>
+      <div ref="panesContainer" class="conversation-panes" :data-multi-pane="isMultiPane || undefined" :data-zoomed="zoomedPaneId ? '' : undefined">
+      <div
+        v-show="!isMultiPane || !zoomedPaneId || zoomedPaneId === 'primary'"
+        class="conversation-primary"
+        :class="{ 'conversation-start': !session && !displayedItems.length && !hasCollaboration, 'is-pane-member': isMultiPane }"
+        :style="[isMultiPane ? { '--conversation-content-width': '100%' } : { '--conversation-content-width': `${conversationWidth}px` }, paneFlexStyle(0)]"
+        :data-focused="isMultiPane && focusedPaneId === 'primary' ? '' : undefined"
+        :data-file-drop="composerMedia.dragging.value || undefined"
+        @mousedown.capture="isMultiPane && !(($event.target as Element | null)?.closest('.workspace-toggle')) && focusPane('primary')"
+        @focusin.capture="isMultiPane && !(($event.target as Element | null)?.closest('.workspace-toggle')) && focusPane('primary')"
+        @dragenter="composerMedia.onDragEnter"
+        @dragover="composerMedia.onDragOver"
+        @dragleave="composerMedia.onDragLeave"
+        @drop="composerMedia.onDrop"
+      >
       <header class="conversation-header">
         <ActionButton variant="ghost" size="sm" icon-only class="navigation-reopen" label="打开会话导航" shortcut="toggleNavigation" @click="reopenNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
         <div v-if="collaborationReturn" class="pending-return">
@@ -1428,14 +2282,22 @@ useWorkbenchShortcuts({
         <div v-else-if="overviewReturn" class="pending-return">
           <BButton variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" /> 返回总览</BButton>
         </div>
-        <div class="conversation-heading"><h1>{{ session?.title ?? '新会话' }}</h1><span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span></div>
+        <div class="conversation-heading">
+          <AgentIcon v-if="isMultiPane && session" :agent="session.agentId" class="split-pane-agent-icon" />
+          <SessionTitleEditor v-if="session && editingTitleId === session.id" :title="session.title" @finish="finishTitleEdit" />
+          <h1 v-else>{{ session?.title ?? '新会话' }}</h1>
+          <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
+        </div>
         <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusRequest()">等待确认</BButton>
         <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status"><BSpinner v-if="running" label="正在运行" size="sm" />{{ resumeBlock ? '未发送' : states[session.state] }}</span>
         <span v-if="!connected" class="connection-status">{{ loading ? '连接后台…' : '后台未连接' }}</span>
         <div class="conversation-header-actions">
           <BMenu v-if="session" :items="menuItems" @select="menu" @close-auto-focus="onSessionMenuClose"><ActionButton variant="ghost" size="sm" icon-only label="会话操作" side="bottom"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
-          <ActionButton variant="ghost" size="sm" icon-only label="浏览器" hint="打开浏览器" side="bottom" :aria-pressed="workspaceOpen && workspaceView === 'browser'" @click="openBrowser()"><Globe aria-hidden="true" /></ActionButton>
-          <WorkspaceToggle v-if="!workspaceOpen" :open="false" @toggle="setWorkspaceOpen(true)" />
+          <ActionButton variant="ghost" size="sm" icon-only label="浏览器" hint="打开浏览器" side="bottom" :aria-pressed="workspaceOpen && workspaceView === 'browser' && (!isMultiPane || focusedPaneId === 'primary')" @click="focusPane('primary'); openBrowser()"><Globe aria-hidden="true" /></ActionButton>
+          <WorkspaceToggle v-if="!workspaceOpen || workspaceOverlayMode" :open="workspaceOpen && (!isMultiPane || focusedPaneId === 'primary')" @toggle="handlePaneWorkspaceToggle('primary')" />
+          <ActionButton v-if="canAddSplitPane" variant="ghost" size="sm" icon-only label="拆分对话面板" shortcut="splitPane" side="bottom" @click="openInSplitPane()"><Columns2 aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="zoomedPaneId === 'primary' ? '还原分屏' : '最大化分屏'" :hint="zoomedPaneId === 'primary' ? '还原分屏' : '最大化分屏'" side="bottom" @click="toggleZoomPane('primary')"><Minimize2 v-if="zoomedPaneId === 'primary'" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only label="关闭分屏" hint="关闭分屏" side="bottom" @click="closePane('primary')"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
       <div v-if="error || connectionError" class="error-banner" role="alert"><span>{{ error || connectionError }}</span><ActionButton variant="ghost" size="sm" label="关闭错误提示" @click="error = ''; connectionError = ''"><X aria-hidden="true" /></ActionButton></div>
@@ -1469,7 +2331,7 @@ useWorkbenchShortcuts({
         </div>
         <div v-if="displayedItems.length" ref="conversationContent" class="transcript">
           <p v-if="!filteredItems.length" class="muted">已加载消息中没有匹配结果。</p>
-          <ConversationTimeline ref="timeline" :agent-id="session?.agentId" :live-turn-id="liveCodexTurn" :pinned-questions="pinnedQuestionIds" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" @fork="openFork" />
+          <ConversationTimeline ref="timeline" paged :following="followOutput" :agent-id="session?.agentId" :live-turn-id="liveCodexTurn" :pinned-questions="pinnedQuestionIds" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" @fork="openFork" />
         </div>
         <div v-if="showNativeCurrentWork" class="transcript transcript-current-work"><NativeCurrentWork :work="transcript.currentWork" :activity="transcript.activity" :items="displayedItems" :agent-name="activeAgent?.name" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" /></div>
         <div v-if="runtimeRequests.length && !messageSearchOpen && !recordView" class="transcript"><section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" aria-label="待处理请求" tabindex="-1"><ConversationItem :item="item" @answer="work.answer" /></section></div>
@@ -1493,18 +2355,18 @@ useWorkbenchShortcuts({
         <span>引用到对话</span>
       </button>
       </div>
-      <div v-if="!resumeBlock && activeAgent && !running && (!currentAgentCanStart || session?.state === 'error' || !usesOtherProfile && (activeAgent.modelCheck?.status === 'failed' || activeAgent.probe?.status === 'failed'))" class="agent-setup-prompt" role="status">
-        <span>{{ session?.state === 'error' && agentCanStart(activeAgent) ? '本轮执行失败' : agentSetupStep(activeAgent).label }}</span>
-        <div class="agent-setup-prompt-actions">
-          <BButton v-if="session?.state === 'error' && alternativeProfiles.length" size="sm" variant="ghost" :disabled="!connected" @click="switchToBackupProfile(alternativeProfiles[0]!)">切换「{{ alternativeProfiles[0]!.name }}」</BButton>
-          <BButton v-if="session?.state === 'error' && handoffAvailable" size="sm" variant="ghost" :disabled="!connected" @click="openHandoff()">带上下文移交</BButton>
-          <BButton size="sm" :disabled="!connected" @click="openAgentSetup(activeAgent.id)">{{ session?.state === 'error' && agentCanStart(activeAgent) ? '检查与修复' : agentSetupStep(activeAgent).action }}</BButton>
-        </div>
-      </div>
       <footer class="composer-area"><div class="composer-container">
+        <div v-if="!resumeBlock && activeAgent && !running && !currentAgentCanStart" class="agent-setup-prompt" role="status">
+          <span class="agent-setup-prompt-message">{{ agentSetupStep(activeAgent).label }}</span>
+          <div class="agent-setup-prompt-actions">
+            <BButton size="sm" :disabled="!connected" @click="openAgentSetup(activeAgent.id)">{{ agentSetupStep(activeAgent).action }}</BButton>
+          </div>
+        </div>
         <div v-if="resumeBlock && !session?.archived && !work.externalRunning.value" class="agent-setup-prompt" role="status">
-          <span>{{ codexResumeMessages[resumeBlock] }}</span>
-          <BButton v-if="work.hasUnsent.value" size="sm" variant="ghost" :disabled="sending || attaching" @click="work.appendUnsent">追加未发消息</BButton>
+          <span class="agent-setup-prompt-message">{{ codexResumeMessages[resumeBlock] }}</span>
+          <div v-if="work.hasUnsent.value" class="agent-setup-prompt-actions">
+            <BButton size="sm" variant="ghost" :disabled="sending || attaching" @click="work.appendUnsent">追加未发消息</BButton>
+          </div>
         </div>
         <NativeSubagentBar v-if="visibleSubagents.length" v-model="selectedSubagentId" :subagents="visibleSubagents" :main-running="!!liveCodexTurn" />
         <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session" :session="session" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
@@ -1533,66 +2395,189 @@ useWorkbenchShortcuts({
           @open-session="select"
           @changed="work.refresh"
         />
+        <ComposerQueueBar
+          v-if="session && !session.archived && queuedMessages.length"
+          :items="queuedMessages"
+          :can-steer="Boolean(running && !nativeTurnControl && ['codex', 'claude'].includes(session.agentId))"
+          :steering="steering"
+          @edit="work.editQueuedFollowUp"
+          @remove="work.removeQueuedFollowUp"
+          @steer="steerQueuedMessage"
+        />
+        <ComposerSlashPopup
+          v-if="!session?.archived"
+          ref="slashPopup"
+          :open="slashOpen"
+          :query="slashQuery ?? ''"
+          :agent-id="activeAgent?.id ?? agentId"
+          :agent-name="activeAgent?.name ?? agentId"
+          :project-id="session?.projectId ?? projectId"
+          :session="session"
+          :can-delegate="Boolean(session && !session.archived)"
+          @close="slashDismissedDraft = draft"
+          @run-command="handleSlashCommand"
+          @select-skill="handleSlashSkill"
+        />
         <ComposerMentionPopup
           v-if="!session?.archived"
+          ref="mentionPopup"
           :open="mentionOpen"
           :query="mentionQuery"
           :workspace-id="mentionWorkspaceId"
           :active-session-id="activeId"
           :snapshot="snapshot"
           :can-delegate="Boolean(session && !session.archived)"
-          @close="mentionManualOpen = false"
+          @close="mentionManualOpen = false; mentionDismissedDraft = draft"
           @insert-file="handleMentionFile"
           @insert-snippet="handleMentionSnippet"
           @insert-session="handleMentionSession"
           @delegate-agent="handleMentionDelegate"
         />
-        <div v-if="session?.archived" class="archived-message">已归档 <BButton size="sm" @click="work.archive">恢复会话</BButton></div>
+        <div v-if="session?.archived" class="archived-message">已归档 <BButton size="sm" @click="work.archive(session.id, false)">恢复会话</BButton></div>
         <ComposerActionHints v-else @keydown.capture="handleComposerKeydown">
+          <div class="composer-drop-shell" :data-dragging="composerMedia.dragging.value || undefined">
+            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">松开以添加附件</div>
           <AgentComposer ref="composer" v-model="draft" :attachments="attachments" editable-while-busy
             :busy="running || sending || !!nativeTurnControl"
             :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
             v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
-            :placeholder="attaching ? '正在添加附件…' : projectId || session ? '描述你的任务…' : '先选择项目，再开始对话'"
+            :placeholder="attaching ? '正在添加附件…' : running ? '输入后续指令按回车排队，或点击插话…' : projectId || session ? '描述你的任务…（/ 命令，@ 引用）' : '先选择项目，再开始对话'"
+            @paste="composerMedia.onPaste"
             @send="sendWithSetup" @stop="nativeTurnControl ? work.stopNativeTurn(nativeTurnControl.turnId) : work.stop()" @attach="work.attach" @remove-attachment="work.removeAttachment">
+            <template #attachments>
+              <ComposerAttachments
+                :attachments="attachments"
+                :disabled="!canAddImageToChat"
+                @remove="work.removeAttachment"
+                @insert-text="insertPastedAttachmentText"
+              />
+            </template>
             <template #tools>
               <template v-if="!session">
                 <ComposerAgentPicker v-model="agentId" :agents="selectableAgents" :disabled="sending" data-composer-hint="选择 Agent" />
                 <BSelectButton v-if="snapshot.projects.length" v-model="projectId" label="项目" placeholder="选择项目" variant="ghost" size="sm" data-composer-hint="选择项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="sending" />
               </template>
               <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? '正在接手…' : '接手当前轮次' }}</BButton>
+              <ComposerModePicker v-if="!session?.archived" v-model="executionMode" :disabled="sending" />
+              <ActionButton v-if="!session" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" label="独立工作副本" :hint="isolated ? '已开启 Git Worktree 独立工作副本' : '开启 Git Worktree 独立工作副本'" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" />副本</ActionButton>
               <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only label="引用文件、片段或委派" hint="@ 引用文件 / 片段 / 委派" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="!session" variant="ghost" size="sm" :icon-only="!isolated" label="会话设置" :hint="isolated ? '会话设置（已开启独立工作副本）' : '会话设置'" :aria-pressed="isolated || modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /><template v-if="isolated">独立副本</template></ActionButton>
+              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only label="会话设置" hint="会话设置" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <ActionButton v-if="session && !session.archived" variant="ghost" size="sm" label="派发子 Agent" hint="派发只读分析或独立 Worktree 子 Agent" :disabled="!connected || runtime.state !== 'connected'" @click="childRequestsBar?.openDispatch()"><Users aria-hidden="true" />委派</ActionButton>
+              <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />排队</BButton>
               <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? '插话中…' : '插话' }}</BButton>
               <ComposerModelPicker v-if="composerModelPickerVisible && activeAgent" v-model="composerModelSelection"
-                :key="JSON.stringify([activeAgent.id, session?.id ?? projectId, activeAgent.command, activeAgent.version, activeAgent.accountRevision])"
+                :key="JSON.stringify([activeAgent.id, session?.id ?? projectId, activeAgent.command, activeAgent.version, activeAgent.accountRevision, session ? (session.profileId ?? '') : (activeAgent.selectedProfile?.id ?? '')])"
                 :agent-id="activeAgent.id" :agent-name="activeAgent.name"
                 :project-id="session?.projectId ?? projectId" :session-id="session?.id"
+                :selected-profile-id="session ? session.profileId : activeAgent.selectedProfile?.id"
+                :selected-profile-name="session ? session.profileName : activeAgent.selectedProfile?.name"
                 :current-model="session ? detail?.codexSelection?.model ?? composerModel : model"
                 :current-effort="activeAgent.id === 'codex' ? (detail?.codexSelection ? detail.codexSelection.effort : composerThread?.effort) : null"
-                :disabled="!activeAgent.installed || (!session && (!projectId || !!activeId)) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl" />
-              <span v-else-if="session" class="composer-agent">
-                <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
-                <span class="composer-agent-label" :title="[activeAgent?.name, session.profileName, composerModel, composerThread?.effort].filter(Boolean).join(' · ')">
-                  {{ activeAgent?.name }}<span v-if="session.profileName"> · {{ session.profileName }}</span><span v-if="composerModel" class="composer-model"> · {{ composerModel }}</span><span v-if="composerThread?.effort"> · {{ composerThread.effort }}</span>
+                :disabled="!activeAgent.installed || (!session && (!projectId || !!activeId)) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
+                @profile-changed="work.refresh()"
+                @open-providers="preferencesSection = 'providers'; openPreferences()" />
+              <div v-else-if="session" class="composer-agent">
+                <span class="composer-agent-pill" :title="[activeAgent?.name, session.profileName, composerModel, composerThread?.effort].filter(Boolean).join(' · ')">
+                  <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
+                  <span class="composer-agent-label">
+                    {{ activeAgent?.name }}<span v-if="session.profileName"> · {{ session.profileName }}</span><span v-if="composerModel" class="composer-model"> · {{ composerModel }}</span><span v-if="composerThread?.effort"> · {{ composerThread.effort }}</span>
+                  </span>
                 </span>
-              </span>
+              </div>
             </template>
           </AgentComposer>
+          </div>
         </ComposerActionHints>
       </div></footer>
-      </div></template>
+      </div>
+      <template v-if="isMultiPane" v-for="(pane, index) in secondaryPanes" :key="pane.id">
+        <div
+          v-show="!zoomedPaneId"
+          class="conversation-pane-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整分屏宽度"
+          @pointerdown="startPaneResize(index, $event)"
+          @dblclick="resetPaneWeights"
+        />
+        <SplitConversationPane
+          v-show="!zoomedPaneId || zoomedPaneId === pane.id"
+          :ref="(el: any) => { if (el) splitPaneRefs.set(pane.id, el); else splitPaneRefs.delete(pane.id) }"
+          :style="paneFlexStyle(index + 1)"
+          :pane-id="pane.id"
+          :session-id="pane.sessionId"
+          :initial-project-id="pane.projectId"
+          :snapshot="snapshot"
+          :selectable-agents="selectableAgents"
+          :connected="connected"
+          :runtime="runtime"
+          :focused="focusedPaneId === pane.id"
+          :zoomed="zoomedPaneId === pane.id"
+          :can-split="canAddSplitPane"
+          :workspace-open="workspaceOpen"
+          :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen"
+          @focus="focusPane(pane.id)"
+          @close="closePane(pane.id)"
+          @split="openInSplitPane()"
+          @toggle-zoom="toggleZoomPane(pane.id)"
+          @open-workspace="handlePaneWorkspaceToggle(pane.id, $event)"
+          @open-file="(path, line) => handlePaneOpenFile(pane.id, path, line)"
+          @open-changes="path => handlePaneOpenChanges(pane.id, path)"
+          @session-created="id => handleSecondarySessionCreated(pane, id)"
+          @items-change="items => { paneItemsMap[pane.id] = items }"
+          @changed="work.refresh"
+        />
+      </template>
+      </div>
+      </template>
       <template #secondary>
+        <div
+          v-if="workspaceOverlayMode && workspaceOpen && !workspaceExpanded"
+          class="workspace-overlay-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整工作区浮层宽度"
+          @pointerdown="startOverlayResize"
+          @dblclick="resetOverlayWidth"
+        />
         <div v-if="compact && workspaceOpen && (collaborationReturn || overviewReturn || session?.state === 'awaiting')" class="workspace-return">
           <BButton v-if="collaborationReturn" variant="ghost" size="sm" @click="returnToParent()"><ChevronLeft aria-hidden="true" />返回父任务</BButton>
           <BButton v-else-if="overviewReturn" variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" />返回总览</BButton>
           <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" @click="focusRequest()">等待确认</BButton>
         </div>
-        <SessionWorkspace :project="!activeId ? activeProject ?? null : null" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="tabsVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="session" :task="sessionTask ?? null" :snapshot="snapshot" :items="displayedItems" :turn-refreshing="loading || transcript.loading || transcript.waitingForRuntime" @refresh-turn="transcript.source === 'native' ? work.refreshNative() : work.refresh()" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
+        <SessionWorkspace :overlay-context="workspaceOverlayContext" :project="focusedWorkspaceProject" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="tabsVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="focusedWorkspaceSession" :task="focusedWorkspaceTask" :snapshot="snapshot" :items="focusedWorkspaceItems" :turn-refreshing="focusedWorkspaceRefreshing" @refresh-turn="focusedSecondaryPane ? splitPaneRefs.get(focusedSecondaryPane.id)?.refresh() : (transcript.source === 'native' ? work.refreshNative() : work.refresh())" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
       </template>
       </BSplitView>
+      <div v-if="workspaceOverlayMode && workspaceOpen" class="workspace-overlay-backdrop" aria-hidden="true" @click="setWorkspaceOpen(false)" />
+      <div
+        v-if="sessionDropTarget"
+        class="session-drop-preview"
+        aria-hidden="true"
+        :data-mode="sessionDropTarget.mode"
+        :style="{
+          left: `${sessionDropTarget.preview.left}px`,
+          top: `${sessionDropTarget.preview.top}px`,
+          width: `${sessionDropTarget.preview.width}px`,
+          height: `${sessionDropTarget.preview.height}px`,
+        }"
+      >
+        <div class="session-drop-badge">
+          <Columns2 aria-hidden="true" />
+          <span>{{ sessionDropTarget.label }}</span>
+        </div>
+      </div>
     </section>
+    <Teleport to="body">
+      <div
+        v-if="sessionDragGhostStyle && sessionDragState.payload"
+        class="session-drag-ghost"
+        aria-hidden="true"
+        :style="sessionDragGhostStyle"
+      >
+        <AgentIcon :agent="sessionDragState.payload.agentId" class="session-drag-ghost-icon" />
+        <span class="session-drag-ghost-title">{{ sessionDragState.payload.title }}</span>
+      </div>
+    </Teleport>
     <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :hidden="preferencesOpen" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
     <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :dirty-count="dirtyFiles.length" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
     <BSheet v-model:open="sidebarOpen" class="navigation-sheet" title="会话" description="" side="left" @close-auto-focus="restoreDrawerFocus">
@@ -1601,14 +2586,31 @@ useWorkbenchShortcuts({
       <BButton variant="ghost" class="nav-action" @click="openTasks()"><ListTodo aria-hidden="true" />任务</BButton>
       <BButton variant="ghost" class="nav-action" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="showArchived = !showArchived" ref="drawerSearch" v-model="query" :active="sidebarOpen" />
-      <SessionNavigation :navigation="sessionNavigation" :completed-ids="completedUnreadIds" @reorder-agents="reorderAgents" :observed-activity="transcript.source === 'native' && transcript.activity && session?.nativeId ? { sessionId: session.id, nativeId: session.nativeId, activity: transcript.activity } : null" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : activeId" :archived="showArchived" :query="query" @select="select" @create="newProjectSession" />
+      <SessionNavigation :compact="compact" :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
+      <SidebarAgentOverview
+        :scrollable="false"
+        :snapshot="navigationSnapshot"
+        :discovery="discovery.state"
+        :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId"
+        :open-session-ids="openSessionIds"
+        :opening="openingNative"
+        :available="discoveryAvailable"
+        :observed-activity="observedNativeActivity"
+        :completed-ids="completedUnreadIds"
+        :manual-unread="manualUnread"
+        @select="selectFromNavigation"
+        @open-pending="openSidebarPending"
+        @open-native="openDiscovered"
+        @split-session="openInSplitPane"
+        @split-native="splitDiscovered"
+        @open-overview="openOverview"
+      />
       <template #footer><NavigationActions :archived="showArchived" @archive="showArchived = !showArchived" @settings="openPreferences" /></template>
     </BSheet>
-    <AgentSetupPanel v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" />
+    <AgentSetupPanel v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" @open-providers="preferencesSection = 'providers'; openPreferences()" />
     <WorkBuddyPanel v-model:open="workbuddyOpen" />
     <DoubaoPanel v-model:open="doubaoOpen" />
     <NativeSessionsPanel v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />
-    <BSheet v-model:open="renameOpen" title="重命名会话" description=""><BTextField v-model="newTitle" label="会话名称" /><template #footer><BButton variant="primary" :disabled="!newTitle.trim()" @click="rename">保存</BButton></template></BSheet>
     <BSheet v-model:open="modelSettings" class="session-settings-sheet" title="会话设置" description="">
       <div class="session-settings-body">
         <div v-if="activeAgent || activeProject" class="session-settings-context">
@@ -1668,6 +2670,7 @@ useWorkbenchShortcuts({
     </BSheet>
     <GlobalSearchAuditSheet v-model:open="globalSheetOpen" :snapshot="snapshot" :initial-tab="globalSheetTab" @open-session="preferencesOpen = false; select($event)" />
     <BCommandPalette v-model:open="commandPaletteOpen" title="命令面板" placeholder="搜索会话、提示词片段、主题预设、检索审计或操作…" empty-label="没有匹配的命令" :items="commandItems" @select="runCommand" />
+    <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" />
     <BToast :items="appToast.items.value" position="bottom-end" @dismiss="appToast.dismiss" @action="appToast.triggerAction" />
   </BProvider>
 </template>

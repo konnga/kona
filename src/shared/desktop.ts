@@ -5,6 +5,7 @@ import type { AgentUsageBridge } from './agent-usage'
 import type { BrowserBridge } from './browser'
 import type { WorkbenchShortcut } from './keyboard-shortcuts'
 import type { AgentProfileBridge } from './agent-profiles'
+import type { ModelProviderBridge } from './model-providers'
 import type { AgentSetupBridge } from './agent-setup'
 import type { RuntimeBridge } from './protocol'
 import type { RuntimeStatus } from './runtime'
@@ -22,7 +23,7 @@ export interface GitInstallResult {
   ok: boolean
   message: string
 }
-export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
+export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, ModelProviderBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
   windowVisible(): Promise<boolean>
   readonly isMac: boolean
   setWorkspaceTabsVisible(visible: boolean): void

@@ -154,8 +154,7 @@ function clonePalette(palette: AppearancePalette): AppearancePalette {
   }
 }
 
-function applyPresetPalette(mode: AppearanceMode, palette: AppearancePalette, name: string) {
-  const prev = clonePalette(preferences.value[mode])
+function applyPresetPalette(mode: AppearanceMode, palette: AppearancePalette) {
   preferences.value = {
     ...preferences.value,
     [mode]: {
@@ -166,14 +165,6 @@ function applyPresetPalette(mode: AppearanceMode, palette: AppearancePalette, na
     },
   }
   feedback[mode] = ''
-  toast.notify({
-    title: `已应用「${name}」`,
-    duration: 4000,
-    action: { label: '撤销', altText: '撤销切换预设主题' },
-    onAction: () => {
-      preferences.value = { ...preferences.value, [mode]: prev }
-    },
-  })
 }
 
 function saveCustomTheme() {
@@ -478,7 +469,7 @@ function onDrop(event: DragEvent) {
           type="button"
           class="appearance-preset-chip"
           :aria-pressed="matchesPreset(activePalette, preset.palette)"
-          @click="applyPresetPalette(activeMode.id, preset.palette, preset.name)"
+          @click="applyPresetPalette(activeMode.id, preset.palette)"
         >
           <span class="appearance-preset-dots" aria-hidden="true">
             <i :style="{ background: preset.palette.background }" />
@@ -498,7 +489,7 @@ function onDrop(event: DragEvent) {
             type="button"
             class="appearance-preset-apply"
             :aria-pressed="matchesPreset(activePalette, saved.palette)"
-            @click="applyPresetPalette(activeMode.id, saved.palette, saved.name)"
+            @click="applyPresetPalette(activeMode.id, saved.palette)"
           >
             <span class="appearance-preset-dots" aria-hidden="true">
               <i :style="{ background: saved.palette.background }" />

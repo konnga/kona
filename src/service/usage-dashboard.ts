@@ -174,7 +174,7 @@ export class UsageDashboardService {
   get active() { return this.collector.active || this.pricing.active || this.external.active }
   private roots() {
     if (this.rootProvider) return this.rootProvider()
-    const profiles = this.profiles.all(), key = JSON.stringify(profiles)
+    const profiles = this.profiles.allForUsage(), key = JSON.stringify(profiles)
     if (!this.rootsCache || this.rootsCache.key !== key || Date.now() - this.rootsCache.at >= 30000) this.rootsCache = { key, at: Date.now(), roots: usageRoots(this.store.home, profiles) }
     return this.rootsCache.roots
   }

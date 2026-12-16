@@ -215,7 +215,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
     <div class="agent-status-actions" role="group" aria-label="终端与扩展管理">
       <span v-if="dirtyCount" class="agent-status-dirty">{{ dirtyCount }} 个文件未保存</span>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" label="终端" :hint="terminalOpen ? '隐藏终端' : '打开终端'" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>终端</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
-      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" hint="管理 Skills 与 MCP 服务" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" hint="管理 Skills、MCP 与 AI 指令" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
     </div>
   </footer>
 </template>

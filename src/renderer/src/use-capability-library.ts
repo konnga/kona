@@ -19,6 +19,7 @@ export function useCapabilityLibrary(props: LibraryProps) {
   const complete = ref(false)
   const issues = ref<string[]>([])
   const groupCount = ref<number | null>(null)
+  const instructionCount = ref<number | null>(null)
   const owner = Symbol('capability library')
   let controller: AbortController | null = null
   const key = computed(() => JSON.stringify([
@@ -50,6 +51,9 @@ export function useCapabilityLibrary(props: LibraryProps) {
     void window.desktop!.skillGroups().then(({ groups }) => {
       if (!run.signal.aborted) groupCount.value = groups.length
     }).catch(() => { if (!run.signal.aborted) groupCount.value = null })
+    void window.desktop?.scanInstructions?.().then(({ documents }) => {
+      if (!run.signal.aborted) instructionCount.value = documents.length
+    }).catch(() => { if (!run.signal.aborted) instructionCount.value = null })
 
     async function inspect(agentId: AgentId, name: string, project: Project | null, current?: Session) {
       try {
@@ -93,5 +97,5 @@ export function useCapabilityLibrary(props: LibraryProps) {
   }, { immediate: true })
   onBeforeUnmount(() => { cancel(); releaseInventory(owner) })
 
-  return { agents, catalog, busy, complete, issues, groupCount, load, cancel }
+  return { agents, catalog, busy, complete, issues, groupCount, instructionCount, load, cancel }
 }

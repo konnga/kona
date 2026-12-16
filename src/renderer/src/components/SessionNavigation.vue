@@ -3,18 +3,21 @@ import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import SortableList from './SortableList.vue'
-import { Ellipsis, FolderOpen, Info, Plus, RefreshCw } from '@lucide/vue'
-import { computed, onUnmounted, ref } from 'vue'
-import { BMenu, BPopover, BTreeView, type MenuEntry } from '@buddy-ui/vue'
+import { Columns2, Ellipsis, FolderOpen, Info, Plus, RefreshCw } from '@lucide/vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { BMenu, BPopover, BTreeView, type MenuEntry, type TreeNode } from '@buddy-ui/vue'
 import SessionNavigationLabel from './SessionNavigationLabel.vue'
+import SessionRowOverlays from './SessionRowOverlays.vue'
+import SessionTitleEditor from './SessionTitleEditor.vue'
 import type { AgentId, Snapshot } from '../../../shared/protocol'
 import type { NativeThread, NativeTurnActivity } from '../../../shared/native-history'
 import type { NativeDiscoveryState } from '../native-discovery'
 import {
   agentNavigationKey, moveNavigationItem, navigationGroups, recentSessionLimit, replaceNavigationOrder, sessionPreview, sidebarProjects, sidebarSessions,
-  type NavigationAgent, type NavigationProject, type NavigationSession, type NavigationTreeNode,
+  type NavigationAgent, type NavigationProject, type NavigationSession, type NavigationTreeNode, type SessionNode, type SessionRowAction,
 } from '../session-navigation'
 import { sessionScope, type SessionNavigationState } from '../use-session-navigation'
+import { startSessionDrag } from '../session-drag'
 
 const props = defineProps<{
   snapshot: Snapshot
@@ -26,13 +29,17 @@ const props = defineProps<{
   opening: string
   openError: { projectId: string; agentId: AgentId; message: string } | null
   available: boolean
+  compact?: boolean
   observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null
   completedIds?: readonly string[]
 }>()
 const emit = defineEmits<{
   select: [id: string]
+  sessionAction: [node: SessionNode, action: SessionRowAction]
+  splitSession: [id: string]
   create: [projectId: string, agentId?: AgentId]
   openNative: [projectId: string, thread: NativeThread]
+  splitNative: [projectId: string, thread: NativeThread]
   history: [projectId: string]
   refresh: [projectId: string, agentId?: AgentId]
   more: [projectId: string, agentId: AgentId]
@@ -40,17 +47,34 @@ const emit = defineEmits<{
 }>()
 
 const preferences = computed(() => props.navigation.preferences)
+const overlays = ref<InstanceType<typeof SessionRowOverlays>>()
+const viewport = ref<HTMLElement>()
+const treeView = ref<InstanceType<typeof BTreeView>>()
+const rowHeight = computed(() => props.compact ? 48 : 40)
+const height = ref(320)
+let resize: ResizeObserver | undefined
+onMounted(() => {
+  resize = new ResizeObserver(([entry]) => {
+    if (entry && entry.contentRect.height > 0) height.value = Math.floor(entry.contentRect.height)
+  })
+  if (viewport.value) resize.observe(viewport.value)
+})
+onUnmounted(() => resize?.disconnect())
+const editingId = ref('')
+function finishRename(title?: string) {
+  const node = tree.value.nodes.get(editingId.value)
+  editingId.value = ''
+  if (title && node?.kind === 'session') emit('sessionAction', node, { rename: title })
+}
 const completedSet = computed(() => new Set(props.completedIds ?? []))
 function isCompletedUnread(node: NavigationTreeNode | undefined) {
-  return node?.kind === 'session' && !!node.row.session && completedSet.value.has(node.row.session.id)
+  return node?.kind === 'session' && completedSet.value.has(node.id)
 }
 const grouped = computed(() => preferences.value.grouping === 'agent')
 const searching = computed(() => !!props.query.trim())
 const collapsed = computed(() => new Set(preferences.value.collapsed))
 const expanded = (id: string) => searching.value || !collapsed.value.has(id)
-const now = ref(Date.now())
-const clock = setInterval(() => { now.value = Date.now() }, 1000)
-onUnmounted(() => clearInterval(clock))
+const selectedIds = computed(() => props.activeId ? [props.activeId] : [])
 
 const projects = computed(() => sidebarProjects(
   navigationGroups(props.snapshot, props.discovery, props.archived, props.query),
@@ -136,6 +160,40 @@ const tree = computed(() => {
   return { items, nodes, branches, expanded: branches.filter(item => expanded(item.id)).map(item => item.id) }
 })
 
+// Match BTreeView's expanded order, including offscreen rows and each branch's full extent.
+const layout = computed(() => {
+  const indexes = new Map<string, number>()
+  const groups = new Map<string, { id: string; start: number; end: number }[]>()
+  const open = new Set(tree.value.expanded)
+  function visit(item: TreeNode) {
+    const start = indexes.size
+    indexes.set(item.id, start)
+    if (open.has(item.id)) item.children?.forEach(visit)
+    const group = sortGroup(tree.value.nodes.get(item.id)!)
+    if (!group) return
+    const members = groups.get(group) ?? []
+    members.push({ id: item.id, start, end: indexes.size })
+    groups.set(group, members)
+  }
+  tree.value.items.forEach(visit)
+  return { indexes, groups }
+})
+
+function revealRow(id: string) {
+  const index = layout.value.indexes.get(id)
+  if (index !== undefined) treeView.value?.scrollToIndex(index)
+}
+async function focusRow(id: string) {
+  revealRow(id)
+  await nextTick()
+  const index = layout.value.indexes.get(id)
+  viewport.value?.querySelector<HTMLElement>(`[data-tree-index="${index}"]`)?.focus({ preventScroll: true })
+}
+watch([() => props.activeId, treeView], ([id]) => revealRow(id), { flush: 'post' })
+watch([() => props.query, () => props.archived, grouped], () => {
+  treeView.value?.scrollToIndex(0, 'start')
+}, { flush: 'post' })
+
 function isBranch(node: NavigationTreeNode) {
   return node.kind === 'project' || node.kind === 'agent' || node.kind === 'pinned'
 }
@@ -173,6 +231,19 @@ function choose(ids: string[]) {
   else if (node.kind === 'session') {
     if (node.row.session) emit('select', node.row.session.id)
     else if (node.row.thread) emit('openNative', node.projectId, node.row.thread)
+  }
+}
+
+// Keep the handler stable across snapshots so unchanged buttons and their tooltips can skip updates.
+function activateRowAction(event: MouseEvent) {
+  const id = event.currentTarget instanceof HTMLElement && event.currentTarget.dataset.actionNode
+  const node = id && tree.value.nodes.get(id)
+  if (!node || node.disabled || props.archived) return
+  if (node.kind === 'project' || node.kind === 'agent') {
+    emit('create', node.projectId, node.kind === 'agent' ? node.agent.id : undefined)
+  } else if (node.kind === 'session' && !props.compact) {
+    if (node.row.session) emit('splitSession', node.row.session.id)
+    else if (node.row.thread) emit('splitNative', node.projectId, node.row.thread)
   }
 }
 
@@ -259,15 +330,14 @@ function sortGroup(node: NavigationTreeNode) {
   if (node.kind === 'agent') return 'agents:' + node.projectId
   if (node.kind === 'session') return node.pinned ? 'pinned' : sessionScope(node.projectId, props.archived, sessionAgent(node))
 }
-function itemBounds(handle: HTMLElement) {
-  const row = handle.closest('.au-tree-item') ?? handle
-  const first = row.getBoundingClientRect()
-  const group = handle.dataset.sortGroup
-  if (group !== 'projects' && !group?.startsWith('agents:')) return first
-  const level = Number(row.getAttribute('aria-level'))
-  let last = row
-  while (last.nextElementSibling && Number(last.nextElementSibling.getAttribute('aria-level')) > level) last = last.nextElementSibling
-  return new DOMRect(first.x, first.y, first.width, last.getBoundingClientRect().bottom - first.top)
+// Distant keyboard targets only exist after the tree has applied its new virtual window.
+async function restoreTreeFocus(event: KeyboardEvent) {
+  if (!event.defaultPrevented || !(event.target instanceof HTMLElement) || event.target.role !== 'treeitem') return
+  await nextTick()
+  await nextTick()
+  if (document.activeElement === document.body || document.activeElement === event.target) {
+    viewport.value?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus({ preventScroll: true })
+  }
 }
 function sortSource(node: NavigationTreeNode, id?: string) {
   if (node.id === id) return true
@@ -283,32 +353,84 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   const next = moveNavigationItem(from.ids, from.id, to.id, after)
   if (next.some((id, index) => id !== from.ids[index])) commitOrder(source, next)
 }
+function beginTreePointerDown(event: PointerEvent) {
+  const target = event.target instanceof Element ? event.target : null
+  if (!target || target.closest('.project-tree-action')) return
+  const label = target.closest('.au-tree-item')?.querySelector<HTMLElement>('.navigation-session-label')
+  if (!label) return
+  const id = label.dataset.nodeId
+  if (!id) return
+  const node = tree.value.nodes.get(id)
+  if (node) beginSessionDrag(node, event)
+}
+function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEvent) {
+  if (!node || node.kind !== 'session' || node.disabled || props.archived) return
+  const project = projectName(node.projectId)
+  if (node.row.session) {
+    startSessionDrag({
+      kind: 'session',
+      sessionId: node.row.session.id,
+      title: node.label,
+      agentId: node.row.agentId,
+      project,
+    }, event)
+    return
+  }
+  if (node.row.thread) {
+    startSessionDrag({
+      kind: 'native',
+      projectId: node.projectId,
+      thread: node.row.thread,
+      title: node.label,
+      agentId: node.row.agentId,
+      project,
+    }, event)
+  }
+}
 </script>
 
 <template>
-  <SortableList class="session-navigation-list" keyboard :item-bounds="itemBounds" @reorder="reorder">
+  <div ref="viewport" class="sessions-scroll" role="region" aria-label="会话列表"
+    :style="{ '--session-row-height': `${rowHeight}px`, height: compact && tree.items.length ? `${layout.indexes.size * rowHeight}px` : undefined }">
+  <SortableList class="session-navigation-list" keyboard :virtual-groups="layout.groups" :row-height="rowHeight" @reorder="reorder" @focus-item="focusRow">
     <template #default="{ draggedId }">
+    <template v-if="tree.items.length">
+    <SessionRowOverlays ref="overlays" :nodes="tree.nodes" :project-name="projectName" :unread="completedSet"
+      :available="available" :compact="!!compact" @rename="editingId = $event"
+      @action="(node, action) => emit('sessionAction', node, action)" />
     <BTreeView
-      v-if="tree.items.length"
+      ref="treeView"
       class="session-tree"
       show-lines
+      virtual
+      :height="height"
+      :item-height="rowHeight"
       :items="tree.items"
-      :model-value="activeId ? [activeId] : []"
+      :model-value="selectedIds"
       :expanded="tree.expanded"
       label="项目与会话"
+      @scroll.capture.passive="overlays?.closePreview()"
+      @pointermove="overlays?.hover($event)"
+      @pointerleave="overlays?.closePreview()"
+      @pointerdown.capture="overlays?.closePreview()"
+      @contextmenu="overlays?.openMenu($event)"
+      @keydown.capture="overlays?.treeKey($event)"
+      @keydown="restoreTreeFocus"
+      @pointerdown="beginTreePointerDown"
       @update:model-value="choose"
       @update:expanded="updateExpanded"
     >
       <template #label="{ item, selected, expanded: rowExpanded }">
-        <SessionNavigationLabel
+        <SessionTitleEditor v-if="editingId === item.id" :title="item.label" @finish="finishRename" />
+        <SessionNavigationLabel v-else
           :node="tree.nodes.get(item.id)!"
           :opening="opening"
           :selected="selected"
           :expanded="rowExpanded"
           :grouped="grouped"
-          :now="now"
           :observed-activity="observedActivity"
           :completed-unread="isCompletedUnread(tree.nodes.get(item.id))"
+          :data-node-id="item.id"
           :data-sort-id="canReorder(tree.nodes.get(item.id)!) ? item.id : undefined"
           :data-sort-group="sortGroup(tree.nodes.get(item.id)!)"
           :data-tree-sort-source="sortSource(tree.nodes.get(item.id)!, draggedId) || undefined"
@@ -329,10 +451,16 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
             </template>
           </BMenu>
           <ActionButton
+            v-if="!compact && !archived && node.kind === 'session' && !node.disabled && editingId !== item.id"
+            variant="ghost" size="sm" icon-only class="project-tree-action session-split-action"
+            :label="'在分屏中打开 ' + node.label" hint="在分屏中打开"
+            :data-action-node="node.id" @click="activateRowAction"
+          ><Columns2 aria-hidden="true" /></ActionButton>
+          <ActionButton
             v-if="!archived && (node.kind === 'project' || node.kind === 'agent')"
             variant="ghost" size="sm" icon-only class="project-tree-action"
             :label="'在 ' + projectName(node.projectId) + ' 新建' + (node.kind === 'agent' ? ' ' + node.label + ' ' : '') + '会话'" hint="新会话"
-            @click="emit('create', node.projectId, node.kind === 'agent' ? node.agent.id : undefined)"
+            :data-action-node="node.id" @click="activateRowAction"
           ><Plus aria-hidden="true" /></ActionButton>
           <template v-if="node.kind === 'scan-error'">
             <BPopover v-if="node.agent.scan?.error" label="读取失败详情" side="right" align="start" :width="260" :show-close="false">
@@ -357,6 +485,7 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
         </template>
       </template>
     </BTreeView>
+    </template>
     <div v-else-if="query || archived && !preferences.projectsCollapsed" class="sidebar-empty-state">
       <EmptyStateIllustration :scene="query ? 'searchEmpty' : 'archivedEmpty'" class="sidebar-empty-illustration" />
       <p class="sidebar-empty">{{ query ? '没有匹配的项目或会话' : '没有归档会话' }}</p>
@@ -371,8 +500,12 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
       </template>
     </template>
   </SortableList>
+  </div>
 </template>
 <style>
+.sessions-scroll { max-height: 1200px; }
+.navigation-sheet .sessions-scroll { max-height: min(52dvh, 1200px); }
+.session-navigation-list, .session-tree.au-tree { height: 100%; }
 .session-tree.au-tree {
   --au-tree-toggle-size: 12px;
   border: 0;
@@ -396,12 +529,14 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   --empty-state-illustration-width: clamp(88px, 54%, 118px);
 }
 .session-tree .au-tree-scroll {
-  max-height: none;
+  max-height: 100%;
 }
 .session-tree .au-tree-scroll > .au-scroll-area-viewport {
-  padding-inline: 0;
+  padding: 0;
+  overflow-anchor: none;
 }
 .session-tree .au-tree-item {
+  height: var(--session-row-height);
   gap: 6px;
   padding-block: 3px;
   padding-inline-end: 4px;
@@ -477,6 +612,13 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
   width: 15px;
   height: 15px;
 }
+.session-tree .session-split-action.au-button {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.session-tree .au-tree-item:is(:hover, :focus-within) .session-split-action.au-button {
+  opacity: 1;
+}
 .navigation-menu-agent {
   display: inline-flex;
   align-items: center;
@@ -524,6 +666,7 @@ function reorder(sourceId: string, targetId: string, after: boolean) {
 .session-link-copy {
   display: grid;
   min-width: 0;
+  line-height: 16px;
   gap: 2px;
   flex: 1;
 }

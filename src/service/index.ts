@@ -15,6 +15,7 @@ import { RUNTIME_BUILD } from '../shared/runtime'
 import { ServiceLifecycle } from './lifecycle'
 import { sessionForClient, supportsPrivateInput } from './client-capabilities'
 import { profileSchema } from './agent-profiles'
+import { providerProbeSchema, storedModelProviderSchema } from './model-providers'
 import { workbuddyCredentialSchema } from './agents/workbuddy'
 import { codexModelSelectionSchema } from './agents/model-catalog'
 import { imageLocationSchema } from './image-location-schema'
@@ -87,6 +88,12 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('usage.retry-source'), id: z.string().min(1).max(200) }).strict(),
   z.object({ method: z.literal('internal.profile-add'), profile: profileSchema }),
   z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
+  z.object({ method: z.literal('internal.provider-save'), provider: storedModelProviderSchema }).strict(),
+  z.object({ method: z.literal('internal.provider-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }).strict(),
+  z.object({ method: z.enum(['internal.provider-test', 'internal.provider-fetch-models']), target: providerProbeSchema }).strict(),
+  z.object({ method: z.literal('providers.list') }).strict(),
+  z.object({ method: z.literal('providers.toggle'), id: z.string().uuid(), enabled: z.boolean() }).strict(),
+  z.object({ method: z.enum(['providers.remove', 'providers.test', 'providers.fetch-models']), id: z.string().uuid() }).strict(),
   z.strictObject({ method: z.literal('internal.image-path'), input: imageLocationSchema }),
   z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
   z.object({ method: z.literal('agents.install'), id: short, planId: z.string().uuid() }),
@@ -96,6 +103,33 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('capabilities.groups') }).strict(),
   z.object({ method: z.literal('capabilities.groups-sync-skillbuddy') }).strict(),
   z.object({ method: z.literal('capabilities.groups-save'), revision: z.number().int().nonnegative(), groups: z.array(z.object({name:z.string().trim().min(1).max(120), description:z.string().max(200).optional(), skills:z.array(z.string().trim().min(1).max(200)).max(250)}).strict()).max(100) }).strict(),
+  z.object({ method: z.literal('instructions.scan') }).strict(),
+  z.object({ method: z.literal('instructions.read'), path: z.string().min(1).max(4096) }).strict(),
+  z.object({
+    method: z.literal('instructions.effective-chain'),
+    surface: z.object({ vendorId: short, productId: short, surfaceId: short }).strict(),
+    projectRoot: z.string().min(1).max(4096),
+    targetDirectory: z.string().min(1).max(4096),
+    includeGlobal: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    method: z.literal('instructions.write-prepare'),
+    path: z.string().min(1).max(4096),
+    content: z.string().max(1024 * 1024),
+    expectedHash: z.string().max(128).nullable(),
+  }).strict(),
+  z.object({
+    method: z.literal('instructions.delete-prepare'),
+    path: z.string().min(1).max(4096),
+    expectedHash: z.string().max(128),
+  }).strict(),
+  z.object({
+    method: z.literal('instructions.bridge-prepare'),
+    sourcePath: z.string().min(1).max(4096),
+    expectedHash: z.string().max(128),
+  }).strict(),
+  z.object({ method: z.enum(['instructions.plan-apply', 'instructions.plan-discard']), planId: z.string().uuid() }).strict(),
+  z.object({ method: z.literal('instructions.restore'), operationId: z.string().uuid() }).strict(),
   z.object({ method: z.literal('capabilities.context'), agentId: short, projectId: short.nullable() }).strict(),
   z.object({method:z.literal('capabilities.skill-import'), id:short, requestId:z.string().uuid(), revision:z.string().regex(/^[a-f0-9]{64}$/), targetId:z.string().regex(/^[a-f0-9]{64}$/), drafts:skillImportSchema}).strict(),
   z.object({ method: z.literal('capabilities.batch-prepare'), id: short, requestId: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/), input: capabilityBatchSchema }).strict(),
@@ -164,7 +198,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('tasks.transition'), id: short, revision: z.number().int().positive(), action: z.enum(['review', 'accept', 'reopen']), note: z.string().max(4000).optional() }),
   z.object({ method: z.literal('attachments.read'), id: short, attachmentId: short }),
   z.object({ method: z.literal('attachments.import'), name: z.string().min(1).max(255), data: z.string().max(13981016) }),
-  z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional(), codexSelection: codexModelSelectionSchema.optional() }),
+  z.object({ method: z.literal('sessions.send'), id: short, text: z.string().trim().max(200000), attachmentIds: z.array(z.string().uuid()).max(10).optional(), reviews: z.array(codeReview).max(100).optional(), codexSelection: codexModelSelectionSchema.optional(), executionMode: z.enum(['default', 'plan', 'auto', 'full-access']).optional() }),
   z.object({ method: z.literal('reviews.list'), id: short, before: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional() }),
   z.object({ method: z.literal('reviews.get'), id: short, reviewId: z.string().uuid() }),
   z.object({ method: z.literal('reviews.resolve'), id: short, reviewId: z.string().uuid(), resolved: z.boolean() }),
@@ -208,11 +242,12 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('git.outgoing'), id: short, input: z.object({ ref: z.string().min(1).max(500), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950) }) }),
   z.object({ method: z.literal('git.branch-prepare'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/), action: z.discriminatedUnion('kind', [z.object({ kind: z.literal('create'), name: z.string().min(1).max(240), startPoint: commitId }), z.object({ kind: z.literal('switch'), ref: z.string().min(1).max(500) }), z.object({ kind: z.literal('delete'), ref: z.string().min(1).max(500) })]) }),
   z.object({ method: z.literal('git.branch-apply'), id: short, planId: z.string().uuid() }),
-  z.object({ method: z.literal('git.log'), id: short, input: z.object({ ref: z.string().min(1).max(4096), tip: commitId, revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950), search: z.string().max(200), path: z.string().max(4096) }) }),
+  z.object({ method: z.literal('git.log'), id: short, input: z.object({ ref: z.string().min(1).max(4096), tip: commitId.nullable(), revision: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).max(9950), search: z.string().max(200), path: z.string().max(4096) }) }),
   z.object({ method: z.literal('git.commit-detail'), id: short, oid: commitId }),
   z.object({ method: z.literal('git.comparison'), id: short, from: commitId.nullable(), to: commitId }),
   z.object({ method: z.literal('git.branch-comparison'), id: short, base: commitId, tip: commitId }),
   z.object({ method: z.literal('git.history-patch'), id: short, from: commitId.nullable(), to: commitId, path: z.string().min(1).max(4096) }),
+  z.object({ method: z.literal('git.history-file'), id: short, oid: commitId, path: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('git.preview'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.enum(['git.stage', 'git.unstage']), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.stage-all'), id: short, side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
@@ -280,6 +315,15 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'capabilities.groups': return manager.skillGroups()
     case 'capabilities.groups-sync-skillbuddy': return manager.syncSkillBuddyGroups()
     case 'capabilities.groups-save': return manager.saveSkillGroups(p.revision,p.groups)
+    case 'instructions.scan': return manager.scanInstructions()
+    case 'instructions.read': return manager.readInstruction(p.path)
+    case 'instructions.effective-chain': return manager.effectiveInstructionChain(p.surface, p.projectRoot, p.targetDirectory, p.includeGlobal)
+    case 'instructions.write-prepare': return manager.prepareInstructionWrite(p.path, p.content, p.expectedHash)
+    case 'instructions.delete-prepare': return manager.prepareInstructionDelete(p.path, p.expectedHash)
+    case 'instructions.bridge-prepare': return manager.prepareInstructionBridge(p.sourcePath, p.expectedHash)
+    case 'instructions.plan-apply': return manager.applyInstructionPlan(p.planId)
+    case 'instructions.plan-discard': return manager.discardInstructionPlan(p.planId)
+    case 'instructions.restore': return manager.restoreInstruction(p.operationId)
     case 'capabilities.context': return manager.capabilityContext(agentId(p.agentId), p.projectId)
     case 'capabilities.skill-import': return manager.prepareSkillImport(p.id,p.requestId,p.revision,p.targetId,p.drafts)
     case 'capabilities.batch-prepare': return manager.prepareCapabilityBatch(p.id, p.requestId, p.revision, p.input)
@@ -321,6 +365,15 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'agents.account-cancel': return manager.cancelNativeAccountSignIn(p.id)
     case 'internal.profile-add': return manager.addAgentProfile(p.profile)
     case 'internal.profile-secrets': for (const profile of manager.profiles.all()) if (profile.kind === 'api' && p.secrets[profile.id]) manager.profiles.secret(profile.id, p.secrets[profile.id]!); return
+    case 'internal.provider-save': return manager.saveModelProvider(p.provider)
+    case 'internal.provider-secrets': manager.providers.setSecrets(p.secrets); return
+    case 'internal.provider-test': return manager.testModelProviderDirect(p.target)
+    case 'internal.provider-fetch-models': return manager.fetchModelProviderModelsDirect(p.target)
+    case 'providers.list': return manager.listModelProviders()
+    case 'providers.toggle': return manager.toggleModelProvider(p.id, p.enabled)
+    case 'providers.remove': return manager.removeModelProvider(p.id)
+    case 'providers.test': return manager.testModelProvider(p.id)
+    case 'providers.fetch-models': return manager.fetchModelProviderModels(p.id)
     case 'internal.image-path': {
       if (p.input.kind !== 'native') return manager.imagePath(p.input)
       const { sessionId, ...image } = p.input
@@ -363,7 +416,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'tasks.edit': return manager.editTask(p.id, p.revision, p.content)
     case 'tasks.link': return manager.linkTaskSession(p.id, p.revision, p.sessionId)
     case 'tasks.transition': return manager.transitionTask(p.id, p.revision, p.action, p.note)
-    case 'sessions.send': return manager.send(p.id, p.text, p.attachmentIds, p.reviews, p.codexSelection)
+    case 'sessions.send': return manager.send(p.id, p.text, p.attachmentIds, p.reviews, p.codexSelection, p.executionMode)
     case 'reviews.list': return manager.codeReviews(p.id, p.before)
     case 'reviews.get': return manager.codeReview(p.id, p.reviewId)
     case 'reviews.resolve': return manager.resolveCodeReview(p.id, p.reviewId, p.resolved)
@@ -427,6 +480,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.comparison': return manager.gitComparison(p.id, p.from, p.to)
     case 'git.branch-comparison': return manager.gitBranchComparison(p.id, p.base, p.tip)
     case 'git.history-patch': return manager.gitHistoryPatch(p.id, p.from, p.to, p.path)
+    case 'git.history-file': return manager.gitHistoryFile(p.id, p.oid, p.path)
     case 'git.preview': return manager.gitPreview(p.id, p.path, p.side, p.revision)
     case 'git.stage': case 'git.unstage': return manager.gitStage(p.id, p.path, p.revision, p.method === 'git.unstage')
     case 'git.stage-all': return manager.gitStageAll(p.id, p.side, p.revision)

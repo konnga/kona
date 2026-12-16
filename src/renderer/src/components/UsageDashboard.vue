@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings } from '@lucide/vue'
 import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
+import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
 import UsageCollectionStatus from './UsageCollectionStatus.vue'
 const UsageDetailsSheet = defineAsyncComponent(() => import('./UsageDetailsSheet.vue'))
 import UsageDistribution from './UsageDistribution.vue'
@@ -19,10 +20,13 @@ import { USAGE_AGENT_LABELS, type UsageDashboard, type UsageQuery, type UsageDay
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; active: boolean; connectionError: string }>()
 const emit = defineEmits<{ navigation: []; session: [id: string]; pricing: [] }>()
+const section = ref<'usage' | 'benchmarks'>('usage')
+function openSection(next: 'usage' | 'benchmarks') { section.value = next }
+defineExpose({ openSection })
 const currency = useCurrency()
 const provider = useBContext()
 const surfaceAttributes = computed(() => ({ 'data-layout': provider.layout.value, 'data-theme': provider.theme.value, 'data-material': provider.material.value }))
-const days = ref('7'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref<'tokens' | 'cost'>('tokens')
+const days = ref('1'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref<'tokens' | 'cost'>('tokens')
 const data = ref<UsageDashboard | null>(null), loading = ref(false), refreshing = ref(false), error = ref('')
 const heatmapLoading = ref(false)
 const heatmapDays = ref<UsageDay[]>([]), heatmapError = ref(''), projectsExpanded = ref(false)
@@ -151,12 +155,27 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
     <header class="usage-heading overview-heading">
       <ActionButton class="mobile-only" variant="ghost" icon-only label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
       <h1>用量</h1>
-      <span v-if="collected" class="usage-updated">{{ collected }} 更新</span>
-      <ActionButton variant="ghost" size="sm" icon-only label="查看用量明细" hint="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
-      <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
-      <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" aria-label="刷新用量" @click="collect(true)"><BSpinner v-if="loading || refreshing" label="正在更新用量" size="sm" /><RefreshCw v-else aria-hidden="true" />刷新</BButton>
+      <BSegmentedControl
+        v-model="section"
+        label="用量分区"
+        :options="[
+          { value: 'usage', label: '用量统计' },
+          { value: 'benchmarks', label: '效能基准' },
+        ]"
+      />
+      <div v-if="section === 'usage'" class="usage-heading-actions">
+        <span v-if="collected" class="usage-updated">{{ collected }} 更新</span>
+        <ActionButton variant="ghost" size="sm" icon-only label="查看用量明细" hint="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only label="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
+        <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
+        <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" aria-label="刷新用量" @click="collect(true)"><BSpinner v-if="loading || refreshing" label="正在更新用量" size="sm" /><RefreshCw v-else aria-hidden="true" />刷新</BButton>
+      </div>
     </header>
+    <div v-if="section === 'benchmarks'" class="usage-benchmarks-shell">
+      <p v-if="connectionError" role="alert" class="inspection-error">{{ connectionError }}</p>
+      <AgentBenchmarkPanel :snapshot="snapshot" />
+    </div>
+    <template v-else>
     <div class="usage-filters">
       <BSegmentedControl v-model="days" label="统计时间" :options="[{ value: '1', label: '今天' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }, { value: '90', label: '90 天' }]" />
       <div class="usage-selects">
@@ -229,6 +248,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 
       </div>
     </BScrollArea>
+    </template>
     <UsageDetailsSheet v-if="detailQuery" v-model:open="detailOpen" :query="detailQuery" :heading="detailHeading" @session="emit('session',$event)" @changed="usageChanged" />
   </section>
 </template>
@@ -236,8 +256,10 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 <style>
 .usage-dashboard { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 0; gap: 16px; background: var(--au-bg); }
 /* Current Juejin Tauri dashboard: 960px shell with 48px desktop side padding. */
-.usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
-.usage-heading h1 { margin: 0; font-size: 22px; flex: 1; }
+.usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content, .usage-benchmarks-shell { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
+.usage-benchmarks-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
+.usage-dashboard .usage-heading h1 { margin: 0; font-size: 22px; flex: none; }
+.usage-heading-actions { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 .usage-nav[aria-current] { background: var(--au-selection-surface); }
 .usage-updated, .usage-quiet { font-size: 12px; color: var(--au-text-secondary); font-weight: 400; }
 .usage-filters, .usage-selects { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }

@@ -13,7 +13,7 @@ const emit = defineEmits<{ select: [session: Session] }>()
 const project = ref(''), query = ref(''), threads = ref<NativeThread[]>([]), selected = ref<NativeThread | null>(null)
 const items = ref<ChatItem[]>([]), listCursor = ref<string | null>(null), historyCursor = ref<string | null>(null)
 const historyScroll = ref<{ viewport?: HTMLElement }>()
-const historyTimeline = ref<{ showEarlier(count?: number): Promise<void>; hasHidden(): boolean }>()
+const historyTimeline = ref<InstanceType<typeof ConversationTimeline>>()
 const busy = ref(false), error = ref(''), linking = ref(false)
 const records = ref(false)
 const visitedList = new Set<string>(), visitedHistory = new Set<string>()
@@ -53,14 +53,14 @@ async function list(more = false): Promise<void> {
 async function read(id: string, more = false): Promise<void> {
   if (busy.value) return
   const seq = ++generation, cursor = more ? historyCursor.value : null
-  const viewport = historyScroll.value?.viewport
-  const saved = more && viewport ? captureConversationScroll(viewport) : null
   busy.value = true; error.value = ''
   if (!more) { selected.value = threads.value.find(thread => thread.id === id) ?? null; items.value = []; historyCursor.value = null; visitedHistory.clear() }
   try {
     if (cursor && visitedHistory.has(cursor)) throw new Error('Agent 返回了重复的分页位置，请重新打开历史。')
     const page = await api().nativeHistory({ projectId: project.value, agentId: agentId.value, nativeId: id, ...(cursor ? { cursor } : {}) })
     if (generation !== seq) return
+    const viewport = historyScroll.value?.viewport
+    const saved = more && viewport ? historyTimeline.value?.captureAnchor() ?? captureConversationScroll(viewport) : null
     if (cursor) visitedHistory.add(cursor)
     selected.value = page.thread
     items.value = [...new Map([...page.items, ...items.value].map(item => [item.id, item])).values()]
@@ -68,8 +68,8 @@ async function read(id: string, more = false): Promise<void> {
     await nextTick()
     if (generation !== seq) return
     if (more) {
-      await historyTimeline.value?.showEarlier(50)
-      if (saved && historyScroll.value?.viewport) restoreConversationScroll(historyScroll.value.viewport, saved)
+      await historyTimeline.value?.showEarlier(50, () => generation === seq)
+      if (generation === seq && saved && viewport) restoreConversationScroll(viewport, saved, historyTimeline.value)
     } else if (historyScroll.value?.viewport) {
       historyScroll.value.viewport.scrollTop = historyScroll.value.viewport.scrollHeight
     }
@@ -133,7 +133,7 @@ async function link(): Promise<void> {
         </div>
         <BScrollArea ref="historyScroll" label="原生会话历史" class="native-history-scroll" @scroll="onHistoryScroll">
           <div class="native-history-items">
-            <ConversationTimeline ref="historyTimeline" :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" />
+            <ConversationTimeline ref="historyTimeline" paged :native-context="{ projectId: project, agentId, nativeId: selected.id, ...(target ? { sessionId: target.id } : {}) }" :items="items" :scope="`preview:${agentId}:${selected.id}`" :ungrouped="records" />
             <p v-if="!busy && !items.length && !error" class="muted history-empty">尚无消息。</p>
           </div>
         </BScrollArea>

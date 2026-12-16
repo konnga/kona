@@ -5,10 +5,11 @@ import { useBContext } from '@buddy-ui/vue'
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   horizontal?: boolean
-  itemBounds?: (handle: HTMLElement) => DOMRect
+  virtualGroups?: ReadonlyMap<string, readonly { id: string; start: number; end: number }[]>
+  rowHeight?: number
   keyboard?: boolean
 }>()
-const emit = defineEmits<{ reorder: [from: string, to: string, after: boolean] }>()
+const emit = defineEmits<{ reorder: [from: string, to: string, after: boolean]; focusItem: [id: string] }>()
 const { layout, theme, material } = useBContext()
 const root = ref<HTMLElement>()
 type Point = { x: number; y: number }
@@ -54,20 +55,37 @@ function members(group: string) {
     .filter(handle => handle.dataset.sortGroup === group)
 }
 
+function* candidates(group: string, clip: DOMRect) {
+  if (props.virtualGroups && props.rowHeight) {
+    // A branch header may be offscreen while its children are still visible.
+    const tree = root.value?.querySelector('[role="tree"]')?.getBoundingClientRect()
+    if (!tree) return
+    for (const { id, start, end } of props.virtualGroups.get(group) ?? []) {
+      if (tree.top + end * props.rowHeight < clip.top) continue
+      const top = tree.top + start * props.rowHeight
+      if (top > clip.bottom) break
+      yield { id, bounds: new DOMRect(tree.left, top, tree.width, (end - start) * props.rowHeight) }
+    }
+    return
+  }
+  for (const handle of members(group)) {
+    yield { id: handle.dataset.sortId!, bounds: (handle.closest('[data-sort-item]') ?? handle).getBoundingClientRect() }
+  }
+}
+
 function destination(position: Point, current: Gesture, clip: DOMRect): Destination | undefined {
   if (position.x < clip.left || position.x > clip.right || position.y < clip.top || position.y > clip.bottom) return
   const at = coordinate(position)
   let closest: Destination | undefined
   let gap = Infinity
-  for (const handle of members(current.group)) {
-    const bounds = props.itemBounds?.(handle) ?? (handle.closest('[data-sort-item]') ?? handle).getBoundingClientRect()
+  for (const { id, bounds } of candidates(current.group, clip)) {
     if (!bounds.width || !bounds.height) continue
     const first = startEdge(bounds), last = endEdge(bounds)
     if (last < startEdge(clip) || first > endEdge(clip)) continue
     const distance = Math.max(first - at, at - last, 0)
     if (distance < gap) {
-      const rtl = props.horizontal && getComputedStyle(handle).direction === 'rtl'
-      closest = { id: handle.dataset.sortId!, after: (at >= (first + last) / 2) !== rtl, bounds }
+      const rtl = props.horizontal && getComputedStyle(root.value!).direction === 'rtl'
+      closest = { id, after: (at >= (first + last) / 2) !== rtl, bounds }
       gap = distance
     }
     if (distance === 0) break
@@ -143,14 +161,16 @@ function press(event: PointerEvent) {
   if (event.pointerType === 'touch' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const handle = event.target instanceof Element ? event.target.closest<HTMLElement>(handles) : null
   const id = handle?.dataset.sortId, group = handle?.dataset.sortGroup
-  if (!id || !group || !handle || members(group).length < 2) return
+  if (!id || !group || !handle || (props.virtualGroups?.get(group) ?? members(group)).length < 2) return
   const listeners = new AbortController()
-  gesture = { id, group, handle, pointer: event.pointerId, start: point(event), scroll: findViewport(handle), listeners }
+  // Keep pointer capture on a persistent element when the source row is recycled.
+  const capture = props.virtualGroups ? root.value! : handle
+  gesture = { id, group, handle: capture, pointer: event.pointerId, start: point(event), scroll: findViewport(handle), listeners }
   const options = { capture: true, signal: listeners.signal }
   window.addEventListener('pointermove', track, { ...options, passive: false })
   window.addEventListener('pointerup', release, options)
   window.addEventListener('pointercancel', cancel, options)
-  handle.addEventListener('lostpointercapture', cancel, options)
+  capture.addEventListener('lostpointercapture', cancel, options)
   window.addEventListener('blur', finish, { signal: listeners.signal })
   window.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !drag.value) return
@@ -177,14 +197,16 @@ function keyboard(event: KeyboardEvent) {
   const handle = focused.closest<HTMLElement>(handles)
     ?? focused.closest('[data-sort-item], .au-tree-item')?.querySelector<HTMLElement>(handles)
   if (!handle?.dataset.sortId || !handle.dataset.sortGroup) return
-  const items = members(handle.dataset.sortGroup)
+  const items = props.virtualGroups?.get(handle.dataset.sortGroup)?.map(item => item.id)
+    ?? members(handle.dataset.sortGroup).map(item => item.dataset.sortId!)
   const after = event.key === next
-  const target = items[items.indexOf(handle) + (after ? 1 : -1)]?.dataset.sortId
+  const id = handle.dataset.sortId
+  const target = items[items.indexOf(id) + (after ? 1 : -1)]
   event.preventDefault()
   event.stopPropagation()
   if (target) {
-    emit('reorder', handle.dataset.sortId, target, after)
-    void nextTick(() => focused.focus())
+    emit('reorder', id, target, after)
+    void nextTick(() => props.virtualGroups ? emit('focusItem', id) : focused.focus())
   }
 }
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
+import AgentIcon from './AgentIcon.vue'
 import type { PlanDraftReference, PlanFeedback } from '../plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from '../diff-review'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { BButton, BMenu, BScrollArea } from '@buddy-ui/vue'
-import { Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, PlugZap, Plus, Sparkles, Terminal, X } from '@lucide/vue'
+import { BButton, BContextMenu, BMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
+import { ArrowRightToLine, CircleX, Copy, CopyPlus, Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, PlugZap, Plus, RefreshCw, Sparkles, Terminal, Trash2, X } from '@lucide/vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import WorkspaceNewTab from './WorkspaceNewTab.vue'
 import BrowserPanel from './BrowserPanel.vue'
@@ -30,7 +31,7 @@ import AgentCapabilitiesPanel from './AgentCapabilitiesPanel.vue'
 import ImageViewer from './ImageViewer.vue'
 import { imageName, imageSource, type ViewerImage } from '../image-viewer'
 
-const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; turnRefreshing?: boolean; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
+const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; overlayContext?: { title: string; project?: string; agentId?: string } | null; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; turnRefreshing?: boolean; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
 const emit = defineEmits<{
   'update:open': [value: boolean]; 'update:view': [value: string]; 'update:expanded': [value: boolean]
   feedback: [value: { sessionId: string; text: string }]; openResult: [sessionId: string, runId: string]; browserReference: [text: string]; browserCapture: [image: import('../../../shared/browser').BrowserCapture]
@@ -60,7 +61,7 @@ function sessionFor(tab: WorkspaceTab) { return props.snapshot.sessions.find(ses
 function directoryFor(tab: WorkspaceTab) { return directories.value.find(context => context.id === tab.scope) ?? tab.session }
 function taskFor(tab: WorkspaceTab) { return tab.scope === scope.value ? props.task : props.snapshot.tasks?.find(task => task.sessionIds.includes(tab.scope)) ?? null }
 function isActive(tab: WorkspaceTab) { return props.open && tab.id === active.value?.id }
-function icon(kind: WorkspaceTabKind) { return kind === 'files' ? FolderOpen : kind === 'image' ? ImageIcon : kind === 'browser' ? Globe : kind === 'terminal' ? Terminal : kind === 'skills' ? Sparkles : kind === 'mcp' ? PlugZap : ['changes', 'history'].includes(kind) ? GitCompare : kind === 'new' ? Plus : File }
+function icon(kind: WorkspaceTabKind) { return kind === 'files' ? FolderOpen : kind === 'image' ? ImageIcon : kind === 'browser' ? Globe : kind === 'terminal' ? Terminal : kind === 'skills' ? Sparkles : kind === 'mcp' ? PlugZap : kind === 'changes' ? GitCompare : kind === 'new' ? Plus : File }
 function focusLauncher(tab: WorkspaceTab) {
   void nextTick(() => {
     const field = document.getElementById(`workspace-pane-${tab.id}`)?.querySelector('input')
@@ -79,7 +80,10 @@ function searchFiles() {
   if (!launcher) { newTab(true); return }
   select(launcher); focusLauncher(launcher)
 }
-function viewFor(tab: WorkspaceTab) { return tab.kind === 'changes' && tab.mode !== 'session' ? 'commit' : tab.kind }
+function viewFor(tab: WorkspaceTab) {
+  if (tab.kind !== 'changes') return tab.kind
+  return tab.mode === 'history' ? 'history' : tab.mode !== 'session' ? 'commit' : 'changes'
+}
 function select(tab: WorkspaceTab, focus = false) {
   activeIds[tab.scope] = tab.id
   lastViews.set(`${tab.scope}:${tab.kind}`, tab.id)
@@ -114,7 +118,7 @@ function replaceTab(tab: WorkspaceTab, value: WorkspaceTab): WorkspaceTab {
   return tabs.value[index] ?? value
 }
 function content(view: string, target?: WorkspaceTab, path?: string, source?: 'results' | 'changes') {
-  const kind = view === 'commit' ? 'changes' : view
+  const kind = view === 'commit' || view === 'history' ? 'changes' : view
   if (kind === 'terminal') { emit('openTerminal', true); return }
   if (!workspaceTabKind(kind) || kind === 'image' || kind === 'task' && !props.task || !directory.value && !['browser', 'new', 'skills', 'mcp'].includes(kind)) return
   const empty = target?.kind === 'new' ? target : newTab()
@@ -125,7 +129,7 @@ function content(view: string, target?: WorkspaceTab, path?: string, source?: 'r
     const separate = tabs.value.some(item => item.id !== empty.id && item.scope === empty.scope && item.kind === 'files')
     value = { ...base, kind, title: workspaceFolderName(directory.value!.cwd), fileTarget: path ? { path, source } : null, storageKey: separate ? `${empty.scope}:${empty.id}` : empty.scope }
   } else if (kind === 'browser') value = { ...base, kind, browserId: null }
-  else if (kind === 'changes') value = { ...base, kind, mode: view === 'commit' ? 'unstaged' : 'session', treeOpen: true, changeTarget: null }
+  else if (kind === 'changes') value = { ...base, kind, mode: view === 'history' ? 'history' : view === 'commit' ? 'unstaged' : 'session', treeOpen: true, changeTarget: null }
   else if (kind === 'skills' || kind === 'mcp') value = { ...base, kind }
   else value = { ...base, kind }
   const tab = replaceTab(empty, value)
@@ -184,11 +188,11 @@ function lastTab(kind: string) {
 }
 function openView(view: string) {
   if (view === 'terminal') { emit('openTerminal', false); return }
-  const kind = view === 'commit' ? 'changes' : view
+  const kind = view === 'commit' || view === 'history' ? 'changes' : view
   if (kind === 'new') { if (active.value?.kind !== 'new') newTab(); return }
   const existing = lastTab(kind)
   if (existing) {
-    if (existing.kind === 'changes') existing.mode = view === 'commit' ? 'unstaged' : 'session'
+    if (existing.kind === 'changes') existing.mode = view === 'history' ? 'history' : view === 'commit' ? 'unstaged' : 'session'
     select(existing)
     return
   }
@@ -205,7 +209,7 @@ function changeView(tab: Extract<WorkspaceTab, { kind: 'changes' }>, mode: Chang
   select(tab)
 }
 watch(() => props.view, view => { if (!active.value || view !== viewFor(active.value)) openView(view) })
-function openCapabilityTab(kind: 'skills' | 'mcp', page?: 'installed' | 'groups') {
+function openCapabilityTab(kind: 'skills' | 'mcp', page?: 'installed' | 'groups' | 'instructions') {
   openView(kind)
   void nextTick(() => {
     const tab = active.value
@@ -253,6 +257,93 @@ function cycleTab(direction: number, index = visibleTabs.value.findIndex(tab => 
   if (index >= 0 && tabs.length) select(tabs[(index + direction + tabs.length) % tabs.length]!, true)
 }
 function closeActiveTab() { if (active.value) return closeTab(active.value) }
+async function closeTabsBatch(targets: WorkspaceTab[]) {
+  error.value = ''
+  let skipped = 0
+  for (const target of targets) {
+    if (target.kind === 'files' && filePanels.get(target.id)?.canClose() === false) {
+      skipped++
+      continue
+    }
+    await closeTab(target)
+  }
+  if (skipped) error.value = `已跳过 ${skipped} 个有未保存修改的标签。`
+}
+function tabContextItems(tab: WorkspaceTab, index: number): MenuEntry[] {
+  const siblings = visibleTabs.value
+  const hasOthers = siblings.length > 1
+  const hasRight = index < siblings.length - 1
+  const atLimit = siblings.length >= 24
+  const items: MenuEntry[] = [
+    { id: 'close', label: '关闭' },
+    { id: 'close-others', label: '关闭其他', disabled: !hasOthers },
+    { id: 'close-right', label: '关闭右侧', disabled: !hasRight },
+    { id: 'close-all', label: '关闭全部' },
+    { id: 'new-tab', label: '新建标签页', disabled: atLimit, separatorBefore: true },
+  ]
+  if (tab.kind !== 'new' && tab.kind !== 'image' && tab.kind !== 'task') {
+    items.push({ id: 'duplicate', label: '复制标签页', disabled: atLimit })
+  }
+  const extra: MenuEntry[] = []
+  if (tab.kind === 'files' && directoryFor(tab)?.cwd) {
+    extra.push({ id: 'copy-cwd', label: '复制目录路径' })
+  }
+  if (tab.kind === 'browser' && tab.browserId && window.desktop?.browserAction) {
+    extra.push({ id: 'reload-browser', label: '重新加载网页' })
+  }
+  if (props.expandable) {
+    extra.push({ id: 'toggle-expand', label: props.expanded ? '还原工作区' : '展开工作区' })
+  }
+  if (extra.length) {
+    extra[0] = { ...extra[0]!, separatorBefore: true }
+    items.push(...extra)
+  }
+  return items
+}
+const tabMenuIcons = computed<Record<string, unknown>>(() => ({
+  close: X,
+  'close-others': CircleX,
+  'close-right': ArrowRightToLine,
+  'close-all': Trash2,
+  'new-tab': Plus,
+  duplicate: CopyPlus,
+  'copy-cwd': Copy,
+  'reload-browser': RefreshCw,
+  'toggle-expand': props.expanded ? Minimize2 : Maximize2,
+}))
+async function runTabAction(action: string, tab: WorkspaceTab, index: number) {
+  error.value = ''
+  if (action === 'close') { await closeTab(tab); return }
+  if (action === 'close-others') {
+    await closeTabsBatch(visibleTabs.value.filter(item => item.id !== tab.id))
+    if (tabs.value.some(item => item.id === tab.id)) select(tab)
+    return
+  }
+  if (action === 'close-right') { await closeTabsBatch(visibleTabs.value.slice(index + 1)); return }
+  if (action === 'close-all') { await closeTabsBatch([...visibleTabs.value]); return }
+  if (action === 'new-tab') { newTab(true); return }
+  if (action === 'duplicate') {
+    if (tab.kind === 'browser') { await openBrowser(); return }
+    const created = content(viewFor(tab))
+    if (created?.kind === 'changes' && tab.kind === 'changes') created.mode = tab.mode
+    return
+  }
+  if (action === 'copy-cwd') {
+    const cwd = directoryFor(tab)?.cwd
+    if (!cwd) return
+    try { await navigator.clipboard.writeText(cwd) }
+    catch { error.value = '无法写入剪贴板。' }
+    return
+  }
+  if (action === 'reload-browser' && tab.kind === 'browser' && tab.browserId) {
+    try { await window.desktop?.browserAction(tab.browserId, 'reload') }
+    catch { error.value = '无法重新加载网页。' }
+    return
+  }
+  if (action === 'toggle-expand' && props.expandable) {
+    emit('update:expanded', !props.expanded)
+  }
+}
 function tabKey(event: KeyboardEvent, index: number) {
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault(); cycleTab(event.key === 'ArrowRight' ? 1 : -1, index); return
@@ -289,13 +380,35 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
 </script>
 <template>
   <aside class="session-workspace workspace-tabs-host" aria-label="会话工作区" @keydown="escape">
+    <div v-if="overlayContext" class="workspace-overlay-context">
+      <AgentIcon v-if="overlayContext.agentId" :agent="overlayContext.agentId" class="workspace-overlay-context-icon" />
+      <span v-if="overlayContext.project" class="workspace-overlay-context-project">{{ overlayContext.project }}</span>
+      <span v-if="overlayContext.project" class="workspace-overlay-context-sep" aria-hidden="true">·</span>
+      <span class="workspace-overlay-context-title">{{ overlayContext.title }}</span>
+    </div>
     <header class="workspace-tab-header">
       <BScrollArea ref="tabScroll" label="工作区标签栏" orientation="horizontal" class="workspace-tab-scroll">
         <div role="tablist" aria-label="工作区视图" class="workspace-tab-list">
-          <div v-for="(tab, index) in visibleTabs" :key="tab.id" class="workspace-content-tab" :data-kind="tab.kind" :data-active="active?.id === tab.id || undefined">
+          <BContextMenu
+            v-for="(tab, index) in visibleTabs"
+            :key="tab.id"
+            class="workspace-content-tab"
+            :data-kind="tab.kind"
+            :data-active="active?.id === tab.id || undefined"
+            tabindex="-1"
+            :label="`工作区标签 ${tab.title}`"
+            :items="tabContextItems(tab, index)"
+            @select="runTabAction($event, tab, index)"
+          >
             <BButton :id="`workspace-tab-${tab.id}`" role="tab" :aria-controls="`workspace-pane-${tab.id}`" :aria-selected="active?.id === tab.id" :tabindex="active?.id === tab.id ? 0 : -1" :aria-label="tab.title" :title="tab.kind === 'files' ? directoryFor(tab)?.cwd ?? tab.title : tab.title" variant="ghost" size="sm" @click="select(tab)" @keydown="tabKey($event, index)"><component :is="icon(tab.kind)" aria-hidden="true" /><span>{{ tab.title }}</span></BButton>
             <ActionButton variant="ghost" size="sm" icon-only :label="`关闭标签 ${tab.title}`" :shortcut="active?.id === tab.id ? 'closeTab' : undefined" :tabindex="active?.id === tab.id ? 0 : -1" @click="closeTab(tab)"><X aria-hidden="true" /></ActionButton>
-          </div>
+            <template #item="{ item }">
+              <span class="file-tab-menu-item">
+                <component :is="tabMenuIcons[item.id]" v-if="tabMenuIcons[item.id]" class="file-tab-menu-icon" aria-hidden="true" />
+                <span>{{ item.label }}</span>
+              </span>
+            </template>
+          </BContextMenu>
         </div>
       </BScrollArea>
       <ActionButton variant="ghost" size="sm" icon-only label="新建标签页" shortcut="newTab" :disabled="visibleTabs.length >= 24" @click="newTab(true)"><Plus aria-hidden="true" /></ActionButton>
@@ -332,26 +445,31 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
                 :sent-review-target="isActive(tab) && tab.mode === 'session' ? sentReviewTarget : null"
                 @update:open="emit('update:open', $event)" @feedback="emit('reviewFeedback', $event)"
                 @clear-reference="emit('clearReviewReference')" @return-to-draft="emit('returnToDraft')"
-                @open-file="(path, line) => openFile(path, 'changes', line)" @scope="changeView(tab, $event)" @history="openView('history')" />
+                @open-file="(path, line) => openFile(path, 'changes', line)" @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" />
             </div>
             <div v-show="gitChangeScope(tab.mode)" class="workspace-changes-pane">
               <GitPanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :sessions="directories"
                 :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="gitChangeScope(tab.mode) ? tab.mode : 'unstaged'"
                 :turn-available="tab.scope === scope && !!turnFiles.length"
-                @scope="changeView(tab, $event)" @history="openView('history')" @open-file="openFile($event, 'changes')"
+                @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" @open-file="openFile($event, 'changes')"
                 @review-file="openChanges" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
             </div>
-            <div v-if="tab.mode === 'commit' || tab.mode === 'branch'" class="workspace-changes-pane">
+            <div v-if="tab.mode === 'branch'" class="workspace-changes-pane">
               <GitComparePanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :open="isActive(tab)" :scope="tab.mode"
                 :turn-available="tab.scope === scope && !!turnFiles.length"
-                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @history="openView('history')" />
+                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @history="changeView(tab, 'history')" />
+            </div>
+            <div v-if="tab.mode === 'history'" class="workspace-changes-pane">
+              <GitHistoryPanel :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)"
+                :scope="tab.mode" :turn-available="tab.scope === scope && !!turnFiles.length" embedded
+                @scope="changeView(tab, $event)" @update:open="emit('update:open', $event)"
+                @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
             </div>
             <div v-if="tab.mode === 'turn'" class="workspace-changes-pane">
               <TurnChangesPanel v-model:tree-open="tab.treeOpen" :files="tab.scope === scope ? turnFiles : []" :refreshing="turnRefreshing"
-                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @refresh="emit('refreshTurn')" @history="openView('history')" />
+                @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes')" @refresh="emit('refreshTurn')" @history="changeView(tab, 'history')" />
             </div>
           </template>
-          <GitHistoryPanel v-else-if="tab.kind === 'history'" :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)" embedded @update:open="emit('update:open', $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
         </template>
       </div>
     </template>

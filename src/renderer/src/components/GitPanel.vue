@@ -2,7 +2,7 @@
 import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BAlertDialog, BButton, BCheckbox, BSheet, BSpinner, BTextArea } from '@buddy-ui/vue'
-import { ChevronLeft, ChevronRight, ListMinus, ListPlus, RotateCcw } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, ChevronsUpDown, ListMinus, ListPlus, RotateCcw } from '@lucide/vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import type { ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
@@ -15,6 +15,7 @@ import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { GitOperationAction, GitOperationResult } from '../../../shared/git-operations'
 import { conflictDrafts, dirtyConflictDraft, workspaceDirtyFiles } from '../file-drafts'
+import { splitSourceLines } from '../diff-highlight'
 import { parseUnifiedDiff } from '../diff-review'
 import { gitFileStatus, gitGroupStats } from '../git-changes'
 const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; scope: GitSide | 'conflict'; turnAvailable: boolean }>()
@@ -165,6 +166,16 @@ watch([() => props.open, () => props.session?.id], () => {
   if (props.open) void refresh()
 }, { immediate: true })
 watch(() => props.scope, () => { if (props.open) void refresh() })
+async function loadWorkingContext(): Promise<string[] | null> {
+  const id = props.session?.id, current = selected.value
+  if (!id || !current || current.side !== 'unstaged' || !window.desktop) return null
+  const file = selectedFile.value
+  if (file && gitFileStatus(file, props.scope) === 'D') return null
+  const target = editorPath(current.path)
+  if (!target) return null
+  const preview = await window.desktop.readWorkspaceFile(id, target)
+  return preview.kind === 'text' ? splitSourceLines(preview.text) : null
+}
 onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEventListener('focus', check) })
 onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check) })
 </script>
@@ -230,10 +241,17 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
         </div>
         <BSpinner v-if="reading" label="读取 Git 差异" />
         <WorkspaceReviewDiff v-else-if="patch" label="提交差异" class="change-git-diff git-diff-scroll"
-          :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="false">
-          <template #range="{ row, label, context }">
+          :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="false"
+          :load-context="selected.side === 'unstaged' ? loadWorkingContext : undefined">
+          <template #range="{ row, label, context, canExpand, loading: expanding, expand }">
             <div class="git-hunk">
-              <span class="git-hunk-summary">
+              <button v-if="canExpand && expand" type="button" class="git-hunk-expand" :disabled="expanding"
+                :aria-label="`展开 ${label ?? row.text}`" @click="expand(false)">
+                <ChevronsUpDown class="git-hunk-expand-icon" aria-hidden="true" />
+                <span class="git-hunk-label">{{ expanding ? '正在加载…' : (label ?? row.text) }}</span>
+                <code v-if="context">{{ context }}</code>
+              </button>
+              <span v-else class="git-hunk-summary">
                 <span class="git-hunk-label">{{ label ?? row.text }}</span>
                 <code v-if="context">{{ context }}</code>
               </span>
@@ -284,4 +302,10 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
 .change-git-preview { min-width: 0; }
 .change-git-diff.git-diff-scroll { width: 100%; min-width: 0; height: auto; border: 0; border-radius: 0; }
 .change-git-diff :deep(.diff-content) { padding: 0; }
+.git-hunk-expand { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 6px; margin-inline-start: -6px; border: 0; border-radius: var(--au-radius-small); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
+.git-hunk-expand:hover:not(:disabled) { background: color-mix(in srgb, var(--au-accent) 8%, transparent); color: var(--au-accent-text, var(--au-accent)); }
+.git-hunk-expand:disabled { cursor: wait; opacity: 0.7; }
+.git-hunk-expand-icon { flex: none; width: 13px; height: 13px; color: var(--au-text-tertiary); }
+.git-hunk-expand:hover:not(:disabled) .git-hunk-expand-icon { color: var(--au-accent-text, var(--au-accent)); }
+.git-hunk-expand code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--au-text-tertiary); font: 12px/1.4 var(--au-font-mono); }
 </style>

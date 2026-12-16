@@ -4,6 +4,7 @@ import { mkdirSync, chmodSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentId, Attachment, ChatItem, HistoryMode, Project, Session, SessionState } from '../shared/protocol'
+import { compatibleAgentsForProtocol, parseProviderProfileId, providerProfileId, type ModelProvider } from '../shared/model-providers'
 import type { CodexModelSelection } from '../shared/agent-models'
 import { projectWorkspace, workspaceProjectId, type WorkspaceContext } from '../shared/workspace'
 import { TASK_SCHEMA, TaskStore, taskContent } from './task-store'
@@ -133,7 +134,16 @@ export class Store {
   }
   private profileNames(): Map<string, string> {
     const profiles = JSON.parse(this.setting('agent-profiles') ?? '[]') as { id: string; name: string }[]
-    return new Map(profiles.map(profile => [profile.id, profile.name]))
+    const map = new Map(profiles.map(profile => [profile.id, profile.name]))
+    try {
+      const providers = JSON.parse(this.setting('model-providers') ?? '[]') as Pick<ModelProvider, 'id' | 'name' | 'protocol'>[]
+      for (const provider of providers) {
+        for (const agent of compatibleAgentsForProtocol(provider.protocol)) {
+          map.set(providerProfileId(provider.id, agent), provider.name)
+        }
+      }
+    } catch { /* Ignore malformed provider setting. */ }
+    return map
   }
   sessions(): Session[] {
     const rows = this.db.prepare(`${sessionSelect} ORDER BY s.updated_at DESC`).all() as unknown as SessionRow[]
@@ -148,7 +158,21 @@ export class Store {
   createSession(projectId: string, agentId: AgentId, model = '', workspace?: { cwd: string; baseCommit: string | null; worktree: boolean; handoffFrom?: string }, historyMode: HistoryMode = 'local'): Session {
     const project = this.project(projectId)
     const id = randomUUID(), now = Date.now()
-    if (!model) { const profile = JSON.parse(this.setting('agent-profiles') ?? '[]').find((p: { id: string }) => p.id === this.setting(`agent.${agentId}.profile`)); if (profile?.kind === 'api') model = agentId === 'pi' ? `kona/${profile.model}` : profile.model }
+    if (!model) {
+      const selected = this.setting(`agent.${agentId}.profile`) ?? ''
+      const parsedProvider = parseProviderProfileId(selected)
+      if (parsedProvider && parsedProvider.agentId === agentId) {
+        try {
+          const providers = JSON.parse(this.setting('model-providers') ?? '[]') as Pick<ModelProvider, 'id' | 'defaultModel' | 'models'>[]
+          const provider = providers.find(p => p.id === parsedProvider.providerId)
+          const defaultModel = provider?.defaultModel || provider?.models?.find(m => m.enabled)?.id || ''
+          if (defaultModel) model = agentId === 'pi' ? `kona/${defaultModel}` : defaultModel
+        } catch { /* Ignore malformed provider setting. */ }
+      } else if (selected) {
+        const profile = JSON.parse(this.setting('agent-profiles') ?? '[]').find((p: { id: string }) => p.id === selected)
+        if (profile?.kind === 'api') model = agentId === 'pi' ? `kona/${profile.model}` : profile.model
+      }
+    }
     this.db.prepare('INSERT INTO sessions (id,project_id,agent_id,title,model,state,native_id,archived,created_at,updated_at,cwd,base_commit,worktree,handoff_from,history_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, projectId, agentId, '新会话', model, 'idle', null, 0, now, now, workspace?.cwd ?? project.path, workspace?.baseCommit ?? null, workspace?.worktree ? 1 : 0, workspace?.handoffFrom ?? null, historyMode)
     this.setSetting(`session.${id}.profile`, this.setting(`agent.${agentId}.profile`) ?? '')
     return this.session(id)
@@ -187,6 +211,7 @@ export class Store {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
   nativeId(id: string, nativeId: string): void { this.db.prepare('UPDATE sessions SET native_id=? WHERE id=?').run(nativeId, id) }
+  setModel(id: string, model: string): void { this.db.prepare('UPDATE sessions SET model=?,updated_at=? WHERE id=?').run(model, Date.now(), id) }
   rename(id: string, title: string): void { this.session(id); this.db.prepare('UPDATE sessions SET title=?,updated_at=? WHERE id=?').run(title, Date.now(), id) }
   archive(id: string, archived: boolean): void { this.session(id); this.db.prepare('UPDATE sessions SET archived=?,updated_at=? WHERE id=?').run(archived ? 1 : 0, Date.now(), id) }
   items(sessionId: string): ChatItem[] {
@@ -237,7 +262,10 @@ export class Store {
         this.db.prepare('UPDATE attachments SET session_id=? WHERE id=?').run(sessionId, attachment.id)
       }
       if (session.historyMode === 'local') this.put(user)
-      if (codexSelection) this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
+      if (codexSelection) {
+        if (session.agentId === 'codex') this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
+        else this.db.prepare('UPDATE sessions SET model=?,updated_at=? WHERE id=?').run(codexSelection.model, now, sessionId)
+      }
       this.state(sessionId, 'starting')
       if (session.title === '新会话') this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString('zh-CN')}` : text.replace(/\s+/g, ' ').slice(0, 48))
       this.tasks.runStarted(sessionId)

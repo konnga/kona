@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watchEffect } from "vue";
 import { AlertCircle, Folder, FolderOpen, Pin } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
 import AgentIcon from "./AgentIcon.vue";
@@ -11,7 +11,6 @@ const props = defineProps<{
   selected: boolean;
   expanded: boolean;
   grouped: boolean;
-  now: number;
   observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null | undefined;
   completedUnread?: boolean;
 }>();
@@ -24,15 +23,20 @@ const states = {
   stopping: "正在停止",
   error: "运行失败",
 };
-const externalActive = computed(() => {
+const externalActive = ref(false);
+watchEffect((onCleanup) => {
   const thread = row.value?.thread;
   const observation = props.observedActivity;
   const observed = observation && observation.sessionId === row.value?.session?.id &&
     observation.nativeId === row.value?.session?.nativeId ? observation.activity : undefined;
   const latest = observed && (!thread?.activity || observed.observedAt >= thread.activity.observedAt) ? observed : thread?.activity;
-  return latest
-    ? latest.state === 'running' && props.now - latest.updatedAt < 120000
-    : !!thread?.active;
+  // Only a running native turn needs a wake-up when its activity expires.
+  const remaining = latest?.state === 'running' ? latest.updatedAt + 120_000 - Date.now() : 0;
+  externalActive.value = latest ? remaining > 0 : !!thread?.active;
+  if (remaining > 0) {
+    const timer = setTimeout(() => { externalActive.value = false }, remaining);
+    onCleanup(() => clearTimeout(timer));
+  }
 });
 const activity = computed(() => {
   const local = row.value?.session?.state;
@@ -81,11 +85,6 @@ const spinnerLabel = computed(() =>
     :data-project-id="node.projectId"
     :data-session-id="row?.session?.id"
     :data-native-id="row?.thread?.id ?? row?.session?.nativeId ?? undefined"
-    :title="
-      row?.thread?.active && !row?.session
-        ? '原生会话运行中，点击查看'
-        : row?.cwd
-    "
   >
     <AgentIcon v-if="!grouped || node.pinned" :agent="node.row.agentId" />
     <span class="session-link-copy"
@@ -99,14 +98,12 @@ const spinnerLabel = computed(() =>
       :data-awaiting="row?.session?.state === 'awaiting' || undefined"
       :data-error="row?.session?.state === 'error' || undefined"
       :aria-label="activity"
-      :title="activity"
     />
     <span
       v-else-if="completedUnread"
       class="activity-dot"
       data-completed
-      aria-label="任务已完成"
-      title="任务已完成"
+      aria-label="未读"
     />
   </BButton>
   <BButton

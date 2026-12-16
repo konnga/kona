@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch, type Component } from 'vue'
-import { ArrowLeft, Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Terminal, Upload, Volume2 } from '@lucide/vue'
+import { ArrowLeft, Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Server, Settings, ShieldCheck, Terminal, Upload, Volume2 } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
 import type { GitEnvironment } from '../../../shared/desktop'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { DEFAULT_PLATFORM_SETTINGS, type PlatformSettings } from '../../../shared/platform-governance'
 import AgentSettings from './AgentSettings.vue'
+import ModelProvidersSettings from './ModelProvidersSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import BrandMark from './BrandMark.vue'
 import KeyboardShortcuts from './KeyboardShortcuts.vue'
@@ -15,6 +16,7 @@ import RuntimeStatusBanner from './RuntimeStatusBanner.vue'
 import { sanitizeAppearance, type AppearanceMode, type AppearancePreferences } from '../appearance'
 import { useCurrency } from '../currency'
 import { useAppToast } from '../toast'
+import { useAppMessage } from '../message'
 import { playNotificationCue } from '../sound'
 import { platformSettingsSaving, platformSettingsState, savePlatformSettings } from '../platform-governance'
 import {
@@ -37,6 +39,7 @@ declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
 const currency = useCurrency()
 const toast = useAppToast()
+const message = useAppMessage()
 const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
 
 const props = defineProps<{
@@ -62,6 +65,7 @@ const section = defineModel<string>('section', { required: true })
 const search = ref('')
 const searchField = ref<HTMLElement>()
 const detailRoot = ref<HTMLElement>()
+const providersSettings = ref<InstanceType<typeof ModelProvidersSettings>>()
 const emit = defineEmits<{
   close: []
   detect: []
@@ -114,6 +118,7 @@ const sectionGroups: SectionGroup[] = [
     label: 'Agent 与计费',
     items: [
       { id: 'agents', label: 'Agent', icon: Bot, terms: ['代理', '安装', '账号', '模型', '程序', '连接', 'codex', 'claude', '记忆', '隔离', '隐藏', '停用'] },
+      { id: 'providers', label: '模型供应商', icon: Server, terms: ['模型供应商', '供应商', '自定义模型', 'provider', 'api', 'openai', 'anthropic', 'deepseek', 'openrouter', 'ollama', 'glm', 'kimi', 'minimax', 'base url', '中转', 'cc-switch', '导入'] },
       { id: 'security', label: '审批与协作', icon: ShieldCheck, terms: ['审批', '策略', '只读', '自动放行', '信任命令', '高危', '编排', 'mcp', '限流', '备用账号', 'review', 'code review', '协作', '自动化'] },
       { id: 'usage', label: '用量与价格', icon: ChartColumn, terms: ['额度', '汇率', '价格', '费用', 'token', '预算', '上限', '单会话', '预警'] },
     ],
@@ -195,6 +200,7 @@ const settingEntries: SettingEntry[] = [
   { id: 'workspace-terminal-scrollback', section: 'terminal', sectionLabel: '终端与 Git', label: '内置终端回滚行数', terms: ['终端', '回滚', 'scrollback', '缓冲'] },
   { id: 'workspace-terminal-shell', section: 'terminal', sectionLabel: '终端与 Git', label: '自定义默认 Shell 路径', terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
   { id: 'workspace-worktree-prefix', section: 'terminal', sectionLabel: '终端与 Git', label: 'Worktree 默认分支前缀', terms: ['worktree', '分支前缀', 'branch', 'git'] },
+  { id: 'providers-custom', section: 'providers', sectionLabel: '模型供应商', label: '自定义模型供应商与 API Key 管理', terms: ['模型供应商', '供应商', '自定义模型', 'provider', 'api', 'base url', 'openai', 'anthropic', 'deepseek', 'openrouter', 'ollama', 'glm', 'kimi'] },
   { id: 'about-git', section: 'about', sectionLabel: '关于', label: 'Git 运行环境与安装引导', terms: ['git', '版本', '运行环境', '安装', 'xcode', '命令行'] },
   { id: 'about-data-backup', section: 'about', sectionLabel: '关于', label: '本地数据目录与全量配置备份导出/导入', terms: ['数据目录', '备份', '导出', '导入', 'backup', 'json', '迁移'] },
 ]
@@ -232,19 +238,21 @@ const installingGitClt = ref(false)
 async function loadGitEnv(manual = false) {
   if (gitEnvLoading.value || !window.desktop?.gitEnvironment) return
   gitEnvLoading.value = true
+  const msgId = 'settings:git-env'
+  if (manual) message.loading('正在检测 Git 环境…', { id: msgId })
   try {
     const result = await window.desktop.gitEnvironment()
     gitEnv.value = result
     if (manual) {
-      toast.notify(
-        result.installed
-          ? { title: `已检测到 Git${result.version ? ` ${result.version}` : ''}`, description: result.path ?? undefined, duration: 2800 }
-          : { title: '仍未检测到 Git', description: '完成安装后再点击「重新检测」即可。', duration: 3200 },
-      )
+      if (result.installed) {
+        message.success(`已检测到 Git${result.version ? ` ${result.version}` : ''}`, { id: msgId, duration: 2800 })
+      } else {
+        message.info('仍未检测到 Git，安装完成后请再次检测', { id: msgId, duration: 3500 })
+      }
     }
   } catch {
     gitEnv.value = { installed: false, version: null, path: null, canInstallClt: isMac }
-    if (manual) toast.notify({ title: '检测 Git 环境失败', tone: 'error', duration: 3000 })
+    if (manual) message.error('检测 Git 环境失败', { id: msgId, duration: 4000, closable: true })
   } finally {
     gitEnvLoading.value = false
   }
@@ -252,11 +260,14 @@ async function loadGitEnv(manual = false) {
 async function installGitClt() {
   if (installingGitClt.value || !window.desktop?.installGitClt) return
   installingGitClt.value = true
+  const msgId = 'settings:git-clt'
+  message.loading('正在唤起命令行工具安装向导…', { id: msgId })
   try {
     const result = await window.desktop.installGitClt()
-    toast.notify({ title: result.message, tone: result.ok ? 'info' : 'error', duration: 4500 })
+    if (result.ok) message.info(result.message, { id: msgId, duration: 4500 })
+    else message.error(result.message, { id: msgId, duration: 4500, closable: true })
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '无法唤起命令行工具安装向导', tone: 'error', duration: 3500 })
+    message.error(cause instanceof Error ? cause.message : '无法唤起命令行工具安装向导', { id: msgId, duration: 4000, closable: true })
   } finally {
     installingGitClt.value = false
   }
@@ -632,9 +643,23 @@ defineExpose({ select })
 
         <div class="settings-detail-heading">
           <h1 ref="heading" tabindex="-1">{{ title }}</h1>
-          <BButton v-if="section === 'agents'" size="sm" :disabled="!available || detectingAgents" :aria-busy="detectingAgents" @click="emit('detect')">
-            <RefreshCw aria-hidden="true" />{{ detectingAgents ? '检测中…' : '检测本机 Agent' }}
+          <BButton v-if="section === 'agents'" size="sm" :loading="detectingAgents" :disabled="!available" @click="emit('detect')">
+            <RefreshCw v-if="!detectingAgents" aria-hidden="true" />{{ detectingAgents ? '检测中…' : '检测本机 Agent' }}
           </BButton>
+          <div v-else-if="section === 'providers'" class="settings-detail-heading-actions">
+            <BButton variant="ghost" size="sm" :disabled="!available" @click="providersSettings?.openImport()">
+              <Download aria-hidden="true" />导入 cc-switch
+            </BButton>
+            <BButton
+              variant="primary"
+              size="sm"
+              :disabled="!available || !providersSettings?.canCreate"
+              :title="providersSettings?.createDisabledReason || undefined"
+              @click="providersSettings?.openCreate()"
+            >
+              <Plus aria-hidden="true" />添加供应商
+            </BButton>
+          </div>
           <BButton v-else-if="section === 'projects' || (section === 'governance' && !projects.length)" size="sm" :disabled="!available" @click="emit('addProject')">
             <Plus aria-hidden="true" />添加项目
           </BButton>
@@ -825,7 +850,9 @@ defineExpose({ select })
           <PlatformGovernanceSettings mode="terminal" :available="available" />
         </template>
 
-        <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" @reorder-agents="emit('reorderAgents', $event)" />
+        <AgentSettings v-else-if="section === 'agents'" :agents="agents" :available="available" :detected-count="detectedAgentCount" @changed="emit('agentChanged')" @workbuddy="emit('workbuddy')" @doubao="emit('doubao')" @open-providers="section = 'providers'" @reorder-agents="emit('reorderAgents', $event)" />
+
+        <ModelProvidersSettings v-else-if="section === 'providers'" ref="providersSettings" :agents="agents" :available="available" @changed="emit('agentChanged')" />
 
         <PlatformGovernanceSettings v-else-if="section === 'security'" mode="security" standalone :agents="agents" :available="available" />
 
@@ -885,12 +912,12 @@ defineExpose({ select })
                     {{ gitEnv?.installed ? `已安装${gitEnv.version ? ` ${gitEnv.version}` : ''}` : gitEnvLoading ? '检测中' : '未安装' }}
                   </span>
                   <template v-if="!gitEnvLoading && gitEnv && !gitEnv.installed">
-                    <BButton v-if="gitEnv.canInstallClt" size="sm" variant="primary" :disabled="installingGitClt" @click="installGitClt">
+                    <BButton v-if="gitEnv.canInstallClt" size="sm" variant="primary" :loading="installingGitClt" @click="installGitClt">
                       {{ installingGitClt ? '正在唤起…' : '安装命令行工具' }}
                     </BButton>
                     <BButton size="sm" :variant="gitEnv.canInstallClt ? 'ghost' : 'primary'" @click="openGitDownload">下载 Git</BButton>
                   </template>
-                  <BButton size="sm" variant="ghost" :disabled="gitEnvLoading" @click="loadGitEnv(true)">重新检测</BButton>
+                  <BButton size="sm" variant="ghost" :loading="gitEnvLoading" @click="loadGitEnv(true)">{{ gitEnvLoading ? '检测中…' : '重新检测' }}</BButton>
                 </div>
               </div>
             </div>

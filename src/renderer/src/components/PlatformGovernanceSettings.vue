@@ -28,6 +28,7 @@ import {
   savePlatformSettings,
 } from '../platform-governance'
 import { useAppToast } from '../toast'
+import { useAppMessage } from '../message'
 
 const props = defineProps<{
   mode: 'general' | 'notifications' | 'terminal' | 'projects' | 'governance' | 'security' | 'network' | 'budget'
@@ -38,6 +39,7 @@ const props = defineProps<{
 }>()
 
 const toast = useAppToast()
+const message = useAppMessage()
 const error = ref('')
 const webhookStatus = ref('')
 const testingWebhook = ref(false)
@@ -217,13 +219,18 @@ async function saveWebhook() {
 }
 
 async function testWebhook() {
-  if (!window.desktop?.platformTestWebhook) return
+  if (!window.desktop?.platformTestWebhook || testingWebhook.value) return
   testingWebhook.value = true
   webhookStatus.value = ''
+  const msgId = 'platform:webhook-test'
+  message.loading('正在测试 Webhook 发送…', { id: msgId })
   try {
     const res = await window.desktop.platformTestWebhook(platformSettingsState.value.webhook.url)
     webhookStatus.value = res.message
-    toast.notify({ title: res.ok ? 'Webhook 测试成功' : 'Webhook 测试失败', description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
+    if (res.ok) message.success(`Webhook 测试成功：${res.message}`, { id: msgId, duration: 3500 })
+    else message.error(`Webhook 测试失败：${res.message}`, { id: msgId, duration: 5000, closable: true })
+  } catch (cause) {
+    message.error(cause instanceof Error ? cause.message : 'Webhook 测试失败', { id: msgId, duration: 5000, closable: true })
   } finally {
     testingWebhook.value = false
   }
@@ -290,16 +297,20 @@ async function loadRules() {
 }
 
 async function syncRules() {
-  if (!selectedProjectId.value || !window.desktop?.platformSyncRules) return
+  if (!selectedProjectId.value || !window.desktop?.platformSyncRules || syncingRules.value) return
   const targets = (Object.keys(ruleTargets) as ProjectRuleTarget[]).filter(t => ruleTargets[t])
   if (!targets.length) return
   syncingRules.value = true
   error.value = ''
+  const msgId = 'platform:rules-sync'
+  message.loading('正在同步项目规则…', { id: msgId })
   try {
     ruleFiles.value = await window.desktop.platformSyncRules(selectedProjectId.value, ruleContent.value, targets)
-    toast.notify({ title: `已同步到 ${targets.join('、')}`, tone: 'success', duration: 3500 })
+    message.success(`已同步到 ${targets.join('、')}`, { id: msgId, duration: 3500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '同步项目规则失败。'
+    const detail = cause instanceof Error ? cause.message : '同步项目规则失败。'
+    error.value = detail
+    message.error(detail, { id: msgId, duration: 5000, closable: true })
   } finally {
     syncingRules.value = false
   }
@@ -349,12 +360,16 @@ async function runJobNow(id: string) {
   if (!window.desktop?.platformRunScheduledJob || runningJobId.value) return
   runningJobId.value = id
   error.value = ''
+  const msgId = `platform:job-run:${id}`
+  message.loading('正在触发定时任务…', { id: msgId })
   try {
     await window.desktop.platformRunScheduledJob(id)
-    toast.notify({ title: '已立即触发定时任务（独立 Worktree）', tone: 'success', duration: 3500 })
+    message.success('已立即触发定时任务（独立 Worktree）', { id: msgId, duration: 3500 })
     await refreshPlatformSettings()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '触发定时任务失败。'
+    const detail = cause instanceof Error ? cause.message : '触发定时任务失败。'
+    error.value = detail
+    message.error(detail, { id: msgId, duration: 5000, closable: true })
   } finally {
     runningJobId.value = ''
   }
@@ -395,10 +410,16 @@ async function inspectRemote(host: RemoteHost) {
   if (!window.desktop?.remoteInspectRepo || inspectingHostId.value) return
   inspectingHostId.value = host.id
   error.value = ''
+  const msgId = `platform:ssh-inspect:${host.id}`
+  message.loading(`正在读取远端仓库（${host.name}）…`, { id: msgId })
   try {
-    remoteInspections.value[host.id] = await window.desktop.remoteInspectRepo(host.id, host.defaultPath || undefined)
+    const info = await window.desktop.remoteInspectRepo(host.id, host.defaultPath || undefined)
+    remoteInspections.value[host.id] = info
+    message.success(`已读取 ${host.name} 远端仓库状态`, { id: msgId, duration: 3000 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取远端 Git 仓库失败。'
+    const detail = cause instanceof Error ? cause.message : '读取远端 Git 仓库失败。'
+    error.value = detail
+    message.error(detail, { id: msgId, duration: 5000, closable: true })
   } finally {
     inspectingHostId.value = ''
   }
@@ -472,15 +493,19 @@ async function addRemoteHost() {
 async function probeHost(id: string) {
   if (!window.desktop?.probeRemoteHost || probingHostId.value) return
   probingHostId.value = id
+  const target = remoteHosts.value.find(h => h.id === id)
+  const msgId = `platform:ssh-probe:${id}`
+  message.loading(`正在测试 SSH 连通（${target?.name ?? id}）…`, { id: msgId })
   try {
     const updated = await window.desktop.probeRemoteHost(id)
     remoteHosts.value = remoteHosts.value.map(h => h.id === updated.id ? updated : h)
-    toast.notify({
-      title: updated.lastProbe?.ok ? `SSH 连通成功：${updated.name}` : `SSH 连接失败：${updated.name}`,
-      ...(updated.lastProbe?.detail ? { description: updated.lastProbe.detail } : {}),
-      tone: updated.lastProbe?.ok ? 'success' : 'error',
-      duration: 4500,
-    })
+    if (updated.lastProbe?.ok) {
+      message.success(`SSH 连通成功：${updated.name}${updated.lastProbe.detail ? ` · ${updated.lastProbe.detail}` : ''}`, { id: msgId, duration: 3500 })
+    } else {
+      message.error(`SSH 连接失败：${updated.name}${updated.lastProbe?.detail ? ` · ${updated.lastProbe.detail}` : ''}`, { id: msgId, duration: 5000, closable: true })
+    }
+  } catch (cause) {
+    message.error(cause instanceof Error ? cause.message : 'SSH 连通检测失败', { id: msgId, duration: 5000, closable: true })
   } finally {
     probingHostId.value = ''
   }
@@ -554,8 +579,8 @@ onMounted(async () => {
             </div>
             <div class="gov-row-end">
               <span v-if="webhookStatus" class="muted">{{ webhookStatus }}</span>
-              <BButton size="sm" variant="ghost" :disabled="!available || testingWebhook || !platformSettingsState.webhook.url.trim()" @click="testWebhook"><Send aria-hidden="true" />{{ testingWebhook ? '测试中…' : '测试发送' }}</BButton>
-              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveWebhook"><Save aria-hidden="true" />保存</BButton>
+              <BButton size="sm" variant="ghost" :loading="testingWebhook" :disabled="!available || !platformSettingsState.webhook.url.trim()" @click="testWebhook"><Send v-if="!testingWebhook" aria-hidden="true" />{{ testingWebhook ? '测试中…' : '测试发送' }}</BButton>
+              <BButton size="sm" :loading="platformSettingsSaving" :disabled="!available" @click="saveWebhook"><Save v-if="!platformSettingsSaving" aria-hidden="true" />保存</BButton>
             </div>
           </div>
         </div>
@@ -709,8 +734,8 @@ onMounted(async () => {
                 </p>
               </div>
               <div class="gov-inline-actions">
-                <BButton size="sm" variant="ghost" :disabled="!available || probingHostId === host.id" @click="probeHost(host.id)">{{ probingHostId === host.id ? '检测中…' : '测试连通' }}</BButton>
-                <BButton v-if="host.defaultPath" size="sm" variant="ghost" :disabled="!available || inspectingHostId === host.id" @click="inspectRemote(host)">{{ inspectingHostId === host.id ? '读取中…' : '检查远端仓库' }}</BButton>
+                <BButton size="sm" variant="ghost" :loading="probingHostId === host.id" :disabled="!available" @click="probeHost(host.id)">{{ probingHostId === host.id ? '检测中…' : '测试连通' }}</BButton>
+                <BButton v-if="host.defaultPath" size="sm" variant="ghost" :loading="inspectingHostId === host.id" :disabled="!available" @click="inspectRemote(host)">{{ inspectingHostId === host.id ? '读取中…' : '检查远端仓库' }}</BButton>
                 <BButton size="sm" variant="ghost" :disabled="!available" @click="deleteHost(host.id)"><Trash2 aria-hidden="true" /></BButton>
               </div>
             </div>
@@ -884,7 +909,7 @@ onMounted(async () => {
                 <span>跨 Agent 项目规则同步</span>
                 <p class="muted">将统一项目规范同步写入 AGENTS.md、CLAUDE.md、.cursorrules 等文件</p>
               </div>
-              <BButton size="sm" variant="ghost" :disabled="!available || loadingRules" @click="loadRules"><RefreshCw aria-hidden="true" />重新读取</BButton>
+              <BButton size="sm" variant="ghost" :loading="loadingRules" :disabled="!available" @click="loadRules"><RefreshCw v-if="!loadingRules" aria-hidden="true" />重新读取</BButton>
             </div>
             <div class="settings-row gov-stack-row">
               <div class="gov-checks">
@@ -898,7 +923,7 @@ onMounted(async () => {
               </div>
               <BTextArea v-model="ruleContent" label="统一项目规则内容" placeholder="在此编辑项目开发规范、架构边界和验证约定…" :rows="6" :disabled="!available" />
               <div class="gov-row-end">
-                <BButton size="sm" :disabled="!available || syncingRules" @click="syncRules"><Save aria-hidden="true" />{{ syncingRules ? '同步中…' : '同步到勾选文件' }}</BButton>
+                <BButton size="sm" :loading="syncingRules" :disabled="!available" @click="syncRules"><Save v-if="!syncingRules" aria-hidden="true" />{{ syncingRules ? '同步中…' : '同步到勾选文件' }}</BButton>
               </div>
             </div>
           </div>
@@ -917,7 +942,7 @@ onMounted(async () => {
               </div>
               <div class="gov-inline-actions">
                 <BSwitch :model-value="job.enabled" :label="`启用 ${job.name}`" @update:model-value="toggleJob(job.id, $event)" />
-                <BButton size="sm" variant="ghost" :disabled="!available || runningJobId === job.id" @click="runJobNow(job.id)"><Play aria-hidden="true" />立即运行</BButton>
+                <BButton size="sm" variant="ghost" :loading="runningJobId === job.id" :disabled="!available" @click="runJobNow(job.id)"><Play v-if="runningJobId !== job.id" aria-hidden="true" />{{ runningJobId === job.id ? '运行中…' : '立即运行' }}</BButton>
                 <BButton size="sm" variant="ghost" :disabled="!available" @click="removeJob(job.id)"><Trash2 aria-hidden="true" /></BButton>
               </div>
             </div>

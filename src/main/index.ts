@@ -5,6 +5,9 @@ import type { CurrencyPreferences } from './currency'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
+import { claudeModelMappingSchema, customEnvSchema, modelProviderModelSchema, validateStoredModelProvider } from '../service/model-providers'
+import { isLocalProviderEndpoint, parseProviderProfileId, type ModelProvider } from '../shared/model-providers'
+import { buildCcSwitchPreview, defaultCcSwitchDbPath, displayCcSwitchPath, findMatchingExistingProvider, readCcSwitchProviders } from './cc-switch-import'
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
@@ -65,11 +68,13 @@ usageMonitor = createAgentUsageMonitor(service, async target => {
   }
   const profiles = await service.call({ method: 'agents.profiles', id: 'dsh' }) as import('../shared/agent-profiles').AgentProfileView
   const selected = target.sessionId ? ((await service.call({ method: 'sessions.get', id: target.sessionId })) as import('../shared/protocol').SessionDetail).session.profileId ?? '' : profiles.selectedId
-  if (profiles.profiles.some(profile => profile.id === selected && profile.kind === 'api')) await service.call({ method: 'internal.profile-secrets', secrets: await profileCredentials.all() })
+  if (parseProviderProfileId(selected)) await service.call({ method: 'internal.provider-secrets', secrets: await providerCredentials.all() })
+  else if (profiles.profiles.some(profile => profile.id === selected && profile.kind === 'api')) await service.call({ method: 'internal.profile-secrets', secrets: await profileCredentials.all() })
 })
 let workbuddy: WorkBuddyConnection | undefined
 let doubao: DoubaoConnection | undefined
 const profileCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'agent-profiles.credentials'), '模型服务'))
+const providerCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'model-providers.credentials'), '模型供应商'))
 const workbuddyAccounts = new Map<string, WorkbuddyAccount>()
 async function workbuddyProfile(id: WorkbuddyAgent, profileId?: string) {
   const listing = await service.call({ method: 'agents.profiles', id }) as import('../shared/agent-profiles').AgentProfileView
@@ -85,6 +90,11 @@ async function workbuddyProfile(id: WorkbuddyAgent, profileId?: string) {
   return { account, profileId: selected }
 }
 async function attachWorkbuddyAccount(id: WorkbuddyAgent, boundProfile?: string): Promise<void> {
+  if (boundProfile && parseProviderProfileId(boundProfile)) return
+  if (boundProfile === undefined) {
+    const listing = await service.call({ method: 'agents.profiles', id }) as import('../shared/agent-profiles').AgentProfileView
+    if (listing.selectedId && parseProviderProfileId(listing.selectedId)) return
+  }
   const { account, profileId } = await workbuddyProfile(id, boundProfile)
   const auth = await account.credential()
   await service.call({ method: 'internal.workbuddy-auth', id, ...(profileId ? { profileId } : {}), credential: { access: auth.access, expiresAt: auth.expiresAt, uid: auth.uid, domain: auth.domain, enterpriseId: auth.enterpriseId } })
@@ -93,6 +103,7 @@ async function withAccountStatus(agents: AgentInfo[]): Promise<AgentInfo[]> {
   if (service.status().state !== 'connected') return agents
   return Promise.all(agents.map(async agent => {
     if (!isWorkbuddyAgent(agent.id)) return agent
+    if (agent.selectedProfile?.kind === 'api') return { ...agent, accountConnected: true }
     try { const status = await (await workbuddyProfile(agent.id, agent.selectedProfile?.id ?? '')).account.status(); return { ...agent, accountConnected: status.signedIn && !status.signingIn } }
     catch { return { ...agent, accountConnected: false, detail: '账号文件无法读取，请在账号入口检查或移除本机登录。' } }
   }))
@@ -247,12 +258,223 @@ void app.whenReady().then(() => {
     if (workbuddyAccount) { await workbuddyAccount.forget(); workbuddyAccounts.delete(`${value.id}:${value.profileId}`) }
     await profileCredentials.update(value.profileId, null)
   })
+  ipcMain.handle('model-provider:save', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const value = z.object({
+      id: z.string().uuid().optional(),
+      name: z.string().trim().min(1).max(80),
+      presetId: z.string().trim().min(1).max(60).optional(),
+      protocol: z.enum(['openai-responses', 'openai-completions', 'anthropic-messages']),
+      baseUrl: z.string().trim().min(1).max(2000),
+      enabled: z.boolean().optional(),
+      apiKey: z.string().max(32768).optional(),
+      clearApiKey: z.boolean().optional(),
+      targetAgents: z.array(z.enum(['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai'])).max(16).optional(),
+      defaultModel: z.string().trim().max(200),
+      models: z.array(modelProviderModelSchema).max(200),
+      modelMapping: claudeModelMappingSchema.optional(),
+      customEnv: customEnvSchema.optional(),
+      websiteUrl: z.string().trim().max(2000).optional(),
+      notes: z.string().trim().max(500).optional(),
+    }).strict().parse(input)
+    const now = Date.now()
+    const id = value.id ?? randomUUID()
+    const provider = validateStoredModelProvider({
+      id,
+      name: value.name,
+      ...(value.presetId ? { presetId: value.presetId } : {}),
+      protocol: value.protocol,
+      baseUrl: value.baseUrl,
+      enabled: value.enabled ?? true,
+      ...(value.targetAgents !== undefined ? { targetAgents: value.targetAgents } : {}),
+      defaultModel: value.defaultModel,
+      models: value.models,
+      ...(value.modelMapping ? { modelMapping: value.modelMapping } : {}),
+      ...(value.customEnv ? { customEnv: value.customEnv } : {}),
+      ...(value.websiteUrl ? { websiteUrl: value.websiteUrl } : {}),
+      ...(value.notes ? { notes: value.notes } : {}),
+      createdAt: now,
+      updatedAt: now,
+    }, { strict: true })
+    const existingSecrets = await providerCredentials.all()
+    const trimmedKey = value.apiKey?.trim() ?? ''
+    const hasKeyAfterSave = Boolean(trimmedKey) || (Boolean(existingSecrets[id]) && !value.clearApiKey)
+    if (!hasKeyAfterSave && !isLocalProviderEndpoint(provider.baseUrl)) {
+      throw new Error('请填写 API Key。')
+    }
+    if (trimmedKey) {
+      await providerCredentials.update(id, trimmedKey)
+    } else if (value.clearApiKey) {
+      await providerCredentials.update(id, null)
+    }
+    const result = await service.call({ method: 'internal.provider-save', provider })
+    await service.call({ method: 'internal.provider-secrets', secrets: await providerCredentials.all() })
+    const latest = await service.call({ method: 'providers.list' }) as import('../shared/model-providers').ModelProvider[]
+    return latest.find(item => item.id === id) ?? result
+  })
+  ipcMain.handle('model-provider:remove', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const { id } = z.object({ id: z.string().uuid() }).strict().parse(input)
+    await service.call({ method: 'providers.remove', id })
+    await providerCredentials.update(id, null)
+    await service.call({ method: 'internal.provider-secrets', secrets: await providerCredentials.all() })
+  })
+  const probeProviderInputSchema = z.object({
+    id: z.string().uuid().optional(),
+    protocol: z.enum(['openai-responses', 'openai-completions', 'anthropic-messages']),
+    baseUrl: z.string().trim().min(1).max(2000),
+    apiKey: z.string().max(32768).optional(),
+    clearApiKey: z.boolean().optional(),
+  }).strict()
+  const resolveProbeTarget = async (input: unknown) => {
+    const value = probeProviderInputSchema.parse(input)
+    const draftKey = value.apiKey?.trim() ?? ''
+    let resolvedKey: string | undefined
+    if (draftKey) resolvedKey = draftKey
+    else if (!value.clearApiKey && value.id) {
+      const secrets = await providerCredentials.all()
+      resolvedKey = secrets[value.id]
+    }
+    return {
+      protocol: value.protocol,
+      baseUrl: value.baseUrl,
+      ...(resolvedKey ? { apiKey: resolvedKey } : {}),
+    }
+  }
+  ipcMain.handle('model-provider:test', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return service.call({ method: 'internal.provider-test', target: await resolveProbeTarget(input) })
+  })
+  ipcMain.handle('model-provider:fetch-models', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    return service.call({ method: 'internal.provider-fetch-models', target: await resolveProbeTarget(input) })
+  })
+  const ccSwitchSources = new Map<string, string>()
+  ipcMain.handle('model-provider:cc-switch-preview', async (event, input: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const pickFile = z.boolean().optional().parse(input) ?? false
+    let filePath = defaultCcSwitchDbPath()
+    let sourceToken = 'default'
+    if (pickFile) {
+      const picked = await dialog.showOpenDialog(window, {
+        title: '选择 cc-switch 配置文件',
+        ...(existsSync(dirname(filePath)) ? { defaultPath: dirname(filePath) } : {}),
+        properties: ['openFile'],
+        filters: [
+          { name: 'cc-switch 配置', extensions: ['db', 'sqlite', 'json'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+      })
+      if (picked.canceled || !picked.filePaths[0]) {
+        return { found: false, cancelled: true, sourceToken: '', sourceLabel: '', sourceKind: 'sqlite' as const, candidates: [] }
+      }
+      filePath = picked.filePaths[0]
+      sourceToken = randomUUID()
+      ccSwitchSources.set(sourceToken, filePath)
+      while (ccSwitchSources.size > 20) {
+        const oldest = ccSwitchSources.keys().next().value
+        if (oldest) ccSwitchSources.delete(oldest)
+      }
+    } else if (!existsSync(filePath)) {
+      return { found: false, sourceToken: '', sourceLabel: displayCcSwitchPath(filePath), sourceKind: 'sqlite' as const, candidates: [] }
+    }
+    const existing = await service.call({ method: 'providers.list' }) as ModelProvider[]
+    const { sourceKind, providers } = await readCcSwitchProviders(filePath)
+    return buildCcSwitchPreview(filePath, sourceToken, sourceKind, providers, existing)
+  })
+  ipcMain.handle('model-provider:cc-switch-import', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const value = z.object({
+      sourceToken: z.string().min(1).max(128),
+      selectedKeys: z.array(z.string().min(1).max(200)).min(1).max(200),
+      conflictStrategy: z.enum(['skip', 'overwrite', 'copy']),
+    }).strict().parse(input)
+    const filePath = value.sourceToken === 'default' ? defaultCcSwitchDbPath() : ccSwitchSources.get(value.sourceToken)
+    if (!filePath || !existsSync(filePath)) throw new Error('导入来源已失效，请重新扫描或选择文件。')
+    const { providers: parsed } = await readCcSwitchProviders(filePath)
+    const byKey = new Map(parsed.map(item => [item.sourceKey, item]))
+    const existing = await service.call({ method: 'providers.list' }) as ModelProvider[]
+    const usedNames = new Set(existing.map(item => `${item.protocol}:${item.name.trim().toLowerCase()}`))
+    const existingSecrets = await providerCredentials.all()
+
+    let imported = 0, overwritten = 0, skipped = 0
+    const failed: Array<{ name: string; reason: string }> = []
+    let secretsChanged = false
+
+    for (const key of new Set(value.selectedKeys)) {
+      const item = byKey.get(key)
+      if (!item) { skipped++; continue }
+      if (!item.importable || !item.protocol) {
+        failed.push({ name: item.name, reason: item.skipReason || '配置不完整，无法导入。' })
+        continue
+      }
+      const match = findMatchingExistingProvider(item, existing)
+      if (match && value.conflictStrategy === 'skip') { skipped++; continue }
+
+      let targetId: string = randomUUID()
+      let targetName = item.name
+      let isOverwrite = false
+      if (match && value.conflictStrategy === 'overwrite') {
+        targetId = match.id
+        isOverwrite = true
+      } else if (match && value.conflictStrategy === 'copy') {
+        let suffix = 2
+        while (usedNames.has(`${item.protocol}:${targetName.trim().toLowerCase()}`)) {
+          targetName = `${item.name.slice(0, 72)} (${suffix++})`
+        }
+      }
+
+      try {
+        const now = Date.now()
+        const provider = validateStoredModelProvider({
+          id: targetId,
+          name: targetName,
+          protocol: item.protocol,
+          baseUrl: item.baseUrl,
+          enabled: true,
+          targetAgents: item.targetAgents,
+          defaultModel: item.defaultModel,
+          models: item.models,
+          ...(item.modelMapping ? { modelMapping: item.modelMapping } : {}),
+          ...(item.customEnv ? { customEnv: item.customEnv } : {}),
+          ...(item.websiteUrl ? { websiteUrl: item.websiteUrl } : {}),
+          ...(item.notes ? { notes: item.notes } : {}),
+          createdAt: now,
+          updatedAt: now,
+        }, { strict: true })
+        if (!item.apiKey && !existingSecrets[targetId] && !isLocalProviderEndpoint(provider.baseUrl)) {
+          throw new Error('缺少 API Key。')
+        }
+        if (item.apiKey) {
+          await providerCredentials.update(targetId, item.apiKey)
+          secretsChanged = true
+        }
+        const saved = await service.call({ method: 'internal.provider-save', provider }) as ModelProvider
+        usedNames.add(`${saved.protocol}:${saved.name.trim().toLowerCase()}`)
+        const idx = existing.findIndex(p => p.id === saved.id)
+        if (idx >= 0) existing[idx] = saved
+        else existing.push(saved)
+        if (isOverwrite) overwritten++
+        else imported++
+      } catch (cause) {
+        failed.push({
+          name: item.name,
+          reason: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '导入失败。',
+        })
+      }
+    }
+    if (secretsChanged) {
+      await service.call({ method: 'internal.provider-secrets', secrets: await providerCredentials.all() })
+    }
+    return { imported, overwritten, skipped, failed }
+  })
   ipcMain.handle('runtime:call', async (event, request: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     const value = z.object({ method: z.string() }).passthrough().parse(request)
     if (value.method.startsWith('internal.')) throw new Error('Invalid renderer method')
     try {
-      const result = await callRuntimeRequest(value, { service, credentials: profileCredentials, attachWorkbuddy: attachWorkbuddyAccount })
+      const result = await callRuntimeRequest(value, { service, credentials: profileCredentials, providerCredentials, attachWorkbuddy: attachWorkbuddyAccount })
       if (value.method === 'snapshot') { const snapshot = result as Snapshot; return { ...snapshot, agents: await withAccountStatus(snapshot.agents) } }
       if (['agents.refresh', 'agents.configure'].includes(value.method)) return withAccountStatus(result as AgentInfo[])
       return result
