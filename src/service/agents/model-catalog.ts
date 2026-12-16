@@ -6,6 +6,7 @@ const reasoningEffort = z.string().regex(REASONING_EFFORT_PATTERN)
 export const codexModelSelectionSchema = z.object({ model: z.string().trim().min(1).max(4096), effort: reasoningEffort.nullable() }).strict()
 const modelsSchema = z.array(z.object({
   id: z.string().min(1).max(4096), name: z.string().min(1).max(200),
+  isDefault: z.literal(true).optional(),
   reasoning: z.object({ levels: z.array(reasoningEffort).min(1).max(32), defaultLevel: reasoningEffort }).optional(),
 })).max(500)
 export function modelCatalog(input: unknown): AgentModel[] {
@@ -19,13 +20,46 @@ export function modelCatalog(input: unknown): AgentModel[] {
   }
   return [...result.values()]
 }
-export function codexModels(input: Frame[]): AgentModel[] {
+function concreteClaudeName(value: string, displayName: string, description: string, envModel?: string): string {
+  const trimmedName = displayName.trim()
+  const isGenericDefault = value === 'default' && (/^default\b/i.test(trimmedName) || /^默认/.test(trimmedName))
+  if (isGenericDefault && envModel?.trim()) return envModel.trim()
+  const desc = description.trim()
+  if (desc) {
+    const head = desc.split(/\s*[·—|]\s*|\s+-\s+/)[0]?.trim() ?? ''
+    if (head && head.length <= 64) {
+      if (isGenericDefault) return head
+      if (/^(?:sonnet|opus|haiku|fable)$/i.test(trimmedName) && head.toLowerCase().startsWith(trimmedName.toLowerCase())) {
+        return head
+      }
+    }
+  }
+  return trimmedName || value
+}
+export function claudeModels(input: Frame[], envModel?: string): AgentModel[] {
+  const envTrimmed = envModel?.trim() || ''
+  return modelCatalog(input.map(record).map(value => {
+    const id = typeof value.value === 'string' ? value.value : ''
+    const displayName = typeof value.displayName === 'string' ? value.displayName : ''
+    const description = typeof value.description === 'string' ? value.description : ''
+    const name = concreteClaudeName(id, displayName, description, envTrimmed)
+    const isDefault = value.isDefault === true
+      || id === 'default'
+      || (Boolean(envTrimmed) && (id === envTrimmed || displayName === envTrimmed))
+    return { id, name, ...(isDefault ? { isDefault: true as const } : {}) }
+  }))
+}
+export function codexModels(input: Frame[], defaultModelId?: string): AgentModel[] {
   return modelCatalog(input.map(record).filter(model => !model.hidden).map(model => {
     const options: unknown[] = Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts : []
     const levels = [...new Set(options.map(value => record(value).reasoningEffort).filter((level): level is string => typeof level === 'string' && REASONING_EFFORT_PATTERN.test(level)))].slice(0, 32)
     const defaultLevel = model.defaultReasoningEffort
-    return { id: model.model, name: model.displayName,
-      ...(typeof defaultLevel === 'string' && levels.includes(defaultLevel) ? { reasoning: { levels, defaultLevel } } : {}) }
+    const isDefault = model.isDefault === true || (Boolean(defaultModelId) && model.model === defaultModelId)
+    return {
+      id: model.model, name: model.displayName,
+      ...(isDefault ? { isDefault: true as const } : {}),
+      ...(typeof defaultLevel === 'string' && levels.includes(defaultLevel) ? { reasoning: { levels, defaultLevel } } : {}),
+    }
   }))
 }
 export function acpModels(opened: Frame): AgentModel[] {
@@ -33,18 +67,34 @@ export function acpModels(opened: Frame): AgentModel[] {
   if (configs.length) {
     const config = configs[0]!
     if (configs.length !== 1 || config.type !== 'select' || !Array.isArray(config.options)) throw new Error('Agent 返回了不明确的模型配置。')
-    return modelCatalog(config.options.flatMap((option: Frame) => Array.isArray(option.options) ? option.options.map((v: Frame) => ({ id: v.value, name: `${option.name ?? option.group} · ${v.name}` })) : [{ id: option.value, name: option.name }]))
+    const currentValue = typeof config.currentValue === 'string' ? config.currentValue : ''
+    return modelCatalog(config.options.flatMap((option: Frame) =>
+      Array.isArray(option.options)
+        ? option.options.map((v: Frame) => ({ id: v.value, name: `${option.name ?? option.group} · ${v.name}`, ...(currentValue && v.value === currentValue ? { isDefault: true as const } : {}) }))
+        : [{ id: option.value, name: option.name, ...(currentValue && option.value === currentValue ? { isDefault: true as const } : {}) }],
+    ))
   }
   if (!Array.isArray(opened.models?.availableModels)) throw new Error('Agent 未提供模型列表，可手动填写或沿用默认模型。')
-  return modelCatalog(opened.models.availableModels.map((option: Frame) => ({ id: option.modelId, name: option.name })))
+  const currentId = typeof opened.models?.currentModelId === 'string' ? opened.models.currentModelId : ''
+  return modelCatalog(opened.models.availableModels.map((option: Frame) => ({
+    id: option.modelId, name: option.name,
+    ...(currentId && option.modelId === currentId ? { isDefault: true as const } : {}),
+  })))
 }
 export function zcodeModels(settings: unknown): AgentModel[] {
-  const options = record(record(settings).model).available
+  const model = record(record(settings).model)
+  const options = model.available
   if (!Array.isArray(options)) throw new Error('此 ZCode 未返回模型目录，可手动填写或沿用默认模型。')
+  const current = record(model.current)
+  const currentId = typeof current.providerId === 'string' && typeof current.modelId === 'string' ? `${current.providerId}/${current.modelId}` : ''
   return modelCatalog(options.filter((value: Frame) => !value.disabledReason).map((value: Frame) => {
     const ref = record(value.ref)
     if (typeof ref.providerId !== 'string' || !ref.providerId || ref.providerId.includes('/') || typeof ref.modelId !== 'string' || !ref.modelId || typeof value.label !== 'string') throw new Error('ZCode 模型标识格式不兼容。')
-    return { id: `${ref.providerId}/${ref.modelId}`, name: `${value.providerLabel ?? ref.providerId} · ${value.label}` }
+    const id = `${ref.providerId}/${ref.modelId}`
+    return {
+      id, name: `${value.providerLabel ?? ref.providerId} · ${value.label}`,
+      ...(currentId && id === currentId ? { isDefault: true as const } : {}),
+    }
   }))
 }
 export function zcodeModelSelection(settings: unknown, requested: string): Frame {
