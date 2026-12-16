@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { BButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
-import { File, Image } from '@lucide/vue'
+import { File, FileText, Film, Image, Music } from '@lucide/vue'
 import type { FilePreview } from '../../../shared/files'
+import { detectAttachmentMediaKind } from '../composer-attachments'
 import { imageSource, type ViewerImage } from '../image-viewer'
 import ImageViewer from './ImageViewer.vue'
 const props = defineProps<{ sessionId: string; name: string; attachmentId?: string; path?: string }>()
+const resourceIcon = computed(() => {
+  if (!props.attachmentId) return Image
+  switch (detectAttachmentMediaKind(props.name)) {
+    case 'image': return Image
+    case 'video': return Film
+    case 'audio': return Music
+    case 'pdf': return FileText
+    default: return File
+  }
+})
 const preview = ref<FilePreview>(), error = ref(''), loading = ref(false), expanded = ref(false)
 const previewImage = computed<ViewerImage | undefined>(() => {
   const file = preview.value
@@ -32,7 +43,7 @@ async function show() {
 </script>
 <template>
   <span class="conversation-resource">
-    <BButton size="sm" variant="ghost" :aria-expanded="expanded" :aria-label="`预览${attachmentId ? '附件' : '图片'} ${name}`" @click="show"><File v-if="attachmentId" aria-hidden="true" /><Image v-else aria-hidden="true" />{{ name }}</BButton>
+    <BButton size="sm" variant="ghost" :aria-expanded="expanded" :aria-label="`预览${attachmentId ? '附件' : '图片'} ${name}`" @click="show"><component :is="resourceIcon" aria-hidden="true" />{{ name }}</BButton>
     <span v-if="expanded" class="conversation-resource-preview">
       <BSpinner v-if="loading" label="正在读取附件" size="sm" />
       <span v-else-if="error" role="alert">{{ error }}</span>

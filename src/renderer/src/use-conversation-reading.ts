@@ -37,6 +37,9 @@ export function useConversationReading(options: ReadingOptions) {
   const scroll = shallowRef<{ viewport?: HTMLElement; scrollTo(options: ScrollToOptions): void }>()
   const content = shallowRef<HTMLElement>()
   const timeline = shallowRef<{
+    retainSelection?(): void
+    captureAnchor?(): ConversationScrollPosition | undefined
+    restoreAnchor?(position: ConversationScrollPosition): boolean
     reveal(id: string, isCurrent?: () => boolean, jump?: ScrollBehavior): Promise<void>
     showEarlier(count: number, isCurrent?: () => boolean): Promise<void>
     hasHidden?(): boolean
@@ -90,7 +93,8 @@ export function useConversationReading(options: ReadingOptions) {
   const searchReturn = shallowRef<{ saved: ReadingPosition; revision: number } | null>(null)
 
   function position(): ReadingPosition {
-    return { position: scroll.value?.viewport ? captureConversationScroll(scroll.value.viewport) : { top: 0 }, follow: followOutput.value }
+    const viewport = scroll.value?.viewport
+    return { position: viewport ? timeline.value?.captureAnchor?.() ?? captureConversationScroll(viewport) : { top: 0 }, follow: followOutput.value }
   }
   function invalidate() { generation++; scrollRevision++; restoring = false; locatingPrompt.value = '' }
   function current(revision: number) { return !disposed && revision === generation }
@@ -125,7 +129,7 @@ export function useConversationReading(options: ReadingOptions) {
   watch(searchReturn, returning => {
     searchReturn.value = null
     if (messageSearchOpen.value || !returning || !current(returning.revision) || !options.visible()) return
-    if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, returning.saved.position)
+    if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, returning.saved.position, timeline.value)
     followOutput.value = returning.saved.follow
   }, { flush: 'post' })
   watch(messageQuery, () => { searchIndex.value = 0 }, { flush: 'sync' })
@@ -175,7 +179,7 @@ export function useConversationReading(options: ReadingOptions) {
 
   watch([displayedItems, () => transcript.source], async () => {
     const sameSession = scrollSession === activeId.value, changedSource = sameSession && scrollSource !== transcript.source
-    const previous = sameSession ? position() : undefined
+    const previous = sameSession && (changedSource || !followOutput.value) ? position() : undefined
     if (changedSource && !restoring) {
       sourceScroll.set(`${scrollSession}:${scrollSource}`, searchOrigin ?? previous!)
       const follow = searchOrigin?.follow
@@ -193,7 +197,7 @@ export function useConversationReading(options: ReadingOptions) {
     const viewport = scroll.value?.viewport
     if (!current(context) || revision !== scrollRevision || !viewport || !options.visible()) return
     if (follow) scroll.value?.scrollTo({ top: viewport.scrollHeight })
-    else if (saved || previous) restoreConversationScroll(viewport, (saved ?? previous)!.position)
+    else if (saved || previous) restoreConversationScroll(viewport, (saved ?? previous)!.position, timeline.value)
     followOutput.value = follow
   })
   let contentObserver: ResizeObserver | undefined, previousHeight = 0, previousTop = 0
@@ -212,7 +216,7 @@ export function useConversationReading(options: ReadingOptions) {
     contentObserver.observe(element)
     if (scroll.value?.viewport) contentObserver.observe(scroll.value.viewport)
   }, { flush: 'post' })
-  let loadingEarlierToken = -1
+  let loadingEarlierToken = -1, scrollMovement = 0
   function maybeLoadEarlier(viewport: HTMLElement, movedUp: boolean) {
     if (restoring || loadingEarlierToken === generation || followOutput.value || messageSearchOpen.value || !options.visible()) return
     if (viewport.scrollHeight <= viewport.clientHeight + 40) return
@@ -233,6 +237,7 @@ export function useConversationReading(options: ReadingOptions) {
     updateTrailPosition()
     const viewport = scroll.value?.viewport
     if (!viewport) return
+    if (viewport.scrollTop !== previousTop) scrollMovement++
     // Image decoding can grow the document and trigger scroll anchoring without a user gesture.
     const grew = viewport.scrollHeight > previousHeight, movedUp = viewport.scrollTop < previousTop
     if (!previousHeight || !grew || movedUp || !followOutput.value || messageSearchOpen.value) {
@@ -248,15 +253,17 @@ export function useConversationReading(options: ReadingOptions) {
   }
   async function earlierNative() {
     if (loadingEarlierToken === generation) return
-    const saved = position(), revision = generation, source = transcript.source
+    const saved = position(), revision = generation, source = transcript.source, movement = scrollMovement
+    const valid = () => current(revision) && transcript.source === source && options.visible() && !followOutput.value
     followOutput.value = false
     loadingEarlierToken = revision
     try {
       await native.earlierNative()
       await nextTick()
-      if (!current(revision) || transcript.source !== source || !options.visible()) return
-      await timeline.value?.showEarlier(50, () => current(revision) && options.visible())
-      if (current(revision) && options.visible() && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+      if (!valid()) return
+      await timeline.value?.showEarlier(50, valid)
+      // After a scroll, the items watcher and showEarlier already preserve the newer anchor.
+      if (valid() && movement === scrollMovement && scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position, timeline.value)
     } finally {
       if (loadingEarlierToken === revision) loadingEarlierToken = -1
     }
@@ -302,7 +309,7 @@ export function useConversationReading(options: ReadingOptions) {
       changingSearch = false
       await nextTick()
       if (!valid()) return false
-      if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position)
+      if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position, timeline.value)
       followOutput.value = saved.follow
       return true
     } finally {

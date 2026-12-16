@@ -67,7 +67,7 @@ async function openLink(url: string) { try { await window.desktop?.openExternal(
         <ConversationImages v-if="item.images?.length" :item="item" />
       </BDisclosureGroup><span v-if="status" class="tool-step-state">{{ status }}</span>
     </div>
-    <p v-if="item.state === 'error' && !['cancelled', 'denied'].includes(item.tool?.status ?? '')" role="alert" class="tool-step-error">{{ failure }}</p>
+    <p v-if="!expanded && item.state === 'error' && !['cancelled', 'denied'].includes(item.tool?.status ?? '')" role="alert" class="tool-step-error">{{ failure }}</p>
     <ul v-if="files.length" class="conversation-files"><li v-for="file in files" :key="file.path"><BButton variant="ghost" size="sm" :title="file.path" :aria-label="`打开文件 ${file.path}`" @click="workspace?.openFile(file)"><File aria-hidden="true" /><span>{{ file.path }}</span></BButton><span v-if="file.change" class="muted">{{ { add: '新增', update: '修改', delete: '删除' }[file.change] }}</span><ActionButton variant="ghost" size="sm" icon-only :label="`查看当前差异 ${file.path}`" hint="查看当前差异" @click="workspace?.openChanges(file.path)"><GitCompare aria-hidden="true" /></ActionButton></li></ul>
   </section>
 </template>

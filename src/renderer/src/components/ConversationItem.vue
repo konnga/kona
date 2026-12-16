@@ -6,6 +6,7 @@ import type { ChatItem, PermissionAnswer } from '../../../shared/protocol'
 import AgentIcon from './AgentIcon.vue'
 import InputFormCard from './InputFormCard.vue'
 import ConversationResource from './ConversationResource.vue'
+import ConversationAttachments from './ConversationAttachments.vue'
 import ConversationImages from './ConversationImages.vue'
 import ConversationQuestionSet from './ConversationQuestionSet.vue'
 import ConversationDetails from './ConversationDetails.vue'
@@ -13,6 +14,7 @@ import MarkdownMessage from './MarkdownMessage.vue'
 import MessageActions from './MessageActions.vue'
 import ConversationTool from './ConversationTool.vue'
 import TurnCompletion from './TurnCompletion.vue'
+import { formatAttachmentSize, isImageAttachmentCandidate } from '../composer-attachments'
 import { conversationExpandedKey, useConversationDisclosure } from '../conversation-disclosure'
 import { conversationUserText } from '../conversation-user-text'
 import { conversationIdentity } from '../conversation-presentation'
@@ -24,6 +26,8 @@ const fullRecord = inject(conversationExpandedKey, undefined)
 const agentId = inject(conversationAgentKey, undefined)
 const assistantAgent = computed(() => props.item.kind === 'assistant' ? agentId?.value : undefined)
 const messageText = computed(() => fullRecord?.value ? props.item.text : conversationUserText(props.item))
+const imageAttachments = computed(() => (props.item.attachments ?? []).filter(isImageAttachmentCandidate))
+const fileAttachments = computed(() => (props.item.attachments ?? []).filter(file => !isImageAttachmentCandidate(file)))
 const expanded = useConversationDisclosure(() => conversationIdentity(props.item))
 const answers = reactive<Record<string, string>>({})
 const hasSecret = computed(() => props.item.questions?.some(question => question.secret))
@@ -50,7 +54,8 @@ function answer(allowed: boolean): void {
   <div v-else-if="item.kind === 'user' || item.kind === 'assistant'" class="conversation-message" :data-role="item.kind" :data-agent-mark="assistantAgent || undefined">
     <span v-if="assistantAgent" class="conversation-agent-mark" aria-hidden="true"><AgentIcon :agent="assistantAgent" /></span>
     <ConversationImages v-if="item.kind === 'user' && item.images?.length" :item="item" />
-    <AgentMessage v-if="messageText || item.kind === 'assistant' || item.attachments?.length" :message="{ id: item.id, role: item.kind, content: messageText }" :streaming="item.state === 'running'"><MarkdownMessage v-if="item.kind === 'assistant'" :text="item.text" :streaming="item.state === 'running'" /><span v-else-if="messageText">{{ messageText }}</span><ConversationImages v-if="item.kind !== 'user' && item.images?.length" :item="item" /><ul v-if="item.attachments?.length" class="message-attachments"><li v-for="file in item.attachments" :key="file.id"><ConversationResource :session-id="item.sessionId" :attachment-id="file.id" :name="file.name" /> <span class="muted">{{ Math.max(1, Math.ceil(file.size / 1024)) }} KB</span></li></ul></AgentMessage>
+    <ConversationAttachments v-if="item.kind === 'user' && imageAttachments.length" :session-id="item.sessionId" :attachments="imageAttachments" align="end" />
+    <AgentMessage v-if="messageText || item.kind === 'assistant' || fileAttachments.length || (item.kind !== 'user' && imageAttachments.length)" :message="{ id: item.id, role: item.kind, content: messageText }" :streaming="item.state === 'running'"><MarkdownMessage v-if="item.kind === 'assistant'" :text="item.text" :streaming="item.state === 'running'" /><span v-else-if="messageText">{{ messageText }}</span><ConversationImages v-if="item.kind !== 'user' && item.images?.length" :item="item" /><ConversationAttachments v-if="item.kind !== 'user' && imageAttachments.length" :session-id="item.sessionId" :attachments="imageAttachments" /><ul v-if="fileAttachments.length" class="message-attachments"><li v-for="file in fileAttachments" :key="file.id"><ConversationResource :session-id="item.sessionId" :attachment-id="file.id" :name="file.name" /> <span class="muted">{{ formatAttachmentSize(file.size) }}</span></li></ul></AgentMessage>
     <section v-for="(question, index) in item.historicalQuestions" :key="index" class="conversation-historical-question"><strong>{{ question.title }}</strong><ul><li v-for="option in question.options" :key="option">{{ option }}</li></ul></section>
     <BDisclosureGroup v-if="item.memoryCitations?.length" v-model:open="citationsOpen" variant="plain" label="引用的记忆"><ul class="conversation-memory-citations"><li v-for="(citation, index) in item.memoryCitations" :key="index"><code>{{ citation.path }}:{{ citation.lineStart }}–{{ citation.lineEnd }}</code><span v-if="citation.note">{{ citation.note }}</span></li></ul></BDisclosureGroup>
     <slot name="after-message" />

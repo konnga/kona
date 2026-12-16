@@ -6,8 +6,8 @@ import { useConversationDisclosure } from '../conversation-disclosure'
 import { workbenchPreferences } from '../workbench-preferences'
 import ConversationItem from './ConversationItem.vue'
 import ConversationTool from './ConversationTool.vue'
-const props = defineProps<{ entry: Extract<ConversationEntry, { process: unknown }>; live?: boolean }>()
-const expanded = useConversationDisclosure(() => `process:${conversationIdentity(props.entry.process[0]!.item)}`, () => !!props.live || workbenchPreferences.expandProcessByDefault)
+const props = defineProps<{ entry: Extract<ConversationEntry, { process: unknown }> }>()
+const expanded = useConversationDisclosure(() => `process:${conversationIdentity(props.entry.process[0]!.item)}`, () => workbenchPreferences.expandProcessByDefault)
 const label = computed(() => {
   const counts = new Map<string, number>()
   let thoughts = 0

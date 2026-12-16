@@ -1,0 +1,588 @@
+<script setup lang="ts">
+import ActionButton from './ActionButton.vue'
+import AgentIcon from './AgentIcon.vue'
+import ComposerAgentPicker from './ComposerAgentPicker.vue'
+import ComposerActionHints from './ComposerActionHints.vue'
+import ComposerAttachments from './ComposerAttachments.vue'
+import ConversationItem from './ConversationItem.vue'
+import ConversationTimeline from './ConversationTimeline.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
+import NativeCurrentWork from './NativeCurrentWork.vue'
+import SessionStatusBar from './SessionStatusBar.vue'
+import WorkspaceToggle from './WorkspaceToggle.vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { AgentComposer } from '@buddy-ui/agent'
+import { BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
+import { Columns2, Globe, Maximize2, Minimize2, X } from '@lucide/vue'
+import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, Snapshot } from '../../../shared/protocol'
+import type { RuntimeStatus } from '../../../shared/runtime'
+import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
+import type { ConversationWorkspace } from '../conversation-workspace'
+import { emptyNativeTranscript, NativeTranscript } from '../native-transcript'
+import { sessionStatusReadable } from '../session-status-read'
+import { forgetAttachmentPreview, importComposerAttachments, useComposerMediaDrop } from '../composer-attachments'
+
+const props = defineProps<{
+  paneId: string
+  sessionId: string
+  initialProjectId?: string | undefined
+  snapshot: Snapshot
+  selectableAgents: AgentInfo[]
+  connected: boolean
+  runtime: RuntimeStatus
+  focused: boolean
+  zoomed: boolean
+  canSplit: boolean
+  workspaceOpen: boolean
+  active: boolean
+}>()
+
+const emit = defineEmits<{
+  focus: []
+  close: []
+  split: []
+  toggleZoom: []
+  openWorkspace: [view?: string]
+  openFile: [path: string, line?: number]
+  openChanges: [path?: string]
+  sessionCreated: [sessionId: string]
+  itemsChange: [items: ChatItem[]]
+  changed: []
+}>()
+
+const states = { idle: '', starting: '启动中', running: '正在执行', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
+
+const detail = ref<SessionDetail | null>(null)
+const transcript = reactive(emptyNativeTranscript())
+const native = new NativeTranscript(transcript, {
+  nativeHistory: input => {
+    if (!window.desktop) throw new Error('后台未连接。')
+    return window.desktop.nativeHistory(input)
+  },
+})
+
+const draft = ref('')
+const attachments = ref<Attachment[]>([])
+const localProjectId = ref(props.initialProjectId || props.snapshot.projects[0]?.id || '')
+const localAgentId = ref<AgentId>(props.selectableAgents[0]?.id ?? 'claude')
+const loading = ref(false)
+const sending = ref(false)
+const attaching = ref(false)
+const takingOver = ref(false)
+const error = ref('')
+const followOutput = ref(true)
+
+const scroll = ref<InstanceType<typeof BScrollArea>>()
+const composer = ref<InstanceType<typeof AgentComposer>>()
+
+watch(() => props.snapshot.projects, projects => {
+  if (!projects.some(project => project.id === localProjectId.value)) {
+    localProjectId.value = projects[0]?.id ?? ''
+  }
+}, { immediate: true })
+
+watch(() => props.selectableAgents, list => {
+  if (!props.sessionId && list.length && !list.some(agent => agent.id === localAgentId.value)) {
+    localAgentId.value = list[0]!.id
+  }
+}, { immediate: true })
+
+const session = computed(() => detail.value?.session ?? props.snapshot.sessions.find(item => item.id === props.sessionId) ?? null)
+const activeProject = computed(() => {
+  const id = session.value?.projectId ?? localProjectId.value
+  return props.snapshot.projects.find(project => project.id === id)
+})
+const activeAgent = computed(() => {
+  const id = session.value?.agentId ?? localAgentId.value
+  return props.snapshot.agents.find(agent => agent.id === id)
+})
+const running = computed(() => session.value ? ['starting', 'running', 'awaiting', 'stopping'].includes(session.value.state) : false)
+const externalRunning = computed(() => Boolean(
+  detail.value?.nativeTurnControl
+  || (transcript.source === 'native' && (transcript.nativeActive || transcript.activity?.state === 'running')),
+))
+const nativeTurnControl = computed(() => detail.value?.nativeTurnControl)
+const nativeTakeoverTurnId = computed(() => (
+  transcript.source === 'native' && props.runtime.state === 'connected' && props.connected && !nativeTurnControl.value
+    ? transcript.thread?.controllableTurnId
+    : undefined
+))
+const nativeHistoryAvailable = computed(() => NATIVE_HISTORY_AGENTS.includes((session.value?.agentId ?? localAgentId.value)))
+const liveCodexTurn = computed(() => {
+  if (session.value?.agentId !== 'codex') return undefined
+  if (detail.value?.nativeTurnControl?.turnId) return detail.value.nativeTurnControl.turnId
+  if (transcript.source === 'native' && transcript.activity?.state === 'running') return transcript.activity.turnId ?? undefined
+  return undefined
+})
+
+const displayedItems = computed<ChatItem[]>(() => {
+  if (transcript.source === 'native') return transcript.items
+  return detail.value?.items ?? []
+})
+
+watch(displayedItems, items => {
+  emit('itemsChange', items)
+  if (followOutput.value) {
+    void nextTick(() => scrollToBottom())
+  }
+}, { immediate: true })
+
+const runtimeRequests = computed(() => {
+  if (transcript.source !== 'native' || !detail.value) return []
+  return detail.value.items.filter(item => item.kind === 'approval' && item.state === 'running')
+})
+
+const showNativeCurrentWork = computed(() => Boolean(
+  transcript.source === 'native'
+  && session.value?.agentId === 'codex'
+  && (transcript.currentWork || transcript.activity?.state === 'running'),
+))
+
+const conversationWorkspace = computed<ConversationWorkspace | undefined>(() => {
+  const current = session.value
+  if (!current) return undefined
+  return {
+    sessionId: current.id,
+    cwd: current.cwd,
+    openFile: file => {
+      emit('focus')
+      emit('openFile', file.path, file.line)
+    },
+    openChanges: path => {
+      emit('focus')
+      emit('openChanges', path)
+    },
+  }
+})
+
+const canCompose = computed(() => Boolean(
+  props.connected
+  && props.runtime.state === 'connected'
+  && !running.value
+  && !sending.value
+  && !attaching.value
+  && !externalRunning.value
+  && (session.value || localProjectId.value),
+))
+
+const latestRun = computed(() => session.value ? props.snapshot.latestRuns?.find(run => run.sessionId === session.value!.id) : undefined)
+const refreshing = computed(() => loading.value || transcript.loading || transcript.waitingForRuntime)
+
+let disposed = false
+let revision = 0
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let unsubscribe: (() => void) | undefined
+
+function scrollToBottom() {
+  const viewport = scroll.value?.viewport
+  if (!viewport) return
+  viewport.scrollTop = viewport.scrollHeight
+}
+
+function onScroll() {
+  const viewport = scroll.value?.viewport
+  if (!viewport) return
+  const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+  followOutput.value = gap < 72
+}
+
+async function loadSession(id: string, selectFresh = false): Promise<void> {
+  const current = ++revision
+  if (!id || !window.desktop) {
+    detail.value = null
+    void native.select(null)
+    loading.value = false
+    return
+  }
+  if (selectFresh) {
+    loading.value = true
+    detail.value = null
+    void native.select(null)
+    followOutput.value = true
+  }
+  try {
+    const result = await window.desktop.session(id)
+    if (disposed || current !== revision || props.sessionId !== id) return
+    const detached = detail.value?.nativeTurnControl && !result.nativeTurnControl
+    detail.value = result
+    if (transcript.sessionId !== id) void native.select(result)
+    else native.update(result)
+    if (detached) native.catchUp()
+  } catch (cause) {
+    if (!disposed && current === revision && props.sessionId === id) {
+      error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '暂时无法读取会话。'
+    }
+  } finally {
+    if (!disposed && current === revision) loading.value = false
+  }
+}
+
+watch(() => props.sessionId, (next, previous) => {
+  error.value = ''
+  if (next !== previous) {
+    attachments.value = []
+    void loadSession(next, true)
+  }
+}, { immediate: true })
+
+watch([() => props.active, () => props.connected, () => props.runtime.state], ([active, connected, state]) => {
+  native.setWatching(active && sessionStatusReadable(connected, state))
+  if (state === 'connected' && transcript.waitingForRuntime) native.runtimeReady()
+}, { immediate: true })
+
+onMounted(() => {
+  unsubscribe = window.desktop?.onChange(notice => {
+    if (!props.sessionId) return
+    if (notice.reason === 'native-rollout') {
+      if (notice.sessionId === props.sessionId) native.rolloutChanged(notice.sessionId)
+      return
+    }
+    if (notice.reason === 'disconnected' || notice.reason === 'runtime-status') return
+    if (!refreshTimer) {
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined
+        if (!disposed && props.sessionId) void loadSession(props.sessionId, false)
+      }, 60)
+    }
+  })
+})
+
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(refreshTimer)
+  unsubscribe?.()
+  native.dispose()
+})
+
+async function send(text: string): Promise<void> {
+  if ((!text.trim() && !attachments.value.length) || !window.desktop || sending.value || attaching.value || running.value || externalRunning.value) return
+  sending.value = true
+  error.value = ''
+  const message = text.trim()
+  const files = [...attachments.value]
+  try {
+    let id = props.sessionId
+    if (!id) {
+      if (!localProjectId.value) throw new Error('先选择一个项目。')
+      const created = await window.desktop.createSession({
+        projectId: localProjectId.value,
+        agentId: localAgentId.value,
+        historyMode: nativeHistoryAvailable.value ? 'native' : 'local',
+      })
+      id = created.id
+      detail.value = { session: created, items: [] }
+      emit('sessionCreated', id)
+    }
+    await window.desktop.send(id, message, files.map(file => file.id))
+    native.runAccepted(id)
+    if (draft.value.trim() === message) draft.value = ''
+    attachments.value = []
+    followOutput.value = true
+    emit('changed')
+    await loadSession(id, false)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '发送失败。'
+  } finally {
+    sending.value = false
+  }
+}
+
+async function stop(): Promise<void> {
+  if (!props.sessionId || !window.desktop) return
+  try {
+    if (nativeTurnControl.value) await window.desktop.stopNativeTurn(props.sessionId, nativeTurnControl.value.turnId)
+    else await window.desktop.stop(props.sessionId)
+    emit('changed')
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '暂时无法停止任务。'
+  }
+}
+
+async function answer(input: PermissionAnswer): Promise<void> {
+  if (!window.desktop) return
+  try {
+    await window.desktop.answer(input)
+    emit('changed')
+    if (props.sessionId) await loadSession(props.sessionId, false)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '操作失败。'
+  }
+}
+
+async function takeOverNativeTurn(turnId: string): Promise<void> {
+  if (!props.sessionId || !window.desktop || takingOver.value) return
+  takingOver.value = true
+  try {
+    await window.desktop.takeOverNativeTurn(props.sessionId, turnId)
+    emit('changed')
+    await loadSession(props.sessionId, false)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '接手失败。'
+  } finally {
+    takingOver.value = false
+  }
+}
+
+async function attach(files: File[]): Promise<boolean> {
+  if (!files.length || !window.desktop || attaching.value || running.value || sending.value) return false
+  attaching.value = true
+  error.value = ''
+  try {
+    await importComposerAttachments(
+      files,
+      attachments.value,
+      input => window.desktop!.importAttachment(input),
+      attached => { attachments.value = [...attachments.value, attached] },
+    )
+    return true
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '添加附件失败。'
+    return false
+  } finally {
+    attaching.value = false
+  }
+}
+
+function removeAttachment(id: string) {
+  attachments.value = attachments.value.filter(file => file.id !== id)
+  forgetAttachmentPreview(id)
+}
+
+const composerMedia = useComposerMediaDrop({
+  disabled: () => !canCompose.value || running.value || sending.value || !!nativeTurnControl.value || !!session.value?.archived,
+  existingAttachments: () => attachments.value,
+  onAttach: attach,
+  onError: message => { error.value = message },
+})
+
+function insertPastedAttachmentText(payload: { id: string; text: string }) {
+  draft.value = draft.value ? `${draft.value.replace(/\n+$/, '')}\n${payload.text}` : payload.text
+  removeAttachment(payload.id)
+  void nextTick(() => composer.value?.focus())
+}
+
+function appendDraft(text: string) {
+  draft.value = draft.value ? `${draft.value}\n\n${text}` : text
+}
+
+function focusComposer() {
+  composer.value?.focus()
+}
+
+function refresh() {
+  if (transcript.source === 'native') native.refresh()
+  else if (props.sessionId) void loadSession(props.sessionId, false)
+}
+
+function focusPending() {
+  const target = scroll.value?.viewport?.querySelector<HTMLElement>('.pending-request')
+  target?.scrollIntoView({ block: 'nearest' })
+  target?.focus({ preventScroll: true })
+}
+
+defineExpose({
+  appendDraft,
+  attachFiles: attach,
+  focusComposer,
+  refresh,
+  getItems: () => displayedItems.value,
+  isRefreshing: () => refreshing.value,
+})
+</script>
+
+<template>
+  <div
+    class="split-pane conversation-primary"
+    :class="{ 'conversation-start': !session && !displayedItems.length }"
+    :data-pane-id="paneId"
+    :data-focused="focused || undefined"
+    :data-file-drop="composerMedia.dragging.value || undefined"
+    @mousedown.capture="!(($event.target as Element | null)?.closest('.workspace-toggle')) && emit('focus')"
+    @focusin.capture="!(($event.target as Element | null)?.closest('.workspace-toggle')) && emit('focus')"
+    @dragenter="composerMedia.onDragEnter"
+    @dragover="composerMedia.onDragOver"
+    @dragleave="composerMedia.onDragLeave"
+    @drop="composerMedia.onDrop"
+  >
+    <header class="conversation-header split-pane-header">
+      <div class="conversation-heading">
+        <AgentIcon v-if="session" :agent="session.agentId" class="split-pane-agent-icon" />
+        <h1>{{ session?.title ?? '新会话' }}</h1>
+        <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
+      </div>
+      <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusPending">等待确认</BButton>
+      <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status">
+        <BSpinner v-if="running" label="正在运行" size="sm" />{{ states[session.state] }}
+      </span>
+      <div class="conversation-header-actions">
+        <ActionButton variant="ghost" size="sm" icon-only label="浏览器" hint="打开浏览器" side="bottom" @click="emit('focus'); emit('openWorkspace', 'browser')"><Globe aria-hidden="true" /></ActionButton>
+        <WorkspaceToggle :open="focused && workspaceOpen" @toggle="emit('openWorkspace')" />
+        <ActionButton v-if="canSplit" variant="ghost" size="sm" icon-only label="拆分对话面板" hint="拆分对话面板" side="bottom" @click="emit('split')"><Columns2 aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="zoomed ? '还原分屏' : '最大化分屏'" :hint="zoomed ? '还原分屏' : '最大化分屏'" side="bottom" @click="emit('toggleZoom')">
+          <Minimize2 v-if="zoomed" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
+        </ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only label="关闭分屏" hint="关闭分屏" side="bottom" @click="emit('close')"><X aria-hidden="true" /></ActionButton>
+      </div>
+    </header>
+
+    <div v-if="error" class="error-banner" role="alert">
+      <span>{{ error }}</span>
+      <ActionButton variant="ghost" size="sm" label="关闭错误提示" @click="error = ''"><X aria-hidden="true" /></ActionButton>
+    </div>
+
+    <div class="conversation-body">
+      <BScrollArea ref="scroll" label="分屏会话内容" class="conversation-scroll" @scroll="onScroll">
+        <div v-if="(loading && !displayedItems.length) || (transcript.source === 'native' && transcript.loading)" class="native-transcript-actions">
+          <BSpinner label="正在读取会话" size="sm" />
+        </div>
+        <div v-if="transcript.source === 'runtime' && !running && session?.nativeId && nativeHistoryAvailable" class="native-transcript-actions">
+          <BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="native.showNative()">查看原生历史</BButton>
+          <BSpinner v-if="transcript.loading" label="正在读取原生历史" size="sm" />
+        </div>
+        <div v-if="transcript.error" class="native-transcript-error" role="alert">
+          <p>{{ transcript.error }}</p>
+          <BButton v-if="transcript.source === 'native'" size="sm" @click="native.showRuntime()">查看运行记录</BButton>
+          <BButton v-else size="sm" @click="native.showNative()">重试读取历史</BButton>
+        </div>
+        <div v-if="!displayedItems.length && !loading && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome split-pane-welcome">
+          <EmptyStateIllustration v-if="!sessionId" scene="newConversation" />
+          <h2>{{ session ? '继续当前对话' : '在此分屏开始新会话' }}</h2>
+          <p v-if="!session" class="muted">直接输入任务，或在左侧点击任意会话加载到此分屏</p>
+        </div>
+        <div v-if="displayedItems.length" class="transcript">
+          <ConversationTimeline
+            :following="followOutput"
+            :agent-id="session?.agentId"
+            :live-turn-id="liveCodexTurn"
+            :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined"
+            :workspace="conversationWorkspace"
+            :items="displayedItems"
+            :scope="`${paneId}:${sessionId}`"
+            @answer="answer"
+            @reference="appendDraft"
+          />
+        </div>
+        <div v-if="showNativeCurrentWork" class="transcript transcript-current-work">
+          <NativeCurrentWork
+            :work="transcript.currentWork"
+            :activity="transcript.activity"
+            :items="displayedItems"
+            :agent-name="activeAgent?.name"
+            :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined"
+            :workspace="conversationWorkspace"
+          />
+        </div>
+        <div v-if="runtimeRequests.length" class="transcript">
+          <section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" aria-label="待处理请求" tabindex="-1">
+            <ConversationItem :item="item" @answer="answer" />
+          </section>
+        </div>
+      </BScrollArea>
+    </div>
+
+    <footer class="composer-area">
+      <div class="composer-container">
+        <SessionStatusBar
+          v-if="session"
+          :native-activity="transcript.source === 'native' ? transcript.activity : null"
+          :session="session"
+          :agent="activeAgent"
+          :available="sessionStatusReadable(connected, runtime.state)"
+          :runtime="runtime"
+          :active="active"
+          :latest-run="latestRun"
+          @changes="emit('focus'); emit('openWorkspace', 'commit')"
+        />
+        <div v-if="session?.archived" class="archived-message">已归档</div>
+        <ComposerActionHints v-else>
+          <div class="composer-drop-shell" :data-dragging="composerMedia.dragging.value || undefined">
+            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">松开以添加附件</div>
+          <AgentComposer
+            ref="composer"
+            v-model="draft"
+            :attachments="attachments"
+            editable-while-busy
+            :busy="running || sending || !!nativeTurnControl"
+            :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
+            v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
+            :placeholder="attaching ? '正在添加附件…' : localProjectId || session ? '描述你的任务…' : '先选择项目，再开始对话'"
+            @paste="composerMedia.onPaste"
+            @send="send"
+            @stop="stop"
+            @attach="attach"
+            @remove-attachment="removeAttachment"
+          >
+            <template #attachments>
+              <ComposerAttachments
+                :attachments="attachments"
+                :disabled="running || sending || !!nativeTurnControl || !canCompose"
+                @remove="removeAttachment"
+                @insert-text="insertPastedAttachmentText"
+              />
+            </template>
+            <template #tools>
+              <template v-if="!session">
+                <ComposerAgentPicker v-model="localAgentId" :agents="selectableAgents" :disabled="sending" />
+                <BSelectButton
+                  v-if="snapshot.projects.length"
+                  v-model="localProjectId"
+                  label="项目"
+                  placeholder="选择项目"
+                  variant="ghost"
+                  size="sm"
+                  :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))"
+                  :disabled="sending"
+                />
+              </template>
+              <BButton
+                v-if="nativeTakeoverTurnId"
+                size="sm"
+                :disabled="takingOver"
+                @click="takeOverNativeTurn(nativeTakeoverTurnId)"
+              >
+                {{ takingOver ? '正在接手…' : '接手当前轮次' }}
+              </BButton>
+              <div v-else-if="session" class="composer-agent">
+                <span class="composer-agent-pill" :title="[activeAgent?.name, session.profileName, session.model].filter(Boolean).join(' · ')">
+                  <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
+                  <span class="composer-agent-label">
+                    {{ activeAgent?.name }}<span v-if="session.profileName"> · {{ session.profileName }}</span><span v-if="session.model" class="composer-model"> · {{ session.model }}</span>
+                  </span>
+                </span>
+              </div>
+            </template>
+          </AgentComposer>
+          </div>
+        </ComposerActionHints>
+      </div>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.split-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  --conversation-content-width: 100%;
+  --conversation-inset: 18px;
+}
+
+.split-pane-agent-icon {
+  --au-icon-size: 16px;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.split-pane-welcome {
+  min-height: 180px;
+}
+
+.split-pane-welcome .muted {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--au-text-secondary);
+}
+</style>
