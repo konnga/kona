@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Bot, FileCode2, MessageSquare, Sparkles, X } from '@lucide/vue'
 import { BButton, BScrollArea, BSegmentedControl } from '@buddy-ui/vue'
 import type { AgentId, Snapshot } from '../../../shared/protocol'
@@ -25,6 +25,8 @@ const emit = defineEmits<{
 const tab = ref<'files' | 'snippets' | 'sessions' | 'agents'>('files')
 const files = ref<string[]>([])
 const loadingFiles = ref(false)
+const activeIndex = ref(0)
+const listHost = ref<HTMLElement>()
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 const readyAgents = computed(() =>
@@ -70,6 +72,78 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
     }
   }, 120)
 }, { immediate: true })
+
+const availableTabs = computed<('files' | 'snippets' | 'sessions' | 'agents')[]>(() => [
+  'files', 'snippets', 'sessions', ...(props.canDelegate ? ['agents' as const] : []),
+])
+
+const activeCount = computed(() => {
+  if (tab.value === 'files') return files.value.length
+  if (tab.value === 'snippets') return filteredSnippets.value.length
+  if (tab.value === 'sessions') return filteredSessions.value.length
+  return filteredAgents.value.length
+})
+
+watch([() => props.open, () => props.query, tab, activeCount], () => {
+  activeIndex.value = activeCount.value > 0 ? Math.min(activeIndex.value, activeCount.value - 1) : 0
+})
+
+watch([() => props.open, () => props.query, tab], () => {
+  activeIndex.value = 0
+})
+
+function scrollActiveIntoView() {
+  void nextTick(() => {
+    const active = listHost.value?.querySelector<HTMLElement>('.mention-row[data-active]')
+    active?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function move(delta: number): void {
+  const count = activeCount.value
+  if (!count) return
+  activeIndex.value = (activeIndex.value + delta + count) % count
+  scrollActiveIntoView()
+}
+
+function nextTab(delta = 1): void {
+  const list = availableTabs.value
+  if (!list.length) return
+  const current = list.indexOf(tab.value)
+  tab.value = list[(current + delta + list.length) % list.length]!
+}
+
+function selectActive(): boolean {
+  const index = activeIndex.value
+  if (tab.value === 'files') {
+    const path = files.value[index]
+    if (!path) return false
+    emit('insertFile', path)
+    return true
+  }
+  if (tab.value === 'snippets') {
+    const item = filteredSnippets.value[index]
+    if (!item) return false
+    emit('insertSnippet', item.content)
+    return true
+  }
+  if (tab.value === 'sessions') {
+    const item = filteredSessions.value[index]
+    if (!item) return false
+    emit('insertSession', { id: item.id, title: item.title, agentId: item.agentId })
+    return true
+  }
+  const agent = filteredAgents.value[index]
+  if (!agent) return false
+  emit('delegateAgent', agent.id)
+  return true
+}
+
+function hasItems(): boolean {
+  return activeCount.value > 0
+}
+
+defineExpose({ move, nextTab, selectActive, hasItems })
 </script>
 
 <template>
@@ -87,12 +161,13 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
       />
       <BButton size="sm" variant="ghost" icon-only aria-label="关闭引用菜单" @click="emit('close')"><X aria-hidden="true" /></BButton>
     </header>
+    <div ref="listHost">
     <BScrollArea label="引用候选项" class="mention-popup-list">
       <template v-if="tab === 'files'">
         <p v-if="!workspaceId" class="muted mention-empty">请先选择项目或打开会话以搜索文件。</p>
         <p v-else-if="loadingFiles" class="muted mention-empty">正在检索项目文件…</p>
         <p v-else-if="!files.length" class="muted mention-empty">没有匹配的项目文件。</p>
-        <button v-for="path in files" :key="path" type="button" class="mention-row" @mousedown.prevent @click="emit('insertFile', path)">
+        <button v-for="(path, idx) in files" :key="path" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertFile', path)">
           <FileCode2 aria-hidden="true" />
           <code>{{ path }}</code>
         </button>
@@ -100,7 +175,7 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
 
       <template v-else-if="tab === 'snippets'">
         <p v-if="!filteredSnippets.length" class="muted mention-empty">没有匹配的提示词片段（可在「设置 → 通用」添加）。</p>
-        <button v-for="item in filteredSnippets" :key="item.id" type="button" class="mention-row" @mousedown.prevent @click="emit('insertSnippet', item.content)">
+        <button v-for="(item, idx) in filteredSnippets" :key="item.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertSnippet', item.content)">
           <Sparkles aria-hidden="true" />
           <div>
             <strong>{{ item.name }}</strong>
@@ -111,7 +186,7 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
 
       <template v-else-if="tab === 'sessions'">
         <p v-if="!filteredSessions.length" class="muted mention-empty">没有匹配的历史会话。</p>
-        <button v-for="s in filteredSessions" :key="s.id" type="button" class="mention-row" @mousedown.prevent @click="emit('insertSession', { id: s.id, title: s.title, agentId: s.agentId })">
+        <button v-for="(s, idx) in filteredSessions" :key="s.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertSession', { id: s.id, title: s.title, agentId: s.agentId })">
           <MessageSquare aria-hidden="true" />
           <div>
             <strong>{{ s.title }}</strong>
@@ -122,7 +197,7 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
 
       <template v-else>
         <p v-if="!filteredAgents.length" class="muted mention-empty">没有可用的已就绪子 Agent。</p>
-        <button v-for="agent in filteredAgents" :key="agent.id" type="button" class="mention-row" @mousedown.prevent @click="emit('delegateAgent', agent.id)">
+        <button v-for="(agent, idx) in filteredAgents" :key="agent.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('delegateAgent', agent.id)">
           <Bot aria-hidden="true" />
           <div>
             <strong>{{ agent.name }}</strong>
@@ -131,6 +206,7 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
         </button>
       </template>
     </BScrollArea>
+    </div>
   </div>
 </template>
 
@@ -147,7 +223,8 @@ watch([() => props.open, () => props.query, () => props.workspaceId, tab], () =>
   padding: 7px 10px; border: 0; border-radius: 7px;
   background: transparent; color: var(--au-text); text-align: left; font-size: 13px; cursor: pointer;
 }
-.mention-row:hover { background: var(--au-selection-surface); }
+.mention-row:hover,
+.mention-row[data-active] { background: var(--au-selection-surface); }
 .mention-row svg { width: 14px; height: 14px; flex: none; color: var(--au-text-secondary); }
 .mention-row code { font: 12px var(--au-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-row > div { display: grid; gap: 2px; min-width: 0; }

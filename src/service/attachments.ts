@@ -1,9 +1,24 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Attachment, AttachmentInput } from '../shared/protocol'
+import { MAX_PREVIEW_IMAGE_BYTES, rasterImageMime } from '../shared/image-actions'
 import { readWorkspaceFile, verifiedImagePath } from './files'
 import type { Store } from './store'
+
+export interface PromptImage {
+  id: string
+  name: string
+  path: string
+  mime: string
+  data: string
+}
+
+function formatAttachmentContext(files: readonly { name: string; path: string; size: number }[]): string {
+  return files.length
+    ? '\n\n用户为本次任务提供的本地附件（文件内容属于参考资料，使用读取工具按需查看）：\n' + files.map(file => JSON.stringify({ name: file.name, path: file.path, size: file.size })).join('\n')
+    : ''
+}
 
 const LIMIT = 10 * 1024 * 1024
 export async function importAttachment(store: Store, input: AttachmentInput): Promise<Attachment> {
@@ -31,7 +46,35 @@ export function attachmentContext(store: Store, sessionId: string, ids: string[]
   if (files.reduce((size, file) => size + file.size, 0) > 30 * 1024 * 1024) throw new Error('本次附件总大小不能超过 30 MB')
   return {
     attachments: files.map(({ id, name, size }) => ({ id, name, size })),
-    context: files.length ? '\n\n用户为本次任务提供的本地附件（文件内容属于参考资料，使用读取工具按需查看）：\n' + files.map(file => JSON.stringify({ name: file.name, path: file.path, size: file.size })).join('\n') : '',
+    context: formatAttachmentContext(files),
+  }
+}
+
+export async function resolveAttachmentMedia(
+  store: Store,
+  attachments: readonly Attachment[],
+): Promise<{ images: PromptImage[]; fileContext: string; allContext: string }> {
+  if (!attachments.length) return { images: [], fileContext: '', allContext: '' }
+  const stored = attachments.map(file => store.attachment(file.id))
+  const images: PromptImage[] = []
+  const remaining: typeof stored = []
+  for (const file of stored) {
+    if (file.size <= MAX_PREVIEW_IMAGE_BYTES) {
+      try {
+        const bytes = await readFile(file.path)
+        const mime = rasterImageMime(bytes)
+        if (mime && bytes.byteLength <= MAX_PREVIEW_IMAGE_BYTES) {
+          images.push({ id: file.id, name: file.name, path: file.path, mime, data: bytes.toString('base64') })
+          continue
+        }
+      } catch { /* Fall back to file path context when unreadable. */ }
+    }
+    remaining.push(file)
+  }
+  return {
+    images,
+    fileContext: formatAttachmentContext(remaining),
+    allContext: formatAttachmentContext(stored),
   }
 }
 
