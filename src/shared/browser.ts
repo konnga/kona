@@ -53,14 +53,54 @@ export interface BrowserBridge {
   onBrowserChange(listener: (state: BrowserState) => void): () => void
 }
 
+export function isFileBrowserURL(input: string): boolean {
+  try { return new URL(input).protocol === 'file:' } catch { return false }
+}
+
+export function browserURLTitle(url: string): string {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol === 'file:') {
+      const name = decodeURIComponent(parsed.pathname).split('/').filter(Boolean).at(-1)
+      return name || '本地文件'
+    }
+    return parsed.host || url
+  } catch {
+    return url
+  }
+}
+
 export function browserURL(input: string): string {
   const value = input.trim()
-  if (!value || value.length > 8192 || /^[/?#]/.test(value) || /[\u0000-\u0020\u007f\\]/.test(value)) throw new Error('请输入有效的 HTTP／HTTPS 网址。')
+  if (!value || value.length > 8192 || /^[/?#]/.test(value) || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error('请输入有效的 HTTP／HTTPS 网址或本地 file:// 地址。')
+  }
+  if (/^file:/i.test(value)) {
+    if (value.includes('\\')) throw new Error('请输入有效的本地 file:// 文件地址。')
+    let url: URL
+    try { url = new URL(value) }
+    catch { throw new Error('请输入有效的本地 file:// 文件地址。') }
+    if (
+      url.protocol !== 'file:'
+      || url.username
+      || url.password
+      || (url.hostname && url.hostname.toLowerCase() !== 'localhost')
+      || !url.pathname
+      || url.pathname === '/'
+    ) {
+      throw new Error('仅支持本机绝对路径的 file:// 文件地址。')
+    }
+    if (url.hostname) url.hostname = ''
+    return url.href
+  }
+  if (/[\s\\]/.test(value)) throw new Error('请输入有效的 HTTP／HTTPS 网址或本地 file:// 地址。')
   const local = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(value)
   const explicit = /^[a-z][a-z\d+.-]*:/i.test(value) && !local && !/^[^/:]+\.\w+:\d+(?:[/?#]|$)/.test(value)
   let url: URL
   try { url = new URL(explicit ? value : `${local ? 'http' : 'https'}://${value}`) }
-  catch { throw new Error('请输入有效的 HTTP／HTTPS 网址。') }
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !url.hostname) throw new Error('仅支持不含账号密码的 HTTP／HTTPS 网址。')
+  catch { throw new Error('请输入有效的 HTTP／HTTPS 网址或本地 file:// 地址。') }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || !url.hostname) {
+    throw new Error('仅支持不含账号密码的 HTTP／HTTPS 或本地 file:// 地址。')
+  }
   return url.href
 }

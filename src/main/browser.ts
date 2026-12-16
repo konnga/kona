@@ -3,7 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { attachBrowserShortcuts } from './window-shortcuts'
 import { z } from 'zod'
-import { browserURL, type BrowserAction, type BrowserCapture, type BrowserConsoleEntry, type BrowserDesignElement, type BrowserDiagnostics, type BrowserNetworkFailure, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
+import { browserURL, browserURLTitle, isFileBrowserURL, type BrowserAction, type BrowserCapture, type BrowserConsoleEntry, type BrowserDesignElement, type BrowserDiagnostics, type BrowserNetworkFailure, type BrowserState, type BrowserTab, type BrowserViewport } from '../shared/browser'
 
 const DESIGN_PICK_PREFIX = '__KONA_DESIGN_PICK__:'
 const DESIGN_CANCEL_MARKER = '__KONA_DESIGN_CANCEL__'
@@ -95,6 +95,12 @@ const owners = new Map<number, BrowserController>()
 const partition = 'persist:kona-browser'
 let secured = false
 function allowed(url: string) { try { return browserURL(url) === new URL(url).href } catch { return false } }
+function navigationAllowed(destination: string, fromUrl: string) {
+  if (!allowed(destination)) return false
+  // Remote web pages must never navigate, redirect, or open popups into local file:// URLs.
+  if (isFileBrowserURL(destination)) return Boolean(fromUrl) && isFileBrowserURL(fromUrl)
+  return true
+}
 
 class BrowserController {
   private tabs = new Map<string, Tab>()
@@ -147,19 +153,28 @@ class BrowserController {
     this.tabs.set(tab.state.id, tab)
     this.window.contentView.addChildView(view)
     const contents = view.webContents
-    const guard = (event: { preventDefault(): void }, destination: string) => {
-      if (allowed(destination)) return
+    const guard = (event: { preventDefault(): void }, destination: string, fromUrl = tab.state.url) => {
+      if (navigationAllowed(destination, fromUrl)) return
       event.preventDefault(); tab.state.error = '此链接不能在内置浏览器中打开。'; this.publish()
     }
     contents.on('will-navigate', event => guard(event, event.url))
     contents.on('will-redirect', event => guard(event, event.url))
     contents.on('will-frame-navigate', event => {
       if (!event.isMainFrame && /^(?:about:blank|data:|blob:)/.test(event.url)) return
-      guard(event, event.url)
+      const frameUrl = !event.isMainFrame && event.frame?.url && !event.frame.url.startsWith('about:')
+        ? event.frame.url
+        : (!event.isMainFrame && event.frame?.parent?.url ? event.frame.parent.url : tab.state.url)
+      guard(event, event.url, frameUrl)
     })
     contents.on('will-attach-webview', event => event.preventDefault())
     contents.setWindowOpenHandler(({ url: target }) => {
-      try { this.open(browserURL(target)) } catch { tab.state.error = '无法打开新标签，请检查网址或关闭多余标签。'; this.publish() }
+      try {
+        const normalized = browserURL(target)
+        if (!navigationAllowed(normalized, tab.state.url)) throw new Error('blocked')
+        this.open(normalized)
+      } catch {
+        tab.state.error = '无法打开新标签，请检查网址或关闭多余标签。'; this.publish()
+      }
       return { action: 'deny' }
     })
     contents.on('did-start-navigation', (_event, url, inPlace, isMainFrame) => {
@@ -232,7 +247,7 @@ class BrowserController {
   }
   navigate(id: string, input: string) {
     const url = browserURL(input), tab = this.tab(id)
-    tab.state.url = url; tab.state.title = new URL(url).host; tab.state.error = null; tab.state.loading = true
+    tab.state.url = url; tab.state.title = browserURLTitle(url); tab.state.error = null; tab.state.loading = true
     // Return immediately so stop/navigation remain available while a page is loading.
     void tab.view.webContents.loadURL(url).catch(() => { /* did-fail-load reports a sanitized error. */ })
     this.publish(); return this.state()
@@ -246,8 +261,16 @@ class BrowserController {
   }
   action(id: string, action: BrowserAction) {
     const tab = this.tab(id), contents = tab.view.webContents
-    if (action === 'back' && contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack()
-    if (action === 'forward' && contents.navigationHistory.canGoForward()) contents.navigationHistory.goForward()
+    if (action === 'back' && contents.navigationHistory.canGoBack()) {
+      const target = contents.navigationHistory.getEntryAtIndex(contents.navigationHistory.getActiveIndex() - 1)?.url
+      if (target && allowed(target)) tab.state.url = target
+      contents.navigationHistory.goBack()
+    }
+    if (action === 'forward' && contents.navigationHistory.canGoForward()) {
+      const target = contents.navigationHistory.getEntryAtIndex(contents.navigationHistory.getActiveIndex() + 1)?.url
+      if (target && allowed(target)) tab.state.url = target
+      contents.navigationHistory.goForward()
+    }
     if (action === 'reload' && tab.state.url) {
       if (tab.state.error) return this.navigate(id, tab.state.url)
       contents.reload()
@@ -290,13 +313,18 @@ class BrowserController {
     const tab = this.tab(id)
     return { console: [...tab.console], network: [...tab.network] }
   }
+  hasFileTab(contentsId: number | undefined): boolean {
+    if (typeof contentsId !== 'number') return false
+    const tab = [...this.tabs.values()].find(item => item.view.webContents.id === contentsId)
+    return Boolean(tab?.state.url && isFileBrowserURL(tab.state.url))
+  }
   async capture(id: string): Promise<BrowserCapture> {
     const tab = this.tab(id)
     if (!tab.state.url || tab.view.webContents.isDestroyed()) throw new Error('当前标签没有可截图的网页。')
     const image = await tab.view.webContents.capturePage()
     const buffer = image.toPNG()
     if (!buffer.length) throw new Error('截图失败，请确保网页已加载完成。')
-    const host = (() => { try { return new URL(tab.state.url).hostname.replace(/[^a-z0-9.-]/gi, '_') } catch { return 'page' } })()
+    const host = browserURLTitle(tab.state.url).replace(/[^a-z0-9.-]/gi, '_') || 'page'
     return { name: `browser-${host}-${Date.now()}.png`, data: buffer.toString('base64') }
   }
   async setDesignMode(id: string, enabled: boolean): Promise<BrowserState> {
@@ -333,7 +361,15 @@ export function attachBrowser(window: BrowserWindow) {
     profile.setDisplayMediaRequestHandler((_request, callback) => callback({}))
     profile.on('will-download', (event, _item, contents) => { event.preventDefault(); for (const owner of owners.values()) owner.blockedDownload(contents.id) })
     profile.webRequest.onBeforeRequest((details, callback) => {
-      try { callback({ cancel: !['http:', 'https:', 'ws:', 'wss:', 'data:', 'blob:', 'about:'].includes(new URL(details.url).protocol) }) }
+      try {
+        const protocol = new URL(details.url).protocol
+        if (protocol === 'file:') {
+          const allowFile = [...owners.values()].some(owner => owner.hasFileTab(details.webContentsId))
+          callback({ cancel: !allowFile })
+          return
+        }
+        callback({ cancel: !['http:', 'https:', 'ws:', 'wss:', 'data:', 'blob:', 'about:'].includes(protocol) })
+      }
       catch { callback({ cancel: true }) }
     })
     profile.webRequest.onErrorOccurred(details => {

@@ -3,7 +3,7 @@ import { BButton, BPopover, BSelectButton, BSplitView } from '@buddy-ui/vue'
 import { ChevronsDownUp, ChevronsUpDown, Columns2, FileSearch, Folders, GitCommitHorizontal, RefreshCw, TextWrap } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import type { GitLineTotals } from '../../../shared/git'
-import { changeDiffDisplay, changeScopes, type ChangeFile, type ChangeScope } from '../change-workspace'
+import { changeDiffDisplay, changeScopeOptions, type ChangeFile, type ChangeScope } from '../change-workspace'
 import ActionButton from './ActionButton.vue'
 import ChangeFileTree from './ChangeFileTree.vue'
 
@@ -24,11 +24,7 @@ const treeWidth = ref(32)
 const fileTree = ref<InstanceType<typeof ChangeFileTree>>()
 const menuOpen = ref(false)
 const textToolsDisabled = computed(() => props.scope === 'conflict' || !props.selected)
-const conflictScope = { value: 'conflict', label: '冲突' } as const
-const options = computed(() => [
-  ...changeScopes.filter(scope => scope.value !== 'turn' || props.turnAvailable || props.scope === 'turn'),
-  ...(props.conflicts || props.scope === 'conflict' ? [conflictScope] : []),
-])
+const options = computed(() => changeScopeOptions(props.scope, { turnAvailable: props.turnAvailable, conflicts: props.conflicts }))
 const statusMeta = [
   { code: 'A', label: '新增', kind: 'added' },
   { code: 'M', label: '修改', kind: 'modified' },

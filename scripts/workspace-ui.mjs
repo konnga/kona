@@ -36,12 +36,13 @@ export async function openWorkspace(page, label) {
   await expect(page.locator('.workspace')).toHaveAttribute('data-workspace-layout', compact ? 'compact' : 'columns')
   if (!await page.locator('.session-workspace').isVisible()) await page.getByRole('button', { name: '工作区', exact: true }).click()
   if (label === '文件' && await fileWorkspace(page).isVisible()) return fileWorkspace(page)
-  const tabLabel = ['改动', '提交', '冲突'].includes(label) ? '变更' : label
+  const tabLabel = ['改动', '提交', '冲突', '历史'].includes(label) ? '变更' : label
   const tab = page.getByRole('tablist', { name: '工作区视图', exact: true }).getByRole('tab', { name: tabLabel, exact: true })
   if (await tab.count()) await tab.first().click()
   else { await page.getByRole('button', { name: '工作区视图菜单', exact: true }).click(); await page.getByRole('menuitem', { name: tabLabel, exact: true }).click() }
   const panel = label === '文件' ? fileWorkspace(page) : page.getByRole('tabpanel', { name: tabLabel, exact: true })
   if (label === '改动' || label === '提交') await changeScope(panel, label === '提交' ? '未暂存' : '会话变更')
   if (label === '冲突') await changeScope(panel, '冲突')
+  if (label === '历史') await changeScope(panel, '提交历史')
   return panel
 }

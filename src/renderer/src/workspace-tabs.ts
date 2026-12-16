@@ -12,11 +12,11 @@ export type WorkspaceTab = WorkspaceTabBase & (
   | { kind: 'files'; storageKey: string; fileTarget: WorkspaceFileTarget | null }
   | { kind: 'changes'; mode: ChangeScope; treeOpen: boolean; changeTarget: { path: string } | null }
   | { kind: 'skills' | 'mcp' }
-  | { kind: 'history' | 'results' | 'task' }
+  | { kind: 'results' | 'task' }
 )
 export type WorkspaceTabKind = WorkspaceTab['kind']
 export const workspaceTabLabels: Record<WorkspaceTabKind, string> = {
-  new: '新标签页', files: '文件', changes: '变更', history: '历史',
+  new: '新标签页', files: '文件', changes: '变更',
   results: '结果', task: '任务', terminal: '终端', browser: '浏览器', image: '图片', skills: 'Skills', mcp: 'MCP',
 }
 export function workspaceTabKind(value: string): value is WorkspaceTabKind { return Object.hasOwn(workspaceTabLabels, value) }

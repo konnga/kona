@@ -12,9 +12,17 @@ export interface DiffSegment {
   changed?: boolean
 }
 
+export interface HunkGap {
+  oldStart: number
+  newStart: number
+  count: number
+  isStart: boolean
+}
+
 export interface HunkLabel {
   label: string
   context: string
+  gap: HunkGap | null
 }
 
 interface TextRange {
@@ -38,8 +46,15 @@ export function diffLineCode(row: DiffRow): string {
   return row.text
 }
 
-export function buildHunkLabels(rows: readonly DiffRow[]): Map<number, HunkLabel> {
+export function splitSourceLines(text: string): string[] {
+  if (!text) return []
+  const normalized = text.replace(/\r\n/g, '\n')
+  return (normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized).split('\n')
+}
+
+export function buildHunkLabels(rows: readonly DiffRow[], filePath?: string): Map<number, HunkLabel> {
   const labels = new Map<number, HunkLabel>()
+  const isProse = !!filePath && /\.(?:md|mdx|markdown|txt)$/i.test(filePath)
   let prevOldEnd = 0
   let prevNewEnd = 0
   let seenHunk = false
@@ -48,22 +63,30 @@ export function buildHunkLabels(rows: readonly DiffRow[]): Map<number, HunkLabel
     if (row.kind !== 'range') continue
     const match = HUNK_RE.exec(row.text)
     if (!match) {
-      labels.set(row.index, { label: row.text, context: '' })
+      labels.set(row.index, { label: row.text, context: '', gap: null })
       continue
     }
     const oldStart = Number(match[1])
     const oldCount = match[2] === undefined ? 1 : Number(match[2])
     const newStart = Number(match[3])
     const newCount = match[4] === undefined ? 1 : Number(match[4])
-    const context = (match[5] ?? '').trim()
+    const rawContext = (match[5] ?? '').trim()
+    const context = isProse && rawContext && !/^#{1,6}\s/.test(rawContext) ? '' : rawContext
 
     let skipped = 0
+    let gap: HunkGap | null = null
     if (!seenHunk) {
       skipped = newCount > 0 ? Math.max(0, newStart - 1) : Math.max(0, oldStart - 1)
-    } else if (newCount > 0 && prevNewEnd > 0) {
-      skipped = Math.max(0, newStart - prevNewEnd - 1)
-    } else if (oldCount > 0 && prevOldEnd > 0) {
-      skipped = Math.max(0, oldStart - prevOldEnd - 1)
+      if (skipped > 0 && oldCount > 0 && newCount > 0 && oldStart === newStart) {
+        gap = { oldStart: 1, newStart: 1, count: skipped, isStart: true }
+      }
+    } else {
+      const oldGap = oldCount > 0 && prevOldEnd > 0 ? Math.max(0, oldStart - prevOldEnd - 1) : 0
+      const newGap = newCount > 0 && prevNewEnd > 0 ? Math.max(0, newStart - prevNewEnd - 1) : 0
+      skipped = newCount > 0 && prevNewEnd > 0 ? newGap : oldGap
+      if (oldGap > 0 && oldGap === newGap) {
+        gap = { oldStart: prevOldEnd + 1, newStart: prevNewEnd + 1, count: newGap, isStart: false }
+      }
     }
 
     const label = skipped > 0
@@ -75,6 +98,7 @@ export function buildHunkLabels(rows: readonly DiffRow[]): Map<number, HunkLabel
     labels.set(row.index, {
       label,
       context: skipped > 0 ? context : '',
+      gap,
     })
 
     seenHunk = true

@@ -10,6 +10,7 @@ import FileEntryIcon from './FileEntryIcon.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { WorkspaceChanges } from '../../../shared/protocol'
 import { workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
+import { splitSourceLines } from '../diff-highlight'
 import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedbackBatch, reviewLocation, reviewReferenceRows, unifiedDiffLineCounts, type DiffAnchor, type DiffRow, type DiffSide, type DiffSelection, type ReviewDraftReference, type ReviewFeedback } from '../diff-review'
 import { reviewDrafts } from '../review-drafts'
 
@@ -189,6 +190,12 @@ function feedback(): void {
     emit('update:open', false)
   } catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
 }
+async function loadWorkspaceContext(filePath: string): Promise<string[] | null> {
+  const id = props.session?.id
+  if (!id || !window.desktop) return null
+  const preview = await window.desktop.readWorkspaceFile(id, filePath)
+  return preview.kind === 'text' ? splitSourceLines(preview.text) : null
+}
 </script>
 
 <template>
@@ -227,6 +234,7 @@ function feedback(): void {
               </div>
               <WorkspaceReviewDiff v-else :rows="file.diff.rows" :file-path="file.path" :selection="selected === file.path ? selection : null"
                 :reference-rows="referenceNote?.path === file.path ? referenceRows : []" :reference-side="referenceNote?.side"
+                :load-context="file.status === 'D' ? undefined : () => loadWorkspaceContext(file.path)"
                 @pick="(row, side, event) => pick(file.path, row, side, event)" @open-line="emit('openFile', file.path, $event)">
                 <template #comment>
                   <div v-if="selection" class="review-comment">

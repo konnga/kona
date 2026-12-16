@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSpinner, BTextField } from '@buddy-ui/vue'
 import { shortcutAria } from '../keyboard-shortcuts'
-import { ArrowUpRight, ClipboardCheck, FolderOpen, GitCompare, Globe, History, ListTodo, Search, Terminal } from '@lucide/vue'
+import { ArrowUpRight, ClipboardCheck, FolderOpen, GitCompare, Globe, ListTodo, Search, Terminal } from '@lucide/vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import type { FileSearch } from '../../../shared/files'
 const props = defineProps<{ workspaceId: string | null; active: boolean; task: boolean }>()
@@ -16,7 +16,6 @@ const choices = computed(() => [
   { id: 'files', label: '文件', icon: FolderOpen },
   { id: 'changes', label: '变更', icon: GitCompare },
   { id: 'browser', label: '网页', icon: Globe },
-  { id: 'history', label: '历史', icon: History },
   { id: 'results', label: '结果', icon: ClipboardCheck },
   { id: 'task', label: '任务', icon: ListTodo },
 ].map(item => ({ ...item, unavailable: item.id === 'task' && !props.task ? '当前会话未关联任务' : '' })))
@@ -44,7 +43,7 @@ onUnmounted(() => { sequence++; clearTimeout(timer) })
 <template>
   <BScrollArea class="workspace-new-tab" label="工作区新标签页">
     <div class="workspace-launcher">
-      <form class="workspace-search" @submit.prevent="submit"><Search aria-hidden="true" /><BTextField ref="field" v-model="query" label="搜索文件或输入 URL" hidden-label placeholder="搜索文件或输入 URL" :aria-keyshortcuts="shortcutAria('searchFiles')" autocomplete="off" spellcheck="false" :maxlength="8192" /><BSpinner v-if="loading" size="sm" label="搜索文件" /></form>
+      <form class="workspace-search" @submit.prevent="submit"><Search aria-hidden="true" /><BTextField ref="field" v-model="query" label="搜索文件或输入 URL" hidden-label clearable placeholder="搜索文件或输入 URL" :aria-keyshortcuts="shortcutAria('searchFiles')" autocomplete="off" spellcheck="false" :maxlength="8192" /><BSpinner v-if="loading" size="sm" label="搜索文件" /></form>
       <BScrollArea v-if="query.trim()" label="搜索结果" class="workspace-search-results">
         <BButton v-for="path in result.paths" :key="path" variant="ghost" :title="path" @click="emit('file', path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <BButton v-if="possibleURL" variant="ghost" @click="emit('url', query.trim())"><Globe aria-hidden="true" /><span>打开 {{ query.trim() }}</span><ArrowUpRight aria-hidden="true" /></BButton>

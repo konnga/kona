@@ -10,7 +10,7 @@ Status: implemented
 
 [浏览器主进程控制器](../../../../src/main/browser.ts)为每个窗口管理至多 12 个 WebContentsView 标签。仅接收来自该窗口主渲染进程的具名 preload 调用，校验标签归属、URL、动作与可见区域。网页启用 sandbox、contextIsolation、webSecurity，关闭 Node、webview 和不安全混合内容，不加载 Kona preload。已有桌面 IPC 同时核对 sender 必须是主窗口 webContents，不能仅凭原生宿主窗口判断可信性。
 
-网页使用独立的 `persist:kona-browser` 分区，网站登录和存储可保留在本机，与 Kona 主渲染分区分离；标签与浏览历史仅保留到当前窗口关闭，不写入会话数据库。摄像头、麦克风、位置、通知、屏幕共享等权限默认拒绝，下载交由用户显式打开系统浏览器处理，证书错误不绕过。顶层只允许无嵌入账号密码的 HTTP／HTTPS，localhost、127.0.0.1、IPv6 loopback 支持开发服务器；文件协议与自定义协议不向系统透传。
+网页使用独立的 `persist:kona-browser` 分区，网站登录和存储可保留在本机，与 Kona 主渲染分区分离；标签与浏览历史仅保留到当前窗口关闭，不写入会话数据库。摄像头、麦克风、位置、通知、屏幕共享等权限默认拒绝，下载交由用户显式打开系统浏览器处理，证书错误不绕过。顶层允许无嵌入账号密码的 HTTP／HTTPS（含 localhost、127.0.0.1、IPv6 loopback）以及用户从地址栏显式打开的本机绝对路径 `file://` 文件（拒绝远程 `file://host/...` 与账号密码）；主进程在 `will-navigate`、`will-redirect`、`will-frame-navigate`、`setWindowOpenHandler` 与 `webRequest.onBeforeRequest` 中严格阻断远程 HTTP／HTTPS 页面向 `file:` 的跨协议跳转与子资源读取。`file:` 页面也不透传到系统 `shell.openExternal`，自定义协议继续拦截。
 
 [浏览器面板](../../../../src/renderer/src/components/BrowserPanel.vue)使用 Buddy UI 按钮和地址栏、Lucide 图标。网页纳入[通用内容标签](2026-12-07-workspace-content-tabs.md)，只保留一个 BrowserPanel 报告当前活动网页的 viewport，防止多个隐藏实例互相覆盖显示区域。网页内容不放进 DOM iframe；面板只提交其可见区域，在隐藏、切换、弹窗、窗口缩放或渲染退出时隐藏原生视图。区域带单调序号并有存活超时，旧请求不能恢复过期位置；关闭标签和窗口显式释放网页 webContents。
 

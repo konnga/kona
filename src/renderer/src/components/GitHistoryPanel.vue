@@ -1,33 +1,261 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner, BTextField } from '@buddy-ui/vue'
-import { Cloud, GitBranch, GitBranchPlus, GitCommitHorizontal, RefreshCw, X } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSkeleton, BSpinner, BTextField, BVirtualList, type BVirtualListExpose, type VirtualListItem } from '@buddy-ui/vue'
+import { ArrowLeftRight, ArrowRight, Cloud, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, RefreshCw, Tag, X } from '@lucide/vue'
 import ActionButton from './ActionButton.vue'
+import ChangeFileTree from './ChangeFileTree.vue'
+import FileEntryIcon from './FileEntryIcon.vue'
 import PanelFrame from './PanelFrame.vue'
 import GitRemotePanel from './GitRemotePanel.vue'
+import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitCommit, GitComparison, GitHistoryPatch, GitLogPage, GitRepository } from '../../../shared/git-history'
 import type { GitBranchAction, GitBranchPlan } from '../../../shared/git-branches'
 import { workspaceDirtyFiles } from '../file-drafts'
-import { parseUnifiedDiff } from '../diff-review'
-const props = defineProps<{ open: boolean; session: WorkspaceContext | null; sessions: WorkspaceContext[]; embedded?: boolean }>()
-const emit = defineEmits<{ 'update:open': [value: boolean]; workspaceChanged: [root: string] }>()
+import { splitSourceLines } from '../diff-highlight'
+import { parseUnifiedDiff, unifiedDiffLineCounts } from '../diff-review'
+import { changeScopeOptions, type ChangeScope } from '../change-workspace'
+import { bottomEdgePath, buildCommitRefs, buildGitGraph, graphColX, topEdgePath, type CommitRefBadge } from '../git-graph'
+const props = defineProps<{ open: boolean; session: WorkspaceContext | null; sessions: WorkspaceContext[]; embedded?: boolean; scope?: ChangeScope; turnAvailable?: boolean }>()
+const emit = defineEmits<{ 'update:open': [value: boolean]; workspaceChanged: [root: string]; scope: [scope: ChangeScope] }>()
+const scopeOptions = computed(() => props.scope ? changeScopeOptions(props.scope, { turnAvailable: props.turnAvailable }) : [])
+function changeScope(value: string) {
+  const option = scopeOptions.value.find(item => item.value === value)
+  if (option) emit('scope', option.value)
+}
 const repository = ref<GitRepository | null>(null), selectedRef = ref('HEAD'), branchSearch = ref('')
 const query = ref(''), path = ref(''), applied = ref({ search: '', path: '' })
-const commits = ref<GitCommit[]>([]), nextOffset = ref<number | null>(null), capped = ref(false), tracking = ref<GitLogPage['tracking']>(null)
+const commits = shallowRef<GitCommit[]>([]), nextOffset = ref<number | null>(null), capped = ref(false), tracking = ref<GitLogPage['tracking']>(null)
 const selected = ref<GitCommit | null>(null), parent = ref('empty'), base = ref<GitCommit | null>(null)
 const comparison = ref<GitComparison | null>(null), preview = ref<GitHistoryPatch | null>(null), selectedPath = ref('')
-const error = ref(''), detailError = ref(''), stale = ref(false), loading = ref(false), reading = ref(false), patchLoading = ref(false), bodyOpen = ref(false)
-const branch = computed(() => repository.value?.branches.find(value => value.ref === selectedRef.value))
-const tip = computed(() => selectedRef.value === 'HEAD' ? repository.value?.head : branch.value?.oid)
+const error = ref(''), detailError = ref(''), stale = ref(false), loading = ref(false), loadingMore = ref(false), showSkeleton = ref(false), reading = ref(false), patchLoading = ref(false), bodyOpen = ref(false)
+const skeletonWidths = ['62%', '48%', '74%', '55%', '68%', '44%', '70%', '58%']
+const allMode = computed(() => selectedRef.value === 'ALL')
+const branch = computed(() => allMode.value ? undefined : repository.value?.branches.find(value => value.ref === selectedRef.value))
+const selectedTag = computed(() => allMode.value ? undefined : (repository.value?.tags ?? []).find(value => value.ref === selectedRef.value))
+const tip = computed(() => allMode.value ? (repository.value?.head ?? null) : selectedRef.value === 'HEAD' ? repository.value?.head : (branch.value?.oid ?? selectedTag.value?.oid))
+const canLoadHistory = computed(() => allMode.value ? !!(repository.value?.head || repository.value?.branches.length) : !!tip.value)
+const showBranchDetail = computed(() =>
+  !!branch.value && (
+    !!branch.value.upstream
+    || extraWorktrees.value.length > 0
+    || (!branch.value.remote && branch.value.ref !== repository.value?.currentRef)
+  ),
+)
+const showGraph = computed(() => !applied.value.search && !applied.value.path && commits.value.length > 0)
+const graphLayout = computed(() => showGraph.value ? buildGitGraph(commits.value, repository.value?.head ?? null) : null)
+const commitRefs = computed(() => buildCommitRefs(repository.value))
 const repoPath = computed(() => repository.value?.root || props.session?.cwd || '')
 const repoName = computed(() => repoPath.value.split(/[\\/]/).filter(Boolean).pop() || repoPath.value)
 const extraWorktrees = computed(() => (branch.value?.worktrees ?? []).filter(directory => directory !== repository.value?.root))
 const branchGroups = computed(() => [{ label: '本地分支', remote: false }, { label: '远程分支', remote: true }].map(group => ({ ...group, branches: repository.value?.branches.filter(branch => branch.remote === group.remote && branch.name.toLowerCase().includes(branchSearch.value.toLowerCase())) ?? [] })))
+const filteredTags = computed(() => {
+  const q = branchSearch.value.trim().toLowerCase()
+  const tags = repository.value?.tags ?? []
+  return q ? tags.filter(tag => tag.name.toLowerCase().includes(q) || tag.message.toLowerCase().includes(q)) : tags
+})
+interface SidebarRow {
+  kind: 'all' | 'head' | 'heading' | 'empty' | 'branch' | 'tag'
+  id: string
+  label: string
+  count?: number
+  sha?: string
+  current?: boolean
+  worktree?: boolean
+  title?: string
+}
+const sidebarRows = computed<SidebarRow[]>(() => {
+  const repo = repository.value
+  if (!repo?.isGit) return []
+  const items: SidebarRow[] = []
+  if (repo.head || repo.branches.length) {
+    items.push({ kind: 'all', id: 'ALL', label: '全部分支', count: repo.branches.length })
+  }
+  if (repo.head) {
+    items.push({ kind: 'head', id: 'HEAD', label: 'HEAD', sha: repo.head.slice(0, 7) })
+  }
+  for (const group of branchGroups.value) {
+    if (!group.branches.length && !branchSearch.value && group.remote) continue
+    items.push({ kind: 'heading', id: `heading:${group.label}`, label: group.label })
+    if (!group.branches.length) {
+      items.push({ kind: 'empty', id: `empty:${group.label}`, label: '没有匹配分支。' })
+    } else {
+      for (const item of group.branches) {
+        items.push({
+          kind: 'branch',
+          id: item.ref,
+          label: item.name,
+          current: item.ref === repo.currentRef,
+          worktree: item.worktrees.length > 0,
+        })
+      }
+    }
+  }
+  items.push({
+    kind: 'heading',
+    id: 'heading:tags',
+    label: '标签',
+    ...(repo.tags?.length ? { count: filteredTags.value.length } : {}),
+  })
+  if (!filteredTags.value.length) {
+    items.push({ kind: 'empty', id: 'empty:tags', label: branchSearch.value ? '没有匹配标签。' : '暂无标签。' })
+  } else {
+    for (const item of filteredTags.value) {
+      items.push({
+        kind: 'tag',
+        id: item.ref,
+        label: item.name,
+        sha: item.oid.slice(0, 7),
+        title: item.message ? `${item.name} · ${item.message}` : item.name,
+      })
+    }
+  }
+  return items
+})
+const virtualSidebarItems = computed<VirtualListItem[]>(() =>
+  sidebarRows.value.map(row => ({
+    id: row.id,
+    label: row.label,
+    disabled: row.kind === 'heading' || row.kind === 'empty' || stale.value,
+  })),
+)
+function selectSidebarRow(_item: VirtualListItem, index: number) {
+  const row = sidebarRows.value[index]
+  if (row && row.kind !== 'heading' && row.kind !== 'empty') void chooseBranch(row.id)
+}
+const branchesViewport = ref<HTMLElement>()
+const branchesHeight = ref(360)
+const SIDEBAR_ROW_HEIGHT = 30
+let branchesResizeObserver: ResizeObserver | undefined
+watch(branchesViewport, el => {
+  branchesResizeObserver?.disconnect()
+  branchesResizeObserver = undefined
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const update = () => {
+    const h = Math.floor(el.clientHeight)
+    if (h > 0) branchesHeight.value = h
+  }
+  update()
+  branchesResizeObserver = new ResizeObserver(update)
+  branchesResizeObserver.observe(el)
+}, { flush: 'post' })
+const commitsViewport = ref<HTMLElement>()
+const virtualList = ref<BVirtualListExpose>()
+const commitsHeight = ref(420)
+const COMMIT_ROW_HEIGHT = 58
+let commitsResizeObserver: ResizeObserver | undefined
+watch(commitsViewport, el => {
+  commitsResizeObserver?.disconnect()
+  commitsResizeObserver = undefined
+  if (!el || typeof ResizeObserver === 'undefined') return
+  const update = () => {
+    const h = Math.floor(el.clientHeight)
+    if (h > 0) commitsHeight.value = h
+  }
+  update()
+  commitsResizeObserver = new ResizeObserver(update)
+  commitsResizeObserver.observe(el)
+}, { flush: 'post' })
+
+const commitDateFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+function laneColorVar(color: number) { return `var(--git-graph-${color % 6})` }
 function formatCommitDate(value: string | number) {
-  return new Date(value).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  return commitDateFormatter.format(typeof value === 'number' ? value : new Date(value))
+}
+interface StraightSegment { x: number; color: string }
+interface CurvedSegment { d: string; color: string }
+interface CommitRowView {
+  commit: GitCommit
+  shortOid: string
+  dateText: string
+  isMerge: boolean
+  shownRefs: CommitRefBadge[]
+  overflowCount: number
+  overflowTitle: string
+  graph: {
+    width: number
+    nodeX: number
+    nodeColor: string
+    nodeKind: 'head' | 'merge' | 'normal'
+    topStraight: StraightSegment[]
+    topCurved: CurvedSegment[]
+    bottomStraight: StraightSegment[]
+    bottomCurved: CurvedSegment[]
+  } | null
+}
+const commitRows = computed<CommitRowView[]>(() => {
+  const list = commits.value
+  const layout = graphLayout.value
+  const refsMap = commitRefs.value
+  return list.map((commit, index) => {
+    const allRefs = refsMap.get(commit.oid) ?? []
+    const shownRefs = allRefs.slice(0, 3)
+    const overflow = allRefs.slice(3)
+    const row = layout?.rows[index]
+    let graph: CommitRowView['graph'] = null
+    if (layout && row) {
+      const topStraight: StraightSegment[] = []
+      const topCurved: CurvedSegment[] = []
+      for (const edge of row.topEdges) {
+        const color = laneColorVar(edge.color)
+        if (edge.fromCol === edge.toCol) topStraight.push({ x: graphColX(edge.fromCol, layout), color })
+        else topCurved.push({ d: topEdgePath(edge, layout, 20), color })
+      }
+      const bottomStraight: StraightSegment[] = []
+      const bottomCurved: CurvedSegment[] = []
+      for (const edge of row.bottomEdges) {
+        const color = laneColorVar(edge.color)
+        if (edge.fromCol === edge.toCol) bottomStraight.push({ x: graphColX(edge.fromCol, layout), color })
+        else bottomCurved.push({ d: bottomEdgePath(edge, layout, 38), color })
+      }
+      graph = {
+        width: layout.width,
+        nodeX: graphColX(row.col, layout),
+        nodeColor: laneColorVar(row.color),
+        nodeKind: row.nodeKind,
+        topStraight,
+        topCurved,
+        bottomStraight,
+        bottomCurved,
+      }
+    }
+    return {
+      commit,
+      shortOid: commit.oid.slice(0, 8),
+      dateText: formatCommitDate(commit.authoredAt),
+      isMerge: commit.parents.length > 1,
+      shownRefs,
+      overflowCount: overflow.length,
+      overflowTitle: overflow.map(item => item.label).join('、'),
+      graph,
+    }
+  })
+})
+const virtualCommitItems = computed<VirtualListItem[]>(() =>
+  commits.value.map(commit => ({
+    id: commit.oid,
+    label: commit.subject || '（无提交说明）',
+  })),
+)
+function selectVirtualCommit(_item: VirtualListItem, index: number) {
+  const target = commitRows.value[index]?.commit
+  if (target) void inspect(target)
+}
+function onReachEnd() {
+  if (nextOffset.value !== null && !loading.value && !loadingMore.value && !stale.value) {
+    void load(true)
+  }
 }
 const rows = computed(() => parseUnifiedDiff(preview.value?.patch ?? ''))
+const diffCounts = computed(() => preview.value && !preview.value.truncated ? unifiedDiffLineCounts(preview.value.patch) : undefined)
+const showDetailExtras = computed(() =>
+  !!selected.value && (
+    !!detailError.value
+    || reading.value
+    || !!selected.value.body
+    || (!base.value && selected.value.parents.length > 1)
+  ),
+)
 const actionOpen = ref(false), actionKind = ref<GitBranchAction['kind']>('create'), branchName = ref(''), startPoint = ref(''), targetRef = ref('')
 const actionTitle = computed(() => ({ create: '新建分支', switch: '切换分支', delete: '删除分支' })[actionKind.value])
 const plan = ref<GitBranchPlan | null>(null), actionError = ref(''), actionBusy = ref(false), notice = ref('')
@@ -35,34 +263,90 @@ const unsaved = computed(() => repository.value ? workspaceDirtyFiles(repository
 const remoteOpen = ref(false)
 const cannotWrite = computed(() => loading.value || stale.value || actionBusy.value || !!props.session?.archived || !!props.session && ['starting','running','awaiting','stopping'].includes(props.session.state))
 let actionGeneration = 0
-let generation = 0, detailGeneration = 0, patchGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined
+let generation = 0, detailGeneration = 0, patchGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined, skeletonTimer: ReturnType<typeof setTimeout> | undefined
+function clearSkeletonTimer() {
+  if (skeletonTimer) { clearTimeout(skeletonTimer); skeletonTimer = undefined }
+}
+function scheduleSkeleton(immediate: boolean) {
+  clearSkeletonTimer()
+  if (immediate) {
+    showSkeleton.value = true
+  } else {
+    skeletonTimer = setTimeout(() => {
+      skeletonTimer = undefined
+      if (loading.value) showSkeleton.value = true
+    }, 140)
+  }
+}
 function api() { if (!window.desktop) throw new Error('请在桌面应用中查看 Git 历史。'); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Git 历史读取失败。' }
 function clearDetail() { detailGeneration++; patchGeneration++; selected.value = null; comparison.value = null; preview.value = null; selectedPath.value = ''; detailError.value = ''; reading.value = false; patchLoading.value = false; bodyOpen.value = false }
 async function refresh() {
   const id = props.session?.id, seq = ++generation; if (!id) return
   clearDetail(); loading.value = true; error.value = ''
+  scheduleSkeleton(!commits.value.length)
   try {
     const value = await api().gitRepository(id); if (seq !== generation) return
     repository.value = value; stale.value = false
-    if (!value.branches.some(branch => branch.ref === selectedRef.value)) selectedRef.value = value.currentRef && value.branches.some(branch => branch.ref === value.currentRef) ? value.currentRef : 'HEAD'
+    if (selectedRef.value !== 'ALL' && !value.branches.some(branch => branch.ref === selectedRef.value) && !(value.tags ?? []).some(tag => tag.ref === selectedRef.value)) selectedRef.value = value.currentRef && value.branches.some(branch => branch.ref === value.currentRef) ? value.currentRef : 'HEAD'
     await load(false)
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
-  finally { if (seq === generation) loading.value = false }
+  finally {
+    if (seq === generation) {
+      clearSkeletonTimer()
+      showSkeleton.value = false
+      loading.value = false
+    }
+  }
 }
 async function load(more = false) {
-  const id = props.session?.id, repo = repository.value, selectedTip = tip.value, seq = generation
-  if (!more) { commits.value = []; nextOffset.value = null; tracking.value = null; capped.value = false; clearDetail() }
-  if (!id || !repo?.isGit || !selectedTip || stale.value) return
-  loading.value = true; error.value = ''
+  const id = props.session?.id, repo = repository.value, selectedTip = tip.value ?? null, seq = generation
+  if (!more) { clearDetail() }
+  if (!id || !repo?.isGit || !canLoadHistory.value || stale.value) {
+    if (!more) {
+      clearSkeletonTimer()
+      showSkeleton.value = false
+      commits.value = []
+      nextOffset.value = null
+      tracking.value = null
+      capped.value = false
+    }
+    return
+  }
+  if (more) {
+    if (loading.value || loadingMore.value) return
+    loadingMore.value = true
+  } else {
+    loading.value = true
+    scheduleSkeleton(!commits.value.length)
+  }
+  error.value = ''
   try {
     const value = await api().gitLog(id, { ref: selectedRef.value, tip: selectedTip, revision: repo.revision, offset: more ? nextOffset.value ?? 0 : 0, ...applied.value })
     if (seq !== generation) return
-    commits.value = more ? [...commits.value, ...value.commits] : value.commits; nextOffset.value = value.nextOffset; capped.value = value.capped; tracking.value = value.tracking
-  } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = /已变化|正在变化/.test(error.value) } }
-  finally { if (seq === generation) loading.value = false }
+    commits.value = more ? [...commits.value, ...value.commits] : value.commits
+    nextOffset.value = value.nextOffset
+    capped.value = value.capped
+    if (!more || value.tracking !== null) tracking.value = value.tracking
+    if (!more) virtualList.value?.scrollToOffset(0)
+  } catch (value) {
+    if (seq === generation) {
+      if (!more) { commits.value = []; nextOffset.value = null; tracking.value = null; capped.value = false }
+      error.value = failure(value)
+      stale.value = /已变化|正在变化/.test(error.value)
+    }
+  } finally {
+    if (seq === generation) {
+      if (more) loadingMore.value = false
+      else {
+        clearSkeletonTimer()
+        showSkeleton.value = false
+        loading.value = false
+      }
+    }
+  }
 }
-async function chooseBranch(ref: string) { if (loading.value || stale.value) return; generation++; selectedRef.value = ref; await load() }
+async function chooseBranch(ref: string) { if (stale.value || ref === selectedRef.value) return; generation++; selectedRef.value = ref; await load() }
 async function inspectOutgoing(ref: string, commit: GitCommit) {
   const id = props.session?.id; remoteOpen.value = false; selectedRef.value = ref
   query.value = ''; path.value = ''; applied.value = { search: '', path: '' }
@@ -80,7 +364,13 @@ async function compare() {
   if (!id || !commit) return
   reading.value = true
   const from = base.value?.oid ?? (parent.value === 'empty' ? null : parent.value)
-  try { const value = await api().gitComparison(id, from, commit.oid); if (seq === detailGeneration) comparison.value = value }
+  try {
+    const value = await api().gitComparison(id, from, commit.oid)
+    if (seq === detailGeneration) {
+      comparison.value = value
+      if (value.files[0]) void selectFile(value.files[0].path)
+    }
+  }
   catch (value) { if (seq === detailGeneration) detailError.value = failure(value) }
   finally { if (seq === detailGeneration) reading.value = false }
 }
@@ -92,7 +382,30 @@ async function selectFile(path: string) {
   catch (value) { if (seq === patchGeneration) detailError.value = failure(value) }
   finally { if (seq === patchGeneration) patchLoading.value = false }
 }
-function pinBase() { if (!selected.value) return; base.value = selected.value; clearDetail() }
+async function loadHistoryContext(): Promise<string[] | null> {
+  const id = props.session?.id, value = comparison.value, filePath = selectedPath.value
+  if (!id || !value || !filePath) return null
+  const entry = value.files.find(item => item.path === filePath)
+  const targetOid = entry?.status === 'D' ? value.from : value.to
+  if (!targetOid) return null
+  const file = await api().gitHistoryFile(id, targetOid, filePath)
+  if (file.binary || file.truncated) return null
+  return splitSourceLines(file.text)
+}
+function pinBase(commit: GitCommit | null = selected.value) {
+  if (!commit) return
+  base.value = commit
+  if (selected.value && selected.value.oid !== commit.oid) void compare()
+  else clearDetail()
+}
+function swapCompare() {
+  if (!base.value || !selected.value || base.value.oid === selected.value.oid) return
+  const prevBase = base.value
+  base.value = selected.value
+  selected.value = prevBase
+  parent.value = prevBase.parents[0] ?? 'empty'
+  void compare()
+}
 function clearBase() { base.value = null; if (selected.value) void compare() }
 async function fileHistory() { if (!selectedPath.value) return; path.value = selectedPath.value; await filter() }
 async function check() {
@@ -151,26 +464,35 @@ watch(actionOpen, open => { if (!open && !actionBusy.value) { actionGeneration++
 watch([() => props.open, () => props.session?.id], () => {
   remoteOpen.value = false
   actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''; notice.value = ''
-  generation++; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; path.value = ''; applied.value = { search: '', path: '' }; commits.value = []; stale.value = false; error.value = ''; loading.value = false
+  generation++; clearSkeletonTimer(); showSkeleton.value = false; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; path.value = ''; applied.value = { search: '', path: '' }; commits.value = []; stale.value = false; error.value = ''; loading.value = false; loadingMore.value = false
   if (props.open) void refresh()
 }, { immediate: true })
 onMounted(() => { timer = setInterval(() => void check(), 5000); window.addEventListener('focus', check) })
-onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) clearTimeout(timer); window.removeEventListener('focus', check) })
+onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clearDetail(); branchesResizeObserver?.disconnect(); commitsResizeObserver?.disconnect(); if (timer) clearTimeout(timer); window.removeEventListener('focus', check) })
 </script>
 <template>
   <PanelFrame :embedded="embedded" :inline="embedded" :open="open" title="分支与历史" description="" side="right" class="git-history-panel" @update:open="emit('update:open', $event)">
     <div class="git-history-workspace">
       <header class="git-toolbar history-toolbar">
         <div class="history-toolbar-title">
-          <GitBranch class="history-toolbar-icon" aria-hidden="true" />
-          <strong>{{ repository?.currentRef?.replace('refs/heads/', '') || (repository?.head ? '分离 HEAD' : 'Git') }}</strong>
+          <div v-if="scope" class="change-scope-pill history-scope-pill">
+            <BSelectButton class="change-scope-select" :model-value="scope" :options="scopeOptions" label="变更范围" @update:model-value="changeScope" />
+            <span v-if="repository?.isGit" class="history-scope-branch">
+              <GitBranch class="history-toolbar-icon" aria-hidden="true" />
+              <strong>{{ repository.currentRef?.replace('refs/heads/', '') || (repository.head ? '分离 HEAD' : 'Git') }}</strong>
+            </span>
+          </div>
+          <template v-else>
+            <GitBranch class="history-toolbar-icon" aria-hidden="true" />
+            <strong>{{ repository?.currentRef?.replace('refs/heads/', '') || (repository?.head ? '分离 HEAD' : 'Git') }}</strong>
+          </template>
           <span v-if="repoName" class="history-repo-name" :title="repoPath">{{ repoName }}</span>
         </div>
         <div class="history-toolbar-actions">
           <BButton variant="ghost" size="sm" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">
             <Cloud aria-hidden="true" />远程
           </BButton>
-          <BButton variant="ghost" size="sm" :disabled="cannotWrite || !tip" @click="beginCreate">
+          <BButton variant="ghost" size="sm" :disabled="cannotWrite || !(selected?.oid || tip || repository?.head)" @click="beginCreate">
             <GitBranchPlus aria-hidden="true" />新建分支
           </BButton>
           <ActionButton variant="ghost" size="sm" icon-only label="刷新历史" :disabled="loading || actionBusy" @click="refresh">
@@ -187,59 +509,75 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
       <div v-if="loading && !repository" class="history-state-empty"><BSpinner label="读取分支" /></div>
       <p v-else-if="repository && !repository.isGit" class="muted history-state-empty">当前目录不属于 Git 仓库。</p>
       <div v-else-if="repository?.isGit" class="history-layout">
-        <aside class="history-branches-pane" aria-label="Git 分支栏">
+        <aside class="history-branches-pane" aria-label="Git 分支与标签栏">
           <div class="history-branches-search">
-            <BSearchField v-model="branchSearch" label="筛选分支" hidden-label placeholder="筛选分支" />
+            <BSearchField v-model="branchSearch" label="筛选分支或标签" hidden-label placeholder="筛选分支或标签" />
           </div>
-          <BScrollArea label="Git 分支" class="history-branches">
-            <div class="history-branch-list">
-              <BButton
-                v-if="repository.head"
-                variant="ghost"
-                size="sm"
-                class="history-branch history-branch-head"
-                :data-selected="selectedRef === 'HEAD' || undefined"
-                :disabled="loading || stale"
-                @click="chooseBranch('HEAD')"
-              >
-                <GitCommitHorizontal class="history-branch-icon" aria-hidden="true" />
-                <span class="history-branch-name">HEAD</span>
-                <code class="history-branch-sha">{{ repository.head.slice(0, 7) }}</code>
-              </BButton>
-              <section
-                v-for="group in branchGroups"
-                :key="group.label"
-                v-show="group.branches.length || branchSearch || !group.remote"
-                class="history-branch-group"
-                :aria-label="group.label"
-              >
-                <h3>{{ group.label }}</h3>
-                <p v-if="!group.branches.length" class="muted history-branch-empty">没有匹配分支。</p>
-                <BButton
-                  v-for="item in group.branches"
-                  :key="item.ref"
-                  variant="ghost"
-                  size="sm"
+          <div ref="branchesViewport" class="history-branches-viewport">
+            <BVirtualList
+              class="history-branches-virtual"
+              label="Git 分支与标签"
+              :items="virtualSidebarItems"
+              :item-height="SIDEBAR_ROW_HEIGHT"
+              :height="branchesHeight"
+              :overscan="8"
+              :selected-id="selectedRef"
+              @select="selectSidebarRow"
+            >
+              <template #item="{ index }">
+                <div
+                  v-if="sidebarRows[index]?.kind === 'heading'"
+                  class="history-branch-heading"
+                >
+                  <span>{{ sidebarRows[index]!.label }}</span>
+                  <small v-if="sidebarRows[index]!.kind === 'heading' && sidebarRows[index]!.count !== undefined" class="history-branch-group-count">{{ sidebarRows[index]!.count }}</small>
+                </div>
+                <p
+                  v-else-if="sidebarRows[index]?.kind === 'empty'"
+                  class="muted history-branch-empty"
+                >{{ sidebarRows[index]!.label }}</p>
+                <div
+                  v-else-if="sidebarRows[index]?.kind === 'all'"
+                  class="history-branch history-branch-all"
+                >
+                  <GitGraph class="history-branch-icon" aria-hidden="true" />
+                  <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
+                  <small v-if="sidebarRows[index]!.count" class="history-branch-badge">{{ sidebarRows[index]!.count }}</small>
+                </div>
+                <div
+                  v-else-if="sidebarRows[index]?.kind === 'head'"
+                  class="history-branch history-branch-head"
+                >
+                  <GitCommitHorizontal class="history-branch-icon" aria-hidden="true" />
+                  <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
+                  <code class="history-branch-sha">{{ sidebarRows[index]!.sha }}</code>
+                </div>
+                <div
+                  v-else-if="sidebarRows[index]?.kind === 'branch'"
                   class="history-branch"
-                  :aria-label="`查看分支 ${item.name}`"
-                  :data-selected="selectedRef === item.ref || undefined"
-                  :disabled="loading || stale"
-                  @click="chooseBranch(item.ref)"
+                  :title="sidebarRows[index]!.label"
                 >
                   <GitBranch class="history-branch-icon" aria-hidden="true" />
-                  <span class="history-branch-name">{{ item.name }}</span>
-                  <small v-if="item.ref === repository.currentRef" class="history-branch-badge history-branch-current">当前</small>
-                  <small v-else-if="item.worktrees.length" class="history-branch-badge">其他工作副本</small>
-                </BButton>
-              </section>
-            </div>
-          </BScrollArea>
+                  <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
+                  <small v-if="sidebarRows[index]!.current" class="history-branch-badge history-branch-current">当前</small>
+                  <small v-else-if="sidebarRows[index]!.worktree" class="history-branch-badge">其他工作副本</small>
+                </div>
+                <div
+                  v-else-if="sidebarRows[index]?.kind === 'tag'"
+                  class="history-branch"
+                  :title="sidebarRows[index]!.title"
+                >
+                  <Tag class="history-branch-icon" aria-hidden="true" />
+                  <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
+                  <code class="history-branch-sha">{{ sidebarRows[index]!.sha }}</code>
+                </div>
+              </template>
+            </BVirtualList>
+          </div>
         </aside>
         <div class="history-main">
-          <div v-if="branch" class="history-branch-detail">
-            <div class="history-branch-detail-meta">
-              <strong>{{ branch.name }}</strong>
-              <code class="history-oid-chip">{{ branch.oid.slice(0, 12) }}</code>
+          <div v-if="showBranchDetail && branch" class="history-branch-detail">
+            <div v-if="branch.upstream || extraWorktrees.length" class="history-branch-detail-meta">
               <span v-if="branch.upstream" class="history-upstream">
                 上游 {{ branch.upstream.replace(/^refs\/(heads|remotes)\//, '') }}{{ !branch.upstreamOid ? '（本机引用已不存在）' : '' }}<template v-if="tracking"> · 领先 {{ tracking.ahead }} / 落后 {{ tracking.behind }}</template>
               </span>
@@ -248,6 +586,12 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
             <div v-if="!branch.remote && branch.ref !== repository.currentRef" class="branch-actions">
               <BButton variant="secondary" size="sm" :disabled="cannotWrite" @click="beginSwitch">切换到此分支</BButton>
               <BButton variant="ghost" size="sm" class="history-danger-btn" :disabled="cannotWrite" @click="beginDelete">删除此分支</BButton>
+            </div>
+          </div>
+          <div v-else-if="selectedTag?.message && selectedTag.message.trim() !== selectedTag.name.trim()" class="history-branch-detail">
+            <div class="history-branch-detail-meta">
+              <strong>{{ selectedTag.name }}</strong>
+              <span class="muted">{{ selectedTag.message }}</span>
             </div>
           </div>
           <div class="history-filters">
@@ -260,58 +604,173 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
             <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="path = ''; filter()">清除路径</BButton>
           </div>
           <div v-if="base" class="history-chip-bar history-base">
-            <span>比较起点 <code>{{ base.oid.slice(0, 12) }}</code> · {{ base.subject }}</span>
-            <BButton variant="ghost" size="sm" @click="clearBase">取消比较</BButton>
+            <div class="history-compare-route">
+              <span class="history-compare-endpoint" :title="`${base.oid.slice(0, 12)} · ${base.subject || '（无提交说明）'}`">
+                <small class="history-compare-role" data-role="base">起点</small>
+                <code>{{ base.oid.slice(0, 7) }}</code>
+                <span class="history-compare-subject">{{ base.subject || '（无提交说明）' }}</span>
+              </span>
+              <ArrowRight class="history-compare-arrow" aria-hidden="true" />
+              <span
+                v-if="selected && selected.oid !== base.oid"
+                class="history-compare-endpoint"
+                :title="`${selected.oid.slice(0, 12)} · ${selected.subject || '（无提交说明）'}`"
+              >
+                <small class="history-compare-role" data-role="target">终点</small>
+                <code>{{ selected.oid.slice(0, 7) }}</code>
+                <span class="history-compare-subject">{{ selected.subject || '（无提交说明）' }}</span>
+              </span>
+              <span v-else class="muted history-compare-hint">点击下方任意提交作为终点</span>
+            </div>
+            <div class="history-compare-actions">
+              <BButton v-if="selected && selected.oid !== base.oid" variant="ghost" size="sm" @click="swapCompare"><ArrowLeftRight aria-hidden="true" />交换</BButton>
+              <BButton variant="ghost" size="sm" @click="clearBase">取消比较</BButton>
+            </div>
           </div>
           <div class="history-workbench-body" :data-has-detail="!!selected || undefined">
             <div class="history-commits-pane">
-              <BScrollArea label="提交历史" class="history-commits">
-                <div class="history-commit-list">
-                  <BButton
-                    v-for="commit in commits"
-                    :key="commit.oid"
-                    variant="ghost"
-                    class="history-commit"
-                    :aria-label="`查看提交 ${commit.oid.slice(0, 12)} ${commit.subject}`"
-                    :data-selected="selected?.oid === commit.oid || undefined"
-                    @click="inspect(commit)"
-                  >
-                    <div class="history-commit-top">
-                      <strong>{{ commit.subject || '（无提交说明）' }}</strong>
-                      <small v-if="commit.parents.length > 1" class="history-merge-tag">合并提交</small>
+              <div ref="commitsViewport" class="history-commits-viewport">
+                <div v-if="showSkeleton" class="history-commits-skeleton" role="status" aria-label="正在加载提交历史">
+                  <div v-for="(width, idx) in skeletonWidths" :key="idx" class="history-skeleton-row">
+                    <BSkeleton class="history-skeleton-dot" shape="circle" label="加载提交节点" />
+                    <div class="history-skeleton-body">
+                      <BSkeleton class="history-skeleton-title" shape="text" :lines="1" :style="{ width }" label="加载提交说明" />
+                      <BSkeleton class="history-skeleton-meta" shape="text" :lines="1" label="加载提交信息" />
                     </div>
-                    <div class="history-commit-meta">
-                      <code class="history-commit-sha">{{ commit.oid.slice(0, 8) }}</code>
-                      <span>{{ commit.author }}</span>
-                      <span class="history-commit-time">{{ formatCommitDate(commit.authoredAt) }}</span>
-                    </div>
-                  </BButton>
+                  </div>
                 </div>
-                <p v-if="!loading && !commits.length" class="muted history-empty">{{ tip ? '没有匹配的提交。' : '当前仓库尚无提交。' }}</p>
-              </BScrollArea>
-              <div v-if="loading || nextOffset !== null || capped" class="history-pagination">
-                <BSpinner v-if="loading" label="读取历史" size="sm" />
-                <BButton v-if="nextOffset !== null" variant="ghost" size="sm" :disabled="loading || stale" @click="load(true)">加载更早提交</BButton>
+                <BVirtualList
+                  v-else
+                  ref="virtualList"
+                  class="history-commits-virtual"
+                  label="提交历史"
+                  :items="virtualCommitItems"
+                  :item-height="COMMIT_ROW_HEIGHT"
+                  :height="commitsHeight"
+                  :overscan="6"
+                  :selected-id="selected?.oid ?? ''"
+                  @select="selectVirtualCommit"
+                  @reach-end="onReachEnd"
+                >
+                  <template #item="{ index }">
+                    <div
+                      v-if="commitRows[index]"
+                      class="history-commit-row"
+                      :data-selected="selected?.oid === commitRows[index]!.commit.oid || undefined"
+                      :data-graph="commitRows[index]!.graph ? true : undefined"
+                    >
+                      <span
+                        v-if="commitRows[index]!.graph"
+                        class="history-graph-cell"
+                        :style="{ width: `${commitRows[index]!.graph!.width}px` }"
+                        aria-hidden="true"
+                      >
+                        <span
+                          v-for="(seg, idx) in commitRows[index]!.graph!.topStraight"
+                          :key="`ts-${idx}`"
+                          class="history-graph-line history-graph-line-top"
+                          :style="{ left: `${seg.x}px`, background: seg.color }"
+                        />
+                        <span
+                          v-for="(seg, idx) in commitRows[index]!.graph!.bottomStraight"
+                          :key="`bs-${idx}`"
+                          class="history-graph-line history-graph-line-bottom"
+                          :style="{ left: `${seg.x}px`, background: seg.color }"
+                        />
+                        <svg
+                          v-if="commitRows[index]!.graph!.topCurved.length"
+                          class="history-graph-svg history-graph-top"
+                          :width="commitRows[index]!.graph!.width"
+                          height="20"
+                          :viewBox="`0 0 ${commitRows[index]!.graph!.width} 20`"
+                        >
+                          <path
+                            v-for="(edge, idx) in commitRows[index]!.graph!.topCurved"
+                            :key="`tc-${idx}`"
+                            :d="edge.d"
+                            :stroke="edge.color"
+                            fill="none"
+                            stroke-width="1.75"
+                            stroke-linecap="butt"
+                          />
+                        </svg>
+                        <svg
+                          v-if="commitRows[index]!.graph!.bottomCurved.length"
+                          class="history-graph-svg history-graph-bottom"
+                          :width="commitRows[index]!.graph!.width"
+                          height="38"
+                          :viewBox="`0 0 ${commitRows[index]!.graph!.width} 38`"
+                        >
+                          <path
+                            v-for="(edge, idx) in commitRows[index]!.graph!.bottomCurved"
+                            :key="`bc-${idx}`"
+                            :d="edge.d"
+                            :stroke="edge.color"
+                            fill="none"
+                            stroke-width="1.75"
+                            stroke-linecap="butt"
+                          />
+                        </svg>
+                        <span
+                          class="history-graph-node"
+                          :data-kind="commitRows[index]!.graph!.nodeKind"
+                          :style="{
+                            left: `${commitRows[index]!.graph!.nodeX}px`,
+                            '--node-color': commitRows[index]!.graph!.nodeColor,
+                          }"
+                        />
+                      </span>
+                      <span class="history-commit-body">
+                        <span class="history-commit-top">
+                          <strong :title="commitRows[index]!.commit.subject || '（无提交说明）'">{{ commitRows[index]!.commit.subject || '（无提交说明）' }}</strong>
+                          <span
+                            v-if="commitRows[index]!.shownRefs.length || commitRows[index]!.isMerge || base?.oid === commitRows[index]!.commit.oid || (base && selected?.oid === commitRows[index]!.commit.oid)"
+                            class="history-commit-badges"
+                          >
+                            <small v-if="base?.oid === commitRows[index]!.commit.oid" class="history-compare-tag" data-role="base">起点</small>
+                            <small v-else-if="base && selected?.oid === commitRows[index]!.commit.oid" class="history-compare-tag" data-role="target">终点</small>
+                            <span
+                              v-for="badge in commitRows[index]!.shownRefs"
+                              :key="badge.key"
+                              class="history-ref-pill"
+                              :data-kind="badge.kind"
+                              :title="badge.worktree ? `${badge.label}（其他工作副本）` : badge.label"
+                            ><Tag v-if="badge.kind === 'tag'" class="history-ref-pill-icon" aria-hidden="true" />{{ badge.label }}</span>
+                            <span
+                              v-if="commitRows[index]!.overflowCount"
+                              class="history-ref-pill"
+                              data-kind="overflow"
+                              :title="commitRows[index]!.overflowTitle"
+                            >+{{ commitRows[index]!.overflowCount }}</span>
+                            <small v-if="commitRows[index]!.isMerge" class="history-merge-tag">合并</small>
+                          </span>
+                        </span>
+                        <span class="history-commit-meta">
+                          <code class="history-commit-sha">{{ commitRows[index]!.shortOid }}</code>
+                          <span>{{ commitRows[index]!.commit.author }}</span>
+                          <span class="history-commit-time">{{ commitRows[index]!.dateText }}</span>
+                        </span>
+                      </span>
+                      <button
+                        v-if="!base"
+                        type="button"
+                        class="history-pin-base"
+                        @click.stop="pinBase(commitRows[index]!.commit)"
+                      >设为比较起点</button>
+                    </div>
+                  </template>
+                  <template #empty>
+                    <p v-if="!loading" class="muted history-empty">{{ canLoadHistory ? '没有匹配的提交。' : '当前仓库尚无提交。' }}</p>
+                  </template>
+                </BVirtualList>
+              </div>
+              <div v-if="loadingMore || capped" class="history-pagination">
+                <BSpinner v-if="loadingMore" label="读取更早提交" size="sm" />
                 <p v-if="capped" class="muted">已显示 10000 条，请缩小查询范围。</p>
               </div>
             </div>
             <section v-if="selected" class="history-detail" aria-label="提交详情">
-              <div class="history-detail-head">
-                <div class="history-detail-heading">
-                  <strong>{{ selected.subject || '（无提交说明）' }}</strong>
-                  <div class="history-detail-actions">
-                    <BButton v-if="!base" variant="secondary" size="sm" @click="pinBase">设为比较起点</BButton>
-                    <ActionButton variant="ghost" size="sm" icon-only label="关闭提交详情" @click="clearDetail">
-                      <X aria-hidden="true" />
-                    </ActionButton>
-                  </div>
-                </div>
-                <div class="history-detail-meta">
-                  <code class="history-oid">{{ selected.oid }}</code>
-                  <span class="muted">{{ selected.author }} &lt;{{ selected.email }}&gt;</span>
-                  <span class="muted history-commit-time">{{ formatCommitDate(selected.authoredAt) }}</span>
-                  <span class="history-comparison-basis"><code>{{ base?.oid.slice(0, 12) || (parent === 'empty' ? '空版本' : parent.slice(0, 12)) }}</code> → <code>{{ selected.oid.slice(0, 12) }}</code></span>
-                </div>
+              <div v-if="showDetailExtras" class="history-detail-head">
                 <BDisclosureGroup v-if="selected.body" v-model:open="bodyOpen" label="完整提交说明" variant="plain">
                   <p class="history-body">{{ selected.body }}</p>
                 </BDisclosureGroup>
@@ -320,41 +779,50 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
                 <BSpinner v-if="reading" label="读取版本差异" size="sm" />
               </div>
               <div v-if="comparison" class="history-comparison">
-                <BScrollArea label="历史改动文件" class="history-files">
-                  <div class="history-file-list">
-                    <BButton
-                      v-for="file in comparison.files"
-                      :key="file.path"
-                      variant="ghost"
-                      size="sm"
-                      class="history-file-row"
-                      :aria-label="`查看历史文件 ${file.path}`"
-                      :data-selected="selectedPath === file.path || undefined"
-                      @click="selectFile(file.path)"
-                    >
-                      <span>{{ file.path }}</span>
-                      <small class="history-file-status" :data-status="file.status">{{ file.status }}</small>
-                    </BButton>
-                  </div>
-                  <p v-if="!comparison.files.length" class="muted history-empty">两个版本没有文件差异。</p>
-                </BScrollArea>
+                <div class="history-files" aria-label="历史改动文件">
+                  <ChangeFileTree
+                    v-if="comparison.files.length"
+                    :files="comparison.files"
+                    :selected="selectedPath"
+                    @select="selectFile"
+                  />
+                  <p v-else class="muted history-empty">两个版本没有文件差异。</p>
+                </div>
                 <div class="history-diff">
                   <div v-if="selectedPath" class="history-diff-heading">
-                    <code :title="selectedPath">{{ selectedPath }}</code>
-                    <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="fileHistory">此文件历史</BButton>
+                    <span class="history-diff-file" :title="selectedPath">
+                      <FileEntryIcon :path="selectedPath" />
+                      <code>{{ selectedPath }}</code>
+                    </span>
+                    <span v-if="diffCounts" class="history-diff-counts">
+                      <span v-if="diffCounts.additions" class="git-additions">+{{ diffCounts.additions }}</span>
+                      <span v-if="diffCounts.deletions" class="git-deletions">−{{ diffCounts.deletions }}</span>
+                    </span>
+                    <div class="history-diff-actions">
+                      <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="fileHistory">此文件历史</BButton>
+                      <ActionButton variant="ghost" size="sm" icon-only label="关闭提交详情" @click="clearDetail">
+                        <X aria-hidden="true" />
+                      </ActionButton>
+                    </div>
                   </div>
                   <div v-if="patchLoading" class="history-state-empty"><BSpinner label="读取文件差异" size="sm" /></div>
-                  <BScrollArea v-else-if="preview" label="历史文件差异" orientation="both" class="history-diff-scroll">
-                    <div class="diff-content">
-                      <div v-for="row in rows" :key="row.index" class="diff-line" :data-change="row.kind">
-                        <span class="git-line-number">{{ row.oldLine }}</span>
-                        <span class="git-line-number">{{ row.newLine }}</span>
-                        <code>{{ row.text || ' ' }}</code>
-                      </div>
-                    </div>
+                  <BScrollArea v-else-if="preview" label="历史文件差异" class="history-diff-scroll">
+                    <WorkspaceReviewDiff
+                      :rows="rows"
+                      :file-path="selectedPath"
+                      :selection="null"
+                      :reference-rows="[]"
+                      :reviewable="false"
+                      :load-context="loadHistoryContext"
+                    />
                   </BScrollArea>
                   <p v-if="preview?.truncated" class="muted history-diff-note">差异过长，已截断显示。</p>
-                  <p v-if="!selectedPath" class="muted history-state-empty">选择文件查看版本差异。</p>
+                  <div v-if="!selectedPath" class="history-state-empty">
+                    <span>选择文件查看版本差异。</span>
+                    <ActionButton variant="ghost" size="sm" icon-only label="关闭提交详情" @click="clearDetail">
+                      <X aria-hidden="true" />
+                    </ActionButton>
+                  </div>
                 </div>
               </div>
             </section>
@@ -363,8 +831,8 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
       </div>
     </div>
   </PanelFrame>
-  <GitRemotePanel v-if="session" v-model:open="remoteOpen" :session="session" :initial-ref="selectedRef" @inspect="inspectOutgoing" />
-  <BSheet v-model:open="actionOpen" :title="actionTitle" description="" side="right" class="branch-operation">
+  <GitRemotePanel v-if="session" v-model:open="remoteOpen" :session="session" :initial-ref="selectedRef === 'ALL' || selectedTag ? (repository?.currentRef ?? 'HEAD') : selectedRef" @inspect="inspectOutgoing" />
+  <BSheet v-model:open="actionOpen" :title="actionTitle" description="" class="branch-operation">
     <div class="branch-operation-content">
       <p v-if="actionError" role="alert" class="inspection-error">{{ actionError }}</p>
       <section v-if="actionKind === 'create'" class="sheet-card">
@@ -383,30 +851,32 @@ onUnmounted(() => { generation++; actionGeneration++; clearDetail(); if (timer) 
       </section>
       <section v-else class="sheet-card">
         <div class="sheet-context-bar">
-          <span class="muted">删除本地分支</span>
-          <strong>{{ targetRef.replace('refs/heads/', '') }}</strong>
+          <span class="muted">本地分支</span>
+          <span class="branch-operation-target">
+            <strong>{{ targetRef.replace('refs/heads/', '') }}</strong>
+            <code v-if="plan?.deletion" class="history-oid-chip" :title="plan.targetOid">{{ plan.targetOid.slice(0, 7) }}</code>
+          </span>
         </div>
-        <p class="muted">删除分支引用及其配置和引用日志，保留当前工作文件与远程分支。</p>
+        <p class="muted">仅删除本地分支，不会影响当前工作文件与远程分支。</p>
+        <template v-if="plan?.deletion">
+          <p v-if="plan.deletion.blocked" role="alert" class="inspection-error">{{ plan.deletion.blocked }}</p>
+          <p v-else role="status" class="sheet-pill" data-tone="success">
+            已全部合入 {{ plan.fromRef?.replace('refs/heads/', '') || '当前分支' }}，可安全删除
+          </p>
+          <p v-if="plan.deletion.upstreamRef && (!plan.deletion.upstreamOid || plan.deletion.upstreamUnmergedCount)" class="muted">
+            上游 {{ plan.deletion.upstreamRef.replace(/^refs\/(heads|remotes)\//, '') }}<template v-if="plan.deletion.upstreamOid"> · 尚未合入 {{ plan.deletion.upstreamUnmergedCount }} 个提交</template><template v-else>（本机引用不存在）</template>
+          </p>
+          <BScrollArea v-if="plan.deletion.commits.length" label="尚未合入的提交" class="branch-operation-files">
+            <div v-for="commit in plan.deletion.commits" :key="commit.oid">
+              <code class="history-commit-sha">{{ commit.oid.slice(0, 7) }}</code>
+              <span>{{ commit.subject || '（无提交说明）' }}</span>
+            </div>
+          </BScrollArea>
+          <p v-if="plan.deletion.unmergedCount > plan.deletion.commits.length" class="muted">仅显示最近 {{ plan.deletion.commits.length }} 条，共 {{ plan.deletion.unmergedCount }} 条未合入提交。</p>
+        </template>
       </section>
       <div v-if="actionBusy" class="git-remote-loading"><BSpinner label="正在处理分支" size="sm" /></div>
-      <section v-if="plan?.deletion" class="sheet-card">
-        <dl class="sheet-kv-grid">
-          <div><dt>保留在</dt><dd><strong>{{ plan.fromRef?.replace('refs/heads/', '') }}</strong> <code class="history-oid-chip">{{ plan.fromOid.slice(0, 12) }}</code></dd></div>
-          <div class="sheet-kv-wide"><dt>目标提交</dt><dd><code>{{ plan.targetOid }}</code></dd></div>
-          <div class="sheet-kv-wide"><dt>仓库目录</dt><dd><code>{{ plan.root }}</code></dd></div>
-        </dl>
-        <p v-if="plan.deletion.blocked" role="alert" class="inspection-error">{{ plan.deletion.blocked }}</p>
-        <p v-else role="status" class="sheet-pill" data-tone="success">全部提交已合入当前分支。</p>
-        <p v-if="plan.deletion.upstreamRef" class="muted">本机上游 {{ plan.deletion.upstreamRef.replace(/^refs\/(heads|remotes)\//, '') }}<template v-if="plan.deletion.upstreamOid"> · {{ plan.deletion.upstreamOid.slice(0, 12) }} · 尚未合入 {{ plan.deletion.upstreamUnmergedCount }} 个提交</template><template v-else>（引用不存在）</template></p>
-        <BScrollArea v-if="plan.deletion.commits.length" label="尚未合入的提交" class="branch-operation-files">
-          <div v-for="commit in plan.deletion.commits" :key="commit.oid">
-            <code class="history-commit-sha">{{ commit.oid.slice(0, 12) }}</code>
-            <span>{{ commit.subject || '（无提交说明）' }}</span>
-          </div>
-        </BScrollArea>
-        <p v-if="plan.deletion.unmergedCount > plan.deletion.commits.length" class="muted">显示最近 {{ plan.deletion.commits.length }} 条，共 {{ plan.deletion.unmergedCount }} 条。</p>
-      </section>
-      <section v-else-if="plan" class="sheet-card">
+      <section v-if="plan && !plan.deletion" class="sheet-card">
         <p class="pull-request-route"><code>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }} · {{ plan.fromOid.slice(0, 12) }}</code> → <code>{{ plan.targetRef.replace('refs/heads/', '') }} · {{ plan.targetOid.slice(0, 12) }}</code></p>
         <code class="muted">{{ plan.root }}</code>
         <template v-if="plan.action.kind === 'switch'">

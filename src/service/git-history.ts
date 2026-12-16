@@ -3,7 +3,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import { git as command } from './git-command'
 import { gitLineTotals, parseGitNumstat } from './git-statistics'
-import type { GitBranch, GitCommit, GitComparison, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository } from '../shared/git-history'
+import type { GitBranch, GitCommit, GitComparison, GitHistoryFile, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository, GitTag } from '../shared/git-history'
 
 // Reading a commit ID must mean that exact object, independent of replace refs.
 const git = (root: string, args: string[], input?: Buffer) => command(root, ['--no-replace-objects', ...args], undefined, 15000, input)
@@ -18,12 +18,15 @@ async function root(cwd: string) { return realpath((await git(cwd, ['rev-parse',
 async function localHistory(directory: string) {
   // Apple Git 2.39 lacks --no-lazy-fetch. Fail before object access in partial
   // clones rather than allow cat-file/diff to silently contact a promisor remote.
-  const config = await git(directory, ['config', '--list', '-z'])
+  const [config, graftBytes] = await Promise.all([
+    git(directory, ['config', '--list', '-z']),
+    git(directory, ['rev-parse', '--git-path', 'info/grafts']),
+  ])
   for (const entry of config.toString().split('\0')) {
     const split = entry.indexOf('\n'), key = entry.slice(0, split < 0 ? undefined : split).toLowerCase(), value = split < 0 ? '' : entry.slice(split + 1)
     if (key === 'extensions.partialclone' || (/^remote\..*\.promisor$/.test(key) && !/^(false|no|off|0)$/i.test(value))) throw new Error('此仓库使用 partial clone，历史查看暂不启用，以免 Git 自动联网获取对象。请在原 Git 工具中查看或使用完整本地克隆。')
   }
-  const graftPath = (await git(directory, ['rev-parse', '--git-path', 'info/grafts'])).toString().replace(/\n$/, '')
+  const graftPath = graftBytes.toString().replace(/\n$/, '')
   try { if ((await stat(resolve(directory, graftPath))).size > 0) throw new Error('此仓库使用旧式 grafts 历史改写，当前历史视图暂不支持。') }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
 }
@@ -36,11 +39,12 @@ async function head(cwd: string) {
 }
 export async function gitRepository(cwd: string): Promise<GitRepository> {
   let directory: string
-  try { directory = await root(cwd) } catch { return { isGit: false, root: cwd, head: null, currentRef: null, revision: '', branches: [], shallow: false } }
-  await localHistory(directory)
-  const before = await head(directory)
-  const [refs, trees, shallowPath] = await Promise.all([
+  try { directory = await root(cwd) } catch { return { isGit: false, root: cwd, head: null, currentRef: null, revision: '', branches: [], tags: [], shallow: false } }
+  const [, before, refs, tagRefs, trees, shallowPath] = await Promise.all([
+    localHistory(directory),
+    head(directory),
     git(directory, ['for-each-ref', '--count=2001', '--sort=refname', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(symref)', 'refs/heads/', 'refs/remotes/']),
+    git(directory, ['for-each-ref', '--count=500', '--sort=-creatordate', '--format=%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(contents:subject)', 'refs/tags/']),
     git(directory, ['worktree', 'list', '--porcelain', '-z']),
     git(directory, ['rev-parse', '--git-path', 'shallow']),
   ])
@@ -68,16 +72,36 @@ export async function gitRepository(cwd: string): Promise<GitRepository> {
   }
   const byRef = new Map(branches.map(branch => [branch.ref, branch.oid]))
   for (const branch of branches) branch.upstreamOid = branch.upstream ? byRef.get(branch.upstream) ?? null : null
+  const tags: GitTag[] = []
+  for (const line of utf8(tagRefs).split('\n').filter(Boolean)) {
+    const fields = line.split('\0')
+    if (fields.length < 7) throw new Error('Git 标签输出无法解析。')
+    const [ref, objectType, objectOid, peeledType, peeledOid, rawDate] = fields as [string, string, string, string, string, string]
+    const subject = fields.slice(6).join('\0').trim()
+    if (!ref.startsWith('refs/tags/')) continue
+    const annotated = objectType === 'tag'
+    const commitOid = annotated ? (peeledType === 'commit' ? peeledOid : '') : (objectType === 'commit' ? objectOid : '')
+    if (!commitOid) continue
+    const parsedDate = rawDate ? Number(rawDate) * 1000 : Number.NaN
+    tags.push({
+      ref,
+      name: ref.slice(10),
+      oid: oid(commitOid),
+      annotated,
+      taggedAt: Number.isFinite(parsedDate) ? parsedDate : null,
+      message: annotated ? subject : '',
+    })
+  }
   const after = await head(directory)
   if (before.head !== after.head || before.currentRef !== after.currentRef) throw new Error('HEAD 正在变化，请刷新分支与历史。')
-  const revision = createHash('sha256').update(JSON.stringify([directory, before])).update(refs).update(trees).update(shallow).digest('hex')
-  return { isGit: true, root: directory, ...before, revision, branches, shallow: !!shallow.length }
+  const revision = createHash('sha256').update(JSON.stringify([directory, before])).update(refs).update(tagRefs).update(trees).update(shallow).digest('hex')
+  return { isGit: true, root: directory, ...before, revision, branches, tags, shallow: !!shallow.length }
 }
 
 // cat-file length framing keeps arbitrary commit messages out of record separators.
-async function commits(directory: string, ids: string[]): Promise<GitCommit[]> {
+async function commits(directory: string, ids: string[], verifiedLocal = false): Promise<GitCommit[]> {
   if (!ids.length) return []
-  await localHistory(directory)
+  if (!verifiedLocal) await localHistory(directory)
   for (const value of ids) oid(value)
   const bytes = await git(directory, ['cat-file', '--batch'], Buffer.from(ids.join('\n') + '\n'))
   let offset = 0
@@ -105,23 +129,46 @@ async function commits(directory: string, ids: string[]): Promise<GitCommit[]> {
 }
 function changed(repository: GitRepository, revision: string) { if (!repository.isGit || repository.revision !== revision) throw new Error('分支、HEAD 或历史边界已变化，请刷新后继续。') }
 export async function gitLog(cwd: string, input: GitLogInput): Promise<GitLogPage> {
-  oid(input.tip); filePath(input.path, true)
+  const all = input.ref === 'ALL'
+  if (!all) {
+    if (!input.tip) throw new Error('提交 ID 无效，请从历史列表重新选择。')
+    oid(input.tip)
+  } else if (input.tip) {
+    oid(input.tip)
+  }
+  filePath(input.path, true)
   if (!Number.isInteger(input.offset) || input.offset < 0 || input.offset > 9950 || input.search.length > 200 || /[\0\r\n]/.test(input.search)) throw new Error('历史查询参数无效。')
   const repository = await gitRepository(cwd); changed(repository, input.revision)
-  const branch = repository.branches.find(branch => branch.ref === input.ref)
-  if ((input.ref === 'HEAD' ? repository.head : branch?.oid) !== input.tip) throw new Error('所选分支已变化，请刷新后重新选择。')
-  const args = ['log', '--topo-order', '--no-decorate', '--no-show-signature', '--no-renames', '--format=%H', '--max-count=51', `--skip=${input.offset}`, ...(input.search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${input.search}`] : []), input.tip, '--', ...(input.path ? [input.path] : [])]
-  const ids = (await git(repository.root, args)).toString().trim().split('\n').filter(Boolean).map(oid)
-  const values = await commits(repository.root, ids.slice(0, 50))
-  let tracking: GitLogPage['tracking'] = null
-  if (branch?.upstream && branch.upstreamOid) {
-    const counts = (await git(repository.root, ['rev-list', '--left-right', '--count', `${input.tip}...${branch.upstreamOid}`, '--'])).toString().trim().split(/\s+/).map(Number)
-    if (counts.length !== 2 || !counts.every(Number.isSafeInteger)) throw new Error('上游比较无法解析。')
-    tracking = { upstream: branch.upstream, ahead: counts[0]!, behind: counts[1]! }
+  const branch = all ? undefined : repository.branches.find(branch => branch.ref === input.ref)
+  const tag = all || branch ? undefined : repository.tags.find(tag => tag.ref === input.ref)
+  if (all) {
+    if ((input.tip ?? null) !== repository.head) throw new Error('所选分支已变化，请刷新后重新选择。')
+    if (!repository.head && !repository.branches.length) {
+      changed(await gitRepository(cwd), input.revision)
+      return { commits: [], tip: null, nextOffset: null, capped: false, tracking: null }
+    }
+  } else if ((input.ref === 'HEAD' ? repository.head : branch?.oid ?? tag?.oid) !== input.tip) {
+    throw new Error('所选分支或标签已变化，请刷新后重新选择。')
   }
+  const refs = all
+    ? [...(repository.head ? ['HEAD'] : []), '--branches', '--remotes']
+    : [input.tip!]
+  const args = ['log', '--topo-order', '--no-decorate', '--no-show-signature', '--no-renames', '--format=%H', '--max-count=51', `--skip=${input.offset}`, ...(input.search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${input.search}`] : []), ...refs, '--', ...(input.path ? [input.path] : [])]
+  const ids = (await git(repository.root, args)).toString().trim().split('\n').filter(Boolean).map(oid)
+  const trackingPromise: Promise<GitLogPage['tracking']> = !all && input.offset === 0 && branch?.upstream && branch.upstreamOid && input.tip
+    ? git(repository.root, ['rev-list', '--left-right', '--count', `${input.tip}...${branch.upstreamOid}`, '--']).then(bytes => {
+        const counts = bytes.toString().trim().split(/\s+/).map(Number)
+        if (counts.length !== 2 || !counts.every(Number.isSafeInteger)) throw new Error('上游比较无法解析。')
+        return { upstream: branch.upstream!, ahead: counts[0]!, behind: counts[1]! }
+      })
+    : Promise.resolve(null)
+  const [values, tracking] = await Promise.all([
+    commits(repository.root, ids.slice(0, 50), true),
+    trackingPromise,
+  ])
   changed(await gitRepository(cwd), input.revision)
   const more = ids.length > 50, capped = more && input.offset + 50 >= 10000
-  return { commits: values, tip: input.tip, nextOffset: more && !capped ? input.offset + 50 : null, capped, tracking }
+  return { commits: values, tip: all ? repository.head : input.tip, nextOffset: more && !capped ? input.offset + 50 : null, capped, tracking }
 }
 export async function gitCommitDetail(cwd: string, id: string): Promise<GitCommit> { return (await commits(await root(cwd), [oid(id)]))[0]! }
 export async function readGitCommits(cwd: string, ids: string[]): Promise<GitCommit[]> {
@@ -164,4 +211,18 @@ export async function gitHistoryPatch(cwd: string, from: string | null, to: stri
   const patch = bytes.toString('utf8')
   if (!Buffer.from(patch).equals(bytes)) return { from, to, path, patch: '此差异包含非 UTF-8 内容，请在原工具中查看。', truncated: false }
   return { from, to, path, patch: patch.slice(0, 200000), truncated: patch.length > 200000 }
+}
+export async function gitHistoryFile(cwd: string, commitOid: string, path: string): Promise<GitHistoryFile> {
+  oid(commitOid); filePath(path)
+  const directory = await root(cwd)
+  await localHistory(directory)
+  const spec = `${commitOid}:${path}`
+  const size = Number((await git(directory, ['cat-file', '-s', spec])).toString().trim())
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error('历史文件大小无法解析。')
+  if (size > 2 * 1024 * 1024) return { oid: commitOid, path, text: '', binary: false, truncated: true }
+  const bytes = await git(directory, ['cat-file', 'blob', spec])
+  if (bytes.includes(0)) return { oid: commitOid, path, text: '', binary: true, truncated: false }
+  const text = bytes.toString('utf8')
+  if (!Buffer.from(text).equals(bytes)) return { oid: commitOid, path, text: '', binary: true, truncated: false }
+  return { oid: commitOid, path, text, binary: false, truncated: false }
 }

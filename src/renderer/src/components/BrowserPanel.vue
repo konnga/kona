@@ -7,7 +7,7 @@ import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Bug, Camera, Crosshair, Globe, Link, RotateCw, X } from '@lucide/vue'
-import type { BrowserAction, BrowserCapture, BrowserDesignElement, BrowserState } from '../../../shared/browser'
+import { isFileBrowserURL, type BrowserAction, type BrowserCapture, type BrowserDesignElement, type BrowserState } from '../../../shared/browser'
 
 const props = defineProps<{ active: boolean; tabId: string | null }>()
 const emit = defineEmits<{ reference: [text: string]; capture: [image: BrowserCapture] }>()
@@ -80,26 +80,54 @@ function handleDesignPick(tabId: string, el: BrowserDesignElement) {
   emit('reference', parts.join('\n') + '\n')
 }
 async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = '无法打开系统浏览器。' } }
+function hasOpenOverlay() {
+  const nodes = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-state="open"][data-reka-popper-content-wrapper]')
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i]?.getClientRects().length) return true
+  }
+  return false
+}
+function shouldPoll() {
+  return !disposed && props.active && !document.hidden && Boolean(tab.value?.url) && !tab.value?.error
+}
 function frame(forceHide = false) {
   if (!window.desktop) return
-  const element = host.value, bounds = element?.getBoundingClientRect()
-  const modal = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-state="open"][data-reka-popper-content-wrapper]')].some(node => node.getClientRects().length)
-  const visible = !forceHide && props.active && !document.hidden && !!element && !!bounds && element.getClientRects().length > 0 && !!tab.value?.url && !tab.value.error && !modal
-  const left = Math.max(0, bounds?.left ?? 0), top = Math.max(0, bounds?.top ?? 0)
-  const right = Math.min(innerWidth, bounds?.right ?? 0), bottom = Math.min(innerHeight, bounds?.bottom ?? 0)
-  const value = { tabId: props.tabId, bounds: visible && right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null }
+  const canShow = !forceHide && props.active && !document.hidden && !!tab.value?.url && !tab.value.error
+  let bounds: { x: number; y: number; width: number; height: number } | null = null
+  if (canShow) {
+    const element = host.value
+    if (element && element.getClientRects().length > 0 && !hasOpenOverlay()) {
+      const rect = element.getBoundingClientRect()
+      const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+      const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
+      if (right > left && bottom > top) bounds = { x: left, y: top, width: right - left, height: bottom - top }
+    }
+  }
+  const value = { tabId: props.tabId, bounds }
   const key = JSON.stringify(value), now = performance.now()
-  if (key === lastSent && now - sentAt < 500) return
+  if (key === lastSent && (bounds === null || now - sentAt < 500)) return
   lastSent = key; sentAt = now
   void window.desktop.browserViewport({ ...value, sequence: ++viewportSequence }).catch(() => {})
 }
-function tick() { frame(); if (!disposed) animation = requestAnimationFrame(tick) }
+function stopTick() {
+  if (animation) { cancelAnimationFrame(animation); animation = 0 }
+}
+function syncTick() {
+  if (!shouldPoll()) { stopTick(); frame(true); return }
+  if (!animation) animation = requestAnimationFrame(tick)
+}
+function tick() {
+  animation = 0
+  frame()
+  if (shouldPoll()) animation = requestAnimationFrame(tick)
+}
 watch(() => [props.active, props.tabId] as const, async ([active]) => {
-  if (!active) frame(true)
-  else { if (props.tabId) await run(() => api().browserSelect(props.tabId!)); await nextTick(); frame(); if (!tab.value?.url) field.value?.focus() }
+  if (!active) { stopTick(); frame(true) }
+  else { if (props.tabId) await run(() => api().browserSelect(props.tabId!)); await nextTick(); frame(); syncTick(); if (!tab.value?.url) field.value?.focus() }
 })
-function visibility() { if (document.hidden) frame(true) }
-function unload() { frame(true) }
+watch(() => [tab.value?.url ?? '', tab.value?.error ?? ''] as const, () => syncTick())
+function visibility() { if (document.hidden) { stopTick(); frame(true) } else syncTick() }
+function unload() { stopTick(); frame(true) }
 onMounted(async () => {
   try {
     stop = api().onBrowserChange(accept)
@@ -107,11 +135,11 @@ onMounted(async () => {
     accept(await api().browserState())
   } catch (cause) { error.value = String(cause) }
   if (disposed) { stop?.(); stopDesign?.(); return }
-  animation = requestAnimationFrame(tick)
+  syncTick()
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('beforeunload', unload)
 })
-onUnmounted(() => { frame(true); disposed = true; stop?.(); stopDesign?.(); cancelAnimationFrame(animation); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
+onUnmounted(() => { stopTick(); frame(true); disposed = true; stop?.(); stopDesign?.(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
 </script>
 <template>
   <aside class="browser-panel" aria-label="内置浏览器">
@@ -119,13 +147,13 @@ onUnmounted(() => { frame(true); disposed = true; stop?.(); stopDesign?.(); canc
       <ActionButton variant="ghost" size="sm" icon-only label="网页后退" hint="后退" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="网页前进" hint="前进" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only :label="tab?.loading ? '停止加载网页' : '刷新网页'" :hint="tab?.loading ? '停止' : '刷新'" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></ActionButton>
-      <BTextField ref="field" v-model="address" label="网址" hidden-label placeholder="输入网址或 localhost:端口" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
+      <BTextField ref="field" v-model="address" label="网址" hidden-label clearable placeholder="输入网址、localhost:端口 或 file:// 本地文件" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
       <ActionButton variant="ghost" size="sm" icon-only type="submit" label="打开网址" hint="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only :aria-pressed="Boolean(tab?.designMode)" :label="tab?.designMode ? '退出元素拾取（Esc）' : 'Design Mode：点击页面元素引用 HTML 与样式'" :disabled="!tab?.url" @click="toggleDesignMode"><Crosshair aria-hidden="true" /></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only class="browser-diag-btn" :label="tab?.issueCount ? `引用页面错误（${tab.issueCount}）` : '引用控制台与网络错误'" :disabled="!tab?.url" @click="referenceDiagnostics"><Bug aria-hidden="true" /><span v-if="tab?.issueCount" class="browser-issue-dot">{{ tab.issueCount > 9 ? '9+' : tab.issueCount }}</span></ActionButton>
       <ActionButton variant="ghost" size="sm" icon-only label="截图引用到对话" :disabled="!tab?.url" @click="capturePage"><Camera aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url || isFileBrowserURL(tab.url)" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
     </form>
     <p v-if="error" role="alert" class="browser-error">{{ error }}</p>
     <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || '网页内容'">

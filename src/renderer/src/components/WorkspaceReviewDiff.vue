@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useSlots, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
-import { Plus } from '@lucide/vue'
+import { ChevronsUpDown, Plus } from '@lucide/vue'
 import { changeDiffDisplay } from '../change-workspace'
 import { buildHunkLabels, diffLineCode, highlightDiffRows } from '../diff-highlight'
 import { diffDisplayRows, type DiffRow, type DiffSelection, type DiffSide } from '../diff-review'
@@ -15,25 +15,146 @@ const props = withDefaults(defineProps<{
   referenceRows?: DiffRow[]
   referenceSide?: DiffSide | undefined
   reviewable?: boolean
+  loadContext?: (() => Promise<string[] | null>) | undefined
 }>(), { label: '文件差异', reviewable: true, referenceRows: () => [] })
 const emit = defineEmits<{ pick: [row: DiffRow, side: DiffSide, event: MouseEvent]; openLine: [line: number] }>()
-defineSlots<{ range?(props: { row: DiffRow; label?: string; context?: string }): unknown; lineTools?(props: { row: DiffRow }): unknown; comment?(): unknown }>()
+defineSlots<{
+  range?(props: {
+    row: DiffRow
+    label?: string | undefined
+    context?: string | undefined
+    canExpand?: boolean
+    remaining?: number
+    loading?: boolean
+    expand?: (all?: boolean) => void
+  }): unknown
+  lineTools?(props: { row: DiffRow }): unknown
+  comment?(): unknown
+}>()
+
+const slots = useSlots()
+const cachedLines = ref<string[] | null>(null)
+const loadingHunk = ref<number | null>(null)
+const contextUnavailable = ref(false)
+const expandedGaps = ref<Record<number, number>>({})
+let contextGeneration = 0
+
+watch([() => props.rows, () => props.filePath], () => {
+  contextGeneration++
+  cachedLines.value = null
+  loadingHunk.value = null
+  contextUnavailable.value = false
+  expandedGaps.value = {}
+})
 
 const selected = computed(() => props.selectedRows ?? new Set(props.selection?.rows.map(row => row.index)))
 const referenced = computed(() => new Set(props.referenceRows.map(row => row.index)))
 const commentAt = computed(() => props.selection?.rows.at(-1)?.index)
 const shown = computed(() => props.rows.filter(row => row.kind !== 'meta' || !/^(?:diff --git |index |--- |\+\+\+ )/.test(row.text)))
-const hunkLabels = computed(() => buildHunkLabels(shown.value))
-const segmentsByRow = computed(() => highlightDiffRows(shown.value, props.filePath))
+const hunkLabels = computed(() => buildHunkLabels(shown.value, props.filePath))
+
+const expandedRows = computed<DiffRow[]>(() => {
+  const lines = cachedLines.value
+  const expanded = expandedGaps.value
+  const hasRangeSlot = !!slots.range
+  if (!lines || !Object.keys(expanded).length) return shown.value
+
+  const out: DiffRow[] = []
+  for (const row of shown.value) {
+    if (row.kind !== 'range') {
+      out.push(row)
+      continue
+    }
+    const info = hunkLabels.value.get(row.index)
+    const gap = info?.gap
+    const count = gap ? Math.min(gap.count, expanded[row.index] ?? 0) : 0
+    const remaining = gap ? Math.max(0, gap.count - count) : 0
+    if (hasRangeSlot || !gap || remaining > 0) {
+      out.push(row)
+    }
+    if (gap && count > 0) {
+      const startOffset = gap.count - count
+      for (let offset = startOffset; offset < gap.count; offset++) {
+        const lineNoNew = gap.newStart + offset
+        const lineNoOld = gap.oldStart + offset
+        const text = lines[lineNoNew - 1]
+        if (text === undefined) continue
+        out.push({
+          index: -(row.index * 100000 + offset + 1),
+          text: ' ' + text,
+          kind: 'context',
+          hunk: -1,
+          oldLine: lineNoOld,
+          newLine: lineNoNew,
+        })
+      }
+    }
+  }
+  return out
+})
+
+const segmentsByRow = computed(() => highlightDiffRows(expandedRows.value, props.filePath))
 
 const displayRows = computed(() => {
-  const lines = diffDisplayRows(shown.value, changeDiffDisplay.split)
+  const lines = diffDisplayRows(expandedRows.value, changeDiffDisplay.split)
   if (!changeDiffDisplay.hideContext) return lines
   return lines.filter(line => {
     const row = line.cells[0]?.row
-    return row?.kind !== 'context' || selected.value.has(row.index) || referenced.value.has(row.index)
+    return row?.kind !== 'context' || row.index < 0 || selected.value.has(row.index) || referenced.value.has(row.index)
   })
 })
+
+function hunkState(rowIndex: number) {
+  const info = hunkLabels.value.get(rowIndex)
+  const gap = info?.gap ?? null
+  const expanded = gap ? Math.min(gap.count, expandedGaps.value[rowIndex] ?? 0) : 0
+  const remaining = gap ? Math.max(0, gap.count - expanded) : 0
+  const canExpand = remaining > 0 && !!props.loadContext && !contextUnavailable.value
+  const label = gap
+    ? remaining > 0
+      ? `${remaining} 行未改动`
+      : info?.context || (gap.isStart ? '文件开头' : '已展开')
+    : info?.label ?? ''
+  return {
+    label,
+    context: remaining > 0 ? info?.context ?? '' : '',
+    remaining,
+    canExpand,
+    loading: loadingHunk.value === rowIndex,
+  }
+}
+
+async function expandGap(rowIndex: number, expandAll = false) {
+  const gap = hunkLabels.value.get(rowIndex)?.gap
+  if (!gap || !props.loadContext || contextUnavailable.value || loadingHunk.value !== null) return
+  if (cachedLines.value === null) {
+    const gen = contextGeneration
+    loadingHunk.value = rowIndex
+    try {
+      const loaded = await props.loadContext()
+      if (gen !== contextGeneration) return
+      if (!loaded) {
+        contextUnavailable.value = true
+        return
+      }
+      cachedLines.value = loaded
+    } catch {
+      if (gen === contextGeneration) contextUnavailable.value = true
+      return
+    } finally {
+      if (gen === contextGeneration) loadingHunk.value = null
+    }
+  }
+  if (!cachedLines.value || cachedLines.value.length < gap.newStart + gap.count - 1) {
+    contextUnavailable.value = true
+    return
+  }
+  const current = expandedGaps.value[rowIndex] ?? 0
+  const remaining = Math.max(0, gap.count - current)
+  if (remaining <= 0) return
+  const next = expandAll || remaining <= 40 ? gap.count : Math.min(gap.count, current + 20)
+  expandedGaps.value = { ...expandedGaps.value, [rowIndex]: next }
+}
 
 const splitIndependent = computed(() => changeDiffDisplay.split && !changeDiffDisplay.wrap)
 
@@ -95,10 +216,25 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
     <template v-for="section in splitSections" :key="section.key">
       <template v-if="section.type === 'full'">
         <slot v-if="section.row.kind === 'range' && $slots.range" name="range" :row="section.row"
-          :label="hunkLabels.get(section.row.index)?.label" :context="hunkLabels.get(section.row.index)?.context" />
-        <div v-else-if="section.row.kind === 'range'" class="diff-hunk-bar" data-change="range">
-          <span class="diff-hunk-label">{{ hunkLabels.get(section.row.index)?.label ?? section.row.text }}</span>
-          <code v-if="hunkLabels.get(section.row.index)?.context" class="diff-hunk-context">{{ hunkLabels.get(section.row.index)!.context }}</code>
+          :label="hunkState(section.row.index).label" :context="hunkState(section.row.index).context"
+          :can-expand="hunkState(section.row.index).canExpand" :remaining="hunkState(section.row.index).remaining"
+          :loading="hunkState(section.row.index).loading" :expand="(all?: boolean) => expandGap(section.row.index, all)" />
+        <div v-else-if="section.row.kind === 'range'" class="diff-hunk-bar"
+          :data-expandable="hunkState(section.row.index).canExpand || undefined" data-change="range">
+          <button v-if="hunkState(section.row.index).canExpand" type="button" class="diff-hunk-trigger"
+            :disabled="hunkState(section.row.index).loading" :aria-label="`展开 ${hunkState(section.row.index).label}`"
+            @click="expandGap(section.row.index, false)">
+            <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
+            <span class="diff-hunk-label">{{ hunkState(section.row.index).loading ? '正在加载…' : hunkState(section.row.index).label }}</span>
+            <code v-if="hunkState(section.row.index).context" class="diff-hunk-context">{{ hunkState(section.row.index).context }}</code>
+          </button>
+          <template v-else>
+            <span class="diff-hunk-label">{{ hunkState(section.row.index).label || section.row.text }}</span>
+            <code v-if="hunkState(section.row.index).context" class="diff-hunk-context">{{ hunkState(section.row.index).context }}</code>
+          </template>
+          <button v-if="hunkState(section.row.index).canExpand && hunkState(section.row.index).remaining > 40" type="button"
+            class="diff-hunk-all" :disabled="hunkState(section.row.index).loading"
+            @click="expandGap(section.row.index, true)">展开全部</button>
         </div>
         <div v-else class="diff-meta-bar" data-change="meta">{{ section.row.text }}</div>
       </template>
@@ -159,10 +295,25 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
       <template v-for="line in displayRows" :key="line.key">
         <template v-for="{ row, side } in line.cells" :key="side ?? 'unified'">
           <slot v-if="row?.kind === 'range' && $slots.range" name="range" :row="row"
-            :label="hunkLabels.get(row.index)?.label" :context="hunkLabels.get(row.index)?.context" />
-          <div v-else-if="row?.kind === 'range'" class="diff-hunk-bar" data-change="range">
-            <span class="diff-hunk-label">{{ hunkLabels.get(row.index)?.label ?? row.text }}</span>
-            <code v-if="hunkLabels.get(row.index)?.context" class="diff-hunk-context">{{ hunkLabels.get(row.index)!.context }}</code>
+            :label="hunkState(row.index).label" :context="hunkState(row.index).context"
+            :can-expand="hunkState(row.index).canExpand" :remaining="hunkState(row.index).remaining"
+            :loading="hunkState(row.index).loading" :expand="(all?: boolean) => expandGap(row.index, all)" />
+          <div v-else-if="row?.kind === 'range'" class="diff-hunk-bar"
+            :data-expandable="hunkState(row.index).canExpand || undefined" data-change="range">
+            <button v-if="hunkState(row.index).canExpand" type="button" class="diff-hunk-trigger"
+              :disabled="hunkState(row.index).loading" :aria-label="`展开 ${hunkState(row.index).label}`"
+              @click="expandGap(row.index, false)">
+              <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
+              <span class="diff-hunk-label">{{ hunkState(row.index).loading ? '正在加载…' : hunkState(row.index).label }}</span>
+              <code v-if="hunkState(row.index).context" class="diff-hunk-context">{{ hunkState(row.index).context }}</code>
+            </button>
+            <template v-else>
+              <span class="diff-hunk-label">{{ hunkState(row.index).label || row.text }}</span>
+              <code v-if="hunkState(row.index).context" class="diff-hunk-context">{{ hunkState(row.index).context }}</code>
+            </template>
+            <button v-if="hunkState(row.index).canExpand && hunkState(row.index).remaining > 40" type="button"
+              class="diff-hunk-all" :disabled="hunkState(row.index).loading"
+              @click="expandGap(row.index, true)">展开全部</button>
           </div>
           <div v-else-if="row?.kind === 'meta'" class="diff-meta-bar" data-change="meta">{{ row.text }}</div>
           <div v-else-if="row" class="diff-line" :data-diff-side="side ?? undefined" :data-change="row.kind"
@@ -288,6 +439,48 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
   width: 100cqi;
 }
 .diff-hunk-bar:first-child { border-top: 0; }
+.diff-hunk-bar[data-expandable] { padding: 0; gap: 0; }
+.diff-hunk-trigger {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.diff-hunk-trigger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--au-accent) 8%, transparent);
+  color: var(--au-accent-text, var(--au-accent));
+}
+.diff-hunk-trigger:hover:not(:disabled) .diff-hunk-icon { color: var(--au-accent-text, var(--au-accent)); }
+.diff-hunk-trigger:focus-visible { outline: 2px solid var(--au-focus); outline-offset: -2px; }
+.diff-hunk-trigger:disabled { cursor: wait; opacity: 0.7; }
+.diff-hunk-icon { flex: none; width: 13px; height: 13px; color: var(--au-text-tertiary); }
+.diff-hunk-all {
+  flex: none;
+  align-self: stretch;
+  padding: 0 10px;
+  border: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--au-line) 65%, transparent);
+  background: transparent;
+  color: var(--au-text-secondary);
+  font: 11.5px/1.4 var(--au-font);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.diff-hunk-all:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--au-accent) 8%, transparent);
+  color: var(--au-accent-text, var(--au-accent));
+}
+.diff-hunk-all:focus-visible { outline: 2px solid var(--au-focus); outline-offset: -2px; }
 .diff-hunk-label { flex: none; font-weight: 500; }
 .diff-hunk-context {
   min-width: 0;

@@ -103,7 +103,7 @@ try {
   await page.getByRole('button', { name: '返回应用', exact: true }).click()
   await expect.poll(visible).toBe(1)
   assert.equal(await native("document.getElementById('draft').value"), '切换后仍保留')
-  const forbidden = ['file:///etc/passwd', 'javascript:alert(1)', 'https://user:pass@example.com', 'data:text/html,test']
+  const forbidden = ['file://evil.test/share/a.html', 'javascript:alert(1)', 'https://user:pass@example.com', 'data:text/html,test']
   for (const url of forbidden) assert.equal(await page.evaluate(async ({ id, url }) => { try { await window.desktop.browserNavigate(id, url); return false } catch { return true } }, { id: selected, url }), true)
   assert.equal((await browserState()).tabs.find(tab => tab.id === selected).url, `${base}/popup`)
   assert.equal(await native("Notification.requestPermission()"), 'denied')

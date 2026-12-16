@@ -8,9 +8,10 @@ export interface RuntimeRequest { method: string; [key: string]: unknown }
 interface RequestPreparation {
   service: Pick<ServiceClient, 'call'>
   credentials: Pick<AgentProfileCredentials, 'all'>
+  providerCredentials?: Pick<AgentProfileCredentials, 'all'>
   attachWorkbuddy(id: WorkbuddyAgent, profileId?: string): Promise<void>
 }
-type AccountTarget = 'selected-id' | 'selected-agent' | 'session' | 'profile-selection' | 'queue'
+type AccountTarget = 'selected-id' | 'selected-agent' | 'session' | 'profile-selection' | 'queue' | 'providers'
 const accountTargets: Readonly<Record<string, AccountTarget>> = {
   'agents.probe': 'selected-id',
   'agents.check-model': 'selected-id',
@@ -23,6 +24,9 @@ const accountTargets: Readonly<Record<string, AccountTarget>> = {
   'agents.profile-select': 'profile-selection',
   'tasks.queue-apply': 'queue',
   'tasks.queue-control': 'queue',
+  'providers.list': 'providers',
+  'providers.test': 'providers',
+  'providers.fetch-models': 'providers',
 }
 
 /** Account preparation is classified once for both API profiles and WorkBuddy. */
@@ -32,6 +36,13 @@ export async function prepareRuntimeRequest(request: RuntimeRequest, host: Reque
   if (!target) return
   // Pausing/cancelling work must remain possible even when the credential vault is unavailable.
   if (request.method === 'tasks.queue-control' && request.action !== 'resume') return
+
+  if (target === 'providers') {
+    if (host.providerCredentials) {
+      await host.service.call({ method: 'internal.provider-secrets', secrets: await host.providerCredentials.all() })
+    }
+    return
+  }
 
   let id: unknown, profileId: string | undefined
   if (target === 'selected-id') id = request.id
@@ -45,6 +56,9 @@ export async function prepareRuntimeRequest(request: RuntimeRequest, host: Reque
   // without substituting the currently selected WorkBuddy account for those bindings.
   if (isWorkbuddyAgent(id)) await host.attachWorkbuddy(id, profileId)
   await host.service.call({ method: 'internal.profile-secrets', secrets: await host.credentials.all() })
+  if (host.providerCredentials) {
+    await host.service.call({ method: 'internal.provider-secrets', secrets: await host.providerCredentials.all() })
+  }
 }
 
 export async function callRuntimeRequest(request: RuntimeRequest, host: RequestPreparation): Promise<unknown> {

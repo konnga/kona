@@ -3,13 +3,13 @@ import { realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { imageLocationSchema } from '../service/image-location-schema'
-import { MAX_PREVIEW_IMAGE_BYTES, rasterImageMime } from '../shared/image-actions'
+import { isSvgText, MAX_PREVIEW_IMAGE_BYTES, PREVIEW_IMAGE_MIMES, previewImageMime } from '../shared/image-actions'
 import type { ServiceClient } from './service-client'
 import { writeFileCopy } from './file-copy'
 
 const imageCopySchema = z.strictObject({
   name: z.string().min(1).max(255).regex(/^[^<>:"/\\|?*\x00-\x1f\x7f]+$/).refine(name => name !== '.' && name !== '..'),
-  mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+  mime: z.enum(PREVIEW_IMAGE_MIMES),
   data: z.string().min(1).max(Math.ceil(MAX_PREVIEW_IMAGE_BYTES / 3) * 4),
 })
 
@@ -31,7 +31,10 @@ export function registerImageIPC(service: Pick<ServiceClient, 'call'>) {
     const window = callerWindow(event)
     const { name, mime, data } = imageCopySchema.parse(value)
     const bytes = Buffer.from(data, 'base64')
-    if (bytes.length > MAX_PREVIEW_IMAGE_BYTES || bytes.toString('base64') !== data || rasterImageMime(bytes) !== mime) {
+    const valid = mime === 'image/svg+xml'
+      ? !bytes.includes(0) && Buffer.from(bytes.toString('utf8')).equals(bytes) && isSvgText(bytes.toString('utf8'))
+      : previewImageMime(bytes) === mime
+    if (bytes.length > MAX_PREVIEW_IMAGE_BYTES || bytes.toString('base64') !== data || !valid) {
       throw new Error('图片数据无效。')
     }
     const choice = await dialog.showSaveDialog(window, {
