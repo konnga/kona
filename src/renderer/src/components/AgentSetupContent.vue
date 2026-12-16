@@ -1,44 +1,262 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSpinner, BTextField } from '@buddy-ui/vue'
-import type { AgentId, AgentInfo } from '../../../shared/protocol'
+import type { AgentId, AgentInfo, AgentProbe } from '../../../shared/protocol'
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '../../../shared/agent-setup'
+import AgentIcon from './AgentIcon.vue'
 import AgentProfiles from './AgentProfiles.vue'
 import { PROFILE_AGENTS } from '../../../shared/agent-profiles'
 import { INSTALLABLE_AGENTS, type AgentInstallPlan } from '../../../shared/agent-install'
 import WorkbuddyAccountPanel from './WorkbuddyAccountPanel.vue'
+import { useAppMessage } from '../message'
+
+type PendingAction =
+  | ''
+  | 'probe'
+  | 'model-check'
+  | 'cancel-model-check'
+  | 'refresh'
+  | 'status'
+  | 'signin'
+  | 'cancel-signin'
+  | 'open-login'
+  | 'choose'
+  | 'save-path'
+  | 'prepare-install'
+  | 'install'
+  | 'cancel-install'
+
 const props = defineProps<{ agent: AgentInfo | undefined; available: boolean; open: boolean; inSettings?: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
-const busy = ref(false), error = ref(''), path = ref(''), advanced = ref(false), loginRequested = ref(false)
+const emit = defineEmits<{ changed: []; openProviders: [] }>()
+const message = useAppMessage()
+const pendingAction = ref<PendingAction>('')
+const busy = computed(() => pendingAction.value !== '')
+const error = ref(''), path = ref(''), advanced = ref(false), loginRequested = ref(false)
 defineExpose({ busy })
 const installPlan = ref<AgentInstallPlan | null>(null)
 const step = computed(() => agentSetupStep(props.agent))
 const workbuddy = computed(() => props.agent?.id === 'workbuddy' || props.agent?.id === 'workbuddy-ai')
 let generation = 0
+let trackedModelCheckAgent: AgentId | null = null
 const api = () => { if (!window.desktop) throw new Error('请在桌面应用中连接 Agent。'); return window.desktop }
 const clean = (cause: unknown) => cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '操作未完成，请重试。'
+const messageKey = (kind: string, id: AgentId) => `agent-setup:${id}:${kind}`
+
 watch(() => props.agent?.command, command => { path.value = command ?? '' }, { immediate: true })
 watch([() => props.open, () => props.agent?.id, () => props.agent?.installed, () => props.agent?.selectedProfile?.id], async ([shown, id], previous) => {
   const seq = ++generation
-  busy.value = false; error.value = ''; installPlan.value = null; loginRequested.value = false
+  pendingAction.value = ''; error.value = ''; installPlan.value = null; loginRequested.value = false
   if (!shown || id !== previous?.[1]) advanced.value = false
   if (!shown || !props.agent?.installed || !nativeAccountAgent(props.agent.id) || props.agent.selectedProfile?.kind === 'api' || !props.available) return
-  busy.value = true
-  try { await api().nativeAccountStatus(props.agent.id); emit('changed') }
+  try { await api().nativeAccountStatus(props.agent.id); if (seq === generation) emit('changed') }
   catch (cause) { if (seq === generation) error.value = clean(cause) }
-  finally { if (seq === generation) busy.value = false }
 }, { immediate: true })
-onUnmounted(() => generation++)
-async function action(fn: (desktop: NonNullable<Window['desktop']>, id: AgentId) => Promise<unknown>) {
+
+watch(() => props.agent?.modelCheckRunning, (running, previous) => {
+  const current = props.agent
+  if (!current || !previous || running || trackedModelCheckAgent !== current.id) return
+  trackedModelCheckAgent = null
+  const id = messageKey('model-check', current.id)
+  const check = current.modelCheck
+  if (!check) { message.dismiss(id); return }
+  if (check.status === 'passed') message.success(`${current.name} 默认模型验证通过`, { id, duration: 3500 })
+  else if (check.status === 'cancelled') message.info(`已取消 ${current.name} 模型验证`, { id, duration: 2600 })
+  else message.error(`${current.name} 模型验证失败：${check.detail}`, { id, duration: 5000, closable: true })
+})
+
+onUnmounted(() => { generation++; trackedModelCheckAgent = null })
+
+async function runAction<T>(
+  kind: Exclude<PendingAction, ''>,
+  fn: (desktop: NonNullable<Window['desktop']>, id: AgentId, agent: AgentInfo) => Promise<T>,
+  feedback?: {
+    loading?: (agent: AgentInfo) => string
+    onSuccess?: (result: T, agent: AgentInfo, msgId: string) => void
+    errorPrefix?: (agent: AgentInfo) => string
+  },
+): Promise<T | undefined> {
   if (busy.value || !props.agent || !props.available) return
-  const seq = generation, id = props.agent.id
-  busy.value = true; error.value = ''
-  try { await fn(api(), id); emit('changed') }
-  catch (cause) { if (seq === generation) error.value = clean(cause) }
-  finally { if (seq === generation) busy.value = false }
+  const seq = generation, current = props.agent, id = current.id
+  const msgId = messageKey(kind, id)
+  pendingAction.value = kind
+  error.value = ''
+  if (feedback?.loading) message.loading(feedback.loading(current), { id: msgId })
+  try {
+    const result = await fn(api(), id, current)
+    emit('changed')
+    if (seq === generation) feedback?.onSuccess?.(result, current, msgId)
+    else if (feedback?.loading) message.dismiss(msgId)
+    return result
+  } catch (cause) {
+    const detail = clean(cause)
+    if (seq === generation) {
+      error.value = detail
+      const prefix = feedback?.errorPrefix?.(current)
+      message.error(prefix ? `${prefix}：${detail}` : detail, { id: msgId, duration: 5000, closable: true })
+    } else if (feedback?.loading) {
+      message.dismiss(msgId)
+    }
+    return undefined
+  } finally {
+    if (seq === generation) pendingAction.value = ''
+  }
 }
-function choose() { return action(async (desktop, id) => { const selected = await desktop.chooseAgentExecutable(); if (selected) { await desktop.configureAgent(id, selected); if (props.agent?.id === id) path.value = selected } }) }
-function signin() { loginRequested.value = true; return action((desktop, id) => nativeAccountAgent(id) ? desktop.signInNativeAccount(id) : Promise.resolve()) }
+
+function probeConnection() {
+  return runAction<AgentProbe>(
+    'probe',
+    (desktop, id) => desktop.probeAgent(id),
+    {
+      loading: agent => `正在检查 ${agent.name} 连接…`,
+      onSuccess: (probe, agent, msgId) => {
+        if (probe.status === 'connected') message.success(`${agent.name} 连接正常：${probe.detail}`, { id: msgId, duration: 3500 })
+        else message.error(`${agent.name} 连接失败：${probe.detail}`, { id: msgId, duration: 5000, closable: true })
+      },
+      errorPrefix: agent => `${agent.name} 连接检查失败`,
+    },
+  )
+}
+
+function startModelCheck() {
+  return runAction(
+    'model-check',
+    async (desktop, id) => {
+      trackedModelCheckAgent = id
+      await desktop.checkAgentModel(id)
+    },
+    {
+      loading: agent => `正在验证 ${agent.name} 默认模型…`,
+      errorPrefix: agent => `${agent.name} 模型验证失败`,
+    },
+  )
+}
+
+function cancelModelCheck() {
+  return runAction(
+    'cancel-model-check',
+    (desktop, id) => desktop.cancelAgentModelCheck(id),
+    {
+      onSuccess: (_res, agent) => {
+        trackedModelCheckAgent = null
+        message.info(`已取消 ${agent.name} 模型验证`, { id: messageKey('model-check', agent.id), duration: 2600 })
+      },
+    },
+  )
+}
+
+function refreshDetected() {
+  return runAction(
+    'refresh',
+    desktop => desktop.refreshAgents(),
+    {
+      loading: () => '正在检测本机 Agent…',
+      onSuccess: (agents, agent, msgId) => {
+        const found = agents.find(item => item.id === agent.id)
+        const count = agents.filter(item => item.supported && item.installed).length
+        if (found?.installed) message.success(`已检测到 ${agent.name}${found.version ? ` (${found.version})` : ''}`, { id: msgId, duration: 3200 })
+        else if (count > 0) message.info(`检测完成，找到 ${count} 个本机 Agent（未检测到 ${agent.name}）`, { id: msgId, duration: 3200 })
+        else message.info('检测完成，未找到本机 Agent 程序', { id: msgId, duration: 3200 })
+      },
+    },
+  )
+}
+
+function checkAccountStatus() {
+  return runAction(
+    'status',
+    (desktop, id) => desktop.nativeAccountStatus(id as 'codex' | 'claude'),
+    {
+      loading: agent => `正在检查 ${agent.name} 登录状态…`,
+      onSuccess: (status, agent, msgId) => {
+        if (status?.state === 'signed-in') message.success(`${agent.name} 已登录`, { id: msgId, duration: 2800 })
+        else message.info(status?.detail || `${agent.name} 状态已刷新`, { id: msgId, duration: 3000 })
+      },
+    },
+  )
+}
+
+function savePath() {
+  const value = path.value.trim()
+  return runAction(
+    'save-path',
+    (desktop, id) => desktop.configureAgent(id, value),
+    {
+      loading: agent => `正在保存 ${agent.name} 执行路径…`,
+      onSuccess: (agents, agent, msgId) => {
+        const updated = agents.find(item => item.id === agent.id)
+        if (!value) message.success(`已恢复 ${agent.name} 自动检测`, { id: msgId, duration: 2800 })
+        else if (updated?.installed) message.success(`已保存 ${agent.name} 执行路径`, { id: msgId, duration: 2800 })
+        else message.warning(`路径已保存，但未找到可执行程序`, { id: msgId, duration: 3800 })
+      },
+    },
+  )
+}
+
+function choose() {
+  return runAction(
+    'choose',
+    async (desktop, id) => {
+      const selected = await desktop.chooseAgentExecutable()
+      if (!selected) return null
+      const agents = await desktop.configureAgent(id, selected)
+      if (props.agent?.id === id) path.value = selected
+      return { selected, agents }
+    },
+    {
+      onSuccess: (res, agent, msgId) => {
+        if (!res) return
+        const updated = res.agents.find(item => item.id === agent.id)
+        if (updated?.installed) message.success(`已指定 ${agent.name} 程序路径`, { id: msgId, duration: 2800 })
+        else message.warning('已保存所选路径，但程序不可执行', { id: msgId, duration: 3800 })
+      },
+    },
+  )
+}
+
+function signin() {
+  loginRequested.value = true
+  return runAction(
+    'signin',
+    (desktop, id) => nativeAccountAgent(id) ? desktop.signInNativeAccount(id) : Promise.resolve(),
+    { loading: agent => `正在启动 ${agent.name} 登录…`, onSuccess: (_r, _a, msgId) => message.dismiss(msgId) },
+  )
+}
+
+function cancelSignin() {
+  return runAction(
+    'cancel-signin',
+    (desktop, id) => desktop.cancelNativeAccountSignIn(id as 'codex' | 'claude'),
+    { onSuccess: (_r, agent, msgId) => message.info(`已取消 ${agent.name} 登录`, { id: msgId, duration: 2400 }) },
+  )
+}
+
+function prepareInstall() {
+  return runAction(
+    'prepare-install',
+    async (desktop, id) => { installPlan.value = await desktop.prepareAgentInstall(id) },
+    { loading: agent => `正在获取 ${agent.name} 安装信息…`, onSuccess: (_r, _a, msgId) => message.dismiss(msgId) },
+  )
+}
+
+function confirmInstall() {
+  const planId = installPlan.value?.id
+  if (!planId) return
+  installPlan.value = null
+  return runAction(
+    'install',
+    (desktop, id) => desktop.installAgent(id, planId),
+    { loading: agent => `正在启动 ${agent.name} 安装…`, onSuccess: (_r, agent, msgId) => message.info(`已开始安装 ${agent.name}`, { id: msgId, duration: 2800 }) },
+  )
+}
+
+function cancelInstall() {
+  return runAction(
+    'cancel-install',
+    (desktop, id) => desktop.cancelAgentInstall(id),
+    { onSuccess: (_r, agent, msgId) => message.info(`已取消 ${agent.name} 安装`, { id: msgId, duration: 2400 }) },
+  )
+}
+
 // Open only the URL of the explicitly requested, still-current login.
 watch(() => props.agent?.nativeAccount?.url, url => {
   if (props.open && loginRequested.value && url && props.agent?.nativeAccount?.state === 'signing-in') {
@@ -51,13 +269,19 @@ watch(() => props.agent?.nativeAccount?.url, url => {
 <template>
   <div v-if="agent" class="agent-setup" :class="{ 'agent-setup-settings': inSettings }" :data-agent="agent.id">
     <p v-if="error" class="inspection-error agent-setup-banner" role="alert">{{ error }}</p>
-    <p v-if="!inSettings" class="agent-setup-status-line" role="status">{{ step.label }}</p>
+    <div v-if="!inSettings" class="agent-setup-summary" role="status">
+      <div class="agent-setup-identity">
+        <AgentIcon :agent="agent.id" />
+        <strong>{{ agent.name }}</strong>
+      </div>
+      <span class="agent-setup-pill" :data-tone="step.kind === 'ready' ? 'success' : step.kind === 'unsupported' ? 'neutral' : 'warning'">{{ step.label }}</span>
+    </div>
     <div v-if="agent.installation" class="agent-setup-row">
       <div class="agent-setup-copy">
         <p role="status">{{ agent.installation.detail }}</p>
       </div>
       <div v-if="agent.installation.state === 'installing'" class="agent-setup-actions">
-        <BButton size="sm" @click="action((desktop, id) => desktop.cancelAgentInstall(id))">取消安装</BButton>
+        <BButton size="sm" :loading="pendingAction === 'cancel-install'" :disabled="busy" @click="cancelInstall">取消安装</BButton>
       </div>
     </div>
     <div v-if="!agent.supported" class="agent-setup-row">
@@ -70,8 +294,8 @@ watch(() => props.agent?.nativeAccount?.url, url => {
           <p class="agent-setup-hint">从 npm 官方注册表安装到 Kona 独立目录{{ agent.id === 'claude' ? '，并运行发布包的安装脚本' : '' }}。</p>
         </div>
         <div class="agent-setup-actions">
-          <BButton variant="primary" size="sm" :disabled="busy || !available" @click="action((desktop, id) => desktop.installAgent(id, installPlan!.id)); installPlan = null">安装此版本</BButton>
-          <BButton variant="ghost" size="sm" @click="installPlan = null">取消</BButton>
+          <BButton variant="primary" size="sm" :loading="pendingAction === 'install'" :disabled="busy || !available" @click="confirmInstall">安装此版本</BButton>
+          <BButton variant="ghost" size="sm" :disabled="busy" @click="installPlan = null">取消</BButton>
         </div>
       </template>
       <template v-else>
@@ -80,70 +304,70 @@ watch(() => props.agent?.nativeAccount?.url, url => {
           <p class="agent-setup-hint">{{ agent.detail }}</p>
         </div>
         <div class="agent-setup-actions">
-          <BButton v-if="INSTALLABLE_AGENTS.includes(agent.id) && agent.installation?.state !== 'installing'" variant="primary" size="sm" :disabled="busy || !available" @click="action(async (desktop, id) => { installPlan = await desktop.prepareAgentInstall(id) })">安装 Agent</BButton>
-          <BButton size="sm" :disabled="busy || !available || agent.installation?.state === 'installing'" @click="choose">选择已有程序</BButton>
-          <BButton v-if="!inSettings" size="sm" variant="ghost" :disabled="busy || !available" @click="action(desktop => desktop.refreshAgents())">重新检测</BButton>
+          <BButton v-if="INSTALLABLE_AGENTS.includes(agent.id) && agent.installation?.state !== 'installing'" variant="primary" size="sm" :loading="pendingAction === 'prepare-install'" :disabled="busy || !available" @click="prepareInstall">安装 Agent</BButton>
+          <BButton size="sm" :loading="pendingAction === 'choose'" :disabled="busy || !available || agent.installation?.state === 'installing'" @click="choose">选择已有程序</BButton>
+          <BButton v-if="!inSettings" size="sm" variant="ghost" :loading="pendingAction === 'refresh'" :disabled="busy || !available" @click="refreshDetected">重新检测</BButton>
         </div>
       </template>
     </div>
     <template v-else>
       <div v-if="PROFILE_AGENTS.includes(agent.id)" class="agent-setup-block">
-        <AgentProfiles :agent="agent" :available="available" @changed="emit('changed')" />
+        <AgentProfiles :agent="agent" :available="available" @changed="emit('changed')" @open-providers="emit('openProviders')" />
       </div>
-      <div v-if="workbuddy" class="agent-setup-block">
+      <div v-if="workbuddy && agent.selectedProfile?.kind !== 'api'" class="agent-setup-block">
         <WorkbuddyAccountPanel :key="agent.selectedProfile?.id ?? 'default'" :open="open" :agent-id="agent.id as 'workbuddy' | 'workbuddy-ai'" embedded @changed="emit('changed')" />
       </div>
       <section v-else-if="nativeAccountAgent(agent.id) && agent.selectedProfile?.kind !== 'api'" class="agent-setup-row" aria-label="原生账号">
         <div class="agent-setup-copy">
           <h4>原生账号</h4>
-          <p v-if="agent.nativeAccount" class="agent-setup-hint">{{ agent.nativeAccount.detail }}</p>
-          <p v-if="!inSettings" class="agent-setup-hint">沿用此 Agent 的本机登录与接口配置。重新登录会更新原生账号，已有运行需先结束。</p>
+          <p class="agent-setup-hint">{{ agent.nativeAccount?.detail || '沿用本机原生登录与接口配置。' }}</p>
         </div>
         <div v-if="agent.nativeAccount?.state === 'signing-in'" class="agent-setup-actions">
           <BSpinner size="sm" label="等待登录完成" />
-          <BButton v-if="agent.nativeAccount.url" size="sm" :disabled="busy" @click="action(desktop => desktop.openExternal(agent!.nativeAccount!.url!))">打开登录页面</BButton>
-          <BButton size="sm" variant="ghost" :disabled="busy" @click="action((desktop, id) => desktop.cancelNativeAccountSignIn(id as 'codex' | 'claude'))">取消登录</BButton>
+          <BButton v-if="agent.nativeAccount.url" size="sm" :loading="pendingAction === 'open-login'" :disabled="busy" @click="runAction('open-login', desktop => desktop.openExternal(agent!.nativeAccount!.url!))">打开登录页面</BButton>
+          <BButton size="sm" variant="ghost" :loading="pendingAction === 'cancel-signin'" :disabled="busy" @click="cancelSignin">取消登录</BButton>
         </div>
         <div v-else class="agent-setup-actions">
-          <BButton :variant="step.kind === 'login' ? 'primary' : 'secondary'" size="sm" :disabled="busy || !available" @click="signin">{{ agent.nativeAccount?.state === 'signed-in' ? '重新登录' : '登录账号' }}</BButton>
-          <BButton variant="ghost" size="sm" :disabled="busy || !available" @click="action((desktop, id) => desktop.nativeAccountStatus(id as 'codex' | 'claude'))">检查原生账号</BButton>
+          <BButton :variant="step.kind === 'login' ? 'primary' : 'secondary'" size="sm" :loading="pendingAction === 'signin'" :disabled="busy || !available" @click="signin">{{ agent.nativeAccount?.state === 'signed-in' ? '重新登录' : '登录账号' }}</BButton>
+          <BButton size="sm" :loading="pendingAction === 'status'" :disabled="busy || !available" @click="checkAccountStatus">检查状态</BButton>
         </div>
       </section>
       <div v-else-if="!agent.selectedProfile" class="agent-setup-note">
-        <p class="agent-setup-hint">沿用原生 Agent 的登录与模型配置。需要变更时，在原客户端完成后返回这里检查。</p>
+        <p class="agent-setup-hint">沿用原生 Agent 的登录与模型配置。</p>
       </div>
       <section v-if="agentCanStart(agent)" class="agent-setup-row agent-setup-check" aria-label="连接与模型检查">
         <div class="agent-setup-copy">
           <h4>连接与模型检查</h4>
-          <p class="agent-setup-hint">验证会发送一条测试消息，可能消耗模型额度。{{ inSettings ? '' : '也可直接返回开始任务。' }}</p>
-          <div v-if="agent.modelCheckRunning || agent.modelCheck || agent.probe" class="agent-setup-feedback">
-            <BSpinner v-if="agent.modelCheckRunning" size="sm" label="正在验证模型" />
-            <p v-else-if="agent.modelCheck" :class="agent.modelCheck.status === 'failed' ? 'inspection-error' : 'agent-setup-hint'" role="status">{{ agent.modelCheck.detail }} <time>{{ new Date(agent.modelCheck.checkedAt).toLocaleString() }}</time></p>
+          <p class="agent-setup-hint">验证会发送一条测试消息，可能消耗模型额度。</p>
+          <div v-if="agent.modelCheck || agent.probe" class="agent-setup-feedback">
+            <p v-if="agent.modelCheck && !agent.modelCheckRunning" :class="agent.modelCheck.status === 'failed' ? 'inspection-error' : 'agent-setup-hint'" role="status">{{ agent.modelCheck.detail }} <time>{{ new Date(agent.modelCheck.checkedAt).toLocaleString() }}</time></p>
             <p v-if="agent.probe" :class="agent.probe.status === 'failed' ? 'inspection-error' : 'agent-setup-hint'">{{ agent.probe.detail }}</p>
           </div>
         </div>
         <div class="agent-setup-actions">
-          <BButton size="sm" :disabled="busy || !available || !!agent.modelCheckRunning" @click="action((desktop, id) => desktop.probeAgent(id))">检查连接</BButton>
-          <BButton v-if="agent.modelCheckRunning" size="sm" variant="ghost" :disabled="busy" @click="action((desktop, id) => desktop.cancelAgentModelCheck(id))">取消模型验证</BButton>
-          <BButton v-else size="sm" :disabled="busy || !available" @click="action((desktop, id) => desktop.checkAgentModel(id))">验证默认模型</BButton>
+          <BButton size="sm" :loading="pendingAction === 'probe'" :disabled="busy || !available || !!agent.modelCheckRunning" @click="probeConnection">{{ pendingAction === 'probe' ? '检查中…' : '检查连接' }}</BButton>
+          <template v-if="agent.modelCheckRunning">
+            <BButton size="sm" :loading="true">验证中…</BButton>
+            <BButton size="sm" variant="ghost" :loading="pendingAction === 'cancel-model-check'" :disabled="busy" @click="cancelModelCheck">取消验证</BButton>
+          </template>
+          <BButton v-else size="sm" :loading="pendingAction === 'model-check'" :disabled="busy || !available" @click="startModelCheck">验证默认模型</BButton>
         </div>
       </section>
     </template>
-    <div v-if="agent.supported" class="agent-setup-block agent-setup-path-block">
+    <div v-if="agent.supported && (inSettings || !agent.installed)" class="agent-setup-block agent-setup-path-block">
       <div class="agent-path-disclosure">
         <BDisclosureGroup v-model:open="advanced" label="执行路径" variant="plain">
           <div class="agent-path-editor">
             <BTextField v-model="path" class="agent-path-input" :label="`${agent.name} 可执行路径`" hidden-label placeholder="留空自动检测" :disabled="busy" />
             <div class="agent-setup-actions">
-              <BButton v-if="!inSettings || agent.installed" size="sm" :disabled="busy || !available" @click="choose">选择程序</BButton>
-              <BButton size="sm" :disabled="busy || !available" @click="action((desktop, id) => desktop.configureAgent(id, path))">保存路径</BButton>
+              <BButton v-if="!inSettings || agent.installed" size="sm" :loading="pendingAction === 'choose'" :disabled="busy || !available" @click="choose">选择程序</BButton>
+              <BButton size="sm" :loading="pendingAction === 'save-path'" :disabled="busy || !available" @click="savePath">保存路径</BButton>
             </div>
           </div>
         </BDisclosureGroup>
         <code v-if="!advanced && agent.command" class="agent-path-preview" :title="agent.command">{{ agent.command }}</code>
       </div>
     </div>
-    <div v-if="busy" class="agent-setup-busy"><BSpinner size="sm" label="正在处理" /></div>
   </div>
 </template>
 <style>
@@ -152,6 +376,9 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   flex-direction: column;
   gap: 0;
   container: agent-setup / inline-size;
+}
+.agent-setup:not(.agent-setup-settings) {
+  gap: 10px;
 }
 .agent-setup h4 {
   margin: 0;
@@ -167,14 +394,48 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   color: var(--au-text-secondary);
   overflow-wrap: anywhere;
 }
-.agent-setup-status-line {
-  margin: 0 0 12px;
-  font-size: 13px;
+.agent-setup-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-card);
+  background: var(--au-surface-muted);
+}
+.agent-setup-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  --au-icon-size: 18px;
+}
+.agent-setup-identity strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--au-text);
+}
+.agent-setup-pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1.4;
+  background: var(--au-surface);
   color: var(--au-text-secondary);
 }
+.agent-setup-pill[data-tone='warning'] {
+  background: color-mix(in srgb, var(--au-warning) 16%, transparent);
+  color: color-mix(in srgb, var(--au-warning) 82%, var(--au-text));
+}
+.agent-setup-pill[data-tone='success'] {
+  background: color-mix(in srgb, var(--au-success-text) 14%, transparent);
+  color: var(--au-success-text);
+}
 .agent-setup-banner {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 12px;
 }
 .agent-setup-settings .agent-setup-banner {
@@ -184,7 +445,7 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 20px;
+  gap: 10px 16px;
   padding: 13px 0;
 }
 .agent-setup-block {
@@ -193,17 +454,23 @@ watch(() => props.agent?.nativeAccount?.url, url => {
 .agent-setup-note {
   padding: 10px 0;
 }
+.agent-setup:not(.agent-setup-settings) > :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
+  padding: 13px 14px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-card);
+  background: var(--au-surface);
+}
 .agent-setup-settings :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
   padding-inline: 16px;
 }
-.agent-setup > :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) + :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
+.agent-setup-settings > :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) + :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
   border-top: 1px solid var(--au-line);
 }
 .agent-setup-copy {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  flex: 1 1 240px;
+  flex: 1 1 180px;
   min-width: 0;
 }
 .agent-setup-copy > p {
@@ -262,14 +529,11 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   font-family: var(--au-font-mono);
   font-size: 12px;
 }
-.agent-setup-busy {
-  padding: 8px 16px 12px;
-}
 .agent-setup .panel-frame {
   height: auto;
   min-height: 0;
 }
-@container agent-setup (max-width: 520px) {
+@container agent-setup (max-width: 380px) {
   .agent-setup-row {
     flex-direction: column;
     align-items: stretch;

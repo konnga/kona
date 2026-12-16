@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import type { ChatItem, PermissionAnswer } from '../../shared/protocol'
+import type { ChatItem, ExecutionMode, PermissionAnswer } from '../../shared/protocol'
 import { JsonProcess, type AgentConnection, type Frame } from './json-process'
 import type { AgentModel } from '../../shared/agent-models'
 import type { RunEvidence } from '../../shared/run-results'
 import type { SessionTokens, SessionUsageUpdate } from '../../shared/session-metrics'
 
 export type DriverItem = Omit<ChatItem, 'id' | 'sessionId' | 'runId' | 'createdAt'> & { key: string; approvalTarget?: string }
-export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string }
+export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string } | { type: 'model'; model: string }
   | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
   | { type: 'codex-thread-updated' }
 export interface LaunchMcpServer { command: string; args: string[]; env: Record<string, string> }
-export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean; mcpServer?: LaunchMcpServer; extraDirs?: string[]; isolateNativeMemory?: boolean }
+export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean; mcpServer?: LaunchMcpServer; extraDirs?: string[]; isolateNativeMemory?: boolean; executionMode?: ExecutionMode }
 export abstract class Driver {
   readonly process: AgentConnection
   protected waiting: { resolve: () => void; reject: (error: Error) => void } | null = null

@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import type { AgentId, AgentInfo, AgentProbe, AgentModelCheck } from '../../shared/protocol'
 import type { Store } from '../store'
 import { isWorkbuddyDesktopCli, workbuddyDesktopCliCandidates } from './workbuddy'
+import { isZcodeDesktopCli, zcodeDesktopCliCandidates, zcodeLaunchSpec } from './zcode'
 
 const exec = promisify(execFile)
 export interface CatalogEntry extends Pick<AgentInfo, 'id' | 'name' | 'transport' | 'supported'> {
@@ -19,7 +20,7 @@ export const catalog: CatalogEntry[] = [
   { id: 'codex', name: 'Codex', transport: 'codex', supported: true, commands: ['codex'] },
   { id: 'pi', name: 'Pi', transport: 'pi', supported: true, commands: ['pi'] },
   { id: 'dsh', name: 'DeepSeek Harness', transport: 'acp', supported: true, commands: ['dsh', ...(process.platform === 'darwin' ? ['/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh', join(homedir(), 'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')] : [])], acpArgs: ['acp'] },
-  { id: 'zcode', name: 'ZCode', transport: 'zcode', supported: true, commands: ['zcode', 'zcode-app-cli'] },
+  { id: 'zcode', name: 'ZCode', transport: 'zcode', supported: true, commands: ['zcode', 'zcode-app-cli', ...zcodeDesktopCliCandidates()], installHint: '需要安装 ZCode 桌面端或 CLI（zcode），或配置可执行路径' },
   { id: 'antigravity', name: 'Antigravity', transport: 'acp', supported: true, commands: ['agy'], acpArgs: ['acp'] },
   { id: 'cursor', name: 'Cursor', transport: 'acp', supported: true, commands: ['cursor-agent', 'agent'], acpArgs: ['acp'], installHint: '需要安装 Cursor CLI（cursor-agent / agent），或配置可执行路径' },
   { id: 'opencode', name: 'OpenCode', transport: 'acp', supported: true, commands: ['opencode', join(homedir(), '.opencode/bin/opencode')], acpArgs: ['acp'], installHint: '需要安装 OpenCode CLI（opencode），或配置可执行路径' },
@@ -65,7 +66,12 @@ export async function discoverAgents(store: Store): Promise<AgentInfo[]> {
     let version: string | null = null
     let detail = agent.supported ? (agent.installHint ?? '未找到可执行程序') : '接入方式待验证'
     if (command && agent.supported) {
-      try { const result = await exec(command, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true }); version = result.stdout.trim().split('\n')[0]?.slice(0, 120) || null; detail = '使用本机 CLI 的登录与配置' }
+      try {
+        const spec = agent.id === 'zcode' ? zcodeLaunchSpec(command, ['--version']) : { command, args: ['--version'], env: {} }
+        const result = await exec(spec.command, spec.args, { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true, env: { ...process.env, ...spec.env } })
+        version = result.stdout.trim().split('\n')[0]?.slice(0, 120) || null
+        detail = '使用本机 CLI 的登录与配置'
+      }
       catch { detail = '程序已找到，连接时验证协议版本' }
     }
     let probe: AgentProbe | null = null
@@ -79,6 +85,7 @@ export async function discoverAgents(store: Store): Promise<AgentInfo[]> {
       if (saved?.command === command && saved?.version === version && ['passed', 'failed', 'cancelled'].includes(saved.status) && typeof saved.detail === 'string' && saved.detail.length <= 500 && Number.isFinite(saved.checkedAt)) modelCheck = { status: saved.status, checkedAt: saved.checkedAt, detail: saved.detail }
     } catch {}
     if (agent.id === 'pi' && command) detail = 'Pi 1.7+；写文件和命令在 Kona 中确认，使用 Pi 自身的模型配置'
+    if (agent.id === 'zcode' && command && isZcodeDesktopCli(command)) detail = 'ZCode 桌面端内置 CLI；使用本机 ZCode 登录与配置'
     if (agent.id === 'workbuddy' || agent.id === 'workbuddy-ai') detail = command
       ? isWorkbuddyDesktopCli(command) ? 'WorkBuddy 桌面端内置 CLI＋独立 WorkBuddy 账号；兼容客户端接口' : '公开 CodeBuddy CLI＋独立 WorkBuddy 账号；兼容客户端接口'
       : '需要安装 @tencent-ai/codebuddy-code 或 WorkBuddy 桌面端，或配置可执行路径'

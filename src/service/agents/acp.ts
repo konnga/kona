@@ -4,7 +4,18 @@ import { record, textOf, type Frame } from './json-process'
 import { acpModels } from './model-catalog'
 import { approvalPath, fileToolTarget } from './approval-target'
 import type { AgentModel } from '../../shared/agent-models'
+import type { ExecutionMode } from '../../shared/protocol'
 import { acpToolDetails, toolItemState } from './tool-presentation'
+
+export function acpModeForExecution(availableModes: unknown, executionMode: ExecutionMode = 'default'): string | null {
+  if (!Array.isArray(availableModes)) return null
+  const ids = availableModes.map(m => String(record(m).id ?? '')).filter(Boolean)
+  if (!ids.length) return null
+  const pick = (candidates: readonly string[]) => candidates.find(candidate => ids.includes(candidate)) ?? null
+  if (executionMode === 'plan') return pick(['plan', 'architect', 'read-only', 'readonly', 'default'])
+  if (executionMode === 'full-access') return pick(['bypassPermissions', 'bypass', 'yolo', 'full-access', 'full_access', 'dontAsk', 'auto', 'default'])
+  return pick(['default'])
+}
 
 export function acpModelChoice(opened: Frame, requested: string): { method: string; params: Frame } {
   const configs: Frame[] = Array.isArray(opened.configOptions) ? opened.configOptions : []
@@ -24,8 +35,22 @@ export function acpModelChoice(opened: Frame, requested: string): { method: stri
   return { method: 'session/set_model', params: { modelId: matches[0]!.modelId } }
 }
 
+export function acpCurrentModel(opened: Frame): string {
+  const configs: Frame[] = Array.isArray(opened.configOptions) ? opened.configOptions : []
+  const models = configs.filter(option => option.category === 'model' || (!option.category && option.id === 'model'))
+  if (models.length === 1 && typeof models[0]!.currentValue === 'string' && models[0]!.currentValue.trim()) {
+    return models[0]!.currentValue.trim()
+  }
+  if (typeof opened.models?.currentModelId === 'string' && opened.models.currentModelId.trim()) {
+    return opened.models.currentModelId.trim()
+  }
+  return ''
+}
+
 export class AcpDriver extends Driver {
   private sessionId = ''
+  private currentModel = ''
+  private currentModelId = ''
   private message = 0
   private messageKind = ''
   private content = ''
@@ -48,14 +73,53 @@ export class AcpDriver extends Driver {
     this.sessionId = String(opened.sessionId ?? this.launch.nativeId ?? '')
     if (!this.sessionId) throw new Error('ACP Agent 未返回 session ID')
     if (this.launch.nativeId && this.sessionId !== this.launch.nativeId) throw new Error('Agent 返回了不同的原生会话，未发送新消息。')
-    if (Array.isArray(opened.modes?.availableModes) && opened.modes.availableModes.some((m: Frame) => m.id === 'default')) await this.process.request('session/set_mode', { sessionId: this.sessionId, modeId: 'default' })
+    const modeId = acpModeForExecution(opened.modes?.availableModes, this.launch.executionMode ?? 'default')
+    if (modeId) await this.process.request('session/set_mode', { sessionId: this.sessionId, modeId })
     else if (this.options.requireDefault) throw new Error('此运行时未提供逐项审批模式，已停止启动。')
     if (this.launch.model) {
-      const choice = acpModelChoice(opened, this.launch.model)
-      const result = await this.process.request(choice.method, { sessionId: this.sessionId, ...choice.params })
-      if (choice.method === 'session/set_config_option' && !result.configOptions?.some((option: Frame) => option.id === choice.params.configId && option.currentValue === choice.params.value)) throw new Error('Agent 未确认所选模型，已停止发送任务。')
+      await this.setModel(this.launch.model)
+    } else {
+      const advertised = acpCurrentModel(opened)
+      if (advertised) {
+        this.currentModel = advertised
+        this.currentModelId = advertised
+        this.emit({ type: 'model', model: advertised })
+      }
     }
     this.emit({ type: 'native', id: this.sessionId })
+  }
+  matchesModel(model: string): boolean {
+    return !!model && (model === this.currentModel || model === this.currentModelId)
+  }
+  async setModel(model: string): Promise<void> {
+    if (this.closing) throw new Error('Agent 会话正在关闭')
+    if (this.waiting) throw new Error('Agent 正在处理另一条消息')
+    const choice = acpModelChoice(this.opened, model)
+    const result = await this.process.request(choice.method, { sessionId: this.sessionId, ...choice.params })
+    if (choice.method === 'session/set_config_option') {
+      const updated = Array.isArray(result.configOptions)
+        ? result.configOptions.find((option: Frame) => option.id === choice.params.configId && option.currentValue === choice.params.value)
+        : undefined
+      if (!updated) throw new Error('Agent 未确认所选模型，已停止发送任务。')
+      if (Array.isArray(this.opened.configOptions)) {
+        this.opened = {
+          ...this.opened,
+          configOptions: this.opened.configOptions.map((option: Frame) =>
+            option.id === choice.params.configId
+              ? (updated.type === 'select' && Array.isArray(updated.options) ? updated : { ...option, currentValue: updated.currentValue })
+              : option,
+          ),
+        }
+      }
+      this.currentModelId = String(choice.params.value)
+    } else {
+      if (this.opened.models && typeof this.opened.models === 'object') {
+        this.opened = { ...this.opened, models: { ...this.opened.models, currentModelId: choice.params.modelId } }
+      }
+      this.currentModelId = String(choice.params.modelId)
+    }
+    this.currentModel = model
+    this.emit({ type: 'model', model: this.currentModelId })
   }
   override async models(): Promise<AgentModel[]> { return acpModels(this.opened) }
   prompt(text: string): Promise<void> {

@@ -17,7 +17,14 @@ export function createDriver(id: AgentId, launch: Launch, emit: (event: DriverEv
     case 'workbuddy': case 'workbuddy-ai': return new WorkbuddyDriver(launch, emit)
     default: {
       const entry = catalog.find(agent => agent.id === id)
-      if (entry?.supported && entry.transport === 'acp') return new AcpDriver(launch, emit, { args: acpArgs(id) })
+      if (entry?.supported && entry.transport === 'acp') {
+        const args = acpArgs(id)
+        if (id === 'dsh' && launch.env?.KONA_DSH_PATCH) {
+          const { KONA_DSH_PATCH: patchPath, ...env } = launch.env
+          return new AcpDriver({ ...launch, env }, emit, { args: [...args, '--patch', patchPath] })
+        }
+        return new AcpDriver(launch, emit, { args })
+      }
       throw new Error('此 Agent 的运行接口尚未接入')
     }
   }

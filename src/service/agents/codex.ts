@@ -2,6 +2,7 @@ import { codexHistoryItem } from './codex-presentation'
 import { readCodexRolloutUsage } from './codex-rollout-usage'
 import { codexUsage, tokenDifference, tokens } from '../session-usage'
 import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
+import type { PromptImage } from '../attachments'
 import { record, type AgentConnection, type Frame } from './json-process'
 import { codexModels, modelCatalog } from './model-catalog'
 import type { SessionTokens } from '../../shared/session-metrics'
@@ -53,8 +54,14 @@ export class CodexDriver extends Driver {
   }
   async ready(): Promise<void> {
     await initializeCodex(this.process)
-    const { nativeId, cwd, model, probe } = this.launch
-    const params = { cwd, approvalPolicy: 'untrusted', sandbox: 'workspace-write', ...(model ? { model } : {}) }
+    const { nativeId, cwd, model, probe, executionMode } = this.launch
+    const sandbox = executionMode === 'plan'
+      ? 'read-only'
+      : executionMode === 'full-access'
+        ? 'danger-full-access'
+        : 'workspace-write'
+    const approvalPolicy = executionMode === 'full-access' ? 'never' : 'untrusted'
+    const params = { cwd, approvalPolicy, sandbox, ...(model ? { model } : {}) }
     const result = nativeId
       ? await this.resume(nativeId, params)
       : await this.process.request('thread/start', { ...params, ...(probe ? { ephemeral: true } : {}) })
@@ -126,7 +133,7 @@ export class CodexDriver extends Driver {
     do {
       const result = await this.process.request('model/list', { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) })
       if (!Array.isArray(result.data)) throw new Error('Codex 模型目录格式不兼容。')
-      models.push(...codexModels(result.data))
+      models.push(...codexModels(result.data, this.threadMetadata?.model ?? undefined))
       if (models.length > 500) throw new Error('Codex 模型目录超过 500 个模型。')
       if (result.nextCursor !== null && result.nextCursor !== undefined && typeof result.nextCursor !== 'string') throw new Error('Codex 模型分页位置无效。')
       cursor = result.nextCursor || undefined
@@ -185,7 +192,7 @@ export class CodexDriver extends Driver {
     })
   }
 
-  prompt(text: string, selection?: CodexModelSelection): Promise<void> {
+  prompt(text: string, selection?: CodexModelSelection, images?: readonly PromptImage[]): Promise<void> {
     if (this.attached) return Promise.reject(new Error('此连接只接手已运行的 Codex 轮次。'))
     if (this.closing) return Promise.reject(new Error('Codex 会话正在关闭'))
     if (this.waiting) return Promise.reject(new Error('Codex 正在处理另一条消息'))
@@ -195,6 +202,10 @@ export class CodexDriver extends Driver {
     this.texts.clear(); this.turn = ''; this.starting = true; this.stopping = false; this.interrupting = null
     this.buffered = []; this.bufferedBytes = 0
     const sequence = ++this.sequence
+    const input: Frame[] = [
+      { type: 'text', text, text_elements: [] },
+      ...(images ?? []).map(image => ({ type: 'localImage', path: image.path })),
+    ]
     return this.begin(() => {
       const submit = async () => {
         if (this.shared) {
@@ -204,7 +215,7 @@ export class CodexDriver extends Driver {
         }
         if (this.stopping || this.closing) throw new Error('已停止发送。')
         return this.process.request('turn/start', {
-          threadId: this.thread, input: [{ type: 'text', text, text_elements: [] }],
+          threadId: this.thread, input,
           ...(selection ? { model: selection.model, effort: selection.effort } : {}),
         })
       }

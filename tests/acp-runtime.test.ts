@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, copyFileSync, chmodSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AcpDriver, acpModelChoice } from '../src/service/agents/acp.ts'
+import { AcpDriver, acpCurrentModel, acpModelChoice } from '../src/service/agents/acp.ts'
 import type { DriverEvent } from '../src/service/agents/driver.ts'
 
 async function setup(config: object, model = '') {
@@ -95,3 +95,46 @@ test('ACP message identity separates progress and answer while appending chunks 
     assert.deepEqual([...messages.values()], ['Progress', 'Final answer'])
   } finally { await fixture.close() }
 })
+
+test('ACP exposes advertised current model and switches models in place across turns', async () => {
+  const multiConfig = {
+    configOptions: [{
+      id: 'route',
+      category: 'model',
+      type: 'select',
+      currentValue: 'model-a',
+      options: [
+        { value: 'model-a', name: 'Model A' },
+        { value: 'model-b', name: 'Model B' },
+      ],
+    }],
+  }
+  assert.equal(acpCurrentModel(multiConfig), 'model-a')
+  assert.equal(acpCurrentModel({ models: { currentModelId: 'legacy-a', availableModels: [{ modelId: 'legacy-a', name: 'Legacy A' }] } }), 'legacy-a')
+  assert.equal(acpCurrentModel({}), '')
+
+  let fixture = await setup({ opened: multiConfig })
+  try {
+    await fixture.driver.ready()
+    assert.equal(fixture.driver.matchesModel('model-a'), true)
+    assert(fixture.events.some(event => event.type === 'model' && event.model === 'model-a'))
+    await fixture.driver.setModel('model-b')
+    assert.equal(fixture.driver.matchesModel('model-b'), true)
+    // Minimal confirmation replies without option lists must not break subsequent switches.
+    await fixture.driver.setModel('Model A')
+    assert.equal(fixture.driver.matchesModel('model-a'), true)
+    assert.equal(fixture.driver.matchesModel('Model A'), true)
+    const setCalls = fixture.calls().filter(frame => frame.method === 'session/set_config_option')
+    assert.deepEqual(setCalls.map(frame => frame.params.value), ['model-b', 'model-a'])
+  } finally { await fixture.close() }
+
+  fixture = await setup({ opened: { models: { currentModelId: 'legacy-a', availableModels: [{ modelId: 'legacy-a', name: 'Legacy A' }, { modelId: 'legacy-b', name: 'Legacy B' }] } } })
+  try {
+    await fixture.driver.ready()
+    assert.equal(fixture.driver.matchesModel('legacy-a'), true)
+    await fixture.driver.setModel('legacy-b')
+    assert.equal(fixture.driver.matchesModel('legacy-b'), true)
+    assert(fixture.calls().some(frame => frame.method === 'session/set_model' && frame.params.modelId === 'legacy-b'))
+  } finally { await fixture.close() }
+})
+

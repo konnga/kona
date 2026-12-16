@@ -57,7 +57,14 @@ export function isWorkbuddyDesktopCli(command: string): boolean {
 }
 export class WorkbuddyDriver extends AcpDriver {
   constructor(launch: Launch, emit: (event: DriverEvent) => void) {
-    if (!launch.env?.CODEBUDDY_AUTH_TOKEN || !launch.env.CODEBUDDY_CONFIG_DIR) throw new Error('请先登录对应版本的 WorkBuddy，不能沿用 CodeBuddy 默认登录。')
+    const hasNativeAuth = Boolean(launch.env?.CODEBUDDY_AUTH_TOKEN && launch.env.CODEBUDDY_CONFIG_DIR)
+    const hasCustomProvider = Boolean(
+      launch.env?.CODEBUDDY_DISABLE_BUILTIN_MODELS === '1'
+      && launch.env.CODEBUDDY_API_KEY
+      && launch.env.CODEBUDDY_CONFIG_DIR
+      && launch.env.WORKBUDDY_CONFIG_DIR,
+    )
+    if (!launch.env || (!hasNativeAuth && !hasCustomProvider)) throw new Error('请先登录对应版本的 WorkBuddy，或配置自定义模型供应商，不能沿用 CodeBuddy 默认登录。')
     const desktopLite = isWorkbuddyDesktopCli(launch.command)
     const args = [
       ...(desktopLite ? ['--serve', '--port', '0', '--host', '127.0.0.1'] : []),
@@ -65,6 +72,7 @@ export class WorkbuddyDriver extends AcpDriver {
       ...(launch.probe ? ['--no-session-persistence'] : []),
     ]
     const env = desktopLite ? { ...launch.env, CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' } : launch.env
-    super({ ...launch, env }, emit, { args, requireDefault: true })
+    const requireDefault = !launch.executionMode || launch.executionMode === 'default'
+    super({ ...launch, env }, emit, { args, requireDefault })
   }
 }

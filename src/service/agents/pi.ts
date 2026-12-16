@@ -19,6 +19,7 @@ export class PiDriver extends Driver {
   private message = 0
   private turnError: Error | undefined
   private modelAvailable = false
+  private defaultModelId = ''
   private contextLimit: number | null = null
   private sequence = 0
   private readyFile: string
@@ -32,7 +33,7 @@ export class PiDriver extends Driver {
     const folder = mkdtempSync(join(tmpdir(), 'kona-pi-policy-'))
     const extension = join(folder, 'policy.mjs'), readyFile = join(folder, 'ready'), nonce = randomUUID()
     writeFileSync(extension, PI_POLICY_SOURCE, { mode: 0o600 })
-    super(launch.command, ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--extension', extension, '--tools', 'read,grep,find,ls,write,edit,bash', ...(launch.probe ? ['--no-session'] : []), ...(launch.nativeId ? ['--session', launch.nativeId] : []), ...(launch.model ? ['--model', launch.model] : [])], launch.cwd, emit, { ...launch.env, KONA_PI_READY: readyFile, KONA_PI_NONCE: nonce })
+    super(launch.command, ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--extension', extension, '--tools', 'read,grep,find,ls,write,edit,bash', ...(launch.probe ? ['--no-session'] : []), ...(launch.nativeId ? ['--session', launch.nativeId] : []), ...(launch.model ? ['--model', launch.model] : [])], launch.cwd, emit, { ...launch.env, KONA_PI_READY: readyFile, KONA_PI_NONCE: nonce, KONA_EXECUTION_MODE: launch.executionMode ?? 'default' })
     this.readyFile = readyFile; this.nonce = nonce
     void this.process.closed.then(() => rmSync(folder, { recursive: true, force: true }))
   }
@@ -46,6 +47,7 @@ export class PiDriver extends Driver {
     try { ready = readFileSync(this.readyFile, 'utf8') === this.nonce } catch {}
     if (!ready) throw new Error('Pi 未加载 Kona 审批扩展，请使用 Pi 1.7 或更新版本。')
     this.modelAvailable = Boolean(state.model)
+    this.defaultModelId = typeof state.model?.provider === 'string' && typeof state.model?.id === 'string' ? `${state.model.provider}/${state.model.id}` : ''
     this.contextLimit = count(state.model?.contextWindow)
     if (state.sessionFile) this.emit({ type: 'native', id: String(state.sessionFile) })
   }
@@ -65,7 +67,11 @@ export class PiDriver extends Driver {
     if (!Array.isArray(result.models)) throw new Error('Pi 模型目录格式不兼容。')
     return modelCatalog(result.models.map((value: Frame) => {
       if (typeof value.provider !== 'string' || !value.provider || typeof value.id !== 'string' || !value.id) throw new Error('Pi 模型标识格式不兼容。')
-      return { id: `${value.provider}/${value.id}`, name: `${value.provider} · ${value.name ?? value.id}` }
+      const id = `${value.provider}/${value.id}`
+      return {
+        id, name: `${value.provider} · ${value.name ?? value.id}`,
+        ...(this.defaultModelId && id === this.defaultModelId ? { isDefault: true as const } : {}),
+      }
     }))
   }
   async stop(): Promise<void> { await this.process.request('abort', {}, 'pi', 5000) }

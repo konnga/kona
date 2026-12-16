@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { BButton, BSheet } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
 import { agentCanStart } from '../../../shared/agent-setup'
@@ -7,8 +7,9 @@ import AgentSetupContent from './AgentSetupContent.vue'
 
 const props = defineProps<{ agent: AgentInfo | undefined; available: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ changed: []; ready: [id: AgentId] }>()
+const emit = defineEmits<{ changed: []; ready: [id: AgentId]; openProviders: [] }>()
 const content = ref<InstanceType<typeof AgentSetupContent>>()
+const ready = computed(() => !!props.agent && agentCanStart(props.agent))
 
 function done() {
   if (!props.agent || !agentCanStart(props.agent)) return
@@ -17,8 +18,23 @@ function done() {
 }
 </script>
 <template>
-  <BSheet v-model:open="open" :title="`${agent?.name ?? 'Agent'} 设置`" description="" side="right">
-    <AgentSetupContent ref="content" :open="open" :agent="agent" :available="available" @changed="emit('changed')" />
-    <template #footer><BButton variant="primary" :disabled="content?.busy || !available || !agentCanStart(agent)" @click="done">返回任务</BButton></template>
+  <BSheet v-model:open="open" :title="`${agent?.name ?? 'Agent'} 设置`" description="" class="agent-setup-sheet">
+    <AgentSetupContent ref="content" :open="open" :agent="agent" :available="available" @changed="emit('changed')" @open-providers="open = false; emit('openProviders')" />
+    <template #footer>
+      <BButton @click="open = false">{{ ready ? '关闭' : '稍后处理' }}</BButton>
+      <BButton v-if="ready" variant="primary" :disabled="content?.busy || !available" @click="done">完成</BButton>
+    </template>
   </BSheet>
 </template>
+<style>
+.au-sheet.agent-setup-sheet[data-layout='desktop'][data-side='auto'] {
+  width: min(500px, calc(100vw - 48px));
+  height: auto;
+  max-height: min(640px, calc(100dvh - 48px));
+}
+.agent-setup-sheet .au-sheet-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>

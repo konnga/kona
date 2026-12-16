@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
 import { JsonProcess, record } from './json-process'
+import { zcodeLaunchSpec } from './zcode'
 import { historyPage, listOffset, type NativeHistoryReader } from './native-history'
 import type { ChatItem } from '../../shared/protocol'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '../../shared/native-history'
@@ -14,7 +15,8 @@ export class ZcodeHistory implements NativeHistoryReader {
   readonly process: JsonProcess
   private fault: Error | undefined
   constructor(command: string, private cwd: string, env?: NodeJS.ProcessEnv) {
-    this.process = new JsonProcess(command, ['app-server', '--stdio'], cwd, env)
+    const spec = zcodeLaunchSpec(command, ['app-server', '--stdio'], env)
+    this.process = new JsonProcess(spec.command, spec.args, cwd, spec.env)
     this.process.on('fault', error => { this.fault = error; this.process.kill() })
     this.process.on('frame', frame => {
       if (frame.id === undefined || !frame.method) return

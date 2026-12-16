@@ -4,6 +4,10 @@ import { writeFileSync } from 'node:fs';
 export default function konaPolicy(pi) {
   pi.on('tool_call', async (event, ctx) => {
     if (['read', 'grep', 'find', 'ls'].includes(event.toolName)) return;
+    if (process.env.KONA_EXECUTION_MODE === 'plan') {
+      return { block: true, reason: '当前处于只读规划模式，不允许修改文件或执行命令。' };
+    }
+    if (process.env.KONA_EXECUTION_MODE === 'full-access') return;
     if (!ctx.hasUI || ctx.mode !== 'rpc') return { block: true, reason: 'Kona approval channel unavailable' };
     const input = JSON.stringify(event.input ?? {}, null, 2);
     const allowed = await ctx.ui.confirm(event.toolName, input);

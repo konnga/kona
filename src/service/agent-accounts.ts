@@ -146,12 +146,13 @@ export class AgentAccounts {
   async launch(input: AgentLaunch): Promise<Launch> {
     this.assertOpen()
     const { agentId, profileId, command, cwd, model = '', nativeId = null, probe = false } = input
-    if (profileId && this.profiles.get(profileId).agentId !== agentId) throw new Error('账号与 Agent 不匹配。')
+    const profile = profileId ? this.profiles.get(profileId) : null
+    if (profile && profile.agentId !== agentId) throw new Error('账号与 Agent 不匹配。')
     const launch: Launch = { command, cwd, nativeId, model: model || this.profiles.model(profileId), env: await this.profiles.environment(profileId, true), ...(probe ? { probe: true } : {}) }
-    if (isWorkbuddyAgent(agentId)) {
+    if (isWorkbuddyAgent(agentId) && profile?.kind !== 'api') {
       const auth = this.workbuddyCredential(agentId, profileId)
       if (!auth) throw new Error('请先登录对应版本的 WorkBuddy 账号。')
-      const home = profileId ? this.profiles.home(this.profiles.get(profileId)) : undefined
+      const home = profile ? this.profiles.home(profile) : undefined
       launch.env = workbuddyEnvironment(agentId, await prepareWorkbuddyRuntime(home ?? this.home, agentId, home), auth)
     }
     this.assertOpen()

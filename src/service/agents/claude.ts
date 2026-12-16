@@ -1,9 +1,10 @@
 import { claudeModelTokens, claudeTokens, context, count } from '../session-usage'
 import { randomUUID } from 'node:crypto'
 import { Driver, type DriverEvent, type Launch } from './driver'
+import type { PromptImage } from '../attachments'
 import { record, textOf, type Frame } from './json-process'
 import { ClaudeContent, claudeRetryDetail } from './claude-content'
-import { modelCatalog } from './model-catalog'
+import { claudeModels } from './model-catalog'
 import { fileToolTarget } from './approval-target'
 import type { AgentModel } from '../../shared/agent-models'
 
@@ -12,6 +13,7 @@ export class ClaudeDriver extends Driver {
   private requests = new Map<string, { localId: string; signature: string; response?: Frame; withdrawn?: boolean }>()
   private nativeId: string | null
   private modelOptions: unknown
+  private envModel: string
   private lastInput: number | null = null
   private turnModel = ''
   private responseModel = ''
@@ -26,19 +28,37 @@ export class ClaudeDriver extends Driver {
     const env = launch.isolateNativeMemory && !launch.probe
       ? { ...launch.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }
       : launch.env
-    super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--permission-mode', 'default', ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : []), ...mcpArgs, ...dirArgs], launch.cwd, emit, env)
+    const permissionMode = launch.executionMode === 'plan'
+      ? 'plan'
+      : launch.executionMode === 'full-access'
+        ? 'bypassPermissions'
+        : 'default'
+    const permissionArgs = permissionMode === 'bypassPermissions'
+      ? ['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions']
+      : ['--permission-mode', permissionMode]
+    super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', ...permissionArgs, ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : []), ...mcpArgs, ...dirArgs], launch.cwd, emit, env)
     this.nativeId = launch.nativeId
+    this.envModel = typeof launch.env?.ANTHROPIC_MODEL === 'string' ? launch.env.ANTHROPIC_MODEL : ''
   }
   async ready(): Promise<void> { const result = await this.process.request('initialize', {}, 'claude'); this.modelOptions = result.models }
   override async models(): Promise<AgentModel[]> {
     if (!Array.isArray(this.modelOptions)) throw new Error('此 Claude Code 未返回模型目录，可手动填写或沿用默认模型。')
-    return modelCatalog(this.modelOptions.map((value: Frame) => ({ id: value.value, name: value.displayName })))
+    return claudeModels(this.modelOptions, this.envModel || undefined)
   }
-  prompt(text: string): Promise<void> {
+  prompt(text: string, images?: readonly PromptImage[]): Promise<void> {
     if (this.waiting) return Promise.reject(new Error('Claude 正在处理另一条消息'))
     this.expire(); this.requests.clear(); this.content = new ClaudeContent(item => this.item(item))
     this.lastInput = null
-    return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }))
+    const content = images?.length
+      ? [
+          ...images.map(image => ({
+            type: 'image',
+            source: { type: 'base64', media_type: image.mime, data: image.data },
+          })),
+          { type: 'text', text },
+        ]
+      : text
+    return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }))
   }
   override async steer(text: string): Promise<void> {
     if (!this.waiting) throw new Error('当前没有正在进行的 Claude 轮次。')

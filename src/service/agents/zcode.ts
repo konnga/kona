@@ -1,10 +1,54 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { Driver, type DriverEvent, type Launch } from './driver'
 import { fileToolTarget } from './approval-target'
 import { record, type Frame } from './json-process'
 import { ZcodeFrames } from './zcode-frames'
 import { zcodeModels, zcodeModelSelection } from './model-catalog'
 import type { AgentModel } from '../../shared/agent-models'
+
+export function zcodeDesktopCliCandidates(): string[] {
+  if (process.platform === 'darwin') {
+    const suffix = 'Contents/Resources/glm/zcode.cjs'
+    return [`/Applications/ZCode.app/${suffix}`, join(homedir(), 'Applications', 'ZCode.app', suffix)]
+  }
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    return [join(process.env.LOCALAPPDATA, 'Programs', 'ZCode', 'resources', 'glm', 'zcode.cjs')]
+  }
+  return []
+}
+
+export function zcodeBundledProviderConfig(command: string): string | null {
+  try {
+    const candidate = resolve(dirname(command), '../config/provider/zcode-builtin.json')
+    return existsSync(candidate) ? candidate : null
+  } catch {
+    return null
+  }
+}
+
+export function isZcodeDesktopCli(command: string): boolean {
+  return zcodeBundledProviderConfig(command) !== null
+}
+
+export function zcodeLaunchSpec(
+  command: string,
+  args: string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
+  const env: NodeJS.ProcessEnv = { ...extraEnv }
+  const bundled = zcodeBundledProviderConfig(command)
+  if (bundled && !env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE && !process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE) {
+    env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE = bundled
+  }
+  if (/\.(cjs|mjs|js)$/i.test(command)) {
+    if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
+    return { command: process.execPath, args: [command, ...args], env }
+  }
+  return { command, args, env }
+}
 
 export class ZcodeDriver extends Driver {
   private sessionId = ''
@@ -27,7 +71,8 @@ export class ZcodeDriver extends Driver {
   private modelSettings: unknown
 
   constructor(private launch: Launch, emit: (event: DriverEvent) => void) {
-    super(launch.command, ['app-server', '--stdio'], launch.cwd, emit, launch.env)
+    const spec = zcodeLaunchSpec(launch.command, ['app-server', '--stdio'], launch.env)
+    super(spec.command, spec.args, launch.cwd, emit, spec.env)
   }
   private rpc(method: string, params: Frame, timeout?: number) { return this.process.request(method, params, 'zcode', timeout) }
   async ready(): Promise<void> {
