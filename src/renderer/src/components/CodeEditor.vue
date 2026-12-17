@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{ text: string; path: string; editable: b
 const emit = defineEmits<{ change: [text: string]; save: []; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
 const selectedQuote = ref<{ text: string; startLine: number; endLine: number } | null>(null)
-let editor: EditorView | undefined, pendingLine: number | undefined
+let editor: EditorView | undefined, pendingReveal: { line: number; column?: number; endColumn?: number } | undefined
 const wrapping = new Compartment(), access = new Compartment(), language = new Compartment(), separator = new Compartment(), markers = new Compartment(), tabSizeComp = new Compartment()
 const theme = EditorView.theme({
   '&': { minHeight: '100%', color: 'var(--au-text)', backgroundColor: 'var(--au-surface)', fontSize: 'var(--kona-code-font-size, 12px)' },
@@ -30,10 +30,13 @@ const theme = EditorView.theme({
   '.cm-button': { color: 'var(--au-text)', background: 'var(--au-surface)', border: '1px solid var(--au-line)' },
 })
 const highlighting = HighlightStyle.define([
-  { tag: tags.keyword, color: 'var(--kona-code-keyword)' }, { tag: [tags.string, tags.special(tags.string)], color: 'var(--kona-code-string)' },
-  { tag: [tags.number, tags.bool, tags.null], color: 'var(--kona-code-number)' }, { tag: tags.comment, color: 'var(--au-text-secondary)', fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.typeName, tags.className], color: 'var(--kona-code-function)' },
-  { tag: [tags.tagName, tags.attributeName], color: 'var(--kona-code-keyword)' }, { tag: tags.invalid, color: 'var(--au-danger)' },
+  { tag: [tags.keyword, tags.tagName, tags.attributeName, tags.heading], color: 'var(--kona-code-keyword)' },
+  { tag: [tags.string, tags.special(tags.string), tags.link, tags.url], color: 'var(--kona-code-string)' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--kona-code-number)' },
+  { tag: [tags.comment, tags.meta], color: 'var(--au-text-secondary)', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName), tags.typeName, tags.className, tags.propertyName], color: 'var(--kona-code-function)' },
+  { tag: [tags.operator, tags.punctuation], color: 'color-mix(in srgb, var(--au-text) 78%, var(--au-text-secondary))' },
+  { tag: tags.invalid, color: 'var(--au-danger)' },
 ])
 class LineMarker extends GutterMarker {
   constructor(readonly number: number, readonly selected: boolean) { super() }
@@ -68,12 +71,21 @@ function editorAccess() {
   ]
 }
 function find() { if (editor) openSearchPanel(editor) }
-function revealLine(number: number) { if (!editor) { pendingLine = number; return }; const line = editor.state.doc.line(Math.max(1, Math.min(editor.state.doc.lines, number))); editor.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) }) }
+function revealLine(number: number, column?: number, endColumn?: number) {
+  if (!editor) { pendingReveal = { line: number, column, endColumn }; return }
+  const line = editor.state.doc.line(Math.max(1, Math.min(editor.state.doc.lines, number)))
+  const anchor = column !== undefined ? Math.min(line.to, line.from + Math.max(0, column - 1)) : line.from
+  const head = endColumn !== undefined ? Math.min(line.to, Math.max(anchor, line.from + Math.max(0, endColumn - 1))) : anchor
+  editor.dispatch({
+    selection: { anchor, head },
+    effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+  })
+}
 defineExpose({ find, revealLine, focus: () => editor?.focus() })
 onMounted(() => {
   if (!host.value) return
   editor = new EditorView({ parent: host.value, state: EditorState.create({ doc: props.text, extensions: [
-    theme, wrapping.of(props.wrap ? EditorView.lineWrapping : []), tabSizeComp.of(EditorState.tabSize.of(workbenchPreferences.editorTabSize)), syntaxHighlighting(highlighting), language.of(codeLanguage(props.path) ?? []), separator.of(EditorState.lineSeparator.of(lineEnding())), access.of(editorAccess()), markers.of(lineGutter()),
+    theme, wrapping.of(props.wrap ? EditorView.lineWrapping : []), tabSizeComp.of(EditorState.tabSize.of(workbenchPreferences.editorTabSize)), syntaxHighlighting(highlighting), language.of(codeLanguage(props.path, props.text) ?? []), separator.of(EditorState.lineSeparator.of(lineEnding())), access.of(editorAccess()), markers.of(lineGutter()),
     history(), drawSelection(), bracketMatching(), indentOnInput(), foldGutter(), highlightSelectionMatches(),
     EditorState.phrases.of({ 'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个', 'all': '全选', 'match case': '区分大小写', 'regexp': '正则', 'by word': '整词', 'replace': '替换', 'replace all': '全部替换', 'close': '关闭', 'Fold line': '折叠行', 'Unfold line': '展开行' }),
     keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { if (props.editable && !props.disabled) emit('save'); return true } }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
@@ -83,7 +95,7 @@ onMounted(() => {
     }),
   ] }) })
   if (props.range !== undefined) editor.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden')
-  if (pendingLine !== undefined) { revealLine(pendingLine); pendingLine = undefined }
+  if (pendingReveal !== undefined) { const target = pendingReveal; pendingReveal = undefined; revealLine(target.line, target.column, target.endColumn) }
 })
 watch(() => props.text, text => {
   if (!editor || editor.state.sliceDoc() === text) return
@@ -94,6 +106,7 @@ watch(() => props.text, text => {
     annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
   })
 })
+watch(() => props.path, path => editor?.dispatch({ effects: language.reconfigure(codeLanguage(path, props.text) ?? []) }))
 watch(() => props.wrap, wrap => editor?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) }))
 watch([() => props.editable, () => props.disabled], () => editor?.dispatch({ effects: access.reconfigure(editorAccess()) }))
 watch([() => props.range, () => props.showLineNumbers], () => editor?.dispatch({ effects: markers.reconfigure(lineGutter()) }))

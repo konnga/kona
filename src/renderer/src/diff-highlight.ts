@@ -362,7 +362,7 @@ function resolveHunkLanguage(filePath: string | undefined, lines: string[]): Lan
   if (!filePath) return undefined
   const ext = filePath.toLowerCase().split('.').at(-1) ?? ''
   if (ext === 'vue') return detectVueHunkLanguage(lines)
-  return codeLanguage(filePath)
+  return codeLanguage(filePath, lines[0])
 }
 
 function highlightSideBlock(
