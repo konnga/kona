@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
 import { registerImageIPC } from './image-ipc'
+import { registerFileIPC } from './file-ipc'
 import { writeFileCopy } from './file-copy'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
@@ -184,6 +185,7 @@ void app.whenReady().then(() => {
   currencyPreferences = registerCurrencyIPC()
   registerAgentUsageIPC(usageMonitor!)
   registerImageIPC(service)
+  registerFileIPC(service)
   for (const id of ['workbuddy', 'workbuddy-ai'] as const) {
     workbuddyAccounts.set(id, new WorkbuddyAccount(id, new EncryptedCredentialStore(join(app.getPath('userData'), `${id}-account.credentials`), id), url => shell.openExternal(url), () => {
       for (const window of BrowserWindow.getAllWindows()) { window.webContents.send('workbuddy-account:changed'); window.webContents.send('runtime:changed', {}) }
@@ -257,6 +259,12 @@ void app.whenReady().then(() => {
     await service.call({ method: 'agents.profile-remove', ...value })
     if (workbuddyAccount) { await workbuddyAccount.forget(); workbuddyAccounts.delete(`${value.id}:${value.profileId}`) }
     await profileCredentials.update(value.profileId, null)
+  })
+  ipcMain.handle('model-provider:api-key', async (event, input: unknown) => {
+    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const { id } = z.object({ id: z.string().uuid() }).strict().parse(input)
+    const secrets = await providerCredentials.all()
+    return { apiKey: secrets[id] ?? '' }
   })
   ipcMain.handle('model-provider:save', async (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')

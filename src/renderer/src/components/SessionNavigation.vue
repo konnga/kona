@@ -11,6 +11,7 @@ import SessionRowOverlays from './SessionRowOverlays.vue'
 import SessionTitleEditor from './SessionTitleEditor.vue'
 import type { AgentId, Snapshot } from '../../../shared/protocol'
 import type { NativeThread, NativeTurnActivity } from '../../../shared/native-history'
+import { isScratchProject } from '../../../shared/workspace'
 import type { NativeDiscoveryState } from '../native-discovery'
 import {
   agentNavigationKey, moveNavigationItem, navigationGroups, recentSessionLimit, replaceNavigationOrder, sessionPreview, sidebarProjects, sidebarSessions,
@@ -300,9 +301,12 @@ function actions(node: NavigationTreeNode): MenuEntry[] {
   if (node.kind !== 'project' || props.archived) return []
   const moves = orderActions(node)
   const agents = props.snapshot.agents.filter(agent => agent.supported)
+  const scratch = isScratchProject(node.projectId)
   return [
-    { id: 'refresh', label: '刷新会话', disabled: !props.available },
-    { id: 'history', label: '查看原生会话', disabled: !props.available },
+    ...(!scratch ? [
+      { id: 'refresh', label: '刷新会话', disabled: !props.available },
+      { id: 'history', label: '查看原生会话', disabled: !props.available },
+    ] : []),
     ...(agents.length ? [{
       id: 'new-with-agent', label: '选择 Agent 新建会话',
       children: agents.map(agent => ({ id: 'create:' + agent.id, label: agent.name })),

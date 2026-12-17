@@ -56,7 +56,7 @@ import * as gitRemotes from './git-remotes'
 import { preparePush, applyPush, type PushPlan } from './git-push'
 import type { GitPushInput, GitPushPlan } from '../shared/git-push'
 import { PullRequests } from './pull-requests'
-import { workspaceProjectId } from '../shared/workspace'
+import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '../shared/workspace'
 import type { PullRequestInput } from '../shared/pull-requests'
 import { Delegations } from './delegations'
 import type { DelegateInput } from '../shared/delegations'
@@ -77,7 +77,7 @@ import type { GitOperationAction, GitOperationPlan } from '../shared/git-operati
 import type { GitSide } from '../shared/git'
 import { pendingWork, type CreateTask, type PendingRequest, type TaskAction, type TaskContent } from '../shared/tasks'
 import { taskContent } from './task-store'
-import { artifactPreview, listFiles, searchFiles, readWorkspaceFile, saveWorkspaceFile, verifiedImagePath, workspaceFileSnapshot } from './files'
+import { artifactPreview, createWorkspaceEntry, listFiles, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, saveWorkspaceFile, searchFiles, searchWorkspaceText, verifiedImagePath, workspaceFileSnapshot } from './files'
 import { resultArtifacts, sampleWorkspace, validResultPath } from './run-results'
 import type { ArtifactFilePreview, RunArtifact, RunEvidence, RunResults, TaskResultReceipt } from '../shared/run-results'
 import { Terminals } from './terminals'
@@ -766,8 +766,11 @@ export class Manager {
     this.modelChecks.set(id, { abort, job }); this.changed({})
   }
   cancelAgentModelCheck(id: string): void { agentId(id); this.modelChecks.get(id)?.abort.abort() }
-  agentModels(projectId: string, id: import('../shared/protocol').AgentId): Promise<AgentModel[]> {
-    return this.loadModels(id, this.store.project(projectId).path)
+  agentModels(projectId: string, id: import('../shared/protocol').AgentId, profileId?: string): Promise<AgentModel[]> {
+    const cwd = !projectId || isScratchProject(projectId)
+      ? this.store.ensureScratchDir()
+      : this.store.project(projectId).path
+    return this.loadModels(id, cwd, profileId)
   }
   sessionModels(id: string): Promise<AgentModel[]> {
     const session = this.store.session(id)
@@ -989,12 +992,20 @@ export class Manager {
     const agent = this.agents.find(a => a.id === input.agentId)
     if (!agent?.supported || !agent.command) throw new Error('该 Agent 尚未就绪，请在 Agent 设置中检查安装路径')
     if (isWorkbuddyAgent(agent.id) && !parseProviderProfileId(selection.profileId) && !this.accounts.workbuddyCredential(agent.id, selection.profileId)) throw new Error('请先登录对应版本的 WorkBuddy。')
-    if (input.historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(input.agentId)) throw new Error('此 Agent 尚不能读取原生历史，请选择保留 Kona 运行记录。')
+    const scratch = isScratchProject(input.projectId)
+    const historyMode = scratch ? 'local' : input.historyMode
+    if (historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(input.agentId)) throw new Error('此 Agent 尚不能读取原生历史，请选择保留 Kona 运行记录。')
     const project = this.store.project(input.projectId)
-    if (input.historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
+    if (historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
     this.accounts.assertCurrent(selection)
     if (this.gitWrites.size) throw new Error('Git 操作正在进行，请完成后再创建会话。')
-    const workspace = await prepareWorkspace(project.path, this.store.home, input.isolated ?? false, this.governance.getSettings().worktreeBranchPrefix)
+    const workspace = scratch
+      ? await (async () => {
+        const cwd = join(this.store.ensureScratchDir(), randomUUID().slice(0, 12))
+        await mkdir(cwd, { recursive: true, mode: 0o700 })
+        return { cwd, baseCommit: null, worktree: false }
+      })()
+      : await prepareWorkspace(project.path, this.store.home, input.isolated ?? false, this.governance.getSettings().worktreeBranchPrefix)
     if (workspace.worktree) {
       await this.governance.runWorktreeSetup(project.id, project.path, workspace.cwd).catch(() => {})
     }
@@ -1009,13 +1020,21 @@ export class Manager {
     return workspace
   }
   async createSession(input: CreateSession) {
-    const selection = this.accounts.selection(input.agentId)
-    const workspace = await this.sessionWorkspace(input, selection)
+    const projectId = input.projectId || SCRATCH_PROJECT_ID
+    const scratch = isScratchProject(projectId)
+    const normalized: CreateSession = {
+      ...input,
+      projectId,
+      ...(scratch ? { isolated: false, historyMode: 'local' as const } : {}),
+    }
+    const selection = this.accounts.selection(normalized.agentId)
+    const workspace = await this.sessionWorkspace(normalized, selection)
     this.accounts.assertCurrent(selection)
-    const session = this.store.createSession(input.projectId, input.agentId, input.model, workspace, input.historyMode)
+    const session = this.store.createSession(normalized.projectId, normalized.agentId, normalized.model, workspace, normalized.historyMode)
     this.changed({ sessionId: session.id }); return session
   }
   async createTask(input: CreateTask) {
+    if (isScratchProject(input.projectId)) throw new Error('任务需要关联一个项目。')
     const content = taskContent(input)
     this.store.presets.resolve(input.presets)
     const options = { ...input, ...content, historyMode: input.historyMode ?? (NATIVE_HISTORY_AGENTS.includes(input.agentId) ? 'native' as const : 'local' as const) }
@@ -1581,8 +1600,9 @@ export class Manager {
   changes(id: string) { return changes(this.store.workspace(id)) }
   listFiles(id: string, path: string, hidden: boolean) { return listFiles(this.store.workspace(id).cwd, path, hidden) }
   searchFiles(id: string, query: string) { return searchFiles(this.store.workspace(id).cwd, query) }
+  searchText(id: string, query: string, options?: import('../shared/files').TextSearchOptions) { return searchWorkspaceText(this.store.workspace(id).cwd, query, options) }
   readWorkspaceFile(id: string, path: string) { return readWorkspaceFile(this.store.workspace(id).cwd, path) }
-  saveWorkspaceFile(id: string, path: string, revision: string, text: string): Promise<import('../shared/files').FilePreview> {
+  private runWorkspaceFileWrite<T>(id: string, work: (session: ReturnType<Store['workspace']>) => Promise<T>): Promise<T> {
     if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error('后台、Git 操作或文件保存尚未结束，请稍后重试。'))
     const session = this.store.workspace(id)
     if (session.archived) return Promise.reject(new Error('请先恢复归档会话。'))
@@ -1592,16 +1612,37 @@ export class Manager {
       await this.checkProjectTasks(id, session.cwd, root)
       for (const key of this.runs.keys()) {
         const active = this.store.session(key)
-        const within = (a: string, b: string) => { const path = relative(a, b); return !path || (!isAbsolute(path) && path !== '..' && !path.startsWith('../') && !path.startsWith('..\\')) }
+        const within = (a: string, b: string) => { const rel = relative(a, b); return !rel || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\')) }
         const related = within(active.cwd, session.cwd) || within(session.cwd, active.cwd) || (root && await gitWorkspace.gitRoot(active.cwd) === root)
-        if (related) throw new Error('此工作目录仍有 Agent 运行，请先结束或停止，再保存文件。')
+        if (related) throw new Error('此工作目录仍有 Agent 运行，请先结束或停止，再修改文件。')
       }
       if (this.closing) throw new Error('后台正在退出。')
+      return await work(session)
+    })().finally(() => { this.fileWrites.delete(job); this.changed('agentId' in session ? { sessionId: id } : {}) })
+    this.fileWrites.add(job); return job
+  }
+  saveWorkspaceFile(id: string, path: string, revision: string, text: string): Promise<import('../shared/files').FilePreview> {
+    return this.runWorkspaceFileWrite(id, async session => {
       const result = await saveWorkspaceFile(session.cwd, path, revision, text)
       for (const task of this.store.tasks.list()) if (task.status === 'review' && task.sessionIds.some(key => this.store.session(key).cwd === session.cwd)) this.store.tasks.fileSaved(task.id, id, path)
       return result
-    })().finally(() => { this.fileWrites.delete(job); this.changed('agentId' in session ? { sessionId: id } : {}) })
-    this.fileWrites.add(job); return job
+    })
+  }
+  createWorkspaceEntry(id: string, parentPath: string, name: string, kind: 'file' | 'directory'): Promise<import('../shared/files').FileEntry> {
+    return this.runWorkspaceFileWrite(id, session => createWorkspaceEntry(session.cwd, parentPath, name, kind))
+  }
+  renameWorkspaceEntry(id: string, path: string, newName: string): Promise<import('../shared/files').FileEntry> {
+    return this.runWorkspaceFileWrite(id, session => renameWorkspaceEntry(session.cwd, path, newName))
+  }
+  workspaceRevealPath(id: string, path: string): Promise<string> {
+    return resolveWorkspaceRevealPath(this.store.workspace(id).cwd, path)
+  }
+  prepareWorkspaceTrash(id: string, path: string): Promise<string> {
+    return this.runWorkspaceFileWrite(id, session => resolveWorkspaceDeletePath(session.cwd, path))
+  }
+  notifyWorkspaceFileMutated(id: string): void {
+    const session = this.store.workspace(id)
+    this.changed('agentId' in session ? { sessionId: id } : {})
   }
   terminals(id?: string) {
     if (!id) return this.terminalManager.list()

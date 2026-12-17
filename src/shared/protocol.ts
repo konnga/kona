@@ -106,7 +106,7 @@ export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, Platfo
   probeAgent(id: AgentId): Promise<AgentProbe>
   checkAgentModel(id: AgentId): Promise<void>
   cancelAgentModelCheck(id: AgentId): Promise<void>
-  agentModels(projectId: string, agentId: AgentId): Promise<import('./agent-models').AgentModel[]>
+  agentModels(projectId: string, agentId: AgentId, profileId?: string): Promise<import('./agent-models').AgentModel[]>
   sessionModels(id: string): Promise<import('./agent-models').AgentModel[]>
   addProject(path: string): Promise<Project>
   createSession(input: CreateSession): Promise<Session>

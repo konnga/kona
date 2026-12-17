@@ -10,13 +10,15 @@ import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import NativeCurrentWork from './NativeCurrentWork.vue'
 import SessionStatusBar from './SessionStatusBar.vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { openBrowserKey } from '../browser-context'
 import { AgentComposer } from '@buddy-ui/agent'
 import { BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
-import { Columns2, Globe, Maximize2, Minimize2, X } from '@lucide/vue'
+import { Columns2, Folder, Globe, Maximize2, Minimize2, X } from '@lucide/vue'
 import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, Snapshot } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
+import { SCRATCH_PROJECT_ID, isScratchProject } from '../../../shared/workspace'
 import type { ConversationWorkspace } from '../conversation-workspace'
 import { emptyNativeTranscript, NativeTranscript } from '../native-transcript'
 import { sessionStatusReadable } from '../session-status-read'
@@ -37,6 +39,7 @@ const props = defineProps<{
   active: boolean
 }>()
 
+const openBrowser = inject(openBrowserKey, undefined)
 const emit = defineEmits<{
   focus: []
   close: []
@@ -63,7 +66,15 @@ const native = new NativeTranscript(transcript, {
 
 const draft = ref('')
 const attachments = ref<Attachment[]>([])
-const localProjectId = ref(props.initialProjectId || props.snapshot.projects[0]?.id || '')
+const localProjectId = ref(isScratchProject(props.initialProjectId) ? '' : (props.initialProjectId || ''))
+const localProjectModel = computed({
+  get: () => localProjectId.value || SCRATCH_PROJECT_ID,
+  set: (value: string) => { localProjectId.value = isScratchProject(value) ? '' : value },
+})
+const localProjectOptions = computed(() => [
+  { value: SCRATCH_PROJECT_ID, label: '不在项目中工作' },
+  ...props.snapshot.projects.map(project => ({ value: project.id, label: project.name })),
+])
 const localAgentId = ref<AgentId>(props.selectableAgents[0]?.id ?? 'claude')
 const loading = ref(false)
 const sending = ref(false)
@@ -76,7 +87,7 @@ const scroll = ref<InstanceType<typeof BScrollArea>>()
 const composer = ref<InstanceType<typeof AgentComposer>>()
 
 watch(() => props.snapshot.projects, projects => {
-  if (!projects.some(project => project.id === localProjectId.value)) {
+  if (localProjectId.value && !projects.some(project => project.id === localProjectId.value)) {
     localProjectId.value = projects[0]?.id ?? ''
   }
 }, { immediate: true })
@@ -162,7 +173,7 @@ const canCompose = computed(() => Boolean(
   && !sending.value
   && !attaching.value
   && !externalRunning.value
-  && (session.value || localProjectId.value),
+  && (session.value || activeAgent.value?.supported),
 ))
 
 const latestRun = computed(() => session.value ? props.snapshot.latestRuns?.find(run => run.sessionId === session.value!.id) : undefined)
@@ -263,11 +274,12 @@ async function send(text: string): Promise<void> {
   try {
     let id = props.sessionId
     if (!id) {
-      if (!localProjectId.value) throw new Error('先选择一个项目。')
+      const targetProjectId = localProjectId.value || SCRATCH_PROJECT_ID
+      const scratch = isScratchProject(targetProjectId)
       const created = await window.desktop.createSession({
-        projectId: localProjectId.value,
+        projectId: targetProjectId,
         agentId: localAgentId.value,
-        historyMode: nativeHistoryAvailable.value ? 'native' : 'local',
+        historyMode: !scratch && nativeHistoryAvailable.value ? 'native' : 'local',
       })
       id = created.id
       detail.value = { session: created, items: [] }
@@ -502,11 +514,14 @@ defineExpose({
             v-model="draft"
             :attachments="attachments"
             editable-while-busy
+            rich-text
+            clearable
             :busy="running || sending || !!nativeTurnControl"
             :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
             v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
-            :placeholder="attaching ? '正在添加附件…' : localProjectId || session ? '描述你的任务…' : '先选择项目，再开始对话'"
+            :placeholder="attaching ? '正在添加附件…' : '描述你的任务…'"
             @paste="composerMedia.onPaste"
+            @link-click="href => openBrowser?.(href)"
             @send="send"
             @stop="stop"
             @attach="attach"
@@ -523,16 +538,34 @@ defineExpose({
             <template #tools>
               <template v-if="!session">
                 <ComposerAgentPicker v-model="localAgentId" :agents="selectableAgents" :disabled="sending" />
-                <BSelectButton
-                  v-if="snapshot.projects.length"
-                  v-model="localProjectId"
-                  label="项目"
-                  placeholder="选择项目"
-                  variant="ghost"
-                  size="sm"
-                  :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))"
-                  :disabled="sending"
-                />
+                <span v-if="snapshot.projects.length" class="composer-project-control">
+                  <button
+                    v-if="localProjectId"
+                    type="button"
+                    class="composer-project-clear"
+                    aria-label="不在项目中工作"
+                    data-composer-hint="不在项目中工作"
+                    :disabled="sending"
+                    @click="localProjectId = ''"
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                  <BSelectButton
+                    v-model="localProjectModel"
+                    label="项目"
+                    placeholder="选择项目"
+                    variant="ghost"
+                    size="sm"
+                    :class="{ 'composer-project-scratch': !localProjectId }"
+                    :options="localProjectOptions"
+                    :disabled="sending"
+                  >
+                    <template #value="{ option }">
+                      <Folder v-if="!localProjectId" class="composer-project-icon" aria-hidden="true" />
+                      <span>{{ localProjectId ? option?.label : '选择项目' }}</span>
+                    </template>
+                  </BSelectButton>
+                </span>
               </template>
               <BButton
                 v-if="nativeTakeoverTurnId"

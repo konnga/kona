@@ -1,5 +1,6 @@
-import type { AgentId, Session, Snapshot } from "../../shared/protocol";
+import type { AgentId, Project, Session, Snapshot } from "../../shared/protocol";
 import type { NativeThread } from "../../shared/native-history";
+import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject } from "../../shared/workspace";
 import type { TreeNode } from "@buddy-ui/vue";
 import { discoveryKey, type NativeDiscoveryState } from "./native-discovery";
 
@@ -93,7 +94,14 @@ export function navigationGroups(
       task.sessionIds.map((id) => [id, task.title] as const),
     ),
   );
-  return snapshot.projects
+  const hasScratch = snapshot.sessions.some(
+    (session) => isScratchProject(session.projectId) && session.archived === archived,
+  );
+  const projectList: Project[] = [
+    ...(hasScratch ? [{ id: SCRATCH_PROJECT_ID, path: "", name: SCRATCH_PROJECT_NAME, createdAt: 0 }] : []),
+    ...snapshot.projects,
+  ];
+  return projectList
     .map((project) => {
       const ids = [
         ...new Set<AgentId>([
@@ -190,5 +198,5 @@ export function navigationGroups(
         );
       return { project, agents, rows: agents.flatMap(agent => agent.rows).sort(recentFirst) };
     })
-    .filter((group) => group.agents.length || (!archived && !query));
+    .filter((group) => group.agents.length || (!archived && !query && !isScratchProject(group.project.id)));
 }

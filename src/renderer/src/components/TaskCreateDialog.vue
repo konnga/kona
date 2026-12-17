@@ -13,6 +13,7 @@ import AgentIcon from './AgentIcon.vue'
 import AgentSetupPanel from './AgentSetupPanel.vue'
 import ModelPicker from './ModelPicker.vue'
 import TaskPresetPicker from './TaskPresetPicker.vue'
+import { platformSettingsState } from '../platform-governance'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; projectId: string }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -30,6 +31,21 @@ const goalInput = ref<InstanceType<typeof BTextArea>>()
 const planInput = ref<InstanceType<typeof BTextArea>>()
 const panelElement = ref<HTMLElement>()
 const optionsButton = ref<InstanceType<typeof ActionButton>>()
+const availableAgents = computed(() => {
+  const disabled = new Set(platformSettingsState.value.disabledAgents)
+  const visible = props.snapshot.agents.filter(agent => agent.supported && !disabled.has(agent.id))
+  const list = visible.length ? visible : props.snapshot.agents.filter(agent => agent.supported)
+  return [...list].sort((a, b) => Number(b.installed) - Number(a.installed))
+})
+const agentOptions = computed(() => {
+  const list = availableAgents.value.some(agent => agent.id === agentId.value)
+    ? availableAgents.value
+    : [...availableAgents.value, ...props.snapshot.agents.filter(agent => agent.id === agentId.value)]
+  return list.map(agent => ({
+    value: agent.id,
+    label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : ''),
+  }))
+})
 const selectedAgent = computed(() => props.snapshot.agents.find(agent => agent.id === agentId.value))
 const suggestedTitle = computed(() => goal.value.trim().split('\n')[0]?.slice(0, 80) ?? '')
 const canCreate = computed(() => props.available && !busy.value && !!goal.value.trim() && props.snapshot.projects.some(project => project.id === projectId.value) && agentCanStart(selectedAgent.value))
@@ -41,7 +57,7 @@ watch(open, value => {
   title.value = ''; goal.value = ''; plan.value = ''; error.value = ''; createdTitle.value = ''
   presets.value = { role: null, template: null }
   projectId.value = props.snapshot.projects.some(project => project.id === props.projectId) ? props.projectId : props.snapshot.projects[0]?.id ?? ''
-  agentId.value = props.snapshot.agents.find(agentCanStart)?.id ?? props.snapshot.agents.find(agent => agent.supported)?.id ?? 'codex'
+  agentId.value = availableAgents.value.find(agentCanStart)?.id ?? availableAgents.value[0]?.id ?? 'codex'
   model.value = ''; modelCatalog.value = null; historyMode.value = 'native'; workspace.value = 'current'
   createMore.value = false; expanded.value = false; panel.value = ''; optionsOpen.value = false; submitted = false
 })
@@ -126,7 +142,7 @@ async function create(execute = false) {
       <div class="task-create-context">
         <div class="task-create-properties">
           <div class="task-create-property"><Folder aria-hidden="true" /><BSelectButton v-model="projectId" label="任务所属项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="busy" /></div>
-          <div class="task-create-property"><AgentIcon :agent="agentId" /><BSelectButton v-model="agentId" label="执行 Agent" :options="snapshot.agents.filter(agent => agent.supported).sort((a, b) => Number(b.installed) - Number(a.installed)).map(agent => ({ value: agent.id, label: agent.name + (!agentCanStart(agent) ? ` · ${agentSetupStep(agent).label}` : '') }))" :disabled="busy" /></div>
+          <div class="task-create-property"><AgentIcon :agent="agentId" /><BSelectButton v-model="agentId" label="执行 Agent" :options="agentOptions" :disabled="busy" /></div>
           <div class="task-create-property"><GitBranch aria-hidden="true" /><BSelectButton v-model="workspace" label="执行位置" :options="[{ value: 'current', label: '当前目录' }, { value: 'isolated', label: '独立副本' }]" :disabled="busy" /></div>
           <BPopover v-model:open="optionsOpen" label="任务选项" side="top" align="start" :width="208" :show-close="false" @close-auto-focus="restoreOptionsFocus">
             <template #trigger><ActionButton ref="optionsButton" variant="ghost" icon-only label="更多选项" :disabled="busy"><Ellipsis aria-hidden="true" /></ActionButton></template>

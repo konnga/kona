@@ -80,6 +80,16 @@ function searchFiles() {
   if (!launcher) { newTab(true); return }
   select(launcher); focusLauncher(launcher)
 }
+async function searchText() {
+  openView('files')
+  await nextTick()
+  const tab = active.value?.kind === 'files' ? active.value : lastTab('files')
+  if (tab) {
+    if (active.value?.id !== tab.id) select(tab)
+    await nextTick()
+    await filePanels.get(tab.id)?.openProjectSearch()
+  }
+}
 function viewFor(tab: WorkspaceTab) {
   if (tab.kind !== 'changes') return tab.kind
   return tab.mode === 'history' ? 'history' : tab.mode !== 'session' ? 'commit' : 'changes'
@@ -376,7 +386,7 @@ onUnmounted(() => {
   tabObserver?.disconnect()
   cancelAnimationFrame(tabFrame)
 })
-defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapabilityTab, newTab, searchFiles, cycleTab, closeActiveTab, activeBrowserId })
+defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapabilityTab, newTab, searchFiles, searchText, cycleTab, closeActiveTab, activeBrowserId })
 </script>
 <template>
   <aside class="session-workspace workspace-tabs-host" aria-label="会话工作区" @keydown="escape">

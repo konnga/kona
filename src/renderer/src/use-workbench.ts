@@ -9,6 +9,7 @@ import { NATIVE_HISTORY_AGENTS, type NativeReadInput } from '../../shared/native
 import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from './diff-review'
 import { REVIEW_COMMENT_PREFIX, submittedReviewComment, type CodeReviewInput } from '../../shared/code-reviews'
+import { SCRATCH_PROJECT_ID, isScratchProject } from '../../shared/workspace'
 import { forgetAttachmentPreview, importComposerAttachments } from './composer-attachments'
 
 type DraftReference = ({ kind: 'plan' } & PlanDraftReference) | ({ kind: 'review' } & ReviewDraftReference)
@@ -160,10 +161,13 @@ export function useWorkbench() {
   }
   function preference(key: string) { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
   watch(activeId, id => savePreference('kona.lastSession', id))
-  watch(projectId, id => savePreference('kona.lastProject', id))
+  watch(projectId, id => {
+    if (!restoredSelection) return
+    savePreference('kona.lastProject', id || SCRATCH_PROJECT_ID)
+  })
   watch(agentId, id => savePreference('kona.lastAgent', id))
   function selectedContext(value: SessionDetail) {
-    projectId.value = value.session.projectId
+    projectId.value = isScratchProject(value.session.projectId) ? '' : value.session.projectId
     agentId.value = value.session.agentId
   }
   function api() { if (!window.desktop) throw new Error('请使用桌面应用连接本机 Agent。'); return window.desktop }
@@ -194,16 +198,22 @@ export function useWorkbench() {
         const previous = snapshot.value.sessions.find(session => session.id === preference('kona.lastSession') && !session.archived)
         if (previous) {
           activeId.value = previous.id
-          projectId.value = previous.projectId
+          projectId.value = isScratchProject(previous.projectId) ? '' : previous.projectId
           agentId.value = previous.agentId
         } else {
           const savedProject = preference('kona.lastProject'), savedAgent = preference('kona.lastAgent')
-          projectId.value = snapshot.value.projects.find(project => project.id === savedProject)?.id ?? ''
+          if (savedProject === SCRATCH_PROJECT_ID) {
+            projectId.value = ''
+          } else {
+            projectId.value = snapshot.value.projects.find(project => project.id === savedProject)?.id ?? snapshot.value.projects[0]?.id ?? ''
+          }
           if (snapshot.value.agents.some(agent => agent.supported && agent.id === savedAgent)) agentId.value = savedAgent as AgentId
           savePreference('kona.lastSession', '')
         }
       }
-      if (!snapshot.value.projects.some(project => project.id === projectId.value)) projectId.value = snapshot.value.projects[0]?.id ?? ''
+      if (projectId.value && !snapshot.value.projects.some(project => project.id === projectId.value)) {
+        projectId.value = snapshot.value.projects[0]?.id ?? ''
+      }
       if (!snapshot.value.agents.some(a => a.supported && a.id === agentId.value) && readyAgents.value[0]) agentId.value = readyAgents.value[0].id
       const id = activeId.value
       if (id) {
@@ -264,8 +274,15 @@ export function useWorkbench() {
     await attempt(async () => {
       let id = originalSelection
       if (!id) {
-        if (!projectId.value) throw new Error('先选择一个项目。')
-        const session = await api().createSession({ projectId: projectId.value, agentId: agentId.value, isolated: isolated.value, historyMode: nativeHistoryAvailable.value ? historyMode.value : 'local', ...(model.value.trim() ? { model: model.value } : {}) })
+        const targetProjectId = projectId.value || SCRATCH_PROJECT_ID
+        const scratch = isScratchProject(targetProjectId)
+        const session = await api().createSession({
+          projectId: targetProjectId,
+          agentId: agentId.value,
+          isolated: scratch ? false : isolated.value,
+          historyMode: !scratch && nativeHistoryAvailable.value ? historyMode.value : 'local',
+          ...(model.value.trim() ? { model: model.value } : {}),
+        })
         id = session.id
         if (selectedModel) {
           if (codexDrafts.get('') === selectedModel) codexDrafts.delete('')

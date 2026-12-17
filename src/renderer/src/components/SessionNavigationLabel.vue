@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from "vue";
-import { AlertCircle, Folder, FolderOpen, Pin } from "@lucide/vue";
+import { AlertCircle, Folder, FolderOpen, MessageSquare, Pin } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
 import AgentIcon from "./AgentIcon.vue";
+import { isScratchProject } from "../../../shared/workspace";
 import type { NavigationTreeNode } from "../session-navigation";
 import type { NativeTurnActivity } from '../../../shared/native-history';
 const props = defineProps<{
@@ -58,7 +59,8 @@ const spinnerLabel = computed(() =>
     :title="node.label"
     :data-project-id="node.projectId"
   >
-    <FolderOpen v-if="expanded" aria-hidden="true" />
+    <MessageSquare v-if="isScratchProject(node.projectId)" aria-hidden="true" />
+    <FolderOpen v-else-if="expanded" aria-hidden="true" />
     <Folder v-else aria-hidden="true" />
     <span>{{ node.label }}</span>
   </span>

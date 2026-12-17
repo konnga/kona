@@ -9,9 +9,9 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { ArrowUpRight, AtSign, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, GitBranch, ListPlus, Maximize2, Minimize2, Plus, SlidersHorizontal, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote, Users } from '@lucide/vue'
+import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, Plus, SlidersHorizontal, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
-import { BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, BToast, type CommandItem } from '@buddy-ui/vue'
+import { BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import { AgentComposer } from '@buddy-ui/agent'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
@@ -42,7 +42,7 @@ import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
 import { reviewLocation, type ReviewDraftReference, type ReviewFeedback } from './diff-review'
 import SessionWorkspace from './components/SessionWorkspace.vue'
 import GlobalTerminalDock from './components/GlobalTerminalDock.vue'
-import { workspaceProjectId } from '../../shared/workspace'
+import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '../../shared/workspace'
 import WorkspaceToggle from './components/WorkspaceToggle.vue'
 import TaskWorkspace from './components/TaskWorkspace.vue'
 import WorkOverview from './components/WorkOverview.vue'
@@ -96,6 +96,7 @@ import { workbenchPreferences } from './workbench-preferences'
 import { playNotificationCue } from './sound'
 import GlobalSearchAuditSheet from './components/GlobalSearchAuditSheet.vue'
 import ChildRequestsBar from './components/ChildRequestsBar.vue'
+import ComposerDelegatePopover from './components/ComposerDelegatePopover.vue'
 import ComposerMentionPopup from './components/ComposerMentionPopup.vue'
 import type { AttachedProject, AttachedProjectMode } from '../../shared/phase3'
 import { dirtyFiles } from './file-drafts'
@@ -114,7 +115,7 @@ import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type Codex
 
 const work = useWorkbench()
 const appMessage = provideAppMessage()
-const appToast = provideAppToast()
+const appToast = provideAppToast(appMessage)
 async function detectAgentsWithMessage() {
   if (work.detectingAgents.value) return
   const msgId = 'settings:detect-agents'
@@ -786,7 +787,7 @@ const terminalOpen = ref(false)
 const terminalMaximized = ref(false)
 const terminalCount = ref(0)
 async function openBrowser(url?: string) {
-  if (url && workbenchPreferences.linkRouting === 'system') {
+  if (url && workbenchPreferences.linkRouting === 'system' && !/^file:\/\//i.test(url)) {
     void window.desktop?.openExternal(url)
     return
   }
@@ -1056,8 +1057,16 @@ watch([() => activeAgent.value?.id, () => activeAgent.value?.command, () => runt
 })
 watch(sessionTask, task => { if (!task && workspaceView.value === 'task') workspaceView.value = 'new' })
 const states = { idle: '就绪', starting: '启动中', running: '正在处理', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
-const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? '查看临时记录' : '查看运行记录') : '查看原生历史', disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? '返回精简会话' : '查看逐条记录' }, { id: 'search', label: '搜索已加载消息', shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: '附加多仓库 / 只读参考目录', disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: '转为任务（启用计划与验收）', disabled: !!sessionTask.value || !!session.value?.archived || !connected.value }, { id: 'rename', label: '重命名' }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? '取消置顶' : '置顶会话', disabled: !!session.value?.archived }, { id: 'handoff', label: '移交给其他 Agent', disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? '恢复会话' : '归档会话', disabled: running.value }])
-const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!projectId.value && !!activeAgent.value?.supported))
+const composerProjectModel = computed({
+  get: () => projectId.value || SCRATCH_PROJECT_ID,
+  set: (value: string) => { projectId.value = isScratchProject(value) ? '' : value },
+})
+const composerProjectOptions = computed(() => [
+  { value: SCRATCH_PROJECT_ID, label: '不在项目中工作' },
+  ...snapshot.value.projects.map(project => ({ value: project.id, label: project.name })),
+])
+const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? '查看临时记录' : '查看运行记录') : '查看原生历史', disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? '返回精简会话' : '查看逐条记录' }, { id: 'search', label: '搜索已加载消息', shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: '附加多仓库 / 只读参考目录', disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: '转为任务（启用计划与验收）', disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: '重命名' }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? '取消置顶' : '置顶会话', disabled: !!session.value?.archived }, { id: 'handoff', label: '移交给其他 Agent', disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? '恢复会话' : '归档会话', disabled: running.value }])
+const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!activeAgent.value?.supported))
 const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value && !nativeTurnControl.value)
 const composerMedia = useComposerMediaDrop({
   disabled: () => !canAddImageToChat.value,
@@ -1170,7 +1179,10 @@ function applyDefaultWorkspaceView() {
 
 async function newProjectSession(id: string, agent?: AgentId) {
   await select('')
-  if (snapshot.value.projects.some(project => project.id === id)) {
+  if (isScratchProject(id)) {
+    projectId.value = ''
+    sessionNavigation.reveal(id, false, agent)
+  } else if (snapshot.value.projects.some(project => project.id === id)) {
     projectId.value = id
     sessionNavigation.reveal(id, false, agent)
   }
@@ -1538,10 +1550,39 @@ function cycleExecutionMode() {
   executionMode.value = idx < 0 ? 'default' : order[(idx + 1) % order.length]!
 }
 
+function composerCaretEdges(target: HTMLElement): { atStart: boolean; atEnd: boolean } {
+  if (target instanceof HTMLTextAreaElement) {
+    return {
+      atStart: target.selectionStart === 0 && target.selectionEnd === 0,
+      atEnd: target.selectionStart === target.value.length && target.selectionEnd === target.value.length,
+    }
+  }
+  const sel = window.getSelection()
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0 || !target.contains(sel.anchorNode)) {
+    return { atStart: false, atEnd: false }
+  }
+  const range = sel.getRangeAt(0)
+  const before = document.createRange()
+  before.selectNodeContents(target)
+  before.setEnd(range.startContainer, range.startOffset)
+  const after = document.createRange()
+  after.selectNodeContents(target)
+  after.setStart(range.endContainer, range.endOffset)
+  return {
+    atStart: before.toString().length === 0,
+    atEnd: after.toString().length === 0,
+  }
+}
+
 function handleComposerKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return
-  if (!(event.target instanceof HTMLTextAreaElement)) return
-  const textarea = event.target
+  const rawTarget = event.target
+  const editorEl = rawTarget instanceof HTMLTextAreaElement
+    ? rawTarget
+    : rawTarget instanceof HTMLElement
+      ? rawTarget.closest<HTMLElement>('.au-token-editor-input')
+      : null
+  if (!editorEl) return
 
   // 1. Slash command popup keyboard navigation
   if (slashOpen.value) {
@@ -1581,8 +1622,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
 
   // 4. ArrowUp / ArrowDown navigates sent prompt history
   if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-    const atStart = textarea.selectionStart === 0 && textarea.selectionEnd === 0
-    const atEnd = textarea.selectionStart === textarea.value.length && textarea.selectionEnd === textarea.value.length
+    const { atStart, atEnd } = composerCaretEdges(editorEl)
     const canStepUp = event.key === 'ArrowUp' && atStart && (draft.value === '' || promptHistory.cursor.value !== null)
     const canStepDown = event.key === 'ArrowDown' && promptHistory.cursor.value !== null && atEnd
     if (canStepUp || canStepDown) {
@@ -1592,7 +1632,9 @@ function handleComposerKeydown(event: KeyboardEvent) {
         navigatingPromptHistory = true
         draft.value = next
         void nextTick(() => {
-          textarea.selectionStart = textarea.selectionEnd = next.length
+          if (editorEl instanceof HTMLTextAreaElement) {
+            editorEl.selectionStart = editorEl.selectionEnd = next.length
+          }
           navigatingPromptHistory = false
         })
         return
@@ -1624,7 +1666,7 @@ function handleComposerKeydown(event: KeyboardEvent) {
     }
     return
   }
-  if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+  if (editorEl instanceof HTMLTextAreaElement && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
     // Allow plain Enter to insert a newline without AgentComposer intercepting it.
     event.stopPropagation()
   }
@@ -1818,6 +1860,7 @@ function cycleTheme() {
 const globalSheetOpen = ref(false)
 const globalSheetTab = ref<'search' | 'audit'>('search')
 const childRequestsBar = ref<InstanceType<typeof ChildRequestsBar>>()
+const delegatePopover = ref<InstanceType<typeof ComposerDelegatePopover>>()
 
 // Composer @ mention & / slash command popups
 const mentionPopup = ref<InstanceType<typeof ComposerMentionPopup>>()
@@ -1857,7 +1900,7 @@ function handleSlashCommand(id: ComposerSlashCommandId) {
       break
     case 'delegate':
       draft.value = ''
-      childRequestsBar.value?.openDispatch()
+      delegatePopover.value?.open()
       return
     case 'new':
       draft.value = ''
@@ -1900,7 +1943,7 @@ function handleMentionSession(payload: { id: string; title: string; agentId: str
 function handleMentionDelegate(targetAgentId: AgentId) {
   if (mentionMatch.value) replaceTrailingMention('')
   else mentionManualOpen.value = false
-  childRequestsBar.value?.openDispatch(targetAgentId)
+  delegatePopover.value?.open(targetAgentId)
 }
 
 // Mid-turn steer (Codex / Claude) & Follow-up Queue
@@ -2000,7 +2043,7 @@ const settingsSectionCommands = [
   { id: 'workspace', label: '工作区设置', keywords: ['布局', '换行', '行号', 'diff', 'workspace'] },
   { id: 'terminal', label: '终端与 Git 设置', keywords: ['终端', 'shell', 'worktree', '分支前缀', 'terminal'] },
   { id: 'projects', label: '项目设置', keywords: ['project', '原生会话', 'worktreeinclude'] },
-  { id: 'governance', label: '治理与巡检设置', keywords: ['门禁', '规则同步', '定时巡检', 'governance', 'cron'] },
+  { id: 'governance', label: '治理与巡检设置', keywords: ['门禁', '定时巡检', 'governance', 'cron'] },
   { id: 'agents', label: 'Agent 设置', keywords: ['codex', 'claude', 'agent'] },
   { id: 'security', label: '审批与协作设置', keywords: ['审批', '安全', '信任命令', '编排', 'code review', 'security'] },
   { id: 'usage', label: '用量与价格', keywords: ['usage', 'token', '费用', '预算'] },
@@ -2022,6 +2065,7 @@ const commandItems = computed<CommandItem[]>(() => {
     { id: 'action:toggle-terminal', label: terminalOpen.value ? '隐藏终端' : '打开终端', group: '常用操作', shortcut: shortcutText('toggleTerminal'), keywords: ['terminal', 'shell'] },
     { id: 'action:open-browser', label: '打开浏览器', group: '常用操作', keywords: ['browser', 'web'] },
     { id: 'action:search-files', label: '搜索工作区文件', group: '常用操作', shortcut: shortcutText('searchFiles'), keywords: ['file', '文件'] },
+    { id: 'action:search-text', label: '在项目中搜索文件内容', group: '常用操作', shortcut: shortcutText('searchText'), keywords: ['search', 'grep', 'find', '全文', '文件内容', '搜索'] },
     { id: 'action:find-messages', label: '搜索已加载消息', group: '常用操作', shortcut: shortcutText('findMessages'), disabled: !session.value, keywords: ['search', '消息'] },
     { id: 'action:global-search', label: '全局全文搜索（跨项目 / 跨 Agent）', group: '平台治理', keywords: ['global', 'search', '全文', '检索'] },
     { id: 'action:audit-log', label: '查看操作审计日志', group: '平台治理', keywords: ['audit', '审计', '审批记录', '日志'] },
@@ -2119,11 +2163,12 @@ async function runCommand(id: string) {
   if (id === 'action:toggle-terminal') { preferencesOpen.value = false; return toggleTerminal() }
   if (id === 'action:open-browser') { preferencesOpen.value = false; return openBrowser() }
   if (id === 'action:search-files') { preferencesOpen.value = false; workspaceOpen.value = true; await nextTick(); workspace.value?.searchFiles(); return }
+  if (id === 'action:search-text') { preferencesOpen.value = false; workspaceOpen.value = true; await nextTick(); void workspace.value?.searchText(); return }
   if (id === 'action:find-messages') { preferencesOpen.value = false; return findMessages() }
   if (id === 'action:global-search') { openGlobalSheet('search'); return }
   if (id === 'action:audit-log') { openGlobalSheet('audit'); return }
   if (id === 'action:promote-session') { preferencesOpen.value = false; return promoteCurrentSession() }
-  if (id === 'action:dispatch-worker') { preferencesOpen.value = false; childRequestsBar.value?.openDispatch(); return }
+  if (id === 'action:dispatch-worker') { preferencesOpen.value = false; await nextTick(); delegatePopover.value?.open(); return }
   if (id === 'action:blind-review') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('blind-review'); return }
   if (id === 'action:multi-compare') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('compare'); return }
   if (id === 'action:worktrees') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('worktrees'); return }
@@ -2213,6 +2258,7 @@ useWorkbenchShortcuts({
   toggleTerminal: { run: toggleTerminal },
   newTab: { when: inWorkbench, run: () => { workspaceOpen.value = true; workspace.value?.newTab(true) } },
   searchFiles: { when: inWorkbench, run: () => { workspaceOpen.value = true; workspace.value?.searchFiles() } },
+  searchText: { when: inWorkbench, run: () => { workspaceOpen.value = true; void nextTick(() => workspace.value?.searchText()) } },
   closeTab: { when: () => tabsVisible.value, run: () => workspace.value?.closeActiveTab() },
   nextTab: { when: () => tabsVisible.value, run: () => workspace.value?.cycleTab(1) },
   previousTab: { when: () => tabsVisible.value, run: () => workspace.value?.cycleTab(-1) },
@@ -2437,12 +2483,14 @@ useWorkbenchShortcuts({
         <ComposerActionHints v-else @keydown.capture="handleComposerKeydown">
           <div class="composer-drop-shell" :data-dragging="composerMedia.dragging.value || undefined">
             <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">松开以添加附件</div>
-          <AgentComposer ref="composer" v-model="draft" :attachments="attachments" editable-while-busy
+          <AgentComposer ref="composer" v-model="draft" :attachments="attachments" editable-while-busy rich-text clearable
+            :submit-on-enter="workbenchPreferences.sendShortcut !== 'mod-enter'"
             :busy="running || sending || !!nativeTurnControl"
             :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
             v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
-            :placeholder="attaching ? '正在添加附件…' : running ? '输入后续指令按回车排队，或点击插话…' : projectId || session ? '描述你的任务…（/ 命令，@ 引用）' : '先选择项目，再开始对话'"
+            :placeholder="attaching ? '正在添加附件…' : running ? '输入后续指令按回车排队，或点击插话…' : '描述你的任务…（/ 命令，@ 引用）'"
             @paste="composerMedia.onPaste"
+            @link-click="href => openBrowser(href)"
             @send="sendWithSetup" @stop="nativeTurnControl ? work.stopNativeTurn(nativeTurnControl.turnId) : work.stop()" @attach="work.attach" @remove-attachment="work.removeAttachment">
             <template #attachments>
               <ComposerAttachments
@@ -2455,25 +2503,73 @@ useWorkbenchShortcuts({
             <template #tools>
               <template v-if="!session">
                 <ComposerAgentPicker v-model="agentId" :agents="selectableAgents" :disabled="sending" data-composer-hint="选择 Agent" />
-                <BSelectButton v-if="snapshot.projects.length" v-model="projectId" label="项目" placeholder="选择项目" variant="ghost" size="sm" data-composer-hint="选择项目" :options="snapshot.projects.map(project => ({ value: project.id, label: project.name }))" :disabled="sending" />
+                <span class="composer-project-control">
+                  <button
+                    v-if="projectId"
+                    type="button"
+                    class="composer-project-clear"
+                    aria-label="不在项目中工作"
+                    data-composer-hint="不在项目中工作"
+                    :disabled="sending"
+                    @click="projectId = ''"
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                  <BSelectButton
+                    v-if="snapshot.projects.length"
+                    v-model="composerProjectModel"
+                    label="项目"
+                    placeholder="选择项目"
+                    variant="ghost"
+                    size="sm"
+                    :class="{ 'composer-project-scratch': !projectId }"
+                    :data-composer-hint="projectId ? '切换项目' : '当前不在项目中工作，点击可选择项目'"
+                    :options="composerProjectOptions"
+                    :disabled="sending"
+                  >
+                    <template #value="{ option }">
+                      <Folder v-if="!projectId" class="composer-project-icon" aria-hidden="true" />
+                      <span>{{ projectId ? option?.label : '选择项目' }}</span>
+                    </template>
+                  </BSelectButton>
+                  <BButton
+                    v-else
+                    variant="ghost"
+                    size="sm"
+                    class="composer-project-scratch"
+                    data-composer-hint="当前不在项目中工作，点击可添加项目"
+                    :disabled="!connected || sending"
+                    @click="work.addProject"
+                  >
+                    <Folder class="composer-project-icon" aria-hidden="true" />
+                    选择项目
+                  </BButton>
+                </span>
               </template>
               <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? '正在接手…' : '接手当前轮次' }}</BButton>
               <ComposerModePicker v-if="!session?.archived" v-model="executionMode" :disabled="sending" />
-              <ActionButton v-if="!session" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" label="独立工作副本" :hint="isolated ? '已开启 Git Worktree 独立工作副本' : '开启 Git Worktree 独立工作副本'" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" />副本</ActionButton>
+              <ActionButton v-if="!session && projectId" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" label="独立工作副本" :hint="isolated ? '已开启 Git Worktree 独立工作副本' : '开启 Git Worktree 独立工作副本'" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /><span>副本</span><Check v-if="isolated" class="composer-worktree-check" aria-hidden="true" /></ActionButton>
               <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only label="引用文件、片段或委派" hint="@ 引用文件 / 片段 / 委派" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
               <ActionButton v-if="!session" variant="ghost" size="sm" icon-only label="会话设置" hint="会话设置" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="session && !session.archived" variant="ghost" size="sm" label="派发子 Agent" hint="派发只读分析或独立 Worktree 子 Agent" :disabled="!connected || runtime.state !== 'connected'" @click="childRequestsBar?.openDispatch()"><Users aria-hidden="true" />委派</ActionButton>
+              <ComposerDelegatePopover
+                v-if="session && !session.archived"
+                ref="delegatePopover"
+                :session="session"
+                :snapshot="snapshot"
+                :available="connected && runtime.state === 'connected'"
+                @dispatched="childRequestsBar?.refresh(); work.refresh()"
+              />
               <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />排队</BButton>
               <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? '插话中…' : '插话' }}</BButton>
               <ComposerModelPicker v-if="composerModelPickerVisible && activeAgent" v-model="composerModelSelection"
-                :key="JSON.stringify([activeAgent.id, session?.id ?? projectId, activeAgent.command, activeAgent.version, activeAgent.accountRevision, session ? (session.profileId ?? '') : (activeAgent.selectedProfile?.id ?? '')])"
+                :key="JSON.stringify([activeAgent.id, session?.id ?? (projectId || SCRATCH_PROJECT_ID), activeAgent.command, activeAgent.version, activeAgent.accountRevision, session ? (session.profileId ?? '') : (activeAgent.selectedProfile?.id ?? '')])"
                 :agent-id="activeAgent.id" :agent-name="activeAgent.name"
-                :project-id="session?.projectId ?? projectId" :session-id="session?.id"
+                :project-id="session?.projectId ?? (projectId || SCRATCH_PROJECT_ID)" :session-id="session?.id"
                 :selected-profile-id="session ? session.profileId : activeAgent.selectedProfile?.id"
                 :selected-profile-name="session ? session.profileName : activeAgent.selectedProfile?.name"
                 :current-model="session ? detail?.codexSelection?.model ?? composerModel : model"
                 :current-effort="activeAgent.id === 'codex' ? (detail?.codexSelection ? detail.codexSelection.effort : composerThread?.effort) : null"
-                :disabled="!activeAgent.installed || (!session && (!projectId || !!activeId)) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
+                :disabled="!activeAgent.installed || (!session && !!activeId) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
                 @profile-changed="work.refresh()"
                 @open-providers="preferencesSection = 'providers'; openPreferences()" />
               <div v-else-if="session" class="composer-agent">
@@ -2622,7 +2718,7 @@ useWorkbenchShortcuts({
 
         <div class="session-option-card">
           <div class="session-option-row">
-            <ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="activeAgent" :project-id="projectId" :disabled="sending || runtime.state !== 'connected'" />
+            <ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="activeAgent" :project-id="projectId || SCRATCH_PROJECT_ID" :disabled="sending || runtime.state !== 'connected'" />
           </div>
         </div>
 
@@ -2670,7 +2766,6 @@ useWorkbenchShortcuts({
     </BSheet>
     <GlobalSearchAuditSheet v-model:open="globalSheetOpen" :snapshot="snapshot" :initial-tab="globalSheetTab" @open-session="preferencesOpen = false; select($event)" />
     <BCommandPalette v-model:open="commandPaletteOpen" title="命令面板" placeholder="搜索会话、提示词片段、主题预设、检索审计或操作…" empty-label="没有匹配的命令" :items="commandItems" @select="runCommand" />
-    <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" />
-    <BToast :items="appToast.items.value" position="bottom-end" @dismiss="appToast.dismiss" @action="appToast.triggerAction" />
+    <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" @action="appMessage.triggerAction" />
   </BProvider>
 </template>

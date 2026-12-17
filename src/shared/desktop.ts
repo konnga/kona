@@ -40,6 +40,8 @@ export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, Age
   saveTaskArtifact(taskId: string, receiptId: string, path: string): Promise<boolean>
   revealImage(input: ImageLocation): Promise<void>
   saveImageCopy(input: ImageCopyInput): Promise<boolean>
+  revealWorkspacePath?(sessionId: string, path: string): Promise<void>
+  trashWorkspaceEntry?(sessionId: string, path: string): Promise<void>
   openExternal(url: string): Promise<void>
   runtimeStatus(): Promise<RuntimeStatus>
   reconnectRuntime(): Promise<void>

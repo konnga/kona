@@ -30,7 +30,17 @@ const selectedRows = computed(() => new Set([...lineRows.value].filter(([, id]) 
 let anchor: number | null = null, lineShift = false
 const loading = ref(false), reading = ref(false), writing = ref(false), previewRevision = ref('')
 const messages = ref<Record<string, string>>({})
-const commitOpen = ref(false), restoreOpen = ref(false), restoreRevision = ref('')
+const commitOpen = ref(false), commitField = ref<InstanceType<typeof BTextArea>>(), restoreOpen = ref(false), restoreRevision = ref('')
+function focusCommitInput(event: Event) {
+  event.preventDefault()
+  commitField.value?.focus()
+}
+function onCommitKeydown(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !disabled.value && staged.value.length && message.value.trim()) {
+    event.preventDefault()
+    void mutate('commit')
+  }
+}
 const message = computed({ get: () => messages.value[props.session?.id ?? ''] ?? '', set: value => { if (props.session) messages.value[props.session.id] = value } })
 const staged = computed(() => state.value?.files.filter(file => !file.conflict && file.index !== ' ') ?? [])
 const unstaged = computed(() => state.value?.files.filter(file => !file.conflict && file.worktree !== ' ') ?? [])
@@ -280,10 +290,16 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
       <BButton variant="primary" size="sm" :disabled="disabled || !state?.isGit" @click="commitOpen = true">提交（{{ staged.length }}）</BButton>
     </template>
   </ChangeWorkspaceLayout>
-  <BSheet v-model:open="commitOpen" title="提交" description="" side="right">
-    <BTextArea v-model="message" label="提交信息" :rows="4" :maxlength="10000" :disabled="writing" placeholder="说明本次变更" />
-    <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
-    <template #footer><BButton variant="primary" :disabled="disabled || !staged.length || !message.trim()" @click="mutate('commit')">{{ writing ? '正在处理…' : `提交已暂存内容（${staged.length}）` }}</BButton></template>
+  <BSheet v-model:open="commitOpen" title="提交" description="" class="git-commit-modal"
+    :close-on-outside="!writing" @open-auto-focus="focusCommitInput" @keydown="onCommitKeydown">
+    <div class="git-commit-body">
+      <BTextArea ref="commitField" v-model="message" label="提交信息" :rows="4" :max-rows="10" :maxlength="10000" :disabled="writing" placeholder="说明本次变更" />
+      <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+    </div>
+    <template #footer>
+      <BButton variant="ghost" size="sm" :disabled="writing" @click="commitOpen = false">取消</BButton>
+      <BButton variant="primary" size="sm" :disabled="disabled || !staged.length || !message.trim()" @click="mutate('commit')">{{ writing ? '正在处理…' : `提交已暂存内容（${staged.length}）` }}</BButton>
+    </template>
   </BSheet>
   <BAlertDialog v-model:open="restoreOpen" title="还原全部未暂存变更？"
     :description="`将还原 ${files.length} 个文件的未暂存变更。改动会保存到 Git stash，已有暂存内容会保留。`"
@@ -308,4 +324,19 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
 .git-hunk-expand-icon { flex: none; width: 13px; height: 13px; color: var(--au-text-tertiary); }
 .git-hunk-expand:hover:not(:disabled) .git-hunk-expand-icon { color: var(--au-accent-text, var(--au-accent)); }
 .git-hunk-expand code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--au-text-tertiary); font: 12px/1.4 var(--au-font-mono); }
+.git-commit-body { display: grid; gap: 10px; min-width: 0; }
+.git-commit-body > .inspection-error { margin: 0; font-size: 12.5px; }
+</style>
+
+<style>
+.au-sheet.git-commit-modal[data-layout='desktop'][data-side='auto'] {
+  width: min(440px, calc(100vw - 48px));
+  height: auto;
+  max-height: min(420px, calc(100dvh - 48px));
+}
+.git-commit-modal .au-sheet-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 </style>

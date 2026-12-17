@@ -95,6 +95,9 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('providers.toggle'), id: z.string().uuid(), enabled: z.boolean() }).strict(),
   z.object({ method: z.enum(['providers.remove', 'providers.test', 'providers.fetch-models']), id: z.string().uuid() }).strict(),
   z.strictObject({ method: z.literal('internal.image-path'), input: imageLocationSchema }),
+  z.strictObject({ method: z.literal('internal.file-reveal-path'), id: short, path: z.string().max(4096) }),
+  z.strictObject({ method: z.literal('internal.file-trash-prepare'), id: short, path: z.string().min(1).max(4096) }),
+  z.strictObject({ method: z.literal('internal.file-mutated'), id: short }),
   z.object({ method: z.enum(['agents.install-prepare', 'agents.install-cancel', 'agents.profiles']), id: short }),
   z.object({ method: z.literal('agents.install'), id: short, planId: z.string().uuid() }),
   z.object({ method: z.enum(['agents.profile-select', 'agents.profile-remove']), id: short, profileId: z.string().max(100) }),
@@ -166,7 +169,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('agents.probe'), id: short }),
   z.object({ method: z.literal('agents.usage'), id: short, sessionId: short.optional(), refresh: z.boolean().optional(), mode: z.enum(['cached', 'activation', 'poll']).optional() }),
   z.object({ method: z.enum(['agents.check-model', 'agents.cancel-model-check']), id: short }),
-  z.object({ method: z.literal('agents.models'), projectId: short, agentId: short }),
+  z.object({ method: z.literal('agents.models'), projectId: short, agentId: short, profileId: z.string().max(100).optional() }),
   z.object({ method: z.literal('sessions.models'), id: short }),
   z.object({ method: z.literal('projects.add'), path: short }),
   z.object({ method: z.literal('sessions.create'), projectId: short, agentId: short, model: z.string().max(4096).optional(), isolated: z.boolean().optional(), historyMode: z.enum(['native', 'local']).optional() }),
@@ -210,8 +213,23 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('sessions.gitSummary'), id: short, refresh: z.boolean().optional() }),
   z.object({ method: z.literal('files.list'), id: short, path: z.string().max(4096), hidden: z.boolean() }),
   z.object({ method: z.literal('files.search'), id: short, query: z.string().trim().min(1).max(256) }),
+  z.object({
+    method: z.literal('files.search-text'),
+    id: short,
+    query: z.string().min(1).max(512),
+    options: z.object({
+      caseSensitive: z.boolean().optional(),
+      wholeWord: z.boolean().optional(),
+      regex: z.boolean().optional(),
+      include: z.string().max(1000).optional(),
+      exclude: z.string().max(1000).optional(),
+      maxMatches: z.number().int().min(1).max(2000).optional(),
+    }).optional(),
+  }),
   z.object({ method: z.literal('files.read'), id: short, path: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(1048576) }),
+  z.object({ method: z.literal('files.create'), id: short, parentPath: z.string().max(4096), name: z.string().min(1).max(255), kind: z.enum(['file', 'directory']) }),
+  z.object({ method: z.literal('files.rename'), id: short, path: z.string().min(1).max(4096), newName: z.string().min(1).max(255) }),
   z.object({ method: z.literal('terminal.list'), id: short.optional() }),
   z.object({ method: z.literal('terminal.open'), id: short, requestId: z.string().uuid(), cols, rows }),
   z.object({ method: z.literal('terminal.read'), id: short, terminalId: z.string().uuid(), after: z.number().int().nonnegative().optional() }),
@@ -379,6 +397,9 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
       const { sessionId, ...image } = p.input
       return manager.imagePath({ ...image, ...(sessionId ? { sessionId } : {}) })
     }
+    case 'internal.file-reveal-path': return manager.workspaceRevealPath(p.id, p.path)
+    case 'internal.file-trash-prepare': return manager.prepareWorkspaceTrash(p.id, p.path)
+    case 'internal.file-mutated': return manager.notifyWorkspaceFileMutated(p.id)
     case 'agents.profiles': return manager.profiles.list(agentId(p.id))
     case 'agents.profile-select': return manager.selectAgentProfile(agentId(p.id), p.profileId)
     case 'agents.profile-remove': return manager.removeAgentProfile(agentId(p.id), p.profileId)
@@ -392,7 +413,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'agents.usage': return manager.agentUsage(agentId(p.id), p.sessionId, p.refresh, p.mode)
     case 'agents.check-model': return manager.checkAgentModel(p.id)
     case 'agents.cancel-model-check': return manager.cancelAgentModelCheck(p.id)
-    case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId))
+    case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId), p.profileId)
     case 'sessions.models': return manager.sessionModels(p.id)
     case 'projects.add': return manager.addProject(p.path)
     case 'sessions.create': return manager.createSession({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.model ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
@@ -445,8 +466,11 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'runs.evidence': return manager.runEvidence(p.id, p.runId, p.key)
     case 'files.list': return manager.listFiles(p.id, p.path, p.hidden)
     case 'files.search': return manager.searchFiles(p.id, p.query)
+    case 'files.search-text': return manager.searchText(p.id, p.query, p.options)
     case 'files.read': return manager.readWorkspaceFile(p.id, p.path)
     case 'files.save': return manager.saveWorkspaceFile(p.id, p.path, p.revision, p.text)
+    case 'files.create': return manager.createWorkspaceEntry(p.id, p.parentPath, p.name, p.kind)
+    case 'files.rename': return manager.renameWorkspaceEntry(p.id, p.path, p.newName)
     case 'terminal.list': return manager.terminals(p.id)
     case 'terminal.open': return manager.openTerminal(p.id, p.requestId, p.cols, p.rows)
     case 'terminal.read': return manager.readTerminal(p.id, p.terminalId, p.after)

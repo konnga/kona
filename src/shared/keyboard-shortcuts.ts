@@ -12,6 +12,7 @@ export const workbenchShortcuts = {
   shortcuts: { group: '导航与设置', label: '查看键盘快捷键', keys: 'Mod+/' },
   toggleWorkspace: { group: '工作区', label: '打开或关闭工作区', keys: 'Mod+Shift+B' },
   searchFiles: { group: '工作区', label: '搜索工作区文件', keys: 'Mod+P' },
+  searchText: { group: '工作区', label: '在项目中搜索文件内容', keys: 'Mod+Shift+F' },
   toggleTerminal: { group: '工作区', label: '显示或隐藏终端', keys: 'Control+`' },
   newTab: { group: '工作区', label: '新建标签页', keys: 'Mod+T' },
   closeTab: { group: '工作区', label: '关闭当前标签页', keys: 'Mod+W' },

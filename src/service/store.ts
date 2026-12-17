@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentId, Attachment, ChatItem, HistoryMode, Project, Session, SessionState } from '../shared/protocol'
 import { compatibleAgentsForProtocol, parseProviderProfileId, providerProfileId, type ModelProvider } from '../shared/model-providers'
 import type { CodexModelSelection } from '../shared/agent-models'
-import { projectWorkspace, workspaceProjectId, type WorkspaceContext } from '../shared/workspace'
+import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject, projectWorkspace, workspaceProjectId, type WorkspaceContext } from '../shared/workspace'
 import { TASK_SCHEMA, TaskStore, taskContent } from './task-store'
 import type { CreateTask, Task, TaskRun } from '../shared/tasks'
 import { PULL_REQUEST_SCHEMA, PullRequestStore } from './pull-request-store'
@@ -87,7 +87,19 @@ export class Store {
     this.usage = new UsageStore(this.db)
   }
   projects(): Project[] {
-    return this.db.prepare('SELECT id,path,name,created_at AS createdAt FROM projects ORDER BY created_at DESC').all() as unknown as Project[]
+    return this.db.prepare('SELECT id,path,name,created_at AS createdAt FROM projects WHERE id!=? ORDER BY created_at DESC').all(SCRATCH_PROJECT_ID) as unknown as Project[]
+  }
+  ensureScratchDir(): string {
+    const dir = join(this.home, 'scratch')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    return dir
+  }
+  ensureScratchProject(): Project {
+    const dir = this.ensureScratchDir()
+    const existing = this.db.prepare('SELECT id,path,name,created_at AS createdAt FROM projects WHERE id=?').get(SCRATCH_PROJECT_ID) as unknown as Project | undefined
+    if (existing) return existing
+    this.db.prepare('INSERT OR IGNORE INTO projects (id,path,name,created_at) VALUES (?,?,?,?)').run(SCRATCH_PROJECT_ID, dir, SCRATCH_PROJECT_NAME, 0)
+    return { id: SCRATCH_PROJECT_ID, path: dir, name: SCRATCH_PROJECT_NAME, createdAt: 0 }
   }
   latestRuns(): TaskRun[] {
     return this.db.prepare(`SELECT r.id,r.session_id AS sessionId,r.status,r.started_at AS startedAt,r.ended_at AS endedAt
@@ -96,6 +108,7 @@ export class Store {
       ORDER BY r.started_at DESC,r.rowid DESC`).all().map(row => ({ ...row })) as unknown as TaskRun[]
   }
   project(id: string): Project {
+    if (isScratchProject(id)) return this.ensureScratchProject()
     const found = this.projects().find(p => p.id === id)
     if (!found) throw new Error('项目不存在')
     return found
@@ -305,7 +318,10 @@ export class Store {
   searchItems(query: string, projectId?: string, agentId?: AgentId, limit = 60): { session: Session; projectName: string; item: ChatItem }[] {
     const trimmed = query.trim().toLowerCase()
     if (!trimmed) return []
-    const projects = new Map(this.projects().map(p => [p.id, p.name]))
+    const projects = new Map<string, string>([
+      ...this.projects().map(p => [p.id, p.name] as const),
+      [SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME],
+    ])
     const sessionsById = new Map(this.sessions().map(s => [s.id, s]))
     const results: { session: Session; projectName: string; item: ChatItem }[] = []
     const seen = new Set<string>()

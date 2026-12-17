@@ -1,5 +1,6 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import { useToast, type ToastInput } from '@buddy-ui/vue'
+import type { MessageTone, ToastInput } from '@buddy-ui/vue'
+import type { AppMessageController } from './message'
 
 export interface AppToastInput extends ToastInput {
   onAction?: () => void
@@ -13,44 +14,36 @@ export interface AppToastController {
 
 const appToastKey: InjectionKey<AppToastController> = Symbol('kona-app-toast')
 
-export function provideAppToast() {
-  const toast = useToast()
-  const actions = new Map<string, () => void>()
+function mapToastTone(tone: ToastInput['tone']): MessageTone {
+  if (tone === 'success' || tone === 'error') return tone
+  return 'info'
+}
 
+/** Routes all legacy toast notifications through the unified top-center BMessage bar. */
+export function provideAppToast(message: AppMessageController) {
   function notify(input: AppToastInput): string {
-    const { onAction, ...rest } = input
-    const id = toast.notify(rest)
-    if (onAction) actions.set(id, onAction)
-    else actions.delete(id)
-    return id
+    const title = input.title?.trim() ?? ''
+    const description = input.description?.trim() ?? ''
+    const content = title && description ? `${title}：${description}` : title || description
+    if (!content) return ''
+    return message.open({
+      ...(input.id ? { id: input.id } : {}),
+      content,
+      tone: mapToastTone(input.tone),
+      ...(input.duration !== undefined ? { duration: input.duration } : {}),
+      ...(input.action?.label ? { action: input.action } : {}),
+      ...(input.onAction ? { onAction: input.onAction } : {}),
+      ...(input.tone === 'error' ? { closable: true } : {}),
+    })
   }
 
-  function dismiss(id: string) {
-    actions.delete(id)
-    toast.dismiss(id)
-  }
-
-  function clear() {
-    actions.clear()
-    toast.clear()
-  }
-
-  function triggerAction(id: string) {
-    const fn = actions.get(id)
-    actions.delete(id)
-    toast.dismiss(id)
-    fn?.()
-  }
-
-  const controller: AppToastController = { notify, dismiss, clear }
-  provide(appToastKey, controller)
-  return {
-    items: toast.items,
+  const controller: AppToastController = {
     notify,
-    dismiss,
-    clear,
-    triggerAction,
+    dismiss: message.dismiss,
+    clear: message.clear,
   }
+  provide(appToastKey, controller)
+  return controller
 }
 
 export function useAppToast(): AppToastController {
