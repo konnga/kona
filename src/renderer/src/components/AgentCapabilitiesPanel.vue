@@ -85,9 +85,31 @@ const presetMembers = ref<string[]>([]),
   preset = ref<SkillGroup | null>(null)
 const workbench = ref<HTMLElement>()
 const content = ref<HTMLElement>()
+const workbenchWidth = ref(0)
 const compact = ref(false)
 const wideContent = ref(false)
 const sidebarId = useId()
+const SIDEBAR_DEFAULT_WIDTH = 200
+const SIDEBAR_MIN_WIDTH = 148
+const SIDEBAR_MAX_WIDTH = 360
+const sidebarWidth = ref(SIDEBAR_DEFAULT_WIDTH)
+try {
+  const savedWidth = Number(localStorage.getItem('kona.capabilities.sidebar-width'))
+  if (Number.isFinite(savedWidth) && savedWidth >= SIDEBAR_MIN_WIDTH && savedWidth <= SIDEBAR_MAX_WIDTH) {
+    sidebarWidth.value = Math.round(savedWidth)
+  }
+} catch {}
+watch(sidebarWidth, (value) => {
+  try { localStorage.setItem('kona.capabilities.sidebar-width', String(value)) } catch {}
+})
+const sidebarMaxWidth = computed(() =>
+  workbenchWidth.value > 0
+    ? Math.max(SIDEBAR_MIN_WIDTH + 20, Math.min(SIDEBAR_MAX_WIDTH, Math.floor(workbenchWidth.value * 0.45)))
+    : SIDEBAR_MAX_WIDTH,
+)
+const clampedSidebarWidth = computed(() =>
+  Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebarMaxWidth.value, sidebarWidth.value)),
+)
 const collapsedOverride = ref<boolean | null>(null)
 const sidebarCollapsed = computed(() => collapsedOverride.value ?? compact.value)
 const splitMcp = computed(() => props.kind === 'mcp' && wideContent.value && !selecting.value)
@@ -97,7 +119,10 @@ onMounted(() => {
     for (const { target, contentRect } of entries) {
       // Hidden workspace tabs report zero width. Keep their layout until they become visible again.
       if (!contentRect.width) continue
-      if (target === workbench.value) compact.value = contentRect.width < 480
+      if (target === workbench.value) {
+        workbenchWidth.value = contentRect.width
+        compact.value = contentRect.width < 480
+      }
       if (target === content.value) wideContent.value = contentRect.width >= 600
     }
   })
@@ -479,6 +504,9 @@ const changed = () => configurationChanged()
     <CapabilitySidebar
       :id="sidebarId"
       :collapsed="sidebarCollapsed"
+      :width="clampedSidebarWidth"
+      :min-width="SIDEBAR_MIN_WIDTH"
+      :max-width="sidebarMaxWidth"
       :page="sidebarPage"
       :views="views"
       :agent="agent"
@@ -489,6 +517,8 @@ const changed = () => configurationChanged()
       @navigate="navigate"
       @agent="setAgent"
       @scope="setScope"
+      @update:width="sidebarWidth = $event"
+      @reset-width="sidebarWidth = SIDEBAR_DEFAULT_WIDTH"
     />
     <section ref="content" class="cap-content" :aria-label="kind === 'skill' ? 'Skills 内容' : 'MCP 内容'">
       <header class="cap-head" :data-inventory="view === 'installed' && showList || undefined" :data-filters-open="filterOpen || undefined">

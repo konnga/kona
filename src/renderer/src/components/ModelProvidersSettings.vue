@@ -40,7 +40,6 @@ import { modelBrand, modelVendor, providerBrand, type ModelVendorInfo } from '..
 import AgentIcon from './AgentIcon.vue'
 import BrandIcon from './BrandIcon.vue'
 import { useAppMessage } from '../message'
-import { useAppToast } from '../toast'
 
 const AGENT_NAMES: Readonly<Partial<Record<AgentId, string>>> = {
   codex: 'Codex',
@@ -62,8 +61,9 @@ function providerForm(provider?: ModelProvider, draftId = provider ? 0 : ++nextD
     protocol: provider?.protocol ?? 'anthropic-messages',
     baseUrl: provider?.baseUrl ?? '',
     apiKey: '',
+    savedApiKey: '',
     hasKey: provider?.hasApiKey ?? false,
-    clearKey: false,
+    keyLoaded: !(provider?.hasApiKey ?? false),
     enabled: provider?.enabled ?? true,
     targetAgents: provider ? [...provider.targetAgents] : defaultTargetsForProtocol('anthropic-messages'),
     defaultModel: provider?.defaultModel ?? '',
@@ -94,7 +94,6 @@ const emit = defineEmits<{
 }>()
 
 const message = useAppMessage()
-const toast = useAppToast()
 const providers = ref<ModelProvider[]>([])
 const loading = ref(false)
 const listError = ref('')
@@ -135,7 +134,9 @@ const showClaudeMapping = computed(() =>
 )
 
 const hasEffectiveKey = computed(() =>
-  Boolean(form.value.apiKey.trim()) || (form.value.hasKey && !form.value.clearKey),
+  form.value.keyLoaded
+    ? Boolean(form.value.apiKey.trim())
+    : Boolean(form.value.apiKey.trim()) || form.value.hasKey,
 )
 
 const baseUrlError = computed(() =>
@@ -187,11 +188,17 @@ const createDisabledReason = computed(() => {
 })
 
 function draftSignature(): string {
-  const { advancedOpen, enabled, apiKey, ...fields } = form.value
+  const { advancedOpen, enabled, apiKey, savedApiKey, keyLoaded, ...fields } = form.value
   return JSON.stringify({ ...fields, targetAgents: [...fields.targetAgents].sort() })
 }
 
-const isDirty = computed(() => Boolean(form.value.apiKey) || draftSignature() !== baselineSnapshot.value)
+const isKeyDirty = computed(() =>
+  form.value.keyLoaded
+    ? form.value.apiKey.trim() !== form.value.savedApiKey.trim()
+    : Boolean(form.value.apiKey),
+)
+
+const isDirty = computed(() => isKeyDirty.value || draftSignature() !== baselineSnapshot.value)
 
 function defaultTargetsForProtocol(protocol: ModelProviderProtocol): AgentId[] {
   if (protocol === 'anthropic-messages') return ['claude']
@@ -295,13 +302,45 @@ const removeConfirmDescription = computed(() => {
   return '删除后将同时清除已加密保存的 API Key，此操作无法撤销。'
 })
 
+const apiKeyRevealed = ref(false)
+let keyLoadRevision = 0
+let hydratingKey = false
+
+async function hydrateProviderKey(target: ProviderForm) {
+  const revision = ++keyLoadRevision
+  if (!target.id || !target.hasKey || target.keyLoaded || !window.desktop?.modelProviderApiKey) {
+    if (!target.hasKey && form.value.id === target.id && form.value.draftId === target.draftId) {
+      form.value.keyLoaded = true
+    }
+    return
+  }
+  const targetId = target.id
+  try {
+    const { apiKey } = await window.desktop.modelProviderApiKey(targetId)
+    if (revision !== keyLoadRevision || form.value.id !== targetId) return
+    const userAlreadyTyped = form.value.apiKey.length > 0
+    hydratingKey = true
+    try {
+      form.value.savedApiKey = apiKey
+      if (!userAlreadyTyped) form.value.apiKey = apiKey
+      form.value.keyLoaded = true
+    } finally {
+      hydratingKey = false
+    }
+  } catch {
+    // Keep hasKey fallback if reading the stored credential fails.
+  }
+}
+
 function showForm(next: ProviderForm) {
   pendingSwitch.value = null
   confirmRemoveOpen.value = false
+  apiKeyRevealed.value = false
   form.value = next
   formError.value = ''
   formNotice.value = ''
   baselineSnapshot.value = draftSignature()
+  void hydrateProviderKey(next)
 }
 
 function isBlankDraft(draft: ProviderForm): boolean {
@@ -356,7 +395,14 @@ function discardDraft() {
 }
 
 function revertDraft() {
-  if (selectedProvider.value) showForm(providerForm(selectedProvider.value))
+  if (!selectedProvider.value) return
+  const next = providerForm(selectedProvider.value)
+  if (form.value.id === selectedProvider.value.id && form.value.keyLoaded) {
+    next.apiKey = form.value.savedApiKey
+    next.savedApiKey = form.value.savedApiKey
+    next.keyLoaded = true
+  }
+  showForm(next)
 }
 
 function applyPreset(preset?: ModelProviderPreset) {
@@ -404,7 +450,8 @@ function clearActiveTestMessage() {
   message.dismiss(PROVIDER_TEST_MESSAGE_ID)
   testMessageOpen = false
 }
-watch([form, () => form.value.protocol, () => form.value.baseUrl, () => form.value.apiKey, () => form.value.clearKey], () => {
+watch([form, () => form.value.protocol, () => form.value.baseUrl, () => form.value.apiKey], () => {
+  if (hydratingKey) return
   probeRevision++
   testing.value = false
   fetchingModels.value = false
@@ -625,12 +672,14 @@ function openWebsite() {
 }
 
 function buildProbeInput(): ModelProviderProbeInput {
+  const trimmedKey = form.value.apiKey.trim()
+  const shouldClearKey = form.value.keyLoaded && !trimmedKey && Boolean(form.value.savedApiKey)
   return {
     ...(editingId.value ? { id: editingId.value } : {}),
     protocol: form.value.protocol,
     baseUrl: form.value.baseUrl.trim(),
-    ...(form.value.apiKey.trim() ? { apiKey: form.value.apiKey.trim() } : {}),
-    ...(form.value.clearKey ? { clearApiKey: true } : {}),
+    ...(trimmedKey ? { apiKey: trimmedKey } : {}),
+    ...(shouldClearKey ? { clearApiKey: true } : {}),
   }
 }
 
@@ -701,6 +750,8 @@ async function save() {
     }
 
     const wasEdit = Boolean(editingId.value)
+    const trimmedKey = form.value.apiKey.trim()
+    const shouldClearKey = form.value.keyLoaded && !trimmedKey && Boolean(form.value.savedApiKey)
     const saved = await window.desktop.saveModelProvider({
       ...(editingId.value ? { id: editingId.value } : {}),
       name: form.value.name.trim(),
@@ -709,8 +760,8 @@ async function save() {
       baseUrl: form.value.baseUrl.trim(),
       enabled: form.value.enabled,
       targetAgents: [...selectedTargetAgents.value],
-      ...(form.value.apiKey.trim() ? { apiKey: form.value.apiKey.trim() } : {}),
-      ...(form.value.clearKey ? { clearApiKey: true } : {}),
+      ...(trimmedKey ? { apiKey: trimmedKey } : {}),
+      ...(shouldClearKey ? { clearApiKey: true } : {}),
       defaultModel,
       models,
       ...(Object.keys(mapping).length ? { modelMapping: mapping } : {}),
@@ -722,11 +773,41 @@ async function save() {
     if (index === -1) providers.value.push(saved)
     else providers.value[index] = saved
     drafts.value = drafts.value.filter(item => item !== form.value)
-    showForm(providerForm(saved))
+    const nextKey = trimmedKey || (shouldClearKey ? '' : form.value.savedApiKey)
+    const nextKeyLoaded = Boolean(trimmedKey) || shouldClearKey || form.value.keyLoaded || !saved.hasApiKey
+    const synced: ProviderForm = {
+      ...providerForm(saved),
+      apiKey: nextKey,
+      savedApiKey: nextKey,
+      keyLoaded: nextKeyLoaded,
+    }
+    if (wasEdit) {
+      pendingSwitch.value = null
+      confirmRemoveOpen.value = false
+      hydratingKey = true
+      try {
+        Object.assign(form.value, {
+          ...synced,
+          advancedOpen: form.value.advancedOpen,
+          newModelId: form.value.newModelId,
+          newModelName: form.value.newModelName,
+        })
+      } finally {
+        hydratingKey = false
+      }
+      formError.value = ''
+      formNotice.value = ''
+      baselineSnapshot.value = draftSignature()
+      if (saved.hasApiKey && !form.value.keyLoaded) void hydrateProviderKey(form.value)
+    } else {
+      showForm(synced)
+    }
     emit('changed')
-    toast.notify({ title: wasEdit ? '已保存供应商配置' : '已添加模型供应商', tone: 'success', duration: 2400 })
+    message.success(wasEdit ? '已保存供应商配置' : '已添加模型供应商', { id: 'provider:save', duration: 2400 })
   } catch (cause) {
-    formError.value = cleanError(cause)
+    const detail = cleanError(cause)
+    formError.value = detail
+    message.error(detail, { id: 'provider:save', duration: 4500, closable: true })
   } finally {
     saving.value = false
   }
@@ -743,9 +824,11 @@ async function removeCurrent() {
     providers.value = providers.value.filter(item => item.id !== target.id)
     showForm(drafts.value[0] ?? providerForm(providers.value[0]))
     emit('changed')
-    toast.notify({ title: `已移除「${target.name}」`, duration: 2400 })
+    message.success(`已移除「${target.name}」`, { duration: 2400 })
   } catch (cause) {
-    formError.value = cleanError(cause)
+    const detail = cleanError(cause)
+    formError.value = detail
+    message.error(detail, { duration: 4500, closable: true })
   } finally {
     removing.value = false
   }
@@ -829,15 +912,16 @@ async function applyToAgent(agentId: AgentId, useThisProvider: boolean) {
     const nextProfileId = useThisProvider ? providerProfileId(provider.id, agentId) : ''
     await window.desktop.selectAgentProfile(agentId, nextProfileId)
     emit('changed')
-    toast.notify({
-      title: useThisProvider
+    message.success(
+      useThisProvider
         ? `${agentName(agentId)} 已切换为「${provider.name}」`
-        : `${agentName(agentId)} 已恢复原生默认配置`,
-      tone: 'success',
-      duration: 2400,
-    })
+        : `${agentName(agentId)} 已恢复本机配置`,
+      { duration: 2400 },
+    )
   } catch (cause) {
-    formError.value = cleanError(cause)
+    const detail = cleanError(cause)
+    formError.value = detail
+    message.error(detail, { duration: 4500, closable: true })
   } finally {
     switchingAgent.value = ''
   }
@@ -901,8 +985,28 @@ const importableCandidates = computed(() =>
   (importPreview.value?.candidates ?? []).filter(item => item.importable),
 )
 
+const importSelectedSet = computed(() => new Set(importSelectedKeys.value))
+
+const visibleImportableCandidates = computed(() =>
+  filteredImportCandidates.value.filter(item => item.importable),
+)
+
+const visibleSelectedCount = computed(() =>
+  visibleImportableCandidates.value.filter(item => importSelectedSet.value.has(item.sourceKey)).length,
+)
+
+function appTypeCount(appType: string): number {
+  return (importPreview.value?.candidates ?? []).filter(item => item.appType === appType).length
+}
+
+function appTypeSelectedCount(appType: string): number {
+  return (importPreview.value?.candidates ?? []).filter(
+    item => item.appType === appType && importSelectedSet.value.has(item.sourceKey),
+  ).length
+}
+
 const hasSelectedConflict = computed(() => {
-  const selected = new Set(importSelectedKeys.value)
+  const selected = importSelectedSet.value
   return (importPreview.value?.candidates ?? []).some(item => selected.has(item.sourceKey) && item.alreadyExists)
 })
 
@@ -1003,15 +1107,13 @@ async function runCcSwitchImport() {
     if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 个`)
     if (result.failed.length > 0) {
       importError.value = result.failed.map(item => `${item.name}：${item.reason}`).join('；')
-      if (parts.length) toast.notify({ title: `已导入（${parts.join('，')}）`, duration: 3000 })
+      if (parts.length) message.info(`已导入（${parts.join('，')}）`, { duration: 3000 })
       await loadCcSwitchPreview(false)
     } else {
       importOpen.value = false
-      toast.notify({
-        title: parts.length ? `已从 cc-switch 导入：${parts.join('，')}` : '没有需要导入的供应商',
-        tone: result.imported + result.overwritten > 0 ? 'success' : 'info',
-        duration: 2800,
-      })
+      const summary = parts.length ? `已从 cc-switch 导入：${parts.join('，')}` : '没有需要导入的供应商'
+      if (result.imported + result.overwritten > 0) message.success(summary, { duration: 2800 })
+      else message.info(summary, { duration: 2800 })
     }
   } catch (cause) {
     importError.value = cleanError(cause)
@@ -1044,7 +1146,6 @@ onMounted(() => { if (props.available) void load() })
         class="provider-tile"
         :data-selected="mode === 'edit' && editingId === provider.id || undefined"
         :aria-pressed="editingId === provider.id"
-        :disabled="switchingLocked"
         :data-disabled="!provider.enabled || undefined"
         @click="requestSwitch({ kind: 'edit', provider })"
       >
@@ -1082,7 +1183,6 @@ onMounted(() => { if (props.available) void load() })
         class="provider-tile provider-draft"
         :data-selected="form === draft || undefined"
         :aria-pressed="form === draft"
-        :disabled="switchingLocked"
         @click="requestSwitch({ kind: 'draft', draft })"
       >
         <span class="provider-tile-head">
@@ -1111,13 +1211,13 @@ onMounted(() => { if (props.available) void load() })
           <label
             v-if="mode === 'edit'"
             class="provider-enable-toggle"
-            :data-disabled="(saving || togglingEnabled) || undefined"
+            :data-disabled="togglingEnabled || undefined"
             :title="form.enabled ? '停用后保留配置，不作为可选模型来源' : '启用后可在模型来源中选择此供应商'"
           >
             <BSwitch
               :model-value="form.enabled"
               label="启用此供应商"
-              :disabled="saving || togglingEnabled"
+              :disabled="togglingEnabled"
               @update:model-value="handleEnabledToggle"
             />
             <span>{{ form.enabled ? '已启用' : '已停用' }}</span>
@@ -1195,13 +1295,13 @@ onMounted(() => { if (props.available) void load() })
       <!-- 1. Connection & auth -->
       <div class="settings-card provider-card">
         <div class="provider-form-grid">
-          <BTextField v-model="form.name" label="供应商名称" placeholder="例如 DeepSeek / 自建中转 / 公司网关" :maxlength="80" :disabled="saving" required />
+          <BTextField v-model="form.name" label="供应商名称" placeholder="例如 DeepSeek / 自建中转 / 公司网关" :maxlength="80" required />
           <div class="au-field provider-select-field">
             <span class="au-label">
               接口协议
               <span v-if="protocolLocked" class="provider-label-hint">（已有会话使用，已锁定）</span>
             </span>
-            <BSelectButton v-model="form.protocol" label="接口协议" :options="protocolOptions" :disabled="saving || protocolLocked" />
+            <BSelectButton v-model="form.protocol" label="接口协议" :options="protocolOptions" :disabled="protocolLocked" />
           </div>
         </div>
 
@@ -1210,37 +1310,26 @@ onMounted(() => { if (props.available) void load() })
           label="服务地址（Base URL）"
           :placeholder="protocolMeta(form.protocol).endpointPlaceholder"
           :maxlength="2000"
-          :disabled="saving"
           :error="baseUrlError"
           required
         />
 
-        <div class="provider-key-field">
-          <BTextField
-            v-model="form.apiKey"
-            label="API Key"
-            type="password"
-            autocomplete="off"
-            :placeholder="isLocalForm ? '本机服务可留空' : form.hasKey && !form.clearKey ? '已加密保存，留空保持不变' : 'sk-...'"
-            :maxlength="32768"
-            :disabled="saving"
-            :required="!isLocalForm"
-          />
-          <BButton
-            v-if="mode === 'edit' && form.hasKey && !form.clearKey"
-            variant="ghost"
-            size="sm"
-            class="provider-key-clear"
-            :disabled="saving"
-            @click="form.clearKey = true; form.apiKey = ''"
-          >
-            清除密钥
-          </BButton>
-        </div>
+        <BTextField
+          v-model="form.apiKey"
+          v-model:revealed="apiKeyRevealed"
+          label="API Key"
+          type="password"
+          revealable
+          autocomplete="off"
+          spellcheck="false"
+          :placeholder="isLocalForm ? '本机服务可留空' : 'sk-...'"
+          :maxlength="32768"
+          :required="!isLocalForm"
+        />
 
         <div class="provider-form-grid">
           <div class="provider-website-field">
-            <BTextField v-model="form.websiteUrl" label="控制台 / 官网（可选）" placeholder="https://..." :maxlength="2000" :disabled="saving" :error="websiteUrlError" />
+            <BTextField v-model="form.websiteUrl" label="控制台 / 官网（可选）" placeholder="https://..." :maxlength="2000" :error="websiteUrlError" />
             <BButton
               v-if="form.websiteUrl.trim()"
               variant="ghost"
@@ -1253,7 +1342,7 @@ onMounted(() => { if (props.available) void load() })
               <ExternalLink aria-hidden="true" />
             </BButton>
           </div>
-          <BTextField v-model="form.notes" label="备注（可选）" placeholder="记录用途、计费或限额说明" :maxlength="500" :disabled="saving" />
+          <BTextField v-model="form.notes" label="备注（可选）" placeholder="记录用途、计费或限额说明" :maxlength="500" />
         </div>
       </div>
 
@@ -1315,9 +1404,8 @@ onMounted(() => { if (props.available) void load() })
               :key="agentId"
               class="provider-route-target"
               role="switch"
-              :tabindex="saving ? -1 : 0"
+              tabindex="0"
               :aria-checked="form.targetAgents.includes(agentId)"
-              :aria-disabled="saving || undefined"
               :aria-label="`允许 ${agentName(agentId)} 使用此供应商`"
               :data-lit="form.targetAgents.includes(agentId) || undefined"
               :data-active="(form.targetAgents.includes(agentId) && editingId && isAgentUsingProvider(agentId, editingId)) || undefined"
@@ -1352,7 +1440,7 @@ onMounted(() => { if (props.available) void load() })
                     class="provider-route-default-pill"
                     data-active
                     :disabled="switchingAgent === agentId"
-                    title="点击切回原生配置"
+                    title="点击切回本机配置"
                     @click="applyToAgent(agentId, false)"
                   >
                     <Check aria-hidden="true" />
@@ -1393,10 +1481,10 @@ onMounted(() => { if (props.available) void load() })
         </div>
 
         <div class="settings-card provider-card">
-          <div class="provider-model-add" @keydown.enter.prevent="addManualModel">
-            <BTextField v-model="form.newModelId" label="模型 ID" hidden-label placeholder="模型 ID，如 claude-sonnet-4-6 / deepseek-chat" :maxlength="200" :disabled="saving" />
-            <BTextField v-model="form.newModelName" label="显示名（可选）" hidden-label placeholder="显示名（可选）" :maxlength="200" :disabled="saving" />
-            <BButton size="sm" :disabled="saving || !form.newModelId.trim()" @click="addManualModel">
+          <div class="provider-model-add" @keydown.enter.prevent="!saving && addManualModel()">
+            <BTextField v-model="form.newModelId" label="模型 ID" hidden-label placeholder="模型 ID，如 claude-sonnet-4-6 / deepseek-chat" :maxlength="200" />
+            <BTextField v-model="form.newModelName" label="显示名（可选）" hidden-label placeholder="显示名（可选）" :maxlength="200" />
+            <BButton size="sm" :disabled="!form.newModelId.trim()" @click="!saving && addManualModel()">
               <Plus aria-hidden="true" />添加模型
             </BButton>
           </div>
@@ -1416,8 +1504,7 @@ onMounted(() => { if (props.available) void load() })
                     v-if="group.models.length > 1"
                     type="button"
                     class="provider-group-toggle"
-                    :disabled="saving"
-                    @click="toggleVendorGroup(group)"
+                    @click="!saving && toggleVendorGroup(group)"
                   >
                     {{ group.enabledCount < group.models.length ? '全选' : '全不选' }}
                   </button>
@@ -1435,8 +1522,7 @@ onMounted(() => { if (props.available) void load() })
                         :model-value="item.enabled"
                         :label="`启用 ${item.name}`"
                         size="sm"
-                        :disabled="saving"
-                        @update:model-value="toggleFormModel(item.id, Boolean($event))"
+                        @update:model-value="!saving && toggleFormModel(item.id, Boolean($event))"
                       />
                     </span>
                     <BrandIcon :brand="modelBrand(item.id)" />
@@ -1451,8 +1537,7 @@ onMounted(() => { if (props.available) void load() })
                       class="provider-pill-toggle"
                       :data-active="item.reasoning || undefined"
                       title="标记为支持推理 / 思考"
-                      :disabled="saving"
-                      @click="toggleReasoning(item.id)"
+                      @click="!saving && toggleReasoning(item.id)"
                     >
                       <Sparkles aria-hidden="true" />推理
                     </button>
@@ -1461,8 +1546,7 @@ onMounted(() => { if (props.available) void load() })
                       class="provider-pill-toggle"
                       :data-active="form.defaultModel === item.id || undefined"
                       :title="form.defaultModel === item.id ? '当前默认模型' : '设为默认模型'"
-                      :disabled="saving"
-                      @click="setDefaultModel(item.id)"
+                      @click="!saving && setDefaultModel(item.id)"
                     >
                       <Check v-if="form.defaultModel === item.id" aria-hidden="true" />
                       <Star v-else aria-hidden="true" />
@@ -1473,8 +1557,7 @@ onMounted(() => { if (props.available) void load() })
                       size="sm"
                       icon-only
                       :aria-label="`移除 ${item.id}`"
-                      :disabled="saving"
-                      @click="removeFormModel(item.id)"
+                      @click="!saving && removeFormModel(item.id)"
                     >
                       <X aria-hidden="true" />
                     </BButton>
@@ -1492,10 +1575,10 @@ onMounted(() => { if (props.available) void load() })
               <option v-for="item in form.models" :key="item.id" :value="item.id" />
             </datalist>
             <div class="provider-mapping-grid">
-              <BTextField v-model="form.mappingSonnet" list="provider-model-id-suggestions" label="Sonnet 模型" placeholder="ANTHROPIC_DEFAULT_SONNET_MODEL" :maxlength="200" :disabled="saving" />
-              <BTextField v-model="form.mappingOpus" list="provider-model-id-suggestions" label="Opus 模型" placeholder="ANTHROPIC_DEFAULT_OPUS_MODEL" :maxlength="200" :disabled="saving" />
-              <BTextField v-model="form.mappingHaiku" list="provider-model-id-suggestions" label="Haiku 模型" placeholder="ANTHROPIC_DEFAULT_HAIKU_MODEL" :maxlength="200" :disabled="saving" />
-              <BTextField v-model="form.mappingSmallFast" list="provider-model-id-suggestions" label="快速轻量模型" placeholder="ANTHROPIC_SMALL_FAST_MODEL" :maxlength="200" :disabled="saving" />
+              <BTextField v-model="form.mappingSonnet" list="provider-model-id-suggestions" label="Sonnet 模型" placeholder="ANTHROPIC_DEFAULT_SONNET_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingOpus" list="provider-model-id-suggestions" label="Opus 模型" placeholder="ANTHROPIC_DEFAULT_OPUS_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingHaiku" list="provider-model-id-suggestions" label="Haiku 模型" placeholder="ANTHROPIC_DEFAULT_HAIKU_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingSmallFast" list="provider-model-id-suggestions" label="快速轻量模型" placeholder="ANTHROPIC_SMALL_FAST_MODEL" :maxlength="200" />
             </div>
           </div>
         </div>
@@ -1524,7 +1607,7 @@ onMounted(() => { if (props.available) void load() })
                 >
                   + 超时 300s
                 </button>
-                <BButton variant="ghost" size="sm" :disabled="saving || form.envRows.length >= 32" @click="addEnvRow()">
+                <BButton variant="ghost" size="sm" :disabled="form.envRows.length >= 32" @click="!saving && addEnvRow()">
                   <Plus aria-hidden="true" />新增变量
                 </BButton>
               </div>
@@ -1532,9 +1615,9 @@ onMounted(() => { if (props.available) void load() })
 
             <div v-if="form.envRows.length" class="provider-env-list">
               <div v-for="(row, index) in form.envRows" :key="index" class="provider-env-row">
-                <BTextField v-model="row.key" label="变量名" hidden-label placeholder="如 API_TIMEOUT_MS" :maxlength="64" :disabled="saving" />
-                <BTextField v-model="row.value" label="变量值" hidden-label placeholder="变量值" :maxlength="2000" :disabled="saving" />
-                <BButton variant="ghost" size="sm" icon-only aria-label="移除环境变量" :disabled="saving" @click="removeEnvRow(index)">
+                <BTextField v-model="row.key" label="变量名" hidden-label placeholder="如 API_TIMEOUT_MS" :maxlength="64" />
+                <BTextField v-model="row.value" label="变量值" hidden-label placeholder="变量值" :maxlength="2000" />
+                <BButton variant="ghost" size="sm" icon-only aria-label="移除环境变量" @click="!saving && removeEnvRow(index)">
                   <X aria-hidden="true" />
                 </BButton>
               </div>
@@ -1589,33 +1672,62 @@ onMounted(() => { if (props.available) void load() })
         </div>
 
         <template v-else-if="importPreview && importPreview.candidates.length">
-          <div v-if="importAppTypes.length > 1" class="provider-import-filters" role="group" aria-label="按来源筛选">
+          <div v-if="importAppTypes.length > 1" class="provider-import-filters" role="tablist" aria-label="按来源筛选">
             <button
               type="button"
-              class="provider-mini-chip"
+              role="tab"
+              class="provider-import-tab"
+              :aria-selected="importAppFilter === 'all'"
               :data-active="importAppFilter === 'all' || undefined"
               @click="importAppFilter = 'all'"
             >
-              全部 ({{ importPreview.candidates.length }})
+              <span>全部</span>
+              <span class="provider-import-tab-count">{{ importPreview.candidates.length }}</span>
             </button>
             <button
               v-for="appType in importAppTypes"
               :key="appType"
               type="button"
-              class="provider-mini-chip provider-import-filter-chip"
+              role="tab"
+              class="provider-import-tab"
+              :aria-selected="importAppFilter === appType"
               :data-active="importAppFilter === appType || undefined"
+              :title="`${appTypeLabel(appType)}：已选 ${appTypeSelectedCount(appType)} / ${appTypeCount(appType)}`"
               @click="importAppFilter = appType"
             >
               <AgentIcon v-if="appTypeAgentId(appType)" :agent="appTypeAgentId(appType)!" />
-              <span>{{ appTypeLabel(appType) }} ({{ importPreview.candidates.filter(item => item.appType === appType).length }})</span>
+              <span>{{ appTypeLabel(appType) }}</span>
+              <span class="provider-import-tab-count">{{ appTypeCount(appType) }}</span>
+              <span v-if="appTypeSelectedCount(appType) > 0" class="provider-import-tab-dot" aria-hidden="true" />
             </button>
           </div>
 
           <div class="provider-import-toolbar">
-            <span class="provider-import-count">已选 {{ importSelectedKeys.length }} / {{ importableCandidates.length }}</span>
+            <span class="provider-import-count">
+              <template v-if="importAppFilter === 'all'">
+                已选 {{ importSelectedKeys.length }} / {{ importableCandidates.length }}
+              </template>
+              <template v-else>
+                当前已选 {{ visibleSelectedCount }} / {{ visibleImportableCandidates.length }} · 共 {{ importSelectedKeys.length }} 项
+              </template>
+            </span>
             <div class="provider-import-source-actions">
-              <BButton variant="ghost" size="sm" :disabled="importing || !importableCandidates.length" @click="selectAllImportable">全选</BButton>
-              <BButton variant="ghost" size="sm" :disabled="importing || !importSelectedKeys.length" @click="clearImportSelection">清空</BButton>
+              <BButton
+                variant="ghost"
+                size="sm"
+                :disabled="importing || !visibleImportableCandidates.length || visibleSelectedCount === visibleImportableCandidates.length"
+                @click="selectAllImportable"
+              >
+                {{ importAppFilter === 'all' ? '全选' : '全选当前' }}
+              </BButton>
+              <BButton
+                variant="ghost"
+                size="sm"
+                :disabled="importing || !visibleSelectedCount"
+                @click="clearImportSelection"
+              >
+                {{ importAppFilter === 'all' ? '清空' : '清空当前' }}
+              </BButton>
             </div>
           </div>
 
@@ -1787,9 +1899,9 @@ onMounted(() => { if (props.available) void load() })
 .provider-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .provider-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; align-items: start; }
 .provider-select-field :deep(.au-select-button) { width: 100%; }
-.provider-key-field, .provider-website-field { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
-.provider-key-field > :first-child, .provider-website-field > :first-child { flex: 1; min-width: 0; }
-.provider-key-clear, .provider-website-open { flex: none; margin-bottom: 1px; }
+.provider-website-field { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.provider-website-field > :first-child { flex: 1; min-width: 0; }
+.provider-website-open { flex: none; margin-bottom: 1px; }
 
 .provider-section { display: flex; flex-direction: column; gap: 8px; }
 .provider-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -2126,8 +2238,60 @@ onMounted(() => { if (props.available) void load() })
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
 }
 .provider-import-source-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.provider-import-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.provider-import-filter-chip { display: inline-flex; align-items: center; gap: 5px; --au-icon-size: 13px; }
+.provider-import-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  border-bottom: 1px solid var(--au-line);
+}
+.provider-import-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--au-text-secondary);
+  font-size: 12.5px;
+  font-weight: 450;
+  cursor: pointer;
+  --au-icon-size: 13px;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.provider-import-tab:hover {
+  color: var(--au-text);
+  background: color-mix(in srgb, var(--au-surface-muted) 65%, transparent);
+}
+.provider-import-tab[data-active] {
+  color: var(--au-text);
+  font-weight: 600;
+}
+.provider-import-tab[data-active]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--au-text);
+}
+.provider-import-tab-count {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--au-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.provider-import-tab-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--au-accent);
+  flex: none;
+}
 .provider-badge-agent { gap: 4px; --au-icon-size: 12px; }
 .provider-import-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .provider-import-count { font-size: 12px; color: var(--au-text-secondary); font-variant-numeric: tabular-nums; }

@@ -29,7 +29,7 @@ const compatibleProviders = computed(() =>
 )
 const isProviderSelected = computed(() => Boolean(parseProviderProfileId(data.value.selectedId)))
 const options = computed(() => {
-  const list: Array<{ value: string; label: string }> = [{ value: 'default', label: '原生默认配置' }]
+  const list: Array<{ value: string; label: string }> = [{ value: 'default', label: '本机配置' }]
   for (const provider of compatibleProviders.value) {
     list.push({ value: providerProfileId(provider.id, props.agent.id), label: `供应商 · ${provider.name}` })
   }
@@ -135,9 +135,11 @@ function createNativeAccount() {
 </template>
 
 <style>
-.agent-profiles { display: flex; flex-direction: column; gap: 10px; }
+.agent-profiles { display: flex; flex-direction: column; gap: 8px; }
 .agent-profiles-header { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
 .agent-profiles-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.agent-profiles .au-disclosure-trigger { min-height: 26px; padding: 2px 0; gap: 6px; font-size: 12.5px; color: var(--au-text-secondary); }
+.agent-profiles .au-disclosure-content { padding: 6px 0 2px; }
 .profile-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--au-line); border-radius: 8px; background: var(--au-surface); }
 .profile-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
 .profile-form-actions { display: flex; justify-content: flex-end; margin-top: 2px; }

@@ -47,6 +47,7 @@ function choose(value: ExecutionMode) {
         size="sm"
         class="composer-mode-trigger"
         :data-mode="mode"
+        :data-open="open || undefined"
         :disabled="props.disabled"
         :aria-label="`权限控制：${current.label}`"
         :data-composer-hint="`权限：${current.label} · Shift+Tab 切换`"
@@ -91,20 +92,25 @@ function choose(value: ExecutionMode) {
 
 <style scoped>
 .composer-mode-trigger {
-  gap: 4px;
-  font-size: 12px;
+  gap: 5px;
+  padding-inline: 8px;
   color: var(--au-text-secondary);
 }
 .composer-mode-trigger-icon {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex: none;
 }
 .composer-mode-chevron {
-  width: 12px;
-  height: 12px;
-  opacity: 0.55;
+  width: 14px;
+  height: 14px;
+  color: var(--au-text-secondary);
+  opacity: 0.75;
   flex: none;
+  transition: transform var(--au-duration) var(--au-ease);
+}
+.composer-mode-trigger[data-open] .composer-mode-chevron {
+  transform: rotate(180deg);
 }
 .composer-mode-trigger.au-button[data-mode='plan'] {
   color: var(--au-accent);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
-import { BButton, BSwitch } from '@buddy-ui/vue'
-import { ChevronDown, Eye, EyeOff } from '@lucide/vue'
+import { BButton, BSwitch, BTooltip } from '@buddy-ui/vue'
+import { ChevronDown } from '@lucide/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
 import { INSTALLABLE_AGENTS } from '../../../shared/agent-install'
 import { agentCanStart, agentSetupStep } from '../../../shared/agent-setup'
@@ -24,16 +24,19 @@ function isAgentDisabled(id: AgentId): boolean {
   return platformSettingsState.value.disabledAgents.includes(id)
 }
 
-async function toggleAgentDisabled(agent: AgentInfo) {
+const hiddenInstalledCount = computed(() =>
+  props.agents.filter(agent => agent.supported && agent.installed && isAgentDisabled(agent.id)).length,
+)
+
+async function setAgentVisible(agent: AgentInfo, visible: boolean) {
   const next = structuredClone(platformSettingsState.value)
-  const exists = next.disabledAgents.includes(agent.id)
-  next.disabledAgents = exists
+  next.disabledAgents = visible
     ? next.disabledAgents.filter(id => id !== agent.id)
-    : [...next.disabledAgents, agent.id]
+    : [...new Set([...next.disabledAgents, agent.id])]
   try {
     await savePlatformSettings(next)
     toast.notify({
-      title: exists ? `已恢复显示 ${agent.name}` : `已在新建选择器中隐藏 ${agent.name}`,
+      title: visible ? `已恢复显示 ${agent.name}` : `已隐藏 ${agent.name}（新建会话、新建任务与状态栏不再显示）`,
       tone: 'success',
       duration: 2500,
     })
@@ -78,18 +81,26 @@ function setupStatus(agent: AgentInfo) {
   }
   return step.label
 }
+function needsSetupAction(agent: AgentInfo) {
+  return agent.supported && !agentCanStart(agent)
+}
 function setupAction(agent: AgentInfo) {
   const step = agentSetupStep(agent)
   if (step.kind === 'login' || step.kind === 'repair') return step.action
-  if (agentCanStart(agent)) return '连接与账号'
   if (!agent.installed && agent.installation?.state !== 'installing' && INSTALLABLE_AGENTS.includes(agent.id)) return '安装或选择程序'
   return step.action
 }
-async function toggleSetup(id: AgentId, event: MouseEvent) {
-  const trigger = event.currentTarget as HTMLButtonElement
+async function toggleSetup(id: AgentId, event?: MouseEvent) {
+  const trigger = (event?.currentTarget as HTMLElement | null) ?? null
   expanded.value = expanded.value === id ? undefined : id
   await nextTick()
-  trigger.scrollIntoView({ block: 'nearest' })
+  trigger?.scrollIntoView({ block: 'nearest' })
+}
+function onSummaryClick(agent: AgentInfo, event: MouseEvent) {
+  if (!agent.supported) return
+  if (!props.available && expanded.value !== agent.id) return
+  if ((event.target as HTMLElement | null)?.closest('button, a, input, [role="switch"]')) return
+  void toggleSetup(agent.id, event)
 }
 function reorder(source: string, target: string, after: boolean) {
   const from = entries.value.find(entry => entry.kind === 'agent' && entry.agent.id === source)
@@ -119,9 +130,25 @@ function reorder(source: string, target: string, after: boolean) {
       </div>
     </div>
     <template v-for="entry in entries" :key="entry.key">
-      <h3 v-if="entry.kind === 'heading'">{{ entry.title }}</h3>
-      <div v-else class="agent-setting" data-sort-item :data-group-first="entry.first || undefined" :data-group-last="entry.last || undefined" :data-sort-source="draggedId === entry.agent.id || undefined">
-        <div class="agent-setting-summary">
+      <h3 v-if="entry.kind === 'heading'" class="agent-settings-heading">
+        <span>{{ entry.title }}</span>
+        <span v-if="entry.title === '已检测到' && hiddenInstalledCount" class="agent-settings-heading-meta">{{ hiddenInstalledCount }} 个已隐藏</span>
+      </h3>
+      <div
+        v-else
+        class="agent-setting"
+        data-sort-item
+        :data-expanded="expanded === entry.agent.id || undefined"
+        :data-hidden="(entry.agent.supported && entry.agent.installed && isAgentDisabled(entry.agent.id)) || undefined"
+        :data-group-first="entry.first || undefined"
+        :data-group-last="entry.last || undefined"
+        :data-sort-source="draggedId === entry.agent.id || undefined"
+      >
+        <div
+          class="agent-setting-summary"
+          :data-expandable="(entry.agent.supported && (available || expanded === entry.agent.id)) || undefined"
+          @click="onSummaryClick(entry.agent, $event)"
+        >
           <div class="agent-setting-identity">
             <strong class="agent-brand" :data-sort-id="entry.sortable ? entry.agent.id : undefined"
               :data-sort-group="entry.sortable ? entry.group : undefined"><AgentIcon :agent="entry.agent.id" />{{ entry.agent.name }}</strong>
@@ -134,35 +161,69 @@ function reorder(source: string, target: string, after: boolean) {
                 :data-health="diagnoseAgentHealth(entry.agent).status"
                 :title="diagnoseAgentHealth(entry.agent).hint"
               >{{ diagnoseAgentHealth(entry.agent).label }}</span>
+              <span v-if="entry.agent.supported && entry.agent.installed && isAgentDisabled(entry.agent.id)" class="agent-hidden-pill">已隐藏</span>
             </div>
             <div v-if="entry.agent.supported" class="agent-capability-pills" aria-label="支持的能力">
               <span v-for="badge in agentCapabilitySummary(entry.agent).badges" :key="badge" class="agent-capability-pill">{{ badge }}</span>
             </div>
           </div>
           <div v-if="entry.agent.supported || entry.agent.id === 'doubao'" class="agent-setting-actions">
+            <BButton v-if="entry.agent.id === 'workbuddy'" variant="ghost" size="sm" @click.stop="emit('workbuddy')">开放平台配置</BButton>
+            <BButton v-if="entry.agent.id === 'doubao'" size="sm" @click.stop="emit('doubao')">配置与连接</BButton>
             <BButton
+              v-if="needsSetupAction(entry.agent)"
+              size="sm"
+              :disabled="!available && expanded !== entry.agent.id"
+              :aria-expanded="expanded === entry.agent.id"
+              :aria-controls="`${contentId}-${entry.agent.id}`"
+              @click.stop="toggleSetup(entry.agent.id, $event)"
+            >
+              {{ setupAction(entry.agent) }}
+            </BButton>
+            <BTooltip
               v-if="entry.agent.supported && entry.agent.installed"
+              :text="isAgentDisabled(entry.agent.id) ? '已隐藏，开启后在新建会话、新建任务与状态栏显示' : '在新建会话、新建任务与状态栏中显示'"
+              side="top"
+            >
+              <span class="agent-visibility-switch" @click.stop>
+                <BSwitch
+                  :model-value="!isAgentDisabled(entry.agent.id)"
+                  :label="`在工作台显示 ${entry.agent.name}`"
+                  :disabled="!available || platformSettingsSaving"
+                  @update:model-value="setAgentVisible(entry.agent, $event)"
+                />
+              </span>
+            </BTooltip>
+            <BButton
+              v-if="entry.agent.supported"
               variant="ghost"
               size="sm"
-              :disabled="!available || platformSettingsSaving"
-              :aria-pressed="isAgentDisabled(entry.agent.id)"
-              :title="isAgentDisabled(entry.agent.id) ? '当前已在新建会话选择器中隐藏，点击恢复' : '在新建会话选择器中隐藏该 Agent'"
-              @click="toggleAgentDisabled(entry.agent)"
+              icon-only
+              class="agent-expand-toggle"
+              :aria-label="expanded === entry.agent.id ? `收起 ${entry.agent.name} 配置` : `展开 ${entry.agent.name} 配置`"
+              :title="expanded === entry.agent.id ? '收起配置' : '配置连接与账号'"
+              :disabled="!available && expanded !== entry.agent.id"
+              :aria-expanded="expanded === entry.agent.id"
+              :aria-controls="`${contentId}-${entry.agent.id}`"
+              :aria-keyshortcuts="entry.sortable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined"
+              @click.stop="toggleSetup(entry.agent.id, $event)"
             >
-              <EyeOff v-if="isAgentDisabled(entry.agent.id)" aria-hidden="true" />
-              <Eye v-else aria-hidden="true" />
-              {{ isAgentDisabled(entry.agent.id) ? '已隐藏' : '隐藏' }}
+              <ChevronDown aria-hidden="true" />
             </BButton>
-            <BButton v-if="entry.agent.supported" size="sm" :disabled="!available && expanded !== entry.agent.id" :aria-expanded="expanded === entry.agent.id" :aria-controls="`${contentId}-${entry.agent.id}`"
-              :aria-keyshortcuts="entry.sortable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined" @click="toggleSetup(entry.agent.id, $event)">
-              {{ setupAction(entry.agent) }}<ChevronDown aria-hidden="true" />
-            </BButton>
-            <BButton v-if="entry.agent.id === 'workbuddy'" variant="ghost" size="sm" @click="emit('workbuddy')">开放平台配置</BButton>
-            <BButton v-if="entry.agent.id === 'doubao'" size="sm" @click="emit('doubao')">配置与连接</BButton>
           </div>
         </div>
-        <div v-if="entry.agent.supported" v-show="expanded === entry.agent.id" :id="`${contentId}-${entry.agent.id}`" class="agent-settings-content" role="region" :aria-label="`${entry.agent.name} 设置`">
-          <AgentSetupContent v-if="expanded === entry.agent.id" :agent="entry.agent" :available="available" open in-settings @changed="emit('changed')" @open-providers="emit('openProviders')" />
+        <div
+          v-if="entry.agent.supported"
+          :id="`${contentId}-${entry.agent.id}`"
+          class="agent-settings-drawer"
+          :data-open="expanded === entry.agent.id || undefined"
+          :aria-hidden="expanded !== entry.agent.id || undefined"
+          role="region"
+          :aria-label="`${entry.agent.name} 设置`"
+        >
+          <div class="agent-settings-content">
+            <AgentSetupContent v-if="expanded === entry.agent.id" :agent="entry.agent" :available="available" open in-settings @changed="emit('changed')" @open-providers="emit('openProviders')" />
+          </div>
         </div>
       </div>
     </template>

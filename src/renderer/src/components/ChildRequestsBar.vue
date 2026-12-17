@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { Bot, Check, Copy, CornerDownRight, ExternalLink, HelpCircle, Play, Send, ShieldAlert, Square, X } from '@lucide/vue'
-import { BButton, BSegmentedControl, BSelectButton, BSheet, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
-import type { AgentId, Session, Snapshot } from '../../../shared/protocol'
-import type { ChildPendingApproval, OrchestrationWorker, WorkerMode } from '../../../shared/orchestration'
-import { agentCanStart } from '../../../shared/agent-setup'
+import { Bot, Check, CornerDownRight, ExternalLink, HelpCircle, Send, ShieldAlert, Square, X } from '@lucide/vue'
+import { BButton, BTextField } from '@buddy-ui/vue'
+import type { Session, Snapshot } from '../../../shared/protocol'
+import type { ChildPendingApproval, OrchestrationWorker } from '../../../shared/orchestration'
 import { useAppToast } from '../toast'
 
 const props = defineProps<{
@@ -23,27 +22,7 @@ const replyDrafts = reactive<Record<string, string>>({})
 const redirectOpenId = ref<string | null>(null)
 const redirectNote = ref('')
 
-// Dispatch sheet state
-const dispatchOpen = ref(false)
-const dispatchAgent = ref<AgentId>('codex')
-const dispatchMode = ref<WorkerMode>('readonly')
-const dispatchTitle = ref('')
-const dispatchGoal = ref('')
-const dispatching = ref(false)
-const dispatchError = ref('')
-const mcpCopied = ref(false)
-
 let pollTimer: ReturnType<typeof setInterval> | undefined
-
-const readyAgents = computed(() =>
-  props.snapshot.agents.filter(a => a.supported && a.transport !== 'application' && agentCanStart(a)),
-)
-
-watch(readyAgents, list => {
-  if (list.length && !list.some(a => a.id === dispatchAgent.value)) {
-    dispatchAgent.value = list[0]!.id
-  }
-}, { immediate: true })
 
 const openQuestions = computed(() =>
   workers.value.flatMap(worker =>
@@ -163,53 +142,6 @@ async function submitRedirect(workerId: string) {
   }
 }
 
-async function submitDispatch() {
-  if (!window.desktop?.orchestrationDispatch || !dispatchGoal.value.trim() || dispatching.value) return
-  dispatching.value = true
-  dispatchError.value = ''
-  try {
-    const worker = await window.desktop.orchestrationDispatch({
-      parentSessionId: props.session.id,
-      agentId: dispatchAgent.value,
-      title: dispatchTitle.value.trim(),
-      goal: dispatchGoal.value.trim(),
-      mode: dispatchMode.value,
-    })
-    dispatchOpen.value = false
-    dispatchTitle.value = ''
-    dispatchGoal.value = ''
-    toast.notify({ title: `已派发子 Agent「${worker.title}」`, description: '完成后将自动回传并唤醒当前会话', tone: 'success', duration: 3500 })
-    await refresh()
-    emit('changed')
-  } catch (cause) {
-    dispatchError.value = cause instanceof Error ? cause.message : '派发子 Agent 失败。'
-  } finally {
-    dispatching.value = false
-  }
-}
-
-async function copyMcpConfig() {
-  if (!window.desktop?.orchestrationMcpConfig) return
-  try {
-    const cfg = await window.desktop.orchestrationMcpConfig()
-    const snippet = JSON.stringify({ mcpServers: { 'kona-orchestration': cfg } }, null, 2)
-    await navigator.clipboard.writeText(snippet)
-    mcpCopied.value = true
-    setTimeout(() => { mcpCopied.value = false }, 1800)
-    toast.notify({ title: '已复制 Kona 编排 MCP 配置', description: '可粘贴到 Claude / Codex 的 MCP 配置中，让主 Agent 自主调起子 Agent', tone: 'success', duration: 4000 })
-  } catch {
-    toast.notify({ title: '无法访问剪贴板', tone: 'error', duration: 3000 })
-  }
-}
-
-function openDispatch(preferredAgentId?: AgentId) {
-  dispatchError.value = ''
-  if (preferredAgentId && readyAgents.value.some(a => a.id === preferredAgentId)) {
-    dispatchAgent.value = preferredAgentId
-  }
-  dispatchOpen.value = true
-}
-
 const statusLabels: Record<OrchestrationWorker['status'], string> = {
   queued: '排队中',
   running: '运行中',
@@ -220,7 +152,7 @@ const statusLabels: Record<OrchestrationWorker['status'], string> = {
   cancelled: '已停止',
 }
 
-defineExpose({ openDispatch })
+defineExpose({ refresh })
 </script>
 
 <template>
@@ -309,44 +241,6 @@ defineExpose({ openDispatch })
       </div>
     </div>
   </div>
-
-  <BSheet v-model:open="dispatchOpen" title="派发协作子 Agent" description="" side="right" class="dispatch-sheet">
-    <div class="dispatch-form">
-      <p v-if="dispatchError" role="alert" class="inspection-error">{{ dispatchError }}</p>
-      <BSegmentedControl
-        v-model="dispatchMode"
-        label="协作模式"
-        :options="[
-          { value: 'readonly', label: '只读分析 / 审阅' },
-          { value: 'worktree', label: '独立 Worktree 并行开发' },
-        ]"
-      />
-      <BSelectButton
-        v-model="dispatchAgent"
-        label="选择子 Agent"
-        :options="readyAgents.map(a => ({ value: a.id, label: a.name }))"
-        :disabled="dispatching"
-      />
-      <BTextField v-model="dispatchTitle" label="子任务标题（可选）" placeholder="如：排查认证竞态 / 实现导出接口" :disabled="dispatching" />
-      <BTextArea v-model="dispatchGoal" label="子任务目标与边界" placeholder="明确说明需要子 Agent 完成什么、检查哪些文件或验收标准…" :rows="5" :disabled="dispatching" />
-      <div class="dispatch-mcp-hint">
-        <p class="muted">希望主 Agent（如 Claude Code / Codex）自己在对话中自主调起子 Agent？复制下方内置编排 MCP 配置加入对应 Agent 的 MCP 列表即可。</p>
-        <BButton size="sm" variant="ghost" @click="copyMcpConfig">
-          <Check v-if="mcpCopied" aria-hidden="true" />
-          <Copy v-else aria-hidden="true" />
-          {{ mcpCopied ? '已复制 MCP 配置' : '复制 Kona 编排 MCP 配置' }}
-        </BButton>
-      </div>
-    </div>
-    <template #footer>
-      <BButton variant="ghost" :disabled="dispatching" @click="dispatchOpen = false">取消</BButton>
-      <BButton variant="primary" :disabled="!available || dispatching || !dispatchGoal.trim() || !readyAgents.length" @click="submitDispatch">
-        <BSpinner v-if="dispatching" size="sm" label="正在派发" />
-        <Play v-else aria-hidden="true" />
-        派发并运行
-      </BButton>
-    </template>
-  </BSheet>
 </template>
 
 <style scoped>
@@ -400,12 +294,4 @@ defineExpose({ openDispatch })
 }
 .child-worker-name code { font: 12px var(--au-font-mono); color: var(--au-text-secondary); }
 .child-worker-btns { display: flex; align-items: center; gap: 2px; flex: none; }
-
-.dispatch-form { display: grid; gap: 12px; }
-.dispatch-mcp-hint {
-  display: grid; gap: 8px; padding: 12px;
-  border: 1px dashed var(--au-line); border-radius: 10px;
-  background: var(--au-bg); font-size: 12px;
-}
-.dispatch-mcp-hint p { margin: 0; line-height: 1.5; }
 </style>

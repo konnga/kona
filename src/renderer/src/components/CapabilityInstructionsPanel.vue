@@ -53,6 +53,7 @@ import { useAppToast } from '../toast'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import CodeEditor from './CodeEditor.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 
 const props = defineProps<{
@@ -66,8 +67,87 @@ const emit = defineEmits<{ count: [number] }>()
 const toast = useAppToast()
 
 const rootEl = ref<HTMLElement>()
+const rootWidth = ref(0)
 const narrow = ref(false)
 let resizeObserver: ResizeObserver | undefined
+
+const TREE_DEFAULT_WIDTH = 232
+const TREE_MIN_WIDTH = 168
+const TREE_MAX_WIDTH = 400
+const treeWidth = ref(TREE_DEFAULT_WIDTH)
+try {
+  const saved = Number(localStorage.getItem('kona.instructions.tree-width'))
+  if (Number.isFinite(saved) && saved >= TREE_MIN_WIDTH && saved <= TREE_MAX_WIDTH) {
+    treeWidth.value = Math.round(saved)
+  }
+} catch {}
+watch(treeWidth, value => {
+  try { localStorage.setItem('kona.instructions.tree-width', String(value)) } catch {}
+})
+const treeMaxWidth = computed(() =>
+  rootWidth.value > 0
+    ? Math.max(TREE_MIN_WIDTH + 20, Math.min(TREE_MAX_WIDTH, Math.floor(rootWidth.value * 0.48)))
+    : TREE_MAX_WIDTH,
+)
+const clampedTreeWidth = computed(() =>
+  Math.max(TREE_MIN_WIDTH, Math.min(treeMaxWidth.value, treeWidth.value)),
+)
+const treeResizeHandle = ref<HTMLElement>()
+const treeDragging = ref(false)
+let treePointerId: number | null = null
+let treeStartX = 0
+let treeStartWidth = 0
+
+function updateTreeWidth(next: number): void {
+  treeWidth.value = Math.round(Math.max(TREE_MIN_WIDTH, Math.min(treeMaxWidth.value, next)))
+}
+function onTreeResizeDown(event: PointerEvent): void {
+  if (event.button !== 0 || !event.isPrimary || treePointerId !== null || narrow.value) return
+  event.preventDefault()
+  treePointerId = event.pointerId
+  treeStartX = event.clientX
+  treeStartWidth = clampedTreeWidth.value
+  treeDragging.value = true
+  treeResizeHandle.value?.focus({ preventScroll: true })
+  treeResizeHandle.value?.setPointerCapture(event.pointerId)
+}
+function onTreeResizeMove(event: PointerEvent): void {
+  if (event.pointerId === treePointerId) updateTreeWidth(treeStartWidth + event.clientX - treeStartX)
+}
+function finishTreeResize(): void {
+  const id = treePointerId
+  treePointerId = null
+  treeDragging.value = false
+  if (id !== null && treeResizeHandle.value?.hasPointerCapture(id)) {
+    treeResizeHandle.value.releasePointerCapture(id)
+  }
+}
+function onTreeResizeUp(event: PointerEvent): void {
+  if (event.pointerId === treePointerId) {
+    onTreeResizeMove(event)
+    finishTreeResize()
+  }
+}
+function onTreeResizeCancel(): void {
+  if (treePointerId !== null) updateTreeWidth(treeStartWidth)
+  finishTreeResize()
+}
+function onTreeResizeKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && treeDragging.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    onTreeResizeCancel()
+    return
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey || treeDragging.value) return
+  const step = event.shiftKey ? 32 : 8
+  if (event.key === 'ArrowLeft') updateTreeWidth(clampedTreeWidth.value - step)
+  else if (event.key === 'ArrowRight') updateTreeWidth(clampedTreeWidth.value + step)
+  else if (event.key === 'Home') updateTreeWidth(TREE_MIN_WIDTH)
+  else if (event.key === 'End') updateTreeWidth(treeMaxWidth.value)
+  else return
+  event.preventDefault()
+}
 
 const report = shallowRef<InstructionScanReport | null>(null)
 const loading = ref(false)
@@ -653,12 +733,16 @@ onMounted(() => {
   if (!rootEl.value) return
   resizeObserver = new ResizeObserver(entries => {
     const width = entries[0]?.contentRect.width ?? 0
-    if (width > 0) narrow.value = width < 620
+    if (width > 0) {
+      rootWidth.value = width
+      narrow.value = width < 620
+    }
   })
   resizeObserver.observe(rootEl.value)
 })
 
 onBeforeUnmount(() => {
+  finishTreeResize()
   resizeObserver?.disconnect()
 })
 
@@ -667,7 +751,12 @@ defineExpose({ reload, openCreate })
 
 <template>
   <div ref="rootEl" class="inst-workbench" :data-narrow="narrow || undefined">
-    <aside v-show="showTreePane" class="inst-tree" aria-label="指令范围列表">
+    <aside
+      v-show="showTreePane"
+      class="inst-tree"
+      :style="!narrow ? { width: `${clampedTreeWidth}px` } : undefined"
+      aria-label="指令范围列表"
+    >
       <BScrollArea class="inst-tree-scroll" label="指令目录树">
         <div v-if="loading && !report" class="inst-tree-loading">
           <BSpinner size="sm" label="扫描 AI 指令" />
@@ -724,6 +813,28 @@ defineExpose({ reload, openCreate })
           </section>
         </div>
       </BScrollArea>
+      <div
+        v-if="!narrow"
+        ref="treeResizeHandle"
+        class="inst-tree-resize"
+        role="separator"
+        tabindex="0"
+        aria-label="指令列表宽度"
+        aria-orientation="vertical"
+        :aria-valuemin="TREE_MIN_WIDTH"
+        :aria-valuemax="treeMaxWidth"
+        :aria-valuenow="clampedTreeWidth"
+        :aria-valuetext="`${clampedTreeWidth} 像素`"
+        :data-dragging="treeDragging || undefined"
+        title="拖动调整指令列表宽度，双击恢复默认"
+        @pointerdown="onTreeResizeDown"
+        @pointermove="onTreeResizeMove"
+        @pointerup="onTreeResizeUp"
+        @pointercancel="onTreeResizeCancel"
+        @lostpointercapture="finishTreeResize"
+        @keydown="onTreeResizeKey"
+        @dblclick="treeWidth = TREE_DEFAULT_WIDTH"
+      />
     </aside>
 
     <section v-show="showMainPane" class="inst-main" aria-label="指令内容">
@@ -977,8 +1088,8 @@ defineExpose({ reload, openCreate })
               <p v-else class="inst-empty-inline">文件为空</p>
             </div>
           </BScrollArea>
-          <div v-else class="inst-empty-state">
-            <FileText class="inst-empty-icon" aria-hidden="true" />
+          <div v-else class="inst-empty-state illustrated-empty-state">
+            <EmptyStateIllustration scene="capabilitiesEmpty" />
             <span>{{ docsForScope(selectedScope).length ? '选择左侧指令文件查看或编辑' : '当前范围暂无 AI 指令文件' }}</span>
             <BButton size="sm" variant="secondary" @click="openCreate">
               <Plus aria-hidden="true" />新建指令
@@ -1124,6 +1235,7 @@ defineExpose({ reload, openCreate })
 }
 
 .inst-tree {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: none;
@@ -1131,6 +1243,42 @@ defineExpose({ reload, openCreate })
   min-height: 0;
   border-inline-end: 1px solid var(--au-line);
   background: color-mix(in srgb, var(--au-surface-muted) 35%, transparent);
+}
+
+.inst-tree-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -4px;
+  width: 8px;
+  z-index: 3;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+  outline: none;
+}
+
+.inst-tree-resize::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 4px;
+  width: 1px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.inst-tree-resize:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--au-accent);
+}
+
+.inst-tree-resize:focus-visible::after {
+  width: 2px;
+}
+
+:global(.inst-workbench:has(.inst-tree-resize[data-dragging])),
+:global(.inst-workbench:has(.inst-tree-resize[data-dragging]) *) {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .inst-workbench[data-narrow] .inst-tree {

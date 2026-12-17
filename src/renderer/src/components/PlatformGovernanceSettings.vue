@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Copy, Play, Plus, RefreshCw, Save, Send, Server, Smartphone, Trash2 } from '@lucide/vue'
 import {
   BButton,
@@ -14,8 +14,6 @@ import type { AgentId, AgentInfo, Project } from '../../../shared/protocol'
 import type { CompanionStatus, RemoteHost, RemoteRepoInfo } from '../../../shared/phase3'
 import type {
   ApprovalPolicyMode,
-  ProjectRuleFile,
-  ProjectRuleTarget,
   ScheduledJob,
   VerificationGate,
 } from '../../../shared/platform-governance'
@@ -68,24 +66,6 @@ const gateName = ref('')
 const gateCommand = ref('')
 const gateAutoRun = ref(false)
 const gateMaxFix = ref('0')
-
-const RULE_TARGETS: ProjectRuleTarget[] = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.codex/instructions.md']
-const ruleFiles = ref<ProjectRuleFile[]>([])
-const ruleContent = ref('')
-const ruleTargets = reactive<Record<ProjectRuleTarget, boolean>>({
-  'AGENTS.md': true,
-  'CLAUDE.md': true,
-  '.cursorrules': false,
-  '.codex/instructions.md': false,
-})
-function isRuleTargetSelected(target: ProjectRuleTarget): boolean {
-  return ruleTargets[target]
-}
-function setRuleTarget(target: ProjectRuleTarget, enabled: boolean) {
-  ruleTargets[target] = enabled
-}
-const loadingRules = ref(false)
-const syncingRules = ref(false)
 
 // New scheduled job form
 const jobName = ref('')
@@ -281,41 +261,6 @@ async function removeGate(id: string) {
   await persist(next, '质量门禁已移除')
 }
 
-async function loadRules() {
-  if (!selectedProjectId.value || !window.desktop?.platformReadRules) return
-  loadingRules.value = true
-  try {
-    ruleFiles.value = await window.desktop.platformReadRules(selectedProjectId.value)
-    const firstExisting = ruleFiles.value.find(f => f.exists && f.content.trim())
-    ruleContent.value = firstExisting?.content ?? ''
-    for (const file of ruleFiles.value) {
-      if (file.exists) ruleTargets[file.target] = true
-    }
-  } finally {
-    loadingRules.value = false
-  }
-}
-
-async function syncRules() {
-  if (!selectedProjectId.value || !window.desktop?.platformSyncRules || syncingRules.value) return
-  const targets = (Object.keys(ruleTargets) as ProjectRuleTarget[]).filter(t => ruleTargets[t])
-  if (!targets.length) return
-  syncingRules.value = true
-  error.value = ''
-  const msgId = 'platform:rules-sync'
-  message.loading('正在同步项目规则…', { id: msgId })
-  try {
-    ruleFiles.value = await window.desktop.platformSyncRules(selectedProjectId.value, ruleContent.value, targets)
-    message.success(`已同步到 ${targets.join('、')}`, { id: msgId, duration: 3500 })
-  } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : '同步项目规则失败。'
-    error.value = detail
-    message.error(detail, { id: msgId, duration: 5000, closable: true })
-  } finally {
-    syncingRules.value = false
-  }
-}
-
 async function addJob() {
   if (!selectedProjectId.value || !jobName.value.trim() || !jobPrompt.value.trim()) return
   const minutes = Math.min(10080, Math.max(5, Number(jobInterval.value) || 60))
@@ -388,9 +333,8 @@ async function saveBudget() {
   await refreshPlatformBudget()
 }
 
-watch(selectedProjectId, id => {
+watch(selectedProjectId, () => {
   hydrateWorktreeConfig()
-  if (props.mode === 'governance' && id) void loadRules()
 })
 
 // Companion & Remote SSH state
@@ -519,7 +463,6 @@ async function deleteHost(id: string) {
 async function syncModeData(mode: typeof props.mode) {
   if (mode === 'network') await loadPhase3()
   if (mode === 'budget') await refreshPlatformBudget()
-  if (mode === 'governance' && selectedProjectId.value) await loadRules()
 }
 
 watch(() => props.mode, mode => {
@@ -899,31 +842,6 @@ onMounted(async () => {
                   ]"
                 />
                 <BButton size="sm" :disabled="!available || !gateName.trim() || !gateCommand.trim()" @click="addGate"><Plus aria-hidden="true" />添加门禁</BButton>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-card" data-setting-id="projects-rules">
-            <div class="settings-row">
-              <div class="settings-row-copy">
-                <span>跨 Agent 项目规则同步</span>
-                <p class="muted">将统一项目规范同步写入 AGENTS.md、CLAUDE.md、.cursorrules 等文件</p>
-              </div>
-              <BButton size="sm" variant="ghost" :loading="loadingRules" :disabled="!available" @click="loadRules"><RefreshCw v-if="!loadingRules" aria-hidden="true" />重新读取</BButton>
-            </div>
-            <div class="settings-row gov-stack-row">
-              <div class="gov-checks">
-                <BCheckbox
-                  v-for="target in RULE_TARGETS"
-                  :key="target"
-                  :model-value="isRuleTargetSelected(target)"
-                  :label="`${target}${ruleFiles.find(f => f.target === target)?.exists ? ' (已存在)' : ''}`"
-                  @update:model-value="setRuleTarget(target, $event)"
-                />
-              </div>
-              <BTextArea v-model="ruleContent" label="统一项目规则内容" placeholder="在此编辑项目开发规范、架构边界和验证约定…" :rows="6" :disabled="!available" />
-              <div class="gov-row-end">
-                <BButton size="sm" :loading="syncingRules" :disabled="!available" @click="syncRules"><Save v-if="!syncingRules" aria-hidden="true" />{{ syncingRules ? '同步中…' : '同步到勾选文件' }}</BButton>
               </div>
             </div>
           </div>

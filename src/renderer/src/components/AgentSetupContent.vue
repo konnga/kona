@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSpinner, BTextField } from '@buddy-ui/vue'
+import { BButton, BSpinner, BTextField } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, AgentProbe } from '../../../shared/protocol'
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '../../../shared/agent-setup'
 import AgentIcon from './AgentIcon.vue'
@@ -184,6 +184,7 @@ function savePath() {
       loading: agent => `正在保存 ${agent.name} 执行路径…`,
       onSuccess: (agents, agent, msgId) => {
         const updated = agents.find(item => item.id === agent.id)
+        advanced.value = false
         if (!value) message.success(`已恢复 ${agent.name} 自动检测`, { id: msgId, duration: 2800 })
         else if (updated?.installed) message.success(`已保存 ${agent.name} 执行路径`, { id: msgId, duration: 2800 })
         else message.warning(`路径已保存，但未找到可执行程序`, { id: msgId, duration: 3800 })
@@ -332,7 +333,7 @@ watch(() => props.agent?.nativeAccount?.url, url => {
           <BButton size="sm" :loading="pendingAction === 'status'" :disabled="busy || !available" @click="checkAccountStatus">检查状态</BButton>
         </div>
       </section>
-      <div v-else-if="!agent.selectedProfile" class="agent-setup-note">
+      <div v-else-if="!agent.selectedProfile && !inSettings" class="agent-setup-note">
         <p class="agent-setup-hint">沿用原生 Agent 的登录与模型配置。</p>
       </div>
       <section v-if="agentCanStart(agent)" class="agent-setup-row agent-setup-check" aria-label="连接与模型检查">
@@ -354,20 +355,30 @@ watch(() => props.agent?.nativeAccount?.url, url => {
         </div>
       </section>
     </template>
-    <div v-if="agent.supported && (inSettings || !agent.installed)" class="agent-setup-block agent-setup-path-block">
-      <div class="agent-path-disclosure">
-        <BDisclosureGroup v-model:open="advanced" label="执行路径" variant="plain">
-          <div class="agent-path-editor">
-            <BTextField v-model="path" class="agent-path-input" :label="`${agent.name} 可执行路径`" hidden-label placeholder="留空自动检测" :disabled="busy" />
-            <div class="agent-setup-actions">
-              <BButton v-if="!inSettings || agent.installed" size="sm" :loading="pendingAction === 'choose'" :disabled="busy || !available" @click="choose">选择程序</BButton>
-              <BButton size="sm" :loading="pendingAction === 'save-path'" :disabled="busy || !available" @click="savePath">保存路径</BButton>
-            </div>
+    <section v-if="agent.supported && (inSettings || !agent.installed)" class="agent-setup-row agent-setup-path-row" :data-editing="advanced || undefined" aria-label="执行路径">
+      <template v-if="!advanced">
+        <div class="agent-setup-copy">
+          <h4>执行路径</h4>
+          <code class="agent-path-preview" :title="agent.command ?? '自动检测'">{{ agent.command || '自动检测' }}</code>
+        </div>
+        <div class="agent-setup-actions">
+          <BButton size="sm" variant="ghost" :disabled="busy || !available" @click="advanced = true">修改</BButton>
+        </div>
+      </template>
+      <div v-else class="agent-path-edit-wrap">
+        <div class="agent-path-edit-head">
+          <h4>执行路径</h4>
+          <BButton size="sm" variant="ghost" :disabled="busy" @click="advanced = false; path = agent.command ?? ''">取消</BButton>
+        </div>
+        <div class="agent-path-editor">
+          <BTextField v-model="path" class="agent-path-input" :label="`${agent.name} 可执行路径`" hidden-label placeholder="留空自动检测" :disabled="busy" />
+          <div class="agent-setup-actions">
+            <BButton v-if="!inSettings || agent.installed" size="sm" :loading="pendingAction === 'choose'" :disabled="busy || !available" @click="choose">选择程序</BButton>
+            <BButton variant="primary" size="sm" :loading="pendingAction === 'save-path'" :disabled="busy || !available" @click="savePath">保存</BButton>
           </div>
-        </BDisclosureGroup>
-        <code v-if="!advanced && agent.command" class="agent-path-preview" :title="agent.command">{{ agent.command }}</code>
+        </div>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 <style>
@@ -439,17 +450,17 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   font-size: 12px;
 }
 .agent-setup-settings .agent-setup-banner {
-  margin: 12px 16px 0;
+  margin: 10px var(--agent-pad, 14px) 0;
 }
 .agent-setup-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px 16px;
-  padding: 13px 0;
+  padding: 11px 0;
 }
 .agent-setup-block {
-  padding: 13px 0;
+  padding: 11px 0;
 }
 .agent-setup-note {
   padding: 10px 0;
@@ -461,10 +472,10 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   background: var(--au-surface);
 }
 .agent-setup-settings :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
-  padding-inline: 16px;
+  padding-inline: var(--agent-pad, 14px);
 }
 .agent-setup-settings > :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) + :is(.agent-setup-row, .agent-setup-block, .agent-setup-note) {
-  border-top: 1px solid var(--au-line);
+  border-top: 1px solid color-mix(in srgb, var(--au-line) 72%, transparent);
 }
 .agent-setup-copy {
   display: flex;
@@ -493,32 +504,35 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   gap: 6px;
   flex-shrink: 0;
 }
-.agent-path-disclosure {
-  position: relative;
+.agent-setup-path-row[data-editing] {
+  display: block;
+}
+.agent-path-edit-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.agent-path-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .agent-path-preview {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  max-width: calc(100% - 108px);
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--au-font-mono);
   font-size: 12px;
-  color: var(--au-text-tertiary);
-  pointer-events: none;
+  line-height: 1.5;
+  color: var(--au-text-secondary);
 }
 .agent-path-editor {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  margin-top: 10px;
 }
 .agent-path-editor > .au-field {
   flex: 1 1 0;
@@ -548,9 +562,6 @@ watch(() => props.agent?.nativeAccount?.url, url => {
   }
   .agent-path-editor > .au-field {
     flex-basis: auto;
-  }
-  .agent-path-preview {
-    display: none;
   }
 }
 </style>

@@ -110,7 +110,7 @@ const sectionGroups: SectionGroup[] = [
       { id: 'workspace', label: '工作区', icon: PanelLeft, terms: ['导航', '布局', '宽度', '对话栏', '自动换行', '行号', '差异', 'diff', '分栏', '统一', '文件', '默认视图', '自动保存', '缩进', 'tab', '换行', '编辑器'] },
       { id: 'terminal', label: '终端与 Git', icon: Terminal, terms: ['终端', 'terminal', 'shell', 'zsh', 'bash', 'fish', '光标样式', '回滚', 'scrollback', '分支前缀', 'worktree', 'git'] },
       { id: 'projects', label: '项目', icon: FolderOpen, terms: ['路径', '原生会话', '添加项目', '审批', '覆盖', 'worktree', 'worktreeinclude', '初始化', 'setup'] },
-      { id: 'governance', label: '治理与巡检', icon: ClipboardCheck, terms: ['门禁', '验证', 'typecheck', 'test', '规则', '同步', 'agents.md', 'claude.md', 'cursorrules', '定时', '巡检', 'schedule', 'cron'] },
+      { id: 'governance', label: '治理与巡检', icon: ClipboardCheck, terms: ['门禁', '验证', 'typecheck', 'test', '定时', '巡检', 'schedule', 'cron'] },
     ],
   },
   {
@@ -162,7 +162,6 @@ const settingEntries: SettingEntry[] = [
   { id: 'projects-approval-override', section: 'projects', sectionLabel: '项目', label: '项目级审批策略覆盖', terms: ['项目审批', '审批覆盖', '权限', '策略'] },
   { id: 'projects-worktree-setup', section: 'projects', sectionLabel: '项目', label: 'Worktree 环境初始化（.worktreeinclude + setup 脚本）', terms: ['worktree', 'worktreeinclude', '初始化', 'setup', 'env'] },
   { id: 'projects-gates', section: 'governance', sectionLabel: '治理与巡检', label: '项目质量门禁（Verification Gates）', terms: ['门禁', '验证', 'typecheck', 'test', '自动修复'] },
-  { id: 'projects-rules', section: 'governance', sectionLabel: '治理与巡检', label: '跨 Agent 项目规则同步', terms: ['agents.md', 'claude.md', 'cursorrules', '规则同步'] },
   { id: 'projects-schedules', section: 'governance', sectionLabel: '治理与巡检', label: '定时巡检任务', terms: ['定时', '巡检', 'schedule', 'cron'] },
   { id: 'usage-budget', section: 'usage', sectionLabel: '用量与价格', label: '费用预算护栏与单会话/日/月上限', terms: ['预算', '上限', '单会话', '预警', 'budget'] },
   { id: 'general-proxy', section: 'network', sectionLabel: '网络与远程', label: 'Agent 网络代理（HTTP / SOCKS）', terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络'] },
@@ -869,7 +868,7 @@ defineExpose({ select })
 
         <template v-else-if="section === 'governance'">
           <PlatformGovernanceSettings v-if="projects.length" mode="governance" standalone :projects="projects" :agents="agents" :available="available" />
-          <p v-else class="muted">尚未添加项目，添加后可配置质量门禁、跨 Agent 规则同步与定时巡检。</p>
+          <p v-else class="muted">尚未添加项目，添加后可配置质量门禁与定时巡检。</p>
         </template>
 
         <template v-else-if="section === 'usage'">
