@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ActionButton from './ActionButton.vue'
+import SessionUsageChart from './SessionUsageChart.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover } from '@buddy-ui/vue'
 import { Clock3, Coins, GitBranch, RefreshCw, X } from '@lucide/vue'
@@ -7,6 +8,7 @@ import type { AgentInfo, Session } from '../../../shared/protocol'
 import type { SessionGit, SessionGitCounts, SessionMetrics } from '../../../shared/session-metrics'
 import { readSessionGit } from '../session-status-read'
 import { runtimeUpdateRequired, type RuntimeStatus } from '../../../shared/runtime'
+import { isScratchProject } from '../../../shared/workspace'
 import type { NativeTurnActivity } from '../../../shared/native-history'
 import type { TaskRun } from '../../../shared/tasks'
 const props = defineProps<{ nativeActivity?: NativeTurnActivity | null; session: Session; agent: AgentInfo | undefined; available: boolean; runtime: RuntimeStatus; active: boolean; latestRun: TaskRun | undefined }>()
@@ -35,7 +37,6 @@ const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math
 const usageTitle = computed(() => `${props.agent?.name ?? props.session.agentId} · 会话用量`)
 const agentLabel = computed(() => props.agent?.name ?? props.session.agentId)
 const tokenCount = (value: number | null | undefined) => value == null ? '—' : value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : String(value)
-const exact = (value: number | null | undefined) => value == null ? '未提供' : value.toLocaleString('zh-CN')
 function duration(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s` }
 const sampledNow = computed(() => metrics.value ? metrics.value.sampledAt + Math.max(0, now.value - receivedAt) : now.value)
 const executionMs = computed(() => { const timing = metrics.value?.timing; return timing ? timing.executionMs + (running.value && timing.activeStartedAt ? Math.max(0, sampledNow.value - timing.activeStartedAt) : 0) : null })
@@ -64,7 +65,7 @@ async function loadMetrics(force = false) {
   finally { if (seq === generation) metricsBusy.value = false }
 }
 async function loadGit(force = false) {
-  if (!visible() || gitBusy || gitWaiting.value && !force) return
+  if (isScratchProject(props.session.projectId) || !visible() || gitBusy || gitWaiting.value && !force) return
   const seq = generation, id = props.session.id; gitBusy = true; gitAt = Date.now()
   try {
     const result = await readSessionGit(window.desktop!, id, force, gitCompatibility.value)
@@ -94,7 +95,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 </script>
 <template>
   <div class="session-status-bar" role="group" aria-label="会话状态栏" :data-agent="session.agentId">
-    <BPopover v-model:open="gitOpen" label="工作目录 Git" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
+    <BPopover v-if="!isScratchProject(session.projectId)" v-model:open="gitOpen" label="工作目录 Git" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
       <template #trigger>
         <BButton variant="ghost" size="sm" class="session-status-git" aria-label="查看 Git 状态" :aria-description="gitSummary" :title="gitSummary">
           <GitBranch aria-hidden="true" />
@@ -123,7 +124,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <p v-else-if="git?.state === 'not-git'" class="session-status-note">当前目录不属于 Git 仓库。</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="320" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
+    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" aria-label="查看上下文与 token 用量" :data-stale="stale || undefined"><span class="session-status-metric" title="上下文占用"><span>上下文</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? '待更新' : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
@@ -134,7 +135,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
       </header>
       <div class="session-status-details">
         <p v-if="stale" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次读数。' : '后台未连接，显示上次读数。' : metricError || metrics?.usageError }}</p>
-        <dl><dt>上下文占用</dt><dd>{{ exact(context?.used) }}</dd><dt>上下文上限</dt><dd>{{ exact(context?.limit) }}</dd><dt>输入 token</dt><dd>{{ exact(usage?.tokens?.input) }}</dd><dt>输出 token</dt><dd>{{ exact(usage?.tokens?.output) }}</dd><dt>缓存读取</dt><dd>{{ exact(usage?.tokens?.cacheRead) }}</dd><dt>缓存写入</dt><dd>{{ exact(usage?.tokens?.cacheWrite) }}</dd><dt>累计 token</dt><dd>{{ exact(usage?.tokens?.total) }}</dd></dl>
+        <SessionUsageChart :tokens="usage?.tokens" :context="context" show-context total-label="累计 Token" />
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} 更新</p>
       </div>
     </BPopover>

@@ -40,6 +40,30 @@ test('highlighting preserves every character, stays inert and bounds expensive p
   assert.deepEqual(highlightCode(large, 'js'), [{ text: large }])
   assert.equal(codePreview(large).split('\n').length, 16)
   assert.equal(codePreview('x'.repeat(5000)).length, 2400)
+
+  // Extended languages: shell (.sh), dockerfile, toml, go, sql, env, shebang fallback
+  const shSource = '#!/usr/bin/env bash\nif [ -f "$HOME/.zshrc" ]; then\n  echo "ok"\nfi'
+  const shParts = highlightCode(shSource, 'deploy.sh')
+  assert.equal(shParts.map(part => part.text).join(''), shSource)
+  assert(shParts.some(part => part.class?.includes('tok-keyword')))
+  assert(shParts.some(part => part.class?.includes('tok-string')))
+
+  const shebangParts = highlightCode(shSource, 'bin/run-task')
+  assert.equal(shebangParts.map(part => part.text).join(''), shSource)
+  assert(shebangParts.some(part => part.class?.includes('tok-keyword')))
+
+  for (const [lang, sample] of [
+    ['Dockerfile', 'FROM node:22-alpine\nRUN npm ci\n'],
+    ['Cargo.toml', '[package]\nname = "kona"\nversion = "1.0.0"\n'],
+    ['main.go', 'package main\nfunc main() { println("hi") }\n'],
+    ['query.sql', 'SELECT id, name FROM users WHERE active = 1;\n'],
+    ['.env.local', 'API_KEY=secret\n# comment\n'],
+    ['App.vue', '<template><div class="a">{{ msg }}</div></template>\n<script setup lang="ts">\nconst msg = "hi"\n</script>\n'],
+  ] as const) {
+    const highlighted = highlightCode(sample, lang)
+    assert.equal(highlighted.map(part => part.text).join(''), sample, lang)
+    assert(highlighted.some(part => Boolean(part.class)), `expected tokens for ${lang}`)
+  }
 })
 test('file references come from structured vendor fields and survive partial updates', () => {
   const codex = codexToolDetails({ type: 'fileChange', id: 'patch', changes: [{ path: '/project/a.ts', kind: { type: 'update' }, diff: '+ok' }, { path: 'gone.ts', kind: { type: 'delete' } }] })

@@ -26,6 +26,21 @@ test('model catalogs preserve opaque selection values, distinguish providers and
     { id: 'default', name: 'Opus 4.6', isDefault: true },
     { id: 'sonnet', name: 'Sonnet 4.6' },
   ])
+  assert.deepEqual(claudeModels([
+    { value: 'default', displayName: 'Default (recommended)', description: 'Use the default model (currently gemini-4-neon-cc-format[1m])' },
+  ]), [
+    { id: 'default', name: 'gemini-4-neon-cc-format[1m]', isDefault: true },
+  ])
+  assert.deepEqual(claudeModels([
+    { value: 'default', displayName: 'Use the default model (currently Opus 4.6 (1M context))', description: '' },
+  ]), [
+    { id: 'default', name: 'Opus 4.6 (1M context)', isDefault: true },
+  ])
+  assert.deepEqual(claudeModels([
+    { value: 'default', displayName: 'Default (recommended)', description: 'Use the default model' },
+  ]), [
+    { id: 'default', name: '默认模型', isDefault: true },
+  ])
   assert.deepEqual(codexModels([
     { model: 'gpt-5.3-codex', displayName: 'gpt-5.3-codex', hidden: false, isDefault: true },
     { model: 'gpt-5.2-codex', displayName: 'gpt-5.2-codex', hidden: false },

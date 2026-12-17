@@ -17,7 +17,7 @@ function rememberCatalog(key: string, items: AgentModel[]) {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BPopover, BScrollArea, BSearchField, BSlider, BSpinner } from '@buddy-ui/vue'
-import { Check } from '@lucide/vue'
+import { Check, CircleAlert, RefreshCw } from '@lucide/vue'
 import type { AgentId } from '../../../shared/protocol'
 import type { CodexModelSelection } from '../../../shared/agent-models'
 import {
@@ -28,6 +28,7 @@ import {
   type ModelProvider,
 } from '../../../shared/model-providers'
 import AgentIcon from './AgentIcon.vue'
+import EmptyStateIllustration from './EmptyStateIllustration.vue'
 
 const DEFAULT_CODEX_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
@@ -44,14 +45,18 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ profileChanged: []; openProviders: [] }>()
 const selection = defineModel<CodexModelSelection | null>({ required: true })
-const open = ref(false), loading = ref(false), switchingProvider = ref(false), error = ref(''), query = ref('')
+const open = ref(false), loading = ref(false), previewLoading = ref(false), switchingProvider = ref(false), error = ref(''), previewError = ref(''), query = ref('')
 const catalog = ref<AgentModel[] | null>(null)
+const previewCatalog = ref<AgentModel[] | null>(null)
 const providers = ref<ModelProvider[]>([])
 const supportsProviders = computed(() => !props.sessionId && PROVIDER_CAPABLE_AGENTS.includes(props.agentId))
 const compatibleProviders = computed(() =>
   providers.value.filter(provider => providerAppliesToAgent(provider, props.agentId)),
 )
-const activeProviderId = computed(() => parseProviderProfileId(props.selectedProfileId ?? '')?.providerId ?? '')
+const activeProfileId = computed(() => props.selectedProfileId ?? '')
+const browsingProfileId = ref(activeProfileId.value)
+const isBrowsingActiveSource = computed(() => browsingProfileId.value === activeProfileId.value)
+const activeProviderId = computed(() => parseProviderProfileId(activeProfileId.value)?.providerId ?? '')
 const activeProvider = computed(() => compatibleProviders.value.find(provider => provider.id === activeProviderId.value) ?? null)
 const activeProviderDefaultName = computed(() => {
   const provider = activeProvider.value
@@ -60,11 +65,12 @@ const activeProviderDefaultName = computed(() => {
   if (!id) return ''
   return provider.models.find(m => m.id === id)?.name || id
 })
-const cacheKey = computed(() =>
-  props.sessionId
-    ? `session:${props.sessionId}:${props.selectedProfileId ?? ''}`
-    : `agent:${props.agentId}:${props.projectId}:${props.selectedProfileId ?? ''}`,
-)
+function cacheKeyFor(profileId: string): string {
+  return props.sessionId
+    ? `session:${props.sessionId}:${profileId}`
+    : `agent:${props.agentId}:${props.projectId}:${profileId}`
+}
+const cacheKey = computed(() => cacheKeyFor(activeProfileId.value))
 const modelId = computed(() => selection.value?.model || props.currentModel || '')
 const defaultOption = computed(() => catalog.value?.find(option => option.isDefault) ?? catalog.value?.[0] ?? null)
 const model = computed(() => catalog.value?.find(option => option.id === modelId.value))
@@ -77,11 +83,28 @@ const modelName = computed(() =>
   || (loading.value ? '读取模型…' : '选择模型'),
 )
 
-const catalogModels = computed<Array<AgentModel & { external?: boolean }>>(() => {
+const activeCatalogModels = computed<Array<AgentModel & { external?: boolean }>>(() => {
   const list = catalog.value ?? []
   if (!modelId.value || list.some(option => option.id === modelId.value)) return list
   return [{ id: modelId.value, name: modelId.value, external: true }, ...list]
 })
+
+const catalogModels = computed<Array<AgentModel & { external?: boolean }>>(() =>
+  isBrowsingActiveSource.value ? activeCatalogModels.value : (previewCatalog.value ?? []),
+)
+
+const displayedDefaultOption = computed(() =>
+  isBrowsingActiveSource.value
+    ? defaultOption.value
+    : (previewCatalog.value?.find(option => option.isDefault) ?? previewCatalog.value?.[0] ?? null),
+)
+
+const displayedLoading = computed(() =>
+  switchingProvider.value || (isBrowsingActiveSource.value ? loading.value : previewLoading.value),
+)
+const displayedError = computed(() =>
+  isBrowsingActiveSource.value ? error.value : previewError.value,
+)
 
 const popoverWidth = computed(() => {
   let maxUnits = 24
@@ -130,6 +153,21 @@ function effortLabel(level: string): string {
 }
 
 let generation = 0
+let previewGeneration = 0
+
+function providerModelsLocal(provider: ModelProvider): AgentModel[] {
+  const enabled = provider.models.filter(m => m.enabled)
+  const list = enabled.map(m => ({
+    id: m.id,
+    name: m.name?.trim() || m.id,
+    isDefault: m.id === provider.defaultModel,
+  }))
+  if (provider.defaultModel && !list.some(m => m.id === provider.defaultModel)) {
+    list.unshift({ id: provider.defaultModel, name: provider.defaultModel, isDefault: true })
+  }
+  return list
+}
+
 async function loadModels(force = false) {
   if (props.disabled || loading.value) return
   if (!props.sessionId && !props.projectId) return
@@ -160,6 +198,51 @@ async function loadModels(force = false) {
   }
 }
 
+async function loadPreviewModels(targetProfileId: string, force = false) {
+  if (props.disabled) return
+  if (!props.sessionId && !props.projectId) return
+  const key = cacheKeyFor(targetProfileId)
+  if (!force) {
+    const cached = catalogCache.get(key)
+    if (cached) {
+      previewCatalog.value = cached
+      previewLoading.value = false
+      previewError.value = ''
+      return
+    }
+  }
+  const parsed = parseProviderProfileId(targetProfileId)
+  if (parsed) {
+    const provider = compatibleProviders.value.find(item => item.id === parsed.providerId)
+    if (provider) {
+      const local = providerModelsLocal(provider)
+      previewCatalog.value = local
+      rememberCatalog(key, local)
+      previewLoading.value = false
+      previewError.value = ''
+      return
+    }
+  }
+  const revision = ++previewGeneration
+  previewLoading.value = true
+  previewError.value = ''
+  previewCatalog.value = null
+  try {
+    if (!window.desktop) throw new Error('请在桌面应用中读取模型。')
+    const result = await window.desktop.agentModels(props.projectId, props.agentId, targetProfileId)
+    if (revision === previewGeneration && browsingProfileId.value === targetProfileId) {
+      previewCatalog.value = result
+      rememberCatalog(key, result)
+    }
+  } catch (cause) {
+    if (revision === previewGeneration && browsingProfileId.value === targetProfileId) {
+      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '模型列表读取失败。'
+    }
+  } finally {
+    if (revision === previewGeneration) previewLoading.value = false
+  }
+}
+
 async function loadProviders() {
   if (!supportsProviders.value || !window.desktop?.modelProviders) return
   try {
@@ -167,21 +250,44 @@ async function loadProviders() {
   } catch { /* Non-fatal if provider list unavailable. */ }
 }
 
-async function switchSource(targetProfileId: string) {
-  if (switchingProvider.value || !window.desktop?.selectAgentProfile) return
-  const current = props.selectedProfileId ?? ''
-  if (current === targetProfileId) return
+function browseSource(targetProfileId: string) {
+  if (switchingProvider.value) return
+  if (browsingProfileId.value === targetProfileId) return
+  browsingProfileId.value = targetProfileId
+  query.value = ''
+  previewError.value = ''
+  if (targetProfileId === activeProfileId.value) {
+    previewGeneration++
+    previewLoading.value = false
+    if (!catalog.value) void loadModels(true)
+    return
+  }
+  void loadPreviewModels(targetProfileId)
+}
+
+const browsingProvider = computed(() => {
+  const parsed = parseProviderProfileId(browsingProfileId.value)
+  return parsed ? compatibleProviders.value.find(item => item.id === parsed.providerId) ?? null : null
+})
+
+function retryLoad() {
+  if (isBrowsingActiveSource.value) void loadModels(true)
+  else void loadPreviewModels(browsingProfileId.value, true)
+}
+
+async function applyBrowsingSourceDefault() {
+  if (switchingProvider.value || isBrowsingActiveSource.value || !window.desktop?.selectAgentProfile) return
+  const targetProfileId = browsingProfileId.value
   switchingProvider.value = true
-  error.value = ''
+  previewError.value = ''
   try {
     await window.desktop.selectAgentProfile(props.agentId, targetProfileId)
     selection.value = null
-    catalog.value = null
-    catalogCache.delete(cacheKey.value)
+    catalog.value = previewCatalog.value ?? []
     emit('profileChanged')
-    await loadModels(true)
+    open.value = false
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '切换模型供应商失败。'
+    previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '切换来源失败。'
   } finally {
     switchingProvider.value = false
   }
@@ -189,6 +295,7 @@ async function switchSource(targetProfileId: string) {
 
 watch([cacheKey, () => props.disabled], ([key, disabled]) => {
   if (disabled) { open.value = false; return }
+  if (!open.value) browsingProfileId.value = activeProfileId.value
   const cached = catalogCache.get(key)
   if (cached) catalog.value = cached
   void loadProviders()
@@ -196,20 +303,53 @@ watch([cacheKey, () => props.disabled], ([key, disabled]) => {
 }, { immediate: true })
 
 watch(open, value => {
-  if (!value) query.value = ''
-  else {
+  if (!value) {
+    query.value = ''
+    previewGeneration++
+    previewLoading.value = false
+    previewError.value = ''
+    browsingProfileId.value = activeProfileId.value
+  } else {
+    browsingProfileId.value = activeProfileId.value
     void loadProviders()
     if (!catalog.value) void loadModels(true)
   }
 })
-onBeforeUnmount(() => { generation++ })
+onBeforeUnmount(() => { generation++; previewGeneration++ })
 
 function isOptionSelected(option: AgentModel): boolean {
+  if (!isBrowsingActiveSource.value) return false
   if (modelId.value) return option.id === modelId.value
   return defaultOption.value?.id === option.id
 }
 
-function chooseModel(option: AgentModel) {
+async function chooseModel(option: AgentModel) {
+  if (switchingProvider.value) return
+  const targetProfileId = browsingProfileId.value
+  if (targetProfileId !== activeProfileId.value) {
+    if (!window.desktop?.selectAgentProfile) return
+    switchingProvider.value = true
+    previewError.value = ''
+    try {
+      await window.desktop.selectAgentProfile(props.agentId, targetProfileId)
+      const nextCatalog = previewCatalog.value ?? [option]
+      catalog.value = nextCatalog
+      rememberCatalog(cacheKeyFor(targetProfileId), nextCatalog)
+      emit('profileChanged')
+    } catch (cause) {
+      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '切换模型供应商失败。'
+      return
+    } finally {
+      switchingProvider.value = false
+    }
+    const available = option.reasoning?.levels ?? []
+    const nextEffort = option.reasoning?.defaultLevel ?? null
+    selection.value = !props.sessionId && option.id === 'default'
+      ? null
+      : { model: option.id, effort: nextEffort }
+    if (available.length <= 1) open.value = false
+    return
+  }
   if (!props.sessionId && option.id === 'default') {
     selection.value = null
     if (levels.value.length <= 1) open.value = false
@@ -248,31 +388,47 @@ function chooseEffort(index: number) {
           <span>来源</span>
           <button type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">管理供应商</button>
         </div>
-        <div class="composer-provider-pills">
+        <div class="composer-provider-tabs" role="tablist" aria-label="筛选模型来源">
           <button
             type="button"
-            class="composer-provider-pill"
-            :data-active="!selectedProfileId || undefined"
+            role="tab"
+            class="composer-provider-tab"
+            :aria-selected="!parseProviderProfileId(browsingProfileId)"
+            :data-active="!parseProviderProfileId(browsingProfileId) || undefined"
             :disabled="switchingProvider"
-            @click="switchSource('')"
+            @click="browseSource(activeProviderId ? '' : activeProfileId)"
           >
-            原生
+            <span>本机配置</span>
+            <span v-if="!activeProviderId" class="composer-provider-tab-dot" title="当前使用中" aria-hidden="true" />
           </button>
           <button
             v-for="provider in compatibleProviders"
             :key="provider.id"
             type="button"
-            class="composer-provider-pill"
-            :data-active="activeProviderId === provider.id || undefined"
+            role="tab"
+            class="composer-provider-tab"
+            :aria-selected="browsingProfileId === providerProfileId(provider.id, agentId)"
+            :data-active="browsingProfileId === providerProfileId(provider.id, agentId) || undefined"
             :disabled="switchingProvider"
-            @click="switchSource(providerProfileId(provider.id, agentId))"
+            @click="browseSource(providerProfileId(provider.id, agentId))"
           >
-            {{ provider.name }}
+            <span class="composer-provider-tab-label">{{ provider.name }}</span>
+            <span v-if="activeProviderId === provider.id" class="composer-provider-tab-dot" title="当前使用中" aria-hidden="true" />
           </button>
         </div>
       </div>
-      <div v-if="loading || switchingProvider" class="composer-model-status"><BSpinner size="sm" label="正在读取模型" />正在读取模型…</div>
-      <div v-else-if="error" class="composer-model-status"><span role="alert">{{ error }}</span><BButton size="sm" @click="loadModels(true)">重试</BButton></div>
+      <div v-if="displayedLoading" class="composer-model-empty" role="status">
+        <BSpinner size="sm" label="正在读取模型" />
+        <span class="composer-model-empty-title">正在读取模型…</span>
+      </div>
+      <div v-else-if="displayedError" class="composer-model-empty" role="alert">
+        <span class="composer-model-empty-icon is-error" aria-hidden="true"><CircleAlert /></span>
+        <p class="composer-model-empty-text">{{ displayedError }}</p>
+        <div class="composer-model-empty-actions">
+          <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />重试</BButton>
+          <BButton v-if="!isBrowsingActiveSource && !browsingProvider" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">切回本机配置</BButton>
+        </div>
+      </div>
       <div v-else-if="catalogModels.length" class="composer-model-popover">
         <div class="composer-model-section">
           <div class="composer-section-head">
@@ -293,15 +449,19 @@ function chooseEffort(index: number) {
               >
                 <span class="composer-model-option-label">{{ option.name }}</span>
                 <span v-if="option.external" class="composer-model-tag">当前</span>
-                <span v-else-if="option.isDefault || option.id === defaultOption?.id" class="composer-model-tag">默认</span>
+                <span v-else-if="(option.isDefault || option.id === displayedDefaultOption?.id) && option.name !== '默认模型'" class="composer-model-tag">默认</span>
                 <Check v-if="isOptionSelected(option)" class="composer-model-check" aria-hidden="true" />
               </button>
             </div>
           </BScrollArea>
-          <p v-else class="composer-model-status" role="status">没有匹配的模型。</p>
+          <div v-else class="composer-model-empty composer-model-empty-compact" role="status">
+            <EmptyStateIllustration scene="searchEmpty" class="composer-model-empty-illustration" />
+            <span class="composer-model-empty-title">没有匹配的模型</span>
+            <BButton size="sm" variant="ghost" @click="query = ''">清除搜索</BButton>
+          </div>
         </div>
 
-        <div v-if="levels.length > 1" class="composer-model-section">
+        <div v-if="isBrowsingActiveSource && levels.length > 1" class="composer-model-section">
           <div class="composer-section-head">
             <span>思考强度</span>
             <strong v-if="effort" class="composer-effort-value">{{ effortLabel(effort) }}</strong>
@@ -319,7 +479,20 @@ function chooseEffort(index: number) {
           </div>
         </div>
       </div>
-      <p v-else class="composer-model-status" role="status">{{ agentName || '当前 Agent' }} 未返回可选模型。</p>
+      <div v-else class="composer-model-empty" role="status">
+        <EmptyStateIllustration scene="capabilitiesEmpty" class="composer-model-empty-illustration" />
+        <span class="composer-model-empty-title">
+          {{ browsingProvider ? `${browsingProvider.name} 暂无已启用模型` : `${agentName || '当前 Agent'} 暂无可用模型` }}
+        </span>
+        <div class="composer-model-empty-actions">
+          <BButton v-if="browsingProvider" size="sm" @click="open = false; emit('openProviders')">管理供应商</BButton>
+          <template v-else>
+            <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />重新读取</BButton>
+            <BButton v-if="!isBrowsingActiveSource" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">切回本机配置</BButton>
+            <BButton v-else-if="supportsProviders && !compatibleProviders.length" size="sm" variant="ghost" @click="open = false; emit('openProviders')">添加供应商</BButton>
+          </template>
+        </div>
+      </div>
       </div>
     </BPopover>
   </div>
@@ -338,20 +511,40 @@ function chooseEffort(index: number) {
 }
 .composer-model-trigger .composer-effort { flex: none; color: var(--au-text-secondary); }
 .composer-provider-tag { flex: none; color: var(--au-text-secondary); }
-.composer-provider-section { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--au-line); }
+.composer-provider-section { gap: 4px; padding-bottom: 0; margin-bottom: 8px; border-bottom: 1px solid var(--au-line); }
 .composer-provider-manage {
-  border: 0; background: transparent; padding: 0; color: var(--au-accent); font-size: 11.5px;
+  border: 0; background: transparent; padding: 0; color: var(--au-accent); font-size: 11.5px; cursor: pointer;
 }
 .composer-provider-manage:hover { text-decoration: underline; }
-.composer-provider-pills { display: flex; flex-wrap: wrap; gap: 5px; }
-.composer-provider-pill {
-  display: inline-flex; align-items: center; max-width: 100%; height: 24px; padding: 0 8px;
-  border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface);
-  color: var(--au-text-secondary); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.composer-provider-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.composer-provider-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 6px 6px 0 0; background: transparent;
+  color: var(--au-text-secondary); font-size: 12px; font-weight: 450; cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
 }
-.composer-provider-pill[data-active] {
-  border-color: color-mix(in srgb, var(--au-accent) 45%, var(--au-line));
-  background: var(--au-selection-surface); color: var(--au-text); font-weight: 500;
+.composer-provider-tab:hover:not(:disabled) {
+  color: var(--au-text);
+  background: color-mix(in srgb, var(--au-surface-muted) 65%, transparent);
+}
+.composer-provider-tab[data-active] {
+  color: var(--au-text);
+  font-weight: 600;
+}
+.composer-provider-tab[data-active]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 6px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--au-text);
+}
+.composer-provider-tab-label {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.composer-provider-tab-dot {
+  width: 5px; height: 5px; border-radius: 999px; background: var(--au-accent); flex: none;
 }
 
 .composer-model-popover {
@@ -468,13 +661,60 @@ function chooseEffort(index: number) {
   flex: none;
   color: var(--au-accent);
 }
-.composer-model-status {
+.composer-model-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 14px 14px;
+  text-align: center;
+}
+.composer-model-empty-compact {
+  padding: 12px 12px 10px;
+}
+.composer-model-empty-illustration {
+  --empty-state-illustration-width: 88px;
+}
+.composer-model-empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--au-line);
+  background: var(--au-surface-muted);
+  color: var(--au-text-secondary);
+}
+.composer-model-empty-icon :deep(svg) {
+  width: 16px;
+  height: 16px;
+}
+.composer-model-empty-icon.is-error {
+  border-color: color-mix(in srgb, var(--au-danger) 28%, var(--au-line));
+  background: color-mix(in srgb, var(--au-danger) 10%, transparent);
+  color: var(--au-danger);
+}
+.composer-model-empty-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--au-text);
+  line-height: 1.45;
+}
+.composer-model-empty-text {
+  margin: 0;
+  max-width: 280px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--au-text-secondary);
+  overflow-wrap: anywhere;
+}
+.composer-model-empty-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  margin: 0;
-  color: var(--au-text-secondary);
-  font-size: 12px;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
 }
 </style>

@@ -20,18 +20,32 @@ export function modelCatalog(input: unknown): AgentModel[] {
   }
   return [...result.values()]
 }
+function extractClaudeDefaultModel(text: string): string {
+  const wrapped = text.match(/^(?:use\s+the\s+default\s+model|default(?:\s+model)?)\s*\(\s*currently\s+(.+)\s*\)$/i)
+  if (wrapped?.[1]) return wrapped[1].trim()
+  const inline = text.match(/\(\s*currently\s+([^()]+?)\s*\)/i)
+  if (inline?.[1]) return inline[1].trim()
+  return ''
+}
 function concreteClaudeName(value: string, displayName: string, description: string, envModel?: string): string {
   const trimmedName = displayName.trim()
-  const isGenericDefault = value === 'default' && (/^default\b/i.test(trimmedName) || /^默认/.test(trimmedName))
-  if (isGenericDefault && envModel?.trim()) return envModel.trim()
   const desc = description.trim()
+  const isGenericDefault = value === 'default'
+    && (!trimmedName || /^(?:default\b|use\s+the\s+default\s+model\b|默认)/i.test(trimmedName))
+  if (isGenericDefault) {
+    if (envModel?.trim()) return envModel.trim()
+    const current = extractClaudeDefaultModel(desc) || extractClaudeDefaultModel(trimmedName)
+    if (current) return current
+    if (desc && !/^use\s+the\s+default\s+model\b/i.test(desc)) {
+      const head = desc.split(/\s*[·—|]\s*|\s+-\s+/)[0]?.trim() ?? ''
+      if (head && head.length <= 64) return head
+    }
+    return '默认模型'
+  }
   if (desc) {
     const head = desc.split(/\s*[·—|]\s*|\s+-\s+/)[0]?.trim() ?? ''
-    if (head && head.length <= 64) {
-      if (isGenericDefault) return head
-      if (/^(?:sonnet|opus|haiku|fable)$/i.test(trimmedName) && head.toLowerCase().startsWith(trimmedName.toLowerCase())) {
-        return head
-      }
+    if (head && head.length <= 64 && /^(?:sonnet|opus|haiku|fable)$/i.test(trimmedName) && head.toLowerCase().startsWith(trimmedName.toLowerCase())) {
+      return head
     }
   }
   return trimmedName || value

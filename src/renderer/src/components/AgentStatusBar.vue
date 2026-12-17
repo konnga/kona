@@ -12,11 +12,17 @@ import { agentUsageContext, formatCredits, primaryCreditBucket, usageHeadline, u
 import { nativeMoney } from '../../../shared/currency'
 import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
+import { platformSettingsState } from '../platform-governance'
 
 const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
 const emit = defineEmits<{ settings: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
-  const agents = props.agents.filter(agent => agent.supported && (agent.installed || agent.id === props.activeAgentId))
+  const disabled = new Set(platformSettingsState.value.disabledAgents)
+  const agents = props.agents.filter(agent =>
+    agent.supported
+    && !disabled.has(agent.id)
+    && (agent.installed || agent.id === props.activeAgentId),
+  )
   return props.ordered ? agents : agents.sort((a, b) => Number(b.id === props.activeAgentId) - Number(a.id === props.activeAgentId))
 })
 function reorder(source: string, target: string, after: boolean) {

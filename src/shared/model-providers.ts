@@ -411,6 +411,7 @@ export interface CcSwitchImportResult {
 
 export interface ModelProviderBridge {
   modelProviders(): Promise<ModelProvider[]>
+  modelProviderApiKey(id: string): Promise<{ apiKey: string }>
   saveModelProvider(input: SaveModelProviderInput): Promise<ModelProvider>
   removeModelProvider(id: string): Promise<void>
   toggleModelProvider(id: string, enabled: boolean): Promise<ModelProvider>
