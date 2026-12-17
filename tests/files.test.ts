@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { listFiles, readWorkspaceFile, searchFiles } from '../src/service/files.ts'
+import { createWorkspaceEntry, listFiles, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, searchFiles } from '../src/service/files.ts'
 test('file browsing is lazy and bounded, preserves paths and contents, and distinguishes binary/raster files', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kona-files-'))
   try {
@@ -50,5 +50,41 @@ test('filename search traverses safe directories, skips links and generated fold
     await assert.rejects(() => searchFiles(root, ' ')); await assert.rejects(() => searchFiles(root, 'a'.repeat(257)))
     for (let i = 0; i < 100; i++) writeFileSync(join(root, 'src', `match-${i}.txt`), '')
     const result = await searchFiles(root, 'match-'); assert.equal(result.paths.length, 80); assert.equal(result.truncated, true)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('workspace entry create, rename, reveal and delete path resolution enforce workspace boundaries', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-files-mutate-')), root = join(home, 'repo'); mkdirSync(root)
+  try {
+    const dir = await createWorkspaceEntry(root, '', 'notes', 'directory')
+    assert.deepEqual(dir, { name: 'notes', path: 'notes', kind: 'directory' })
+    const file = await createWorkspaceEntry(root, 'notes', 'todo.md', 'file')
+    assert.deepEqual(file, { name: 'todo.md', path: 'notes/todo.md', kind: 'file' })
+    assert.equal(existsSync(join(root, 'notes/todo.md')), true)
+    await assert.rejects(() => createWorkspaceEntry(root, 'notes', 'todo.md', 'file'), /已存在/)
+    for (const bad of ['..', '.', '.git', 'a/b', '.kona-save-x', ' leading']) {
+      await assert.rejects(() => createWorkspaceEntry(root, '', bad, 'file'), /有效名称|保留|不支持/)
+    }
+
+    const renamed = await renameWorkspaceEntry(root, 'notes/todo.md', 'done.md')
+    assert.deepEqual(renamed, { name: 'done.md', path: 'notes/done.md', kind: 'file' })
+    assert.equal(existsSync(join(root, 'notes/todo.md')), false)
+    assert.equal(existsSync(join(root, 'notes/done.md')), true)
+    await assert.rejects(() => renameWorkspaceEntry(root, 'notes/done.md', 'done.md'), /相同/)
+
+    const renamedDir = await renameWorkspaceEntry(root, 'notes', 'docs')
+    assert.deepEqual(renamedDir, { name: 'docs', path: 'docs', kind: 'directory' })
+    assert.equal(existsSync(join(root, 'docs/done.md')), true)
+
+    const canonicalRoot = realpathSync(root)
+    assert.equal(await resolveWorkspaceRevealPath(root, ''), canonicalRoot)
+    assert.equal(await resolveWorkspaceRevealPath(root, 'docs/done.md'), join(canonicalRoot, 'docs/done.md'))
+    assert.equal(await resolveWorkspaceDeletePath(root, 'docs/done.md'), join(canonicalRoot, 'docs/done.md'))
+
+    symlinkSync(home, join(root, 'ext-dir'))
+    assert.equal(await resolveWorkspaceRevealPath(root, 'ext-dir'), join(canonicalRoot, 'ext-dir'))
+    await assert.rejects(() => resolveWorkspaceDeletePath(root, 'ext-dir'), /软链接/)
+    await assert.rejects(() => resolveWorkspaceDeletePath(root, ''), /路径无效/)
+    await assert.rejects(() => createWorkspaceEntry(root, 'ext-dir', 'x.txt', 'file'), /软链接/)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })

@@ -35,6 +35,12 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
     ...(command === 'serve' && process.env.KONA_DEV_PORT ? { cacheDir: resolve(projectRoot, 'node_modules/.vite/kona-' + process.env.KONA_DEV_PORT) } : {}),
     define: { __KONA_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8')).version) },
     plugins: [vue(), tailwindcss(), {
+      name: 'buddy-ui-type-hmr',
+      apply: 'serve',
+      configureServer(server) {
+        server.watcher.add(Object.values(roots).map((dir) => resolve(dir, 'src')))
+      },
+    }, {
       name: 'material-file-icons',
       apply: 'build',
       async writeBundle({ dir }) {

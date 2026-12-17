@@ -10,7 +10,7 @@ import { imageSource, svgPreviewFile, type ViewerImage } from '../image-viewer'
 import { isSvgText } from '../../../shared/image-actions'
 import { workspaceFolderName } from '../workspace-tabs'
 import type { WorkspaceContext } from '../../../shared/workspace'
-import type { FilePreview } from '../../../shared/files'
+import type { FileEntry, FilePreview } from '../../../shared/files'
 import MarkdownMessage from './MarkdownMessage.vue'
 import CodeEditor from './CodeEditor.vue'
 import { fileDrafts, fileDraftsFull, draftLimitMessage, draftKey, openDraft, discardDraft, workspaceFileVersions } from '../file-drafts'
@@ -35,6 +35,19 @@ async function navigateFolder(path: string, event: MouseEvent) {
   explorerOpen.value = true
   await nextTick()
   await explorer.value?.showFolder(path)
+}
+async function openSearchMatch(payload: { path: string; line: number; column: number; endColumn: number }) {
+  const selected = selectTab(payload.path), seq = readGeneration
+  await selected
+  await nextTick()
+  if (!props.open || seq !== readGeneration || activePath.value !== payload.path) return
+  if (active.value?.kind === 'text') {
+    markdownPreview.value = false
+    svgSourceMode.value = true
+    await nextTick()
+    code.value?.revealLine(payload.line, payload.column, payload.endColumn)
+    code.value?.focus()
+  }
 }
 function filename(path: string) { return path.split('/').at(-1) ?? path }
 function tabKey(event: KeyboardEvent, index: number) {
@@ -64,7 +77,79 @@ const editable = computed(() => active.value?.kind === 'text' && !!active.value.
   && !props.session.archived && !draftLimitReached.value)
 const canSave = computed(() => editable.value && dirty.value && !fileDraft.value?.saving
   && !['starting', 'running', 'awaiting', 'stopping'].includes(props.session?.state ?? ''))
+const canMutateFiles = computed(() => !!props.session && !props.session.archived
+  && !['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
+const canReferenceFiles = computed(() => !!props.embedded && !!props.session && !props.session.archived)
 const isDirty = (path: string) => { const draft = props.session && fileDrafts.get(draftKey(props.session.id, path)); return !!draft && draft.text !== draft.base.text }
+function matchesEntryPath(filePath: string, target: string, isDirectory: boolean) {
+  return filePath === target || (isDirectory && filePath.startsWith(`${target}/`))
+}
+function hasDirtyUnder(target: string, isDirectory: boolean) {
+  const id = props.session?.id
+  if (!id) return false
+  for (const draft of fileDrafts.values()) {
+    if (draft.sessionId === id && matchesEntryPath(draft.path, target, isDirectory) && (draft.saving || draft.text !== draft.base.text)) return true
+  }
+  return false
+}
+function hasSavingUnder(target: string, isDirectory: boolean) {
+  const id = props.session?.id
+  if (!id) return false
+  for (const draft of fileDrafts.values()) {
+    if (draft.sessionId === id && matchesEntryPath(draft.path, target, isDirectory) && draft.saving) return true
+  }
+  return false
+}
+function onEntryRenamed(from: string, to: string, kind: FileEntry['kind']) {
+  const id = props.session?.id
+  if (!id) return
+  const isDir = kind === 'directory'
+  const remap = (path: string) => path === from ? to : isDir && path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path
+  for (const [key, draft] of [...fileDrafts.entries()]) {
+    if (draft.sessionId === id && matchesEntryPath(draft.path, from, isDir) && !draft.saving && draft.text === draft.base.text) {
+      fileDrafts.delete(key)
+    }
+  }
+  let changed = false
+  tabs.value = tabs.value.map(tab => {
+    const nextPath = remap(tab.path)
+    if (nextPath === tab.path) return tab
+    changed = true
+    return { ...tab, path: nextPath, ...(tab.kind === 'text' ? { saveRevision: null } : {}) }
+  })
+  const nextActive = remap(activePath.value)
+  if (nextActive !== activePath.value) {
+    activePath.value = nextActive
+    void read(nextActive)
+  } else if (changed && activePath.value) {
+    void read(activePath.value)
+  }
+}
+function onEntryDeleted(target: string, kind: FileEntry['kind']) {
+  const id = props.session?.id
+  if (!id) return
+  const isDir = kind === 'directory'
+  for (const [key, draft] of [...fileDrafts.entries()]) {
+    if (draft.sessionId === id && matchesEntryPath(draft.path, target, isDir) && !draft.saving) fileDrafts.delete(key)
+  }
+  const previousIndex = tabs.value.findIndex(tab => tab.path === activePath.value)
+  const hadActive = matchesEntryPath(activePath.value, target, isDir)
+  tabs.value = tabs.value.filter(tab => !matchesEntryPath(tab.path, target, isDir))
+  if (hadActive) {
+    const next = tabs.value[Math.min(Math.max(previousIndex, 0), tabs.value.length - 1)]?.path ?? ''
+    activePath.value = next
+    if (next) void selectTab(next)
+    else { readGeneration++; loading.value = false; rangeReset() }
+  }
+}
+function referenceExplorerEntry(path: string, kind: 'file' | 'directory') {
+  if (!props.session || props.session.archived) return
+  const text = kind === 'directory'
+    ? `请查看工作目录中的目录 ${JSON.stringify(path)}。`
+    : `请查看工作目录中的文件 ${JSON.stringify(path)}。`
+  emit('reference', { sessionId: props.session.id, text })
+  notice.value = '已加入会话草稿。'
+}
 const markdownPreview = ref(false)
 const svgSourceMode = ref(false)
 const isMarkdown = computed(() => active.value?.kind === 'text' && /\.(md|markdown)$/i.test(active.value.path))
@@ -214,7 +299,7 @@ function tabContextItems(tab: FilePreview, index: number): MenuEntry[] {
     { id: 'reveal-tree', label: '在目录树中定位' },
   ]
   const revealableImage = tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path) && isSvgText(tab.text))
-  if (revealableImage && props.session?.id && window.desktop?.revealImage) {
+  if (props.session?.id && (window.desktop?.revealWorkspacePath || (revealableImage && window.desktop?.revealImage))) {
     items.push({ id: 'reveal-os', label: window.desktop.isMac ? '在 Finder 中显示' : '在文件管理器中显示' })
   }
   if (props.embedded && props.session && !props.session.archived) {
@@ -255,9 +340,11 @@ async function runTabAction(action: string, tab: FilePreview, index: number) {
     await explorer.value?.showFolder(folder)
     return
   }
-  if (action === 'reveal-os' && (tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path))) && props.session?.id) {
-    try { await window.desktop?.revealImage({ kind: 'workspace', sessionId: props.session.id, path: tab.path, revision: tab.revision }) }
-    catch (cause) { error.value = failure(cause) }
+  if (action === 'reveal-os' && props.session?.id) {
+    try {
+      if (window.desktop?.revealWorkspacePath) await window.desktop.revealWorkspacePath(props.session.id, tab.path)
+      else if (tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path))) await window.desktop?.revealImage({ kind: 'workspace', sessionId: props.session.id, path: tab.path, revision: tab.revision })
+    } catch (cause) { error.value = failure(cause) }
     return
   }
   if (action === 'reference' && props.session && !props.session.archived) {
@@ -366,7 +453,14 @@ watch(() => workbenchPreferences.codeWrap, value => { wrap.value = value })
 watch([tabs, activePath, wrap], saveFiles, { deep: true, flush: 'post' })
 watch(activePath, () => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { flush: 'post' })
 watch(() => props.fileTarget, target => { if (props.open && target) void openFiles() })
-defineExpose({ canClose: () => !tabs.value.some(tab => isDirty(tab.path) || fileDrafts.get(draftKey(props.session?.id ?? '', tab.path))?.saving) })
+defineExpose({
+  canClose: () => !tabs.value.some(tab => isDirty(tab.path) || fileDrafts.get(draftKey(props.session?.id ?? '', tab.path))?.saving),
+  openProjectSearch: async () => {
+    explorerOpen.value = true
+    await nextTick()
+    explorer.value?.focusSearch()
+  },
+})
 onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
 </script>
 <template>
@@ -413,7 +507,27 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
       </div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p><p v-if="notice" role="status" class="muted">{{ notice }}</p>
       <BSplitView v-model="treeWidth" label="文件浏览" primary-label="文件目录" secondary-label="文件内容" :min="20" :max="60" :responsive="false" :disabled="!explorerOpen" class="file-layout" @commit="saveFiles">
-        <template #primary><FileExplorer ref="explorer" :workspace-id="session?.id" :folder="folderName" :open="open && explorerOpen" :active-path="activePath" :hidden="hidden" :version="fileVersion" @file="activateFile" /></template>
+        <template #primary>
+          <FileExplorer
+            ref="explorer"
+            :workspace-id="session?.id"
+            :cwd="session?.cwd"
+            :folder="folderName"
+            :open="open && explorerOpen"
+            :active-path="activePath"
+            :hidden="hidden"
+            :version="fileVersion"
+            :can-mutate="canMutateFiles"
+            :can-reference="canReferenceFiles"
+            :has-dirty-path="hasDirtyUnder"
+            :has-saving-path="hasSavingUnder"
+            @file="activateFile"
+            @open-match="openSearchMatch"
+            @reference="referenceExplorerEntry"
+            @renamed="onEntryRenamed"
+            @deleted="onEntryDeleted"
+          />
+        </template>
         <template #secondary><div class="file-preview">
           <div :id="filePanelId" class="file-document" role="tabpanel" :aria-label="active?.path ?? '文件内容'" :aria-labelledby="active ? `${filePanelId}-tab-${tabs.findIndex(tab => tab.path === activePath)}` : undefined">
           <div v-if="active" class="file-preview-heading">

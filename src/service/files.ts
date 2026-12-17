@@ -1,8 +1,8 @@
 import { constants } from 'node:fs'
-import { lstat, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
+import { lstat, mkdir, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, relative } from 'node:path'
-import type { DirectoryListing, FileEntry, FilePreview, FileSearch } from '../shared/files'
+import type { DirectoryListing, FileEntry, FilePreview, FileSearch, TextSearchFileResult, TextSearchMatch, TextSearchOptions, TextSearchResult } from '../shared/files'
 import { isSvgText, MAX_PREVIEW_IMAGE_BYTES, previewImageMime } from '../shared/image-actions'
 
 async function resolvePath(cwd: string, path: string, directory = false) {
@@ -142,4 +142,322 @@ export async function saveWorkspaceFile(cwd: string, path: string, revision: str
     if (!result.bytes.equals(bytes)) throw new Error('保存已执行，但文件随后又发生变化。请核对磁盘内容，不要重复保存。')
     return preview(path, result)
   } finally { await file?.close(); if (!published) await unlink(temporary).catch(() => {}); saves.delete(original.full) }
+}
+
+const INVALID_ENTRY_NAME = process.platform === 'win32' ? /[<>:"/\\|?*\x00-\x1f\x7f]/ : /[/\\\x00-\x1f\x7f]/
+
+function validateEntryName(name: string): string {
+  if (!name || name.length > 255 || name !== name.trim()) throw new Error('请输入 1–255 个字符的有效名称。')
+  if (name === '.' || name === '..' || name.toLowerCase() === '.git' || name.startsWith('.kona-save-')) throw new Error('该名称为保留名称，请换一个名称。')
+  if (INVALID_ENTRY_NAME.test(name) || (process.platform === 'win32' && /[ .]$/.test(name))) throw new Error('名称包含不支持的字符。')
+  return name
+}
+
+export async function createWorkspaceEntry(cwd: string, parentPath: string, name: string, kind: 'file' | 'directory'): Promise<FileEntry> {
+  const validName = validateEntryName(name)
+  const parent = await resolvePath(cwd, parentPath, true)
+  if (!parent.meta.isDirectory()) throw new Error('目标路径不是目录。')
+  const target = join(parent.full, validName)
+  const rel = relative(parent.root, target)
+  if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) throw new Error('文件位于工作目录之外。')
+  try {
+    if (kind === 'directory') {
+      await mkdir(target)
+    } else {
+      const handle = await open(target, 'wx', 0o644)
+      await handle.close()
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('同名文件或文件夹已存在。')
+    throw error
+  }
+  return { name: validName, path: parentPath ? `${parentPath}/${validName}` : validName, kind }
+}
+
+export async function renameWorkspaceEntry(cwd: string, path: string, newName: string): Promise<FileEntry> {
+  const validName = validateEntryName(newName)
+  const source = await resolvePath(cwd, path, false)
+  const slash = path.lastIndexOf('/')
+  const parentPath = slash >= 0 ? path.slice(0, slash) : ''
+  const oldName = slash >= 0 ? path.slice(slash + 1) : path
+  if (oldName === validName) throw new Error('新名称与原名称相同。')
+  const target = join(dirname(source.full), validName)
+  const rel = relative(source.root, target)
+  if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) throw new Error('文件位于工作目录之外。')
+  let existing: Awaited<ReturnType<typeof lstat>> | null = null
+  try {
+    existing = await lstat(target)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  const sameInode = existing !== null && existing.ino === source.meta.ino && existing.dev === source.meta.dev
+  if (existing && !sameInode) throw new Error('同名文件或文件夹已存在。')
+  await rename(source.full, target)
+  const kind: FileEntry['kind'] = source.meta.isDirectory() ? 'directory' : source.meta.isFile() ? 'file' : 'other'
+  return { name: validName, path: parentPath ? `${parentPath}/${validName}` : validName, kind }
+}
+
+export async function resolveWorkspaceRevealPath(cwd: string, path: string): Promise<string> {
+  if (!path) return (await resolvePath(cwd, '', true)).full
+  if (path.length > 4096 || path.includes('\0') || isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.split('/').some(part => part === '..' || part === '.' || part.toLowerCase() === '.git' || part === '') || (process.platform === 'win32' && path.includes('\\'))) {
+    throw new Error('文件路径无效。')
+  }
+  const slash = path.lastIndexOf('/')
+  const parentPath = slash >= 0 ? path.slice(0, slash) : ''
+  const leaf = slash >= 0 ? path.slice(slash + 1) : path
+  const parent = await resolvePath(cwd, parentPath, true)
+  const target = join(parent.full, leaf)
+  await lstat(target)
+  return target
+}
+
+export async function resolveWorkspaceDeletePath(cwd: string, path: string): Promise<string> {
+  const target = await resolvePath(cwd, path, false)
+  if (target.full === target.root) throw new Error('不能删除工作区根目录。')
+  return target.full
+}
+
+const SKIPPED_SEARCH_DIRS = new Set([
+  '.git', 'node_modules', 'vendor', 'dist', 'out', 'build', '.next', '.nuxt', '.svelte-kit',
+  '.turbo', '.cache', '.output', 'coverage', 'target', '__pycache__', '.venv', 'venv', '.idea',
+])
+
+const MAX_SEARCH_FILE_BYTES = 1024 * 1024
+const MAX_SEARCH_MATCHES_PER_FILE = 100
+const MAX_SEARCH_LINE_PREVIEW = 240
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function buildSearchPattern(query: string, options: TextSearchOptions = {}): RegExp {
+  if (!query || query.length > 512 || query.includes('\0')) throw new Error('请输入 1–512 字符的搜索内容。')
+  const raw = options.regex ? query : escapeRegExp(query)
+  const source = options.wholeWord ? `\\b(?:${raw})\\b` : raw
+  const flags = options.caseSensitive ? 'gu' : 'giu'
+  try {
+    return new RegExp(source, flags)
+  } catch (error) {
+    throw new Error(`正则表达式无效：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function globToRegExp(pattern: string): RegExp {
+  const normalized = pattern.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  let regex = ''
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i]!
+    if (ch === '*') {
+      if (normalized[i + 1] === '*') {
+        if (normalized[i + 2] === '/') { regex += '(?:.*/)?'; i += 2 }
+        else { regex += '.*'; i += 1 }
+      } else {
+        regex += '[^/]*'
+      }
+    } else if (ch === '?') {
+      regex += '[^/]'
+    } else {
+      regex += escapeRegExp(ch)
+    }
+  }
+  const hasSlash = normalized.includes('/')
+  const hasWildcard = /[*?]/.test(normalized)
+  if (!hasSlash && !hasWildcard) {
+    // Plain folder or filename segment (e.g. "src", "dist", "foo.ts")
+    return new RegExp(`(?:^|/)${regex}(?:/|$)`, 'i')
+  }
+  if (!hasSlash) {
+    // Basename glob (e.g. "*.ts", "*.test.*")
+    return new RegExp(`(?:^|/)${regex}$`, 'i')
+  }
+  if (!hasWildcard) {
+    // Directory or exact relative path prefix (e.g. "packages/ui")
+    return new RegExp(`^${regex}(?:/|$)`, 'i')
+  }
+  return new RegExp(`^${regex}$`, 'i')
+}
+
+function compilePathFilters(spec?: string): RegExp[] {
+  if (!spec?.trim()) return []
+  return spec.split(/[\n,]/).map(item => item.trim()).filter(Boolean).slice(0, 32).map(globToRegExp)
+}
+
+function matchesFilters(path: string, include: readonly RegExp[], exclude: readonly RegExp[]): boolean {
+  if (include.length && !include.some(re => re.test(path))) return false
+  if (exclude.length && exclude.some(re => re.test(path))) return false
+  return true
+}
+
+function formatMatchPreview(lineText: string, colStart: number, colEnd: number): { text: string; matchStart: number; matchEnd: number } {
+  const leading = lineText.length - lineText.trimStart().length
+  const trimmed = lineText.slice(leading)
+  let start = Math.max(0, colStart - leading)
+  let end = Math.max(start, colEnd - leading)
+  if (trimmed.length <= MAX_SEARCH_LINE_PREVIEW) {
+    return { text: trimmed, matchStart: start, matchEnd: Math.min(trimmed.length, end) }
+  }
+  const contextBefore = 48
+  const windowStart = Math.max(0, start - contextBefore)
+  const windowEnd = Math.min(trimmed.length, windowStart + MAX_SEARCH_LINE_PREVIEW)
+  const prefix = windowStart > 0 ? '…' : ''
+  const suffix = windowEnd < trimmed.length ? '…' : ''
+  const text = `${prefix}${trimmed.slice(windowStart, windowEnd)}${suffix}`
+  const offset = prefix.length
+  return {
+    text,
+    matchStart: Math.max(0, start - windowStart) + offset,
+    matchEnd: Math.min(windowEnd - windowStart, end - windowStart) + offset,
+  }
+}
+
+function findLineMatches(text: string, pattern: RegExp, maxMatches: number): { matches: TextSearchMatch[]; total: number; truncated: boolean } {
+  const lines = text.split(/\r?\n/)
+  const matches: TextSearchMatch[] = []
+  let total = 0
+  let truncated = false
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i]!
+    pattern.lastIndex = 0
+    let hit: RegExpExecArray | null
+    while ((hit = pattern.exec(rawLine)) !== null) {
+      const matched = hit[0]
+      if (!matched.length) {
+        pattern.lastIndex++
+        if (pattern.lastIndex > rawLine.length) break
+        continue
+      }
+      total++
+      if (matches.length < maxMatches) {
+        const colStart = hit.index
+        const colEnd = colStart + matched.length
+        const preview = formatMatchPreview(rawLine, colStart, colEnd)
+        matches.push({
+          line: i + 1,
+          column: colStart + 1,
+          endColumn: colEnd + 1,
+          text: preview.text,
+          matchStart: preview.matchStart,
+          matchEnd: preview.matchEnd,
+        })
+      } else {
+        truncated = true
+      }
+    }
+  }
+  return { matches, total, truncated }
+}
+
+async function readUtf8TextFile(full: string): Promise<string | null> {
+  let file: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    file = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    const info = await file.stat()
+    if (!info.isFile() || info.size === 0 || info.size > MAX_SEARCH_FILE_BYTES) return null
+    const buffer = Buffer.allocUnsafe(info.size)
+    let offset = 0
+    while (offset < info.size) {
+      const chunk = await file.read(buffer, offset, info.size - offset, offset)
+      if (!chunk.bytesRead) break
+      offset += chunk.bytesRead
+    }
+    const bytes = offset === info.size ? buffer : buffer.subarray(0, offset)
+    if (bytes.includes(0)) return null
+    return bytes.toString('utf8')
+  } catch {
+    return null
+  } finally {
+    await file?.close().catch(() => {})
+  }
+}
+
+export async function searchWorkspaceText(cwd: string, query: string, options: TextSearchOptions = {}): Promise<TextSearchResult> {
+  const pattern = buildSearchPattern(query, options)
+  const includeFilters = compilePathFilters(options.include)
+  const excludeFilters = compilePathFilters(options.exclude)
+  const maxMatches = Math.max(20, Math.min(2000, options.maxMatches ?? 500))
+  const rootInfo = await resolvePath(cwd, '', true)
+  if (!rootInfo.meta.isDirectory()) throw new Error('工作目录不存在。')
+
+  const root = rootInfo.full
+  const queue: Array<{ rel: string; full: string }> = [{ rel: '', full: root }]
+  const files: TextSearchFileResult[] = []
+  let totalMatches = 0
+  let scannedFiles = 0
+  let scannedDirs = 0
+  let truncated = false
+  const deadline = Date.now() + 4000
+
+  while (queue.length && totalMatches < maxMatches && scannedFiles < 8000 && scannedDirs < 1500 && Date.now() < deadline) {
+    const dir = queue.shift()!
+    scannedDirs++
+    let entries: Array<{ name: string; rel: string; full: string; isDir: boolean; isFile: boolean }> = []
+    let handle: Awaited<ReturnType<typeof opendir>> | undefined
+    try {
+      handle = await opendir(dir.full)
+      for await (const entry of handle) {
+        const name = entry.name
+        if (name.startsWith('.kona-save-')) continue
+        if (entry.isSymbolicLink()) continue
+        const rel = dir.rel ? `${dir.rel}/${name}` : name
+        const isDir = entry.isDirectory()
+        const isFile = entry.isFile()
+        if (isDir) {
+          if (SKIPPED_SEARCH_DIRS.has(name.toLowerCase())) continue
+          if (excludeFilters.length && excludeFilters.some(re => re.test(rel) || re.test(`${rel}/`))) continue
+          entries.push({ name, rel, full: join(dir.full, name), isDir: true, isFile: false })
+        } else if (isFile) {
+          entries.push({ name, rel, full: join(dir.full, name), isDir: false, isFile: true })
+        }
+      }
+    } catch {
+      continue
+    } finally {
+      await handle?.close().catch(() => {})
+    }
+
+    entries.sort((a, b) => Number(a.isDir) - Number(b.isDir) || a.name.localeCompare(b.name))
+
+    const batchFiles: Array<{ rel: string; full: string }> = []
+    for (const item of entries) {
+      if (item.isDir) {
+        queue.push({ rel: item.rel, full: item.full })
+      } else if (item.isFile) {
+        if (!matchesFilters(item.rel, includeFilters, excludeFilters)) continue
+        batchFiles.push({ rel: item.rel, full: item.full })
+      }
+    }
+
+    for (let i = 0; i < batchFiles.length; i += 12) {
+      if (totalMatches >= maxMatches || scannedFiles >= 8000 || Date.now() >= deadline) {
+        truncated = true
+        break
+      }
+      const slice = batchFiles.slice(i, i + 12)
+      const contents = await Promise.all(slice.map(async item => ({ item, text: await readUtf8TextFile(item.full) })))
+      for (const { item, text } of contents) {
+        scannedFiles++
+        if (!text) continue
+        const remaining = maxMatches - totalMatches
+        if (remaining <= 0) { truncated = true; break }
+        const perFileLimit = Math.min(MAX_SEARCH_MATCHES_PER_FILE, remaining)
+        const found = findLineMatches(text, pattern, perFileLimit)
+        if (!found.matches.length) continue
+        files.push({ path: item.rel, matches: found.matches, totalMatches: found.total })
+        totalMatches += found.matches.length
+        if (found.truncated) truncated = true
+      }
+    }
+  }
+
+  if (queue.length > 0 && (totalMatches >= maxMatches || scannedFiles >= 8000 || scannedDirs >= 1500 || Date.now() >= deadline)) {
+    truncated = true
+  }
+
+  files.sort((a, b) => a.path.localeCompare(b.path))
+  return {
+    files,
+    totalFiles: files.length,
+    totalMatches: files.reduce((sum, file) => sum + file.totalMatches, 0),
+    truncated,
+  }
 }
