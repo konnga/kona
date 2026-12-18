@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, nextTick, ref, watch } from 'vue'
 import { BButton, BPopover, BTextArea, BTextField } from '@buddy-ui/vue'
 import { Check, Copy, Eye, GitBranch, Play, Users, X } from '@lucide/vue'
@@ -34,10 +35,10 @@ const MODES: ReadonlyArray<{
   value: WorkerMode
   label: string
   hint: string
-}> = [
-  { value: 'readonly', label: '只读分析', hint: '审阅排查，不修改文件' },
-  { value: 'worktree', label: '独立 Worktree', hint: '隔离分支并行改代码' },
-]
+}> = liveI18n(() => ([
+  { value: 'readonly', label: t('只读分析'), hint: t('审阅排查，不修改文件') },
+  { value: 'worktree', label: t('独立 Worktree'), hint: t('隔离分支并行改代码') },
+]))
 
 const readyAgents = computed(() =>
   props.snapshot.agents.filter(a => a.supported && a.transport !== 'application' && agentCanStart(a)),
@@ -93,10 +94,10 @@ async function submit() {
     open.value = false
     title.value = ''
     goal.value = ''
-    message.success(`已派发子 Agent「${worker.title}」，完成后将自动回传`, { duration: 3200 })
+    message.success(t('已派发子 Agent「{0}」，完成后将自动回传', { 0: worker.title }), { duration: 3200 })
     emit('dispatched')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '派发子 Agent 失败。'
+    error.value = cause instanceof Error ? cause.message : t('派发子 Agent 失败。')
   } finally {
     dispatching.value = false
   }
@@ -110,9 +111,9 @@ async function copyMcpConfig() {
     await navigator.clipboard.writeText(snippet)
     mcpCopied.value = true
     setTimeout(() => { mcpCopied.value = false }, 1800)
-    message.success('已复制 Kona 编排 MCP 配置', { duration: 2800 })
+    message.success(t('已复制 Kona 编排 MCP 配置'), { duration: 2800 })
   } catch {
-    message.error('无法访问剪贴板', { duration: 3000 })
+    message.error(t('无法访问剪贴板'), { duration: 3000 })
   }
 }
 
@@ -122,7 +123,7 @@ defineExpose({ open: openPanel })
 <template>
   <BPopover
     v-model:open="open"
-    label="委派子 Agent"
+    :label="t('委派子 Agent')"
     side="top"
     align="start"
     :width="440"
@@ -137,11 +138,11 @@ defineExpose({ open: openPanel })
         class="delegate-trigger"
         :data-active="open || undefined"
         :disabled="disabled || !available"
-        aria-label="派发子 Agent"
-        data-composer-hint="委派子 Agent（只读分析 / 独立 Worktree）"
+        :aria-label="t('派发子 Agent')"
+        :data-composer-hint="t('委派子 Agent（只读分析 / 独立 Worktree）')"
       >
         <Users aria-hidden="true" />
-        委派
+        {{ t('委派') }}
       </BButton>
     </template>
 
@@ -149,9 +150,9 @@ defineExpose({ open: openPanel })
       <header class="delegate-head">
         <div class="delegate-head-title">
           <Users class="delegate-head-icon" aria-hidden="true" />
-          <h3>委派子 Agent</h3>
+          <h3>{{ t('委派子 Agent') }}</h3>
         </div>
-        <BButton variant="ghost" size="sm" icon-only aria-label="关闭委派面板" @click="open = false">
+        <BButton variant="ghost" size="sm" icon-only :aria-label="t('关闭委派面板')" @click="open = false">
           <X aria-hidden="true" />
         </BButton>
       </header>
@@ -159,7 +160,7 @@ defineExpose({ open: openPanel })
       <div class="delegate-body">
         <p v-if="error" role="alert" class="inspection-error delegate-error">{{ error }}</p>
 
-        <div class="delegate-modes" role="radiogroup" aria-label="协作模式">
+        <div class="delegate-modes" role="radiogroup" :aria-label="t('协作模式')">
           <button
             v-for="item in MODES"
             :key="item.value"
@@ -184,8 +185,8 @@ defineExpose({ open: openPanel })
         </div>
 
         <div class="delegate-section">
-          <span class="delegate-section-label">执行 Agent</span>
-          <div v-if="readyAgents.length" class="delegate-agents" role="radiogroup" aria-label="选择子 Agent">
+          <span class="delegate-section-label">{{ t('执行 Agent') }}</span>
+          <div v-if="readyAgents.length" class="delegate-agents" role="radiogroup" :aria-label="t('选择子 Agent')">
             <button
               v-for="agent in readyAgents"
               :key="agent.id"
@@ -201,24 +202,24 @@ defineExpose({ open: openPanel })
               <span>{{ agent.name }}</span>
             </button>
           </div>
-          <p v-else class="muted delegate-empty">暂无可用的本机 Agent，请先在设置中检测或配置。</p>
+          <p v-else class="muted delegate-empty">{{ t('暂无可用的本机 Agent，请先在设置中检测或配置。') }}</p>
         </div>
 
         <div class="delegate-fields">
           <BTextField
             v-model="title"
-            label="任务标题"
+            :label="t('任务标题')"
             hidden-label
-            placeholder="标题（可选，如：排查认证竞态）"
+            :placeholder="t('标题（可选，如：排查认证竞态）')"
             :maxlength="120"
             :disabled="dispatching"
           />
           <BTextArea
             ref="goalInput"
             v-model="goal"
-            label="子任务目标与边界"
+            :label="t('子任务目标与边界')"
             hidden-label
-            placeholder="说明目标、涉及文件或验收标准…"
+            :placeholder="t('说明目标、涉及文件或验收标准…')"
             :rows="4"
             :disabled="dispatching"
           />
@@ -229,16 +230,16 @@ defineExpose({ open: openPanel })
         <button
           type="button"
           class="delegate-mcp-btn"
-          title="复制内置编排 MCP 配置，供主 Agent 自主调起子 Agent"
+          :title="t('复制内置编排 MCP 配置，供主 Agent 自主调起子 Agent')"
           @click="copyMcpConfig"
         >
           <Check v-if="mcpCopied" aria-hidden="true" />
           <Copy v-else aria-hidden="true" />
-          <span>{{ mcpCopied ? '已复制 MCP 配置' : '复制编排 MCP' }}</span>
+          <span>{{ mcpCopied ? t('已复制 MCP 配置') : t('复制编排 MCP') }}</span>
         </button>
 
         <div class="delegate-footer-actions">
-          <BButton variant="ghost" size="sm" :disabled="dispatching" @click="open = false">取消</BButton>
+          <BButton variant="ghost" size="sm" :disabled="dispatching" @click="open = false">{{ t('取消') }}</BButton>
           <BButton
             variant="primary"
             size="sm"
@@ -247,7 +248,7 @@ defineExpose({ open: openPanel })
             @click="submit"
           >
             <Play v-if="!dispatching" aria-hidden="true" />
-            {{ dispatching ? '派发中…' : '派发运行' }}
+            {{ dispatching ? t('派发中…') : t('派发运行') }}
           </BButton>
         </div>
       </footer>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { BTextField } from '@buddy-ui/vue'
 
@@ -33,7 +34,7 @@ function keydown(event: KeyboardEvent) {
 
 <template>
   <div class="session-title-editor" @pointerdown.stop @click.stop @dblclick.stop @keydown.stop="keydown">
-    <BTextField ref="field" v-model="draft" label="会话名称" hidden-label :maxlength="200"
+    <BTextField ref="field" v-model="draft" :label="t('会话名称')" hidden-label :maxlength="200"
       autocomplete="off" :spellcheck="false" @blur="finish()" />
   </div>
 </template>

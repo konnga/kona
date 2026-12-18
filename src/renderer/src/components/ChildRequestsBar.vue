@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { Bot, Check, CornerDownRight, ExternalLink, HelpCircle, Send, ShieldAlert, Square, X } from '@lucide/vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
@@ -71,11 +72,11 @@ async function answerChildApproval(item: ChildPendingApproval, allowed: boolean)
   busy.add(item.requestId)
   try {
     await window.desktop.answer({ sessionId: item.childSessionId, requestId: item.requestId, allowed })
-    toast.notify({ title: allowed ? `已允许 ${item.childTitle} 的请求` : `已拒绝 ${item.childTitle} 的请求`, tone: allowed ? 'success' : 'info', duration: 2500 })
+    toast.notify({ title: allowed ? t('已允许 {0} 的请求', { 0: item.childTitle }) : t('已拒绝 {0} 的请求', { 0: item.childTitle }), tone: allowed ? 'success' : 'info', duration: 2500 })
     await refresh()
     emit('changed')
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '审批操作失败', tone: 'error', duration: 4000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('审批操作失败'), tone: 'error', duration: 4000 })
   } finally {
     busy.delete(item.requestId)
   }
@@ -88,11 +89,11 @@ async function replyQuestion(workerId: string, questionId: string, text: string)
   try {
     await window.desktop.orchestrationReplyQuestion(workerId, questionId, answer, 'user')
     replyDrafts[questionId] = ''
-    toast.notify({ title: '已答复子 Agent 并恢复执行', tone: 'success', duration: 2500 })
+    toast.notify({ title: t('已答复子 Agent 并恢复执行'), tone: 'success', duration: 2500 })
     await refresh()
     emit('changed')
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '答复失败', tone: 'error', duration: 4000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('答复失败'), tone: 'error', duration: 4000 })
   } finally {
     busy.delete(questionId)
   }
@@ -103,10 +104,10 @@ async function forwardToParent(workerId: string, questionId: string) {
   busy.add(`fwd:${questionId}`)
   try {
     await window.desktop.orchestrationForwardQuestionToParent(workerId, questionId)
-    toast.notify({ title: '已转交主会话 Agent 评估并作答', duration: 3000 })
+    toast.notify({ title: t('已转交主会话 Agent 评估并作答'), duration: 3000 })
     emit('changed')
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '转交失败', tone: 'error', duration: 4000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('转交失败'), tone: 'error', duration: 4000 })
   } finally {
     busy.delete(`fwd:${questionId}`)
   }
@@ -132,59 +133,59 @@ async function submitRedirect(workerId: string) {
     await window.desktop.orchestrationRedirectWorker(workerId, note)
     redirectOpenId.value = null
     redirectNote.value = ''
-    toast.notify({ title: '已打断子 Agent 并发送纠偏说明', tone: 'success', duration: 3000 })
+    toast.notify({ title: t('已打断子 Agent 并发送纠偏说明'), tone: 'success', duration: 3000 })
     await refresh()
     emit('changed')
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '纠偏失败', tone: 'error', duration: 4000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('纠偏失败'), tone: 'error', duration: 4000 })
   } finally {
     busy.delete(`redir:${workerId}`)
   }
 }
 
-const statusLabels: Record<OrchestrationWorker['status'], string> = {
-  queued: '排队中',
-  running: '运行中',
-  awaiting_caller: '等待答复',
-  awaiting_approval: '等待审批',
-  completed: '已完成',
-  failed: '失败',
-  cancelled: '已停止',
-}
+const statusLabels: Record<OrchestrationWorker['status'], string> = liveI18n(() => ({
+  queued: t('排队中'),
+  running: t('运行中'),
+  awaiting_caller: t('等待答复'),
+  awaiting_approval: t('等待审批'),
+  completed: t('已完成'),
+  failed: t('失败'),
+  cancelled: t('已停止'),
+}))
 
 defineExpose({ refresh })
 </script>
 
 <template>
-  <div v-if="hasBarContent" class="child-requests-bar" aria-label="子 Agent 协作与审批">
+  <div v-if="hasBarContent" class="child-requests-bar" :aria-label="t('子 Agent 协作与审批')">
     <!-- 1. Pending Child Tool Approvals (never auto-delegated, always human decision inline above parent composer) -->
-    <div v-for="item in approvals" :key="`${item.childSessionId}:${item.requestId}`" class="child-card child-card-approval" role="region" :aria-label="`子 Agent 审批：${item.childTitle}`">
+    <div v-for="item in approvals" :key="`${item.childSessionId}:${item.requestId}`" class="child-card child-card-approval" role="region" :aria-label="t('子 Agent 审批：{0}', { 0: item.childTitle })">
       <div class="child-card-head">
-        <span class="child-card-badge approval"><ShieldAlert aria-hidden="true" />子 Agent 需审批</span>
+        <span class="child-card-badge approval"><ShieldAlert aria-hidden="true" />{{ t('子 Agent 需审批') }}</span>
         <strong>{{ item.childTitle }}</strong>
         <span class="muted">{{ item.agentId }}</span>
         <BButton size="sm" variant="ghost" class="child-jump" @click="emit('openSession', item.childSessionId)">
-          <ExternalLink aria-hidden="true" />查看
+          <ExternalLink aria-hidden="true" />{{ t('查看') }}
         </BButton>
       </div>
       <p class="child-card-body">{{ item.title }}<template v-if="item.target"> · <code>{{ item.target }}</code></template></p>
       <div class="child-card-actions">
         <template v-if="item.kind === 'approval'">
-          <BButton size="sm" variant="primary" :disabled="!available || busy.has(item.requestId)" @click="answerChildApproval(item, true)"><Check aria-hidden="true" />允许</BButton>
-          <BButton size="sm" variant="ghost" :disabled="!available || busy.has(item.requestId)" @click="answerChildApproval(item, false)"><X aria-hidden="true" />拒绝</BButton>
+          <BButton size="sm" variant="primary" :disabled="!available || busy.has(item.requestId)" @click="answerChildApproval(item, true)"><Check aria-hidden="true" />{{ t('允许') }}</BButton>
+          <BButton size="sm" variant="ghost" :disabled="!available || busy.has(item.requestId)" @click="answerChildApproval(item, false)"><X aria-hidden="true" />{{ t('拒绝') }}</BButton>
         </template>
-        <BButton v-else size="sm" @click="emit('openSession', item.childSessionId)">前往回答问题</BButton>
+        <BButton v-else size="sm" @click="emit('openSession', item.childSessionId)">{{ t('前往回答问题') }}</BButton>
       </div>
     </div>
 
     <!-- 2. Open Clarifying Questions from Workers (ask_caller) -->
     <div v-for="{ worker, question } in openQuestions" :key="question.id" class="child-card child-card-question">
       <div class="child-card-head">
-        <span class="child-card-badge question"><HelpCircle aria-hidden="true" />子 Agent 提问</span>
+        <span class="child-card-badge question"><HelpCircle aria-hidden="true" />{{ t('子 Agent 提问') }}</span>
         <strong>{{ worker.title }}</strong>
         <span class="muted">{{ worker.agentId }}</span>
         <BButton size="sm" variant="ghost" class="child-jump" :disabled="!available || busy.has(`fwd:${question.id}`)" @click="forwardToParent(worker.id, question.id)">
-          <Bot aria-hidden="true" />转交主 Agent 回答
+          <Bot aria-hidden="true" />{{ t('转交主 Agent 回答') }}
         </BButton>
       </div>
       <p class="child-card-body">{{ question.question }}</p>
@@ -194,13 +195,13 @@ defineExpose({ refresh })
       <form class="child-reply-form" @submit.prevent="replyQuestion(worker.id, question.id, replyDrafts[question.id] ?? '')">
         <BTextField
           :model-value="replyDrafts[question.id] ?? ''"
-          label="答复子 Agent"
+          :label="t('答复子 Agent')"
           hidden-label
-          placeholder="直接答复后自动恢复子 Agent 执行…"
+          :placeholder="t('直接答复后自动恢复子 Agent 执行…')"
           :disabled="!available || busy.has(question.id)"
           @update:model-value="replyDrafts[question.id] = $event"
         />
-        <BButton size="sm" type="submit" :disabled="!available || !(replyDrafts[question.id] ?? '').trim() || busy.has(question.id)"><Send aria-hidden="true" />发送</BButton>
+        <BButton size="sm" type="submit" :disabled="!available || !(replyDrafts[question.id] ?? '').trim() || busy.has(question.id)"><Send aria-hidden="true" />{{ t('发送') }}</BButton>
       </form>
     </div>
 
@@ -211,8 +212,8 @@ defineExpose({ refresh })
           <span class="child-worker-dot" />
           <button type="button" class="child-worker-name" @click="emit('openSession', worker.childSessionId)">
             <strong>{{ worker.title }}</strong>
-            <span class="muted">{{ worker.agentId }} · {{ worker.mode === 'worktree' ? 'Worktree' : '只读' }} · {{ statusLabels[worker.status] }}</span>
-            <code v-if="worker.worktreeBranch">{{ worker.worktreeBranch }} ({{ worker.commitCount ?? 0 }} 提交)</code>
+            <span class="muted">{{ worker.agentId }} · {{ worker.mode === 'worktree' ? 'Worktree' : t('只读') }} · {{ statusLabels[worker.status] }}</span>
+            <code v-if="worker.worktreeBranch">{{ worker.worktreeBranch }} ({{ worker.commitCount ?? 0 }} {{ t('提交)') }}</code>
           </button>
           <div class="child-worker-btns">
             <BButton
@@ -221,7 +222,7 @@ defineExpose({ refresh })
               variant="ghost"
               @click="redirectOpenId = redirectOpenId === worker.id ? null : worker.id"
             >
-              <CornerDownRight aria-hidden="true" />纠偏
+              <CornerDownRight aria-hidden="true" />{{ t('纠偏') }}
             </BButton>
             <BButton
               v-if="worker.status === 'running' || worker.status === 'queued' || worker.status === 'awaiting_approval'"
@@ -230,13 +231,13 @@ defineExpose({ refresh })
               :disabled="busy.has(worker.id)"
               @click="stopWorker(worker.id)"
             >
-              <Square aria-hidden="true" />停止
+              <Square aria-hidden="true" />{{ t('停止') }}
             </BButton>
           </div>
         </div>
         <form v-if="redirectOpenId === worker.id" class="child-reply-form" @submit.prevent="submitRedirect(worker.id)">
-          <BTextField v-model="redirectNote" label="打断并纠偏" hidden-label placeholder="输入纠偏指令（将打断当前步骤并在原子会话继续）…" />
-          <BButton size="sm" variant="primary" type="submit" :disabled="!redirectNote.trim()">打断并发送</BButton>
+          <BTextField v-model="redirectNote" :label="t('打断并纠偏')" hidden-label :placeholder="t('输入纠偏指令（将打断当前步骤并在原子会话继续）…')" />
+          <BButton size="sm" variant="primary" type="submit" :disabled="!redirectNote.trim()">{{ t('打断并发送') }}</BButton>
         </form>
       </div>
     </div>

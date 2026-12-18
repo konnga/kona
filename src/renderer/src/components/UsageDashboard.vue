@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings } from '@lucide/vue'
@@ -36,8 +37,8 @@ const externalProjects = ref<{ value: string; label: string }[]>([])
 let revision = 0, alive = true, timer: ReturnType<typeof setInterval> | undefined
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const query = computed<UsageQuery>(() => ({ days: Number(days.value) as UsageQuery['days'], timeZone, agent: agent.value === 'all' ? '' : agent.value, project: project.value === 'all' ? '' : project.value, scope: scope.value as 'all' | 'kona', date: selectedDate.value || undefined, agents: [...selectedAgents.value] }))
-const projectOptions = computed(() => [{ value: 'all', label: '所有项目' }, ...props.snapshot.projects.map(p => ({ value: p.id, label: p.name })), ...externalProjects.value])
-const agentOptions = computed(() => [{ value: 'all', label: '所有 Agent' }, ...[...new Map([...Object.entries(USAGE_AGENT_LABELS).map(([value, label]) => [value, { value, label }]), ...props.snapshot.agents.map(a => [a.id, { value: a.id, label: a.name }]) ] as [string, { value: string; label: string }][]).values()]])
+const projectOptions = computed(() => [{ value: 'all', label: t('所有项目') }, ...props.snapshot.projects.map(p => ({ value: p.id, label: p.name })), ...externalProjects.value])
+const agentOptions = computed(() => [{ value: 'all', label: t('所有 Agent') }, ...[...new Map([...Object.entries(USAGE_AGENT_LABELS).map(([value, label]) => [value, { value, label }]), ...props.snapshot.agents.map(a => [a.id, { value: a.id, label: a.name }]) ] as [string, { value: string; label: string }][]).values()]])
 const filteredAgents = computed(() => agentOptions.value.slice(1).filter(option => option.label.toLowerCase().includes(agentSearch.value.trim().toLowerCase())))
 const trendRows = computed(() => selectedDate.value || days.value === '1' ? data.value?.hourly ?? [] : data.value?.daily ?? [])
 const hoveredTokenId = ref(''), hoveredTrendId = ref('')
@@ -73,11 +74,11 @@ const chart = computed(() => trendRows.value.map(day => {
   input: usageUnknown(day) ? null : split.input, output: usageUnknown(day) ? null : split.output,
   cost: day.pricedTokens ? day.costUsd : day.records ? null : 0,
 } } }) ?? [])
-const tokenDetailSeries: ChartSeries[] = [
-  { key: 'input', label: '输入', color: usageChartColors.input }, { key: 'cache', label: '缓存读取', color: usageChartColors.cacheRead }, { key: 'output', label: '输出', color: usageChartColors.output }, { key: 'write', label: '缓存写入', color: usageChartColors.cacheWrite }, { key: 'other', label: '未分类', color: usageChartColors.other },
-]
-const tokenSeries = computed<ChartSeries[]>(() => tokenView.value === 'total' ? [{ key: 'total', label: '总 Token', color: usageChartColors.tokens }] : tokenDetailSeries)
-const trendSeries = computed<ChartSeries[]>(() => trendMetric.value === 'cost' ? [{ key: 'cost', label: '预估费用', color: usageChartColors.cost, format: usageDollars }] : tokenDetailSeries)
+const tokenDetailSeries: ChartSeries[] = liveI18n(() => ([
+  { key: 'input', label: t('输入'), color: usageChartColors.input }, { key: 'cache', label: t('缓存读取'), color: usageChartColors.cacheRead }, { key: 'output', label: t('输出'), color: usageChartColors.output }, { key: 'write', label: t('缓存写入'), color: usageChartColors.cacheWrite }, { key: 'other', label: t('未分类'), color: usageChartColors.other },
+]))
+const tokenSeries = computed<ChartSeries[]>(() => tokenView.value === 'total' ? [{ key: 'total', label: t('总 Token'), color: usageChartColors.tokens }] : tokenDetailSeries)
+const trendSeries = computed<ChartSeries[]>(() => trendMetric.value === 'cost' ? [{ key: 'cost', label: t('预估费用'), color: usageChartColors.cost, format: usageDollars }] : tokenDetailSeries)
 const visibleProjects = computed(() => projectsExpanded.value ? data.value?.projects ?? [] : data.value?.projects.slice(0, 6) ?? [])
 const projectModelColors = computed(() => {
   const totals = new Map<string, number>()
@@ -89,24 +90,24 @@ const projectModelColors = computed(() => {
 })
 const metrics = computed(() => {
   if (!data.value) return []
-  const t = data.value.totals, days = trendRows.value
+  const totals = data.value.totals, days = trendRows.value
   const previous = data.value.comparison?.previous
   const change = (current: number, old: number | undefined) => old && old > 0 ? `${current >= old ? '+' : ''}${((current - old) / old * 100).toFixed(1)}%` : ''
   return [
-    { id: 'cost', change: change(t.costUsd, previous?.costUsd), label: '预估费用', value: money(t), caption: currency.state.value?.currency !== 'USD' && t.pricedTokens ? currency.convert(t.costUsd) ?? (currency.state.value ? '汇率暂不可用' : '正在读取汇率…') : t.tokens ? `${Math.round(t.pricedTokens / t.tokens * 100)}% Token 可计价` : '', values: days.map(day => day.pricedTokens ? day.costUsd : day.records ? null : 0), color: usageChartColors.cost },
-    { id: 'total', change: change(t.tokens, previous?.tokens), label: t.estimatedTokens ? 'Token（含估算）' : t.unknownRecords ? '已知 Token' : '总 Token', value: amount(t), caption: usageRequests(t), values: days.map(day => usageUnknown(day) ? null : day.tokens), color: usageChartColors.tokens },
-    { id: 'input', change: change(t.input, previous?.input), label: '输入 Token', value: usageUnknown(t) ? '—' : number(t.input), caption: usageCacheRate(t), values: days.map(day => usageUnknown(day) ? null : day.input), color: usageChartColors.input },
-    { id: 'output', change: change(t.output, previous?.output), label: '输出 Token', value: usageUnknown(t) ? '—' : number(t.output), caption: '', values: days.map(day => usageUnknown(day) ? null : day.output), color: usageChartColors.output },
+    { id: 'cost', change: change(totals.costUsd, previous?.costUsd), label: t('预估费用'), value: money(totals), caption: currency.state.value?.currency !== 'USD' && totals.pricedTokens ? currency.convert(totals.costUsd) ?? (currency.state.value ? t('汇率暂不可用') : t('正在读取汇率…')) : totals.tokens ? t('{0}% Token 可计价', { 0: Math.round(totals.pricedTokens / totals.tokens * 100) }) : '', values: days.map(day => day.pricedTokens ? day.costUsd : day.records ? null : 0), color: usageChartColors.cost },
+    { id: 'total', change: change(totals.tokens, previous?.tokens), label: totals.estimatedTokens ? t('Token（含估算）') : totals.unknownRecords ? t('已知 Token') : t('总 Token'), value: amount(totals), caption: usageRequests(totals), values: days.map(day => usageUnknown(day) ? null : day.tokens), color: usageChartColors.tokens },
+    { id: 'input', change: change(totals.input, previous?.input), label: t('输入 Token'), value: usageUnknown(totals) ? '—' : number(totals.input), caption: usageCacheRate(totals), values: days.map(day => usageUnknown(day) ? null : day.input), color: usageChartColors.input },
+    { id: 'output', change: change(totals.output, previous?.output), label: t('输出 Token'), value: usageUnknown(totals) ? '—' : number(totals.output), caption: '', values: days.map(day => usageUnknown(day) ? null : day.output), color: usageChartColors.output },
   ]
 })
 const detailOpen = ref(false), detailQuery = ref<UsageQuery | null>(null), detailHeading = ref('')
-function showDetails(filter: Partial<UsageQuery> = {}, heading = '当前范围') { detailQuery.value = { ...query.value, ...filter }; detailHeading.value = heading; detailOpen.value = true; hoveredTokenId.value = ''; hoveredTrendId.value = '' }
+function showDetails(filter: Partial<UsageQuery> = {}, heading = t('当前范围')) { detailQuery.value = { ...query.value, ...filter }; detailHeading.value = heading; detailOpen.value = true; hoveredTokenId.value = ''; hoveredTrendId.value = '' }
 function dayDetails(id: string) { showDetails({ date: id.slice(0,10), ...(id.includes('T') ? { hour: Number(id.slice(11,13)) } : {}) }, id.replace('T', ' ')) }
 function usageChanged() { usageDashboardLoader.invalidate(); if (detailOpen.value && detailQuery.value) detailQuery.value = { ...detailQuery.value }; void load() }
 let unsubscribeUsage: (() => void) | undefined
 onMounted(() => { unsubscribeUsage = window.desktop?.onChange?.(notice => { if (notice.reason === 'usage-pricing' || notice.reason === 'usage-collected') usageChanged() }) })
 onUnmounted(() => unsubscribeUsage?.())
-const collected = computed(() => data.value?.collectedAt ? new Date(data.value.collectedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '')
+const collected = computed(() => data.value?.collectedAt ? new Date(data.value.collectedAt).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' }) : '')
 async function load(refresh = false) {
   if (!props.available || !props.active || !window.desktop) return
   const current = ++revision
@@ -116,19 +117,19 @@ async function load(refresh = false) {
   if (calendar) heatmapDays.value = calendar.daily
   loading.value = true; error.value = ''
   heatmapLoading.value = true; heatmapError.value = ''
-  if (!window.desktop.usageDashboard) { error.value = '请重启 Kona 以加载用量看板。'; loading.value = false; heatmapLoading.value = false; return }
+  if (!window.desktop.usageDashboard) { error.value = t('请重启 Kona 以加载用量看板。'); loading.value = false; heatmapLoading.value = false; return }
   const reading = usageDashboardLoader.read(requested)
   // Fetch both views independently; the annual chart cannot delay the headline figures.
   void usageDashboardLoader.read(calendarQuery).then(value => {
     if (alive && current === revision) heatmapDays.value = value.daily
-  }).catch(() => { if (alive && current === revision) heatmapError.value = '活跃记录暂时无法读取' })
+  }).catch(() => { if (alive && current === revision) heatmapError.value = t('活跃记录暂时无法读取') })
     .finally(() => { if (alive && current === revision) heatmapLoading.value = false })
   try {
     const result = await reading
     if (!alive || current !== revision) return
     if (result.collectedAt !== null || result.totals.records || result.runs) data.value = result
     if (alive && current === revision && project.value === 'all') externalProjects.value = result.projects.filter(p => p.id.startsWith('external:')).map(p => ({ value: p.id, label: p.label }))
-  } catch (cause) { if (alive && current === revision) error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法读取用量。' }
+  } catch (cause) { if (alive && current === revision) error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法读取用量。') }
   finally { if (alive && current === revision) { loading.value = false; if (refresh) void collect() } }
 }
 async function collect(force = false) {
@@ -137,7 +138,7 @@ async function collect(force = false) {
   try {
     await usageDashboardLoader.refresh(query.value)
     if (alive && props.active && props.available) await load()
-  } catch { if (alive && props.active) error.value = '用量更新未完成，显示上次统计。' }
+  } catch { if (alive && props.active) error.value = t('用量更新未完成，显示上次统计。') }
   finally { if (alive) refreshing.value = false }
 }
 watch(days, () => { selectedDate.value = '' })
@@ -151,24 +152,24 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 </script>
 
 <template>
-  <section class="usage-dashboard" aria-label="用量看板" :aria-busy="loading || refreshing || heatmapLoading">
+  <section class="usage-dashboard" :aria-label="t('用量看板')" :aria-busy="loading || refreshing || heatmapLoading">
     <header class="usage-heading overview-heading">
-      <ActionButton class="mobile-only" variant="ghost" icon-only label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
-      <h1>用量</h1>
+      <ActionButton class="mobile-only" variant="ghost" icon-only :label="t('打开会话导航')" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
+      <h1>{{ t('用量') }}</h1>
       <BSegmentedControl
         v-model="section"
-        label="用量分区"
+        :label="t('用量分区')"
         :options="[
-          { value: 'usage', label: '用量统计' },
-          { value: 'benchmarks', label: '效能基准' },
+          { value: 'usage', label: t('用量统计') },
+          { value: 'benchmarks', label: t('效能基准') },
         ]"
       />
       <div v-if="section === 'usage'" class="usage-heading-actions">
-        <span v-if="collected" class="usage-updated">{{ collected }} 更新</span>
-        <ActionButton variant="ghost" size="sm" icon-only label="查看用量明细" hint="用量明细" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only label="用量与价格设置" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
+        <span v-if="collected" class="usage-updated">{{ collected }} {{ t('更新') }}</span>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('查看用量明细')" :hint="t('用量明细')" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('用量与价格设置')" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
         <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
-        <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" aria-label="刷新用量" @click="collect(true)"><BSpinner v-if="loading || refreshing" label="正在更新用量" size="sm" /><RefreshCw v-else aria-hidden="true" />刷新</BButton>
+        <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" :aria-label="t('刷新用量')" @click="collect(true)"><BSpinner v-if="loading || refreshing" :label="t('正在更新用量')" size="sm" /><RefreshCw v-else aria-hidden="true" />{{ t('刷新') }}</BButton>
       </div>
     </header>
     <div v-if="section === 'benchmarks'" class="usage-benchmarks-shell">
@@ -177,25 +178,25 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
     </div>
     <template v-else>
     <div class="usage-filters">
-      <BSegmentedControl v-model="days" label="统计时间" :options="[{ value: '1', label: '今天' }, { value: '7', label: '7 天' }, { value: '30', label: '30 天' }, { value: '90', label: '90 天' }]" />
+      <BSegmentedControl v-model="days" :label="t('统计时间')" :options="[{ value: '1', label: t('今天') }, { value: '7', label: t('7 天') }, { value: '30', label: t('30 天') }, { value: '90', label: t('90 天') }]" />
       <div class="usage-selects">
-        <BSelectButton v-model="scope" label="统计范围" :options="[{ value: 'all', label: '本机用量' }, { value: 'kona', label: 'Kona 会话' }]" />
-        <BPopover v-model:open="agentsOpen" label="筛选 Agent" :width="240">
-          <template #trigger><BButton role="combobox" aria-label="用量 Agent" :aria-expanded="agentsOpen">{{ selectedAgents.length ? `${selectedAgents.length} 个 Agent` : '所有 Agent' }}<ChevronDown aria-hidden="true" /></BButton></template>
-          <div class="usage-agent-options"><BSearchField v-model="agentSearch" label="搜索 Agent 来源" hidden-label placeholder="搜索来源" /><BButton size="sm" variant="ghost" class="usage-agent-all" @click="selectedAgents = []; agent = 'all'">所有 Agent</BButton><BScrollArea class="usage-agent-list" label="Agent 来源选项"><BButton v-for="option in filteredAgents" :key="option.value" variant="ghost" class="usage-agent-option" role="checkbox" :aria-checked="selectedAgents.includes(option.value)" :data-selected="selectedAgents.includes(option.value) || undefined" @click="toggleAgent(option.value, !selectedAgents.includes(option.value))"><AgentIcon :agent="option.value" /><span>{{ option.label }}</span><Check v-if="selectedAgents.includes(option.value)" class="usage-agent-check" aria-hidden="true" /></BButton></BScrollArea></div>
+        <BSelectButton v-model="scope" :label="t('统计范围')" :options="[{ value: 'all', label: t('本机用量') }, { value: 'kona', label: t('Kona 会话') }]" />
+        <BPopover v-model:open="agentsOpen" :label="t('筛选 Agent')" :width="240">
+          <template #trigger><BButton role="combobox" :aria-label="t('用量 Agent')" :aria-expanded="agentsOpen">{{ selectedAgents.length ? t('{0} 个 Agent', { 0: selectedAgents.length }) : t('所有 Agent') }}<ChevronDown aria-hidden="true" /></BButton></template>
+          <div class="usage-agent-options"><BSearchField v-model="agentSearch" :label="t('搜索 Agent 来源')" hidden-label :placeholder="t('搜索来源')" /><BButton size="sm" variant="ghost" class="usage-agent-all" @click="selectedAgents = []; agent = 'all'">{{ t('所有 Agent') }}</BButton><BScrollArea class="usage-agent-list" :label="t('Agent 来源选项')"><BButton v-for="option in filteredAgents" :key="option.value" variant="ghost" class="usage-agent-option" role="checkbox" :aria-checked="selectedAgents.includes(option.value)" :data-selected="selectedAgents.includes(option.value) || undefined" @click="toggleAgent(option.value, !selectedAgents.includes(option.value))"><AgentIcon :agent="option.value" /><span>{{ option.label }}</span><Check v-if="selectedAgents.includes(option.value)" class="usage-agent-check" aria-hidden="true" /></BButton></BScrollArea></div>
         </BPopover>
-        <BSelectButton v-model="project" label="用量项目" :options="projectOptions" />
+        <BSelectButton v-model="project" :label="t('用量项目')" :options="projectOptions" />
       </div>
     </div>
-    <div v-if="selectedDate" class="usage-date-filter"><span>{{ selectedDate }}</span><BButton size="sm" variant="ghost" aria-label="清除日期筛选" @click="selectedDate = ''"><X aria-hidden="true" />清除</BButton></div>
+    <div v-if="selectedDate" class="usage-date-filter"><span>{{ selectedDate }}</span><BButton size="sm" variant="ghost" :aria-label="t('清除日期筛选')" @click="selectedDate = ''"><X aria-hidden="true" />{{ t('清除') }}</BButton></div>
     <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }}</p>
-    <BScrollArea label="用量统计" class="usage-scroll">
-      <div v-if="!data" class="usage-empty" role="status">{{ loading || refreshing ? '正在读取本地用量…' : available ? '尚未读取用量' : '连接后台后查看用量' }}</div>
+    <BScrollArea :label="t('用量统计')" class="usage-scroll">
+      <div v-if="!data" class="usage-empty" role="status">{{ loading || refreshing ? t('正在读取本地用量…') : available ? t('尚未读取用量') : t('连接后台后查看用量') }}</div>
       <div v-else class="usage-content">
-        <section class="usage-metrics" aria-label="用量概览">
+        <section class="usage-metrics" :aria-label="t('用量概览')">
           <article v-for="metric in metrics" :key="metric.id" class="usage-card usage-metric">
-            <span class="usage-metric-label">{{ metric.label }}<span v-if="metric.change" class="usage-change" :title="`对比 ${data.comparison.from} 至 ${data.comparison.to}`">{{ metric.change }}</span></span>
-            <div class="usage-metric-body"><div><BButton v-if="metric.id === 'cost'" variant="ghost" class="usage-metric-cost" aria-label="查看费用明细" @click="showDetails({}, '费用明细')"><strong>{{ metric.value }}</strong></BButton><strong v-else :data-usage-total="metric.id === 'total' ? '' : undefined">{{ metric.value }}</strong><small v-if="metric.caption" :data-local-currency="metric.id === 'cost' ? '' : undefined" :title="metric.id === 'cost' ? currency.rateLabel.value : undefined">{{ metric.caption }}</small></div>
+            <span class="usage-metric-label">{{ metric.label }}<span v-if="metric.change" class="usage-change" :title="t('对比 {0} 至 {1}', { 0: data.comparison.from, 1: data.comparison.to })">{{ metric.change }}</span></span>
+            <div class="usage-metric-body"><div><BButton v-if="metric.id === 'cost'" variant="ghost" class="usage-metric-cost" :aria-label="t('查看费用明细')" @click="showDetails({}, t('费用明细'))"><strong>{{ metric.value }}</strong></BButton><strong v-else :data-usage-total="metric.id === 'total' ? '' : undefined">{{ metric.value }}</strong><small v-if="metric.caption" :data-local-currency="metric.id === 'cost' ? '' : undefined" :title="metric.id === 'cost' ? currency.rateLabel.value : undefined">{{ metric.caption }}</small></div>
               <svg viewBox="0 0 80 30" class="usage-sparkline" aria-hidden="true"><path :d="usageSparkline(metric.values)" fill="none" :stroke="metric.color" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></svg>
             </div>
           </article>
@@ -203,17 +204,17 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 
         <UsageHeatmap :days="heatmapDays" :loading="heatmapLoading" :error="heatmapError" :selected-date="selectedDate" @select-date="selectedDate = selectedDate === $event ? '' : $event" />
 
-        <section class="usage-charts" aria-label="用量趋势">
-          <section class="usage-card usage-trend" aria-label="Token 用量趋势">
-            <div class="usage-card-heading"><h2>Token 用量</h2><BSegmentedControl v-model="tokenView" label="Token 展示方式" :options="[{ value: 'total', label: '全部' }, { value: 'detail', label: '明细' }]" /></div>
+        <section class="usage-charts" :aria-label="t('用量趋势')">
+          <section class="usage-card usage-trend" :aria-label="t('Token 用量趋势')">
+            <div class="usage-card-heading"><h2>{{ t('Token 用量') }}</h2><BSegmentedControl v-model="tokenView" :label="t('Token 展示方式')" :options="[{ value: 'total', label: t('全部') }, { value: 'detail', label: t('明细') }]" /></div>
             <div class="usage-trend-plot" @pointermove="moveTooltip">
-              <BChart v-model:hidden-series="hiddenSeries" label="每日 Token 用量" :data="chart" :series="tokenSeries" kind="area" variant="overlap" :height="200" :show-label="false" :format-value="usageAxisNumber" @hover="hoveredTokenId = $event?.id ?? ''" @select="dayDetails($event.id)" />
+              <BChart v-model:hidden-series="hiddenSeries" :label="t('每日 Token 用量')" :data="chart" :series="tokenSeries" kind="area" variant="overlap" :height="200" :show-label="false" :format-value="usageAxisNumber" @hover="hoveredTokenId = $event?.id ?? ''" @select="dayDetails($event.id)" />
             </div>
           </section>
-          <section class="usage-card usage-trend" aria-label="每日趋势">
-            <div class="usage-card-heading"><h2>{{ selectedDate || days === '1' ? '小时趋势' : '每日趋势' }}</h2><BSegmentedControl v-model="trendMetric" label="每日趋势指标" :options="[{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '费用' }]" /></div>
+          <section class="usage-card usage-trend" :aria-label="t('每日趋势')">
+            <div class="usage-card-heading"><h2>{{ selectedDate || days === '1' ? t('小时趋势') : t('每日趋势') }}</h2><BSegmentedControl v-model="trendMetric" :label="t('每日趋势指标')" :options="[{ value: 'tokens', label: 'Token' }, { value: 'cost', label: t('费用') }]" /></div>
             <div class="usage-trend-plot" @pointermove="moveTooltip">
-              <BChart :key="trendMetric" label="每日用量与费用" :data="chart" :series="trendSeries" kind="bar" :variant="trendMetric === 'tokens' ? 'stacked' : 'default'" legend="none" :height="200" :show-label="false" :format-value="trendMetric === 'cost' ? usageDollars : usageAxisNumber" @hover="hoveredTrendId = $event?.id ?? ''" @select="dayDetails($event.id)" />
+              <BChart :key="trendMetric" :label="t('每日用量与费用')" :data="chart" :series="trendSeries" kind="bar" :variant="trendMetric === 'tokens' ? 'stacked' : 'default'" legend="none" :height="200" :show-label="false" :format-value="trendMetric === 'cost' ? usageDollars : usageAxisNumber" @hover="hoveredTrendId = $event?.id ?? ''" @select="dayDetails($event.id)" />
             </div>
           </section>
         </section>
@@ -227,29 +228,29 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
           <UsageProjectTooltip v-if="hoveredProjectModel" v-bind="surfaceAttributes" class="usage-project-hover-card" :style="projectTooltipStyle" :project="hoveredProjectModel.project" :source="hoveredProjectModel.source" :model="hoveredProjectModel.model" :share="hoveredProjectModel.share" />
         </Teleport>
 
-        <section class="usage-card usage-projects" aria-label="项目分布">
-          <div class="usage-card-heading"><h2>项目分布</h2><div class="usage-detail-actions"><BButton variant="ghost" size="sm" @click="showDetails({}, projectOptions.find(p => p.value === project)?.label ?? '项目用量')">明细</BButton><BButton v-if="data.projects.length > 6" size="sm" variant="ghost" :aria-expanded="projectsExpanded" @click="projectsExpanded = !projectsExpanded">{{ projectsExpanded ? '收起' : `查看全部（${data.projects.length}）` }}</BButton></div></div>
-          <p v-if="!data.projects.length" class="usage-empty">当前范围暂无项目用量</p>
+        <section class="usage-card usage-projects" :aria-label="t('项目分布')">
+          <div class="usage-card-heading"><h2>{{ t('项目分布') }}</h2><div class="usage-detail-actions"><BButton variant="ghost" size="sm" @click="showDetails({}, projectOptions.find(p => p.value === project)?.label ?? t('项目用量'))">{{ t('明细') }}</BButton><BButton v-if="data.projects.length > 6" size="sm" variant="ghost" :aria-expanded="projectsExpanded" @click="projectsExpanded = !projectsExpanded">{{ projectsExpanded ? t('收起') : t('查看全部（{0}）', { 0: data.projects.length }) }}</BButton></div></div>
+          <p v-if="!data.projects.length" class="usage-empty">{{ t('当前范围暂无项目用量') }}</p>
           <div v-else class="usage-project-grid">
-            <BButton v-for="row in visibleProjects" :key="row.id" variant="ghost" class="usage-project" :aria-label="`筛选项目 ${row.label}`" @click="project = row.id">
+            <BButton v-for="row in visibleProjects" :key="row.id" variant="ghost" class="usage-project" :aria-label="t('筛选项目 {0}', { 0: row.label })" @click="project = row.id">
               <FolderOpen aria-hidden="true" class="usage-folder" />
               <span class="usage-project-info"><span class="usage-project-title"><span :title="row.label">{{ row.label }}</span><span>{{ data.totals.tokens ? `${(row.tokens / data.totals.tokens * 100).toFixed(1)}%` : '—' }}</span></span>
                 <span class="usage-project-meta">{{ amount(row) }} Token · {{ money(row) }}</span>
-                <span class="usage-project-track" role="group" :aria-label="row.label + ' 模型构成'"><i v-for="(model, modelIndex) in data.projectModels[row.id] ?? []" :key="model.id" role="img" :aria-label="model.label + '，' + amount(model) + ' Token，' + money(model)" :style="{ width: (row.tokens ? model.tokens / row.tokens * 100 : 0) + '%', background: projectModelColors[model.id] ?? 'var(--au-text-tertiary)' }" @pointerenter="showProjectTooltip($event, row, model)" @pointermove="showProjectTooltip($event, row, model)" @pointerleave="hoveredProjectModel = null" /></span>
+                <span class="usage-project-track" role="group" :aria-label="row.label + t(' 模型构成')"><i v-for="(model, modelIndex) in data.projectModels[row.id] ?? []" :key="model.id" role="img" :aria-label="model.label + '，' + amount(model) + ' Token，' + money(model)" :style="{ width: (row.tokens ? model.tokens / row.tokens * 100 : 0) + '%', background: projectModelColors[model.id] ?? 'var(--au-text-tertiary)' }" @pointerenter="showProjectTooltip($event, row, model)" @pointermove="showProjectTooltip($event, row, model)" @pointerleave="hoveredProjectModel = null" /></span>
               </span>
             </BButton>
           </div>
         </section>
 
-        <section class="usage-distributions" aria-label="用量分布">
-          <UsageDistribution title="工具分布" category="Agent" :rows="data.agents" agents @detail="showDetails({ agent: $event.id }, $event.label)" />
-          <UsageDistribution title="模型分布" category="模型" :rows="data.models" @detail="showDetails({ model: $event.id }, $event.label)" />
+        <section class="usage-distributions" :aria-label="t('用量分布')">
+          <UsageDistribution :title="t('工具分布')" category="Agent" :rows="data.agents" agents @detail="showDetails({ agent: $event.id }, $event.label)" />
+          <UsageDistribution :title="t('模型分布')" :category="t('模型')" :rows="data.models" @detail="showDetails({ model: $event.id }, $event.label)" />
         </section>
 
       </div>
     </BScrollArea>
     </template>
-    <UsageDetailsSheet v-if="detailQuery" v-model:open="detailOpen" :query="detailQuery" :heading="detailHeading" @session="emit('session',$event)" @changed="usageChanged" />
+    <UsageDetailsSheet v-if="detailQuery" v-model:open="detailOpen" :query="detailQuery" :heading="detailHeading" @session="emit('session',$event)" />
   </section>
 </template>
 

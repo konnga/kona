@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { BButton, BSegmentedControl, useBContext } from '@buddy-ui/vue'
 import type { UsageGroup } from '../../../shared/usage-dashboard'
@@ -32,19 +33,37 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 </script>
 <template>
   <section class="usage-card usage-distribution" :aria-label="title">
-    <div class="usage-card-heading"><h2>{{ title }}</h2><BSegmentedControl v-model="metric" :label="`${title}指标`" :options="[{ value: 'tokens', label: 'Token' }, { value: 'cost', label: '费用' }]" /></div>
-    <div class="usage-composition" :aria-label="title + ' 占比'">
+    <div class="usage-card-heading"><h2>{{ title }}</h2><BSegmentedControl v-model="metric" :label="t('{0}指标', { 0: title })" :options="[{ value: 'tokens', label: 'Token' }, { value: 'cost', label: t('费用') }]" /></div>
+    <div class="usage-composition" :aria-label="title + t(' 占比')">
       <i v-for="row in sorted" :key="row.id" :tabindex="value(row) > 0 ? 0 : -1" role="img" :aria-label="row.label + '，' + (metric === 'cost' ? usageMoney(row) : usageAmount(row)) + '，' + share(row)" :style="{ width: (total ? value(row) / total * 100 : 0) + '%', background: row.color }" @pointerenter="showTooltip($event, row)" @pointermove="showTooltip($event, row)" @pointerleave="hovered = null" @focus="showTooltip($event, row)" @blur="hovered = null" />
     </div>
-    <p v-if="!rows.length" class="usage-empty">当前范围暂无用量</p>
-    <table v-else class="usage-distribution-table" :aria-label="title">
-      <thead><tr><th scope="col">{{ category }}</th><th scope="col">{{ metric === 'cost' ? '预估费用' : 'Token' }}</th><th scope="col">占比</th></tr></thead>
-      <tbody><tr v-for="row in visible" :key="row.id">
-        <th scope="row"><BButton variant="ghost" class="usage-distribution-name" :title="row.label" :aria-label="`查看 ${row.label} 用量明细`" @click="emit('detail', row)"><AgentIcon v-if="agents" :agent="row.id" /><UsageModelIcon v-else :model="row.id" /><span>{{ row.label }}</span></BButton></th>
-        <td>{{ metric === 'cost' ? usageMoney(row) : usageAmount(row) }}</td><td>{{ share(row) }}</td>
-      </tr></tbody>
-    </table>
-    <BButton v-if="rows.length > 6" variant="ghost" size="sm" class="usage-show-more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起' : `查看全部（${rows.length}）` }}</BButton>
+    <p v-if="!rows.length" class="usage-empty">{{ t('当前范围暂无用量') }}</p>
+    <div v-else class="usage-distribution-list" role="region" :aria-label="title">
+      <div class="usage-distribution-header" aria-hidden="true">
+        <span>{{ category }}</span>
+        <span>{{ metric === 'cost' ? t('预估费用') : 'Token' }}</span>
+        <span>{{ t('占比') }}</span>
+      </div>
+      <div class="usage-distribution-rows">
+        <BButton
+          v-for="row in visible"
+          :key="row.id"
+          variant="ghost"
+          class="usage-distribution-row"
+          :title="row.label"
+          :aria-label="t('查看 {0} 用量明细', { 0: row.label })"
+          @click="emit('detail', row)"
+        >
+          <span class="usage-distribution-name">
+            <AgentIcon v-if="agents" :agent="row.id" /><UsageModelIcon v-else :model="row.id" />
+            <span>{{ row.label }}</span>
+          </span>
+          <span class="usage-distribution-value">{{ metric === 'cost' ? usageMoney(row) : usageAmount(row) }}</span>
+          <span class="usage-distribution-share">{{ share(row) }}</span>
+        </BButton>
+      </div>
+    </div>
+    <BButton v-if="rows.length > 6" variant="ghost" size="sm" class="usage-show-more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? t('收起') : t('查看全部（{0}）', { 0: rows.length }) }}</BButton>
     <Teleport to=".usage-dashboard">
       <div v-if="hovered" class="usage-distribution-hover-card" v-bind="surfaceAttributes" :style="tooltipStyle" role="tooltip">
         <span class="usage-distribution-hover-mark" :style="{ background: hovered.row.color }" />
@@ -65,14 +84,14 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 .usage-distribution-hover-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .usage-distribution-hover-card > strong { font-weight: 550; }
 .usage-distribution-hover-share { color: var(--au-text-secondary); }
-.usage-distribution-table { table-layout: fixed; border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
-.usage-distribution-table :is(th, td) { text-align: right; padding: 8px 0; font-weight: 400; }
-.usage-distribution-table th:first-child { text-align: left; padding-right: 12px; }
-.usage-distribution-table :is(th, td):nth-child(2) { width: 86px; color: var(--au-text-secondary); }
-.usage-distribution-table :is(th, td):nth-child(3) { width: 60px; }
-.usage-distribution-table thead th { color: var(--au-text-secondary); padding-top: 0; padding-bottom: 10px; font-size: 12px; }
+.usage-distribution-list { display: flex; flex-direction: column; font-size: 12px; font-variant-numeric: tabular-nums; }
+.usage-distribution-header { display: grid; grid-template-columns: minmax(0, 1fr) 86px 60px; align-items: center; gap: 12px; padding: 0 0 10px; color: var(--au-text-secondary); font-size: 12px; }
+.usage-distribution-header > :nth-child(n+2) { text-align: right; }
+.usage-distribution-rows { display: flex; flex-direction: column; gap: 2px; margin-inline: -10px; }
+.usage-distribution-row.au-button { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 86px 60px; align-items: center; gap: 12px; min-height: 42px; padding: 8px 10px; border-radius: 8px; justify-content: stretch; text-align: left; font-size: inherit; font-weight: 400; color: var(--au-text); }
 .usage-distribution-name { display: flex; align-items: center; gap: 8px; min-width: 0; --au-icon-size: 16px; }
-.usage-distribution-name.au-button { width: 100%; padding: 0; justify-content: flex-start; min-height: 28px; font-size: inherit; font-weight: 400; }
-.usage-distribution-name > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-distribution-name > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-distribution-value { text-align: right; color: var(--au-text-secondary); white-space: nowrap; }
+.usage-distribution-share { text-align: right; white-space: nowrap; }
 .usage-show-more { width: 100%; margin-top: 10px; }
 </style>

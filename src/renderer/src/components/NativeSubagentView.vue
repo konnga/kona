@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BSpinner } from '@buddy-ui/vue'
 import { AlertCircle, CheckCircle2, ChevronLeft, CircleSlash, RefreshCw } from '@lucide/vue'
@@ -93,7 +94,7 @@ async function load(silent = false): Promise<void> {
   if (!silent || !items.value) loading.value = true
   error.value = ''
   try {
-    if (!window.desktop?.nativeSubagent) throw new Error('需重新载入桌面应用以查看子代理过程。')
+    if (!window.desktop?.nativeSubagent) throw new Error(t('需重新载入桌面应用以查看子代理过程。'))
     const result = await window.desktop.nativeSubagent({
       ...props.nativeContext,
       subagentId: props.agent.id,
@@ -105,7 +106,7 @@ async function load(silent = false): Promise<void> {
     if (generation === requestGeneration) {
       error.value = cause instanceof Error
         ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-        : '读取子代理会话失败。'
+        : t('读取子代理会话失败。')
     }
   } finally {
     if (generation === requestGeneration) loading.value = false
@@ -129,13 +130,13 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
 <template>
   <div class="transcript subagent-view">
     <header class="subagent-view-header">
-      <BButton variant="ghost" size="sm" class="subagent-view-back" aria-label="返回主会话" @click="emit('back')">
+      <BButton variant="ghost" size="sm" class="subagent-view-back" :aria-label="t('返回主会话')" @click="emit('back')">
         <ChevronLeft aria-hidden="true" />
-        <span>主会话</span>
+        <span>{{ t('主会话') }}</span>
       </BButton>
       <span class="subagent-view-divider" aria-hidden="true" />
       <span class="subagent-view-status" :data-state="activeAgent.status" aria-hidden="true">
-        <BSpinner v-if="running" label="子代理运行中" size="sm" />
+        <BSpinner v-if="running" :label="t('子代理运行中')" size="sm" />
         <CheckCircle2 v-else-if="completed" />
         <AlertCircle v-else-if="failed" />
         <CircleSlash v-else-if="interrupted" />
@@ -143,22 +144,22 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
       <span v-if="activeAgent.agentType" class="subagent-view-type">{{ activeAgent.agentType }}</span>
       <h2 class="subagent-view-title" :title="[title, activeAgent.model].filter(Boolean).join(' · ')">{{ title }}</h2>
       <div class="subagent-view-meta" :title="activeAgent.model || undefined">
-        <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} 工具</span>
+        <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} {{ t('工具') }}</span>
         <span v-if="tokenLabel">{{ tokenLabel }}</span>
         <time v-if="durationLabel">{{ durationLabel }}</time>
       </div>
-      <BButton variant="ghost" size="sm" icon-only class="subagent-view-refresh" :disabled="loading" aria-label="刷新子代理会话" title="刷新" @click="load()">
+      <BButton variant="ghost" size="sm" icon-only class="subagent-view-refresh" :disabled="loading" :aria-label="t('刷新子代理会话')" :title="t('刷新')" @click="load()">
         <RefreshCw aria-hidden="true" />
       </BButton>
     </header>
 
     <div v-if="loading && !items" class="subagent-view-loading">
-      <BSpinner label="正在读取子代理对话" size="sm" />
-      <span>正在读取子代理对话…</span>
+      <BSpinner :label="t('正在读取子代理对话')" size="sm" />
+      <span>{{ t('正在读取子代理对话…') }}</span>
     </div>
     <div v-else-if="error" class="subagent-view-error" role="alert">
       <p>{{ error }}</p>
-      <BButton size="sm" @click="load()">重试</BButton>
+      <BButton size="sm" @click="load()">{{ t('重试') }}</BButton>
     </div>
     <template v-else-if="items?.length">
       <ConversationTimeline
@@ -175,10 +176,10 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
         v-if="liveActivity"
         :activity="liveActivity"
         :progress="liveProgress"
-        :agent-name="activeAgent.agentType || '子代理'"
+        :agent-name="activeAgent.agentType || t('子代理')"
       />
     </template>
-    <p v-else class="muted">该子代理暂无可显示的对话记录。</p>
+    <p v-else class="muted">{{ t('该子代理暂无可显示的对话记录。') }}</p>
   </div>
 </template>
 

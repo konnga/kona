@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { ChatItem } from '../../../shared/protocol'
@@ -18,20 +19,20 @@ let generation = 0, observer: IntersectionObserver | undefined, visible = false
 async function load(index: number) {
   const input = context?.value
   if (!input || !props.item.turnId || !props.item.nativeItemId || pending.has(index)) return
-  if (!window.desktop?.nativeImage) { images.value[index] = { error: '需重启桌面应用以查看原生图片。' }; return }
+  if (!window.desktop?.nativeImage) { images.value[index] = { error: t('需重启桌面应用以查看原生图片。') }; return }
   const seq = generation
   pending.add(index)
   try {
     const request = { ...input, turnId: props.item.turnId, itemId: props.item.nativeItemId, index }
     const file = await window.desktop.nativeImage(request)
     if (seq !== generation) return
-    if (file.kind !== 'image') throw new Error('图片暂时无法预览。')
+    if (file.kind !== 'image') throw new Error(t('图片暂时无法预览。'))
     const alt = props.item.images?.find(image => image.index === index)?.name ?? file.path
     images.value[index] = { image: { id: index, alt, file,
       ...(file.fileBacked ? { location: { kind: 'native', ...request, revision: file.revision } } : {}),
     } }
   } catch (cause) {
-    if (seq === generation) images.value[index] = { error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '图片暂时无法读取。' }
+    if (seq === generation) images.value[index] = { error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('图片暂时无法读取。') }
   } finally { if (seq === generation) pending.delete(index) }
 }
 async function loadAll() {
@@ -58,13 +59,13 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
     <div ref="host" class="conversation-images" :data-align="item.kind === 'user' ? 'end' : 'start'">
       <figure v-for="image in item.images" :key="image.index" class="conversation-image" :aria-label="image.name">
         <button v-if="images[image.index]?.image" type="button" class="image-viewer-trigger" aria-haspopup="dialog"
-          :aria-label="`查看图片 ${image.name}`" @click.stop="open(image.index, $event)">
+          :aria-label="t('查看图片 {0}', { 0: image.name })" @click.stop="open(image.index, $event)">
           <img :src="imageSource(images[image.index]!.image!.file)" :alt="image.name" draggable="false" />
         </button>
         <div v-else-if="images[image.index]?.error" class="conversation-image-error" role="status">
-          <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index)">重试</BButton>
+          <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index)">{{ t('重试') }}</BButton>
         </div>
-        <span v-else class="conversation-image-placeholder">{{ context ? '正在读取图片…' : '请在关联会话中查看图片' }}</span>
+        <span v-else class="conversation-image-placeholder">{{ context ? t('正在读取图片…') : t('请在关联会话中查看图片') }}</span>
       </figure>
     </div>
   </ImageViewer>

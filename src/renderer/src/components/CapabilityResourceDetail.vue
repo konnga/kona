@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import CapabilityInstallationMenu from './CapabilityInstallationMenu.vue'
 import ActionButton from './ActionButton.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -102,10 +103,10 @@ async function inspect(inst: Installation) {
       const value = await window.desktop!.readCapabilitySkill(context.id, report.revision, inst.item.id)
       if (id === generation) {
         bundle.value = { name: inst.item.name, text: value.text, files: [] }
-        error.value = '附属文件无法读取。'
+        error.value = t('附属文件无法读取。')
       }
     } catch {
-      if (id === generation) error.value = cause instanceof Error ? cause.message : '读取失败。'
+      if (id === generation) error.value = cause instanceof Error ? cause.message : t('读取失败。')
     }
   } finally {
     if (id === generation) loading.value = false
@@ -133,16 +134,16 @@ function basename(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path
 }
 function mcpScopeLabel(scope: string): string {
-  if (scope === 'user') return '全局'
-  if (scope === 'local') return '本地'
-  if (scope === 'project') return '项目'
+  if (scope === 'user') return t('全局')
+  if (scope === 'local') return t('本地')
+  if (scope === 'project') return t('项目')
   return scopeLabel(scope)
 }
 function authLabel(item: CapabilityMcp): string {
-  if (item.prerequisites === 'missing') return '缺少引用：' + item.missing.join('、')
-  if (item.prerequisites === 'oauth') return '需要 OAuth，尚未核验'
-  if (item.prerequisites === 'present') return '认证就绪'
-  return '引用状态未知'
+  if (item.prerequisites === 'missing') return t('缺少引用：') + item.missing.join('、')
+  if (item.prerequisites === 'oauth') return t('需要 OAuth，尚未核验')
+  if (item.prerequisites === 'present') return t('认证就绪')
+  return t('引用状态未知')
 }
 function isOpenableUrl(url: string | undefined): url is string {
   return !!url && /^https?:\/\//i.test(url) && !url.includes('[redacted]') && !url.includes('%5Bredacted%5D')
@@ -158,7 +159,7 @@ function openUrl(url: string) {
         <h3 v-if="showTitle" class="cap-mcp-title">{{ group.name }}</h3>
         <span v-if="primaryMcp" class="cap-mcp-pill">{{ primaryMcp.transport }}</span>
         <span v-if="hasDrift" class="cap-mcp-pill cap-mcp-pill-warn">
-          <TriangleAlert aria-hidden="true" />同名差异
+          <TriangleAlert aria-hidden="true" />{{ t('同名差异') }}
         </span>
       </div>
       <div class="cap-mcp-head-actions">
@@ -170,7 +171,7 @@ function openUrl(url: string) {
           :disabled="busy"
           @click="emit('batch', 'sync', [group.installs[0]!])"
         >
-          <ArrowRightLeft aria-hidden="true" />同步到
+          <ArrowRightLeft aria-hidden="true" />{{ t('同步到') }}
         </BButton>
         <ActionButton
           v-if="writableInstalls.length"
@@ -178,7 +179,7 @@ function openUrl(url: string) {
           size="sm"
           icon-only
           class="cap-mcp-danger-btn"
-          label="从所有可写位置移除"
+          :label="t('从所有可写位置移除')"
           :disabled="busy"
           @click="emit('batch', 'remove', writableInstalls)"
         >
@@ -188,19 +189,19 @@ function openUrl(url: string) {
     </header>
 
     <section v-if="primaryMcp" class="cap-mcp-section">
-      <h4 class="cap-mcp-section-title">定义</h4>
+      <h4 class="cap-mcp-section-title">{{ t('定义') }}</h4>
       <dl class="cap-mcp-def">
         <template v-if="primaryMcp.transport === 'stdio'">
           <div class="cap-mcp-field">
-            <dt>命令</dt>
+            <dt>{{ t('命令') }}</dt>
             <dd><code class="cap-mcp-code">{{ primaryMcp.command || '—' }}</code></dd>
           </div>
           <div class="cap-mcp-field">
-            <dt>参数</dt>
+            <dt>{{ t('参数') }}</dt>
             <dd><code class="cap-mcp-code">{{ primaryMcp.args?.length ? primaryMcp.args.join(' ') : '—' }}</code></dd>
           </div>
           <div v-if="primaryMcp.cwd" class="cap-mcp-field">
-            <dt>工作目录</dt>
+            <dt>{{ t('工作目录') }}</dt>
             <dd><code class="cap-mcp-code">{{ primaryMcp.cwd }}</code></dd>
           </div>
         </template>
@@ -222,19 +223,19 @@ function openUrl(url: string) {
         </div>
 
         <div v-if="credentialRequirements.length" class="cap-mcp-field">
-          <dt>所需凭据</dt>
+          <dt>{{ t('所需凭据') }}</dt>
           <dd class="cap-mcp-chips">
             <span v-for="secret in credentialRequirements" :key="secret" class="cap-mcp-chip">{{ secret }}</span>
           </dd>
         </div>
         <div v-if="environmentRequirements.length" class="cap-mcp-field">
-          <dt>环境配置</dt>
+          <dt>{{ t('环境配置') }}</dt>
           <dd class="cap-mcp-chips">
             <span v-for="envName in environmentRequirements" :key="envName" class="cap-mcp-chip cap-mcp-chip-outline">{{ envName }}</span>
           </dd>
         </div>
         <div v-if="!credentialRequirements.length && !environmentRequirements.length" class="cap-mcp-field">
-          <dt>配置要求</dt>
+          <dt>{{ t('配置要求') }}</dt>
           <dd class="cap-meta">—</dd>
         </div>
       </dl>
@@ -242,7 +243,7 @@ function openUrl(url: string) {
 
     <section class="cap-mcp-section cap-mcp-section-last">
       <div class="cap-mcp-section-head">
-        <h4 class="cap-mcp-section-title">安装位置</h4>
+        <h4 class="cap-mcp-section-title">{{ t('安装位置') }}</h4>
         <span class="cap-mcp-count">{{ group.installs.length }}</span>
       </div>
       <div class="cap-mcp-installs">
@@ -255,8 +256,8 @@ function openUrl(url: string) {
                 {{ mcp(inst).surface }} · {{ mcpScopeLabel(inst.item.scope)
                 }}<template v-if="inst.item.origin !== inst.item.scope"> · {{ scopeLabel(inst.item.origin) }}</template>
               </span>
-              <span v-if="!inst.item.targetId" class="cap-mcp-badge">只读</span>
-              <span v-if="inst.item.enabled === false" class="cap-mcp-badge cap-mcp-badge-warn">已停用</span>
+              <span v-if="!inst.item.targetId" class="cap-mcp-badge">{{ t('只读') }}</span>
+              <span v-if="inst.item.enabled === false" class="cap-mcp-badge cap-mcp-badge-warn">{{ t('已停用') }}</span>
             </div>
             <div class="cap-mcp-install-sub">
               <span class="cap-mcp-auth" :data-state="mcp(inst).prerequisites">
@@ -276,7 +277,7 @@ function openUrl(url: string) {
               variant="ghost"
               size="sm"
               icon-only
-              label="以此为源同步"
+              :label="t('以此为源同步')"
               :disabled="busy"
               @click="emit('batch', 'sync', [inst])"
             >
@@ -289,7 +290,7 @@ function openUrl(url: string) {
               icon-only
               class="cap-mcp-power-btn"
               :data-enabled="inst.item.enabled !== false || undefined"
-              :label="inst.item.enabled === false ? '启用' : '停用'"
+              :label="inst.item.enabled === false ? t('启用') : t('停用')"
               :aria-pressed="inst.item.enabled !== false"
               :disabled="busy"
               @click="emit('batch', inst.item.enabled === false ? 'enable' : 'disable', [inst])"
@@ -304,7 +305,7 @@ function openUrl(url: string) {
               icon-only
               class="cap-mcp-power-btn"
               :data-enabled="inst.item.enabled !== false || undefined"
-              :label="inst.item.enabled === false ? '启用配置…' : '停用配置…'"
+              :label="inst.item.enabled === false ? t('启用配置…') : t('停用配置…')"
               :aria-pressed="inst.item.enabled !== false"
               :disabled="busy || inst.inventory.context.archived"
               @click="emit('legacy', inst)"
@@ -318,7 +319,7 @@ function openUrl(url: string) {
               size="sm"
               icon-only
               class="cap-mcp-danger-btn"
-              label="移除"
+              :label="t('移除')"
               :disabled="busy"
               @click="emit('batch', 'remove', [inst])"
             >
@@ -327,7 +328,7 @@ function openUrl(url: string) {
             <CapabilityInstallationMenu
               :kind="kind"
               :installs="[inst]"
-              :label="inst.inventory.agentName + ' 安装操作'"
+              :label="inst.inventory.agentName + t(' 安装操作')"
               :busy="busy"
               @edit="emit('edit', $event)"
               @batch="(action, installs) => emit('batch', action, installs)"
@@ -343,7 +344,7 @@ function openUrl(url: string) {
       <div class="cap-mcp-title-row">
         <h3 v-if="showTitle" class="cap-mcp-title">{{ group.name }}</h3>
         <span v-if="hasDrift" class="cap-mcp-pill cap-mcp-pill-warn">
-          <TriangleAlert aria-hidden="true" />同名内容不同
+          <TriangleAlert aria-hidden="true" />{{ t('同名内容不同') }}
         </span>
       </div>
       <div class="cap-mcp-head-actions">
@@ -355,7 +356,7 @@ function openUrl(url: string) {
           :disabled="busy"
           @click="emit('batch', 'sync', [group.installs[0]!])"
         >
-          <ArrowRightLeft aria-hidden="true" />同步到
+          <ArrowRightLeft aria-hidden="true" />{{ t('同步到') }}
         </BButton>
         <ActionButton
           v-if="writableInstalls.length"
@@ -363,7 +364,7 @@ function openUrl(url: string) {
           size="sm"
           icon-only
           class="cap-mcp-danger-btn"
-          label="从所有可写位置移除"
+          :label="t('从所有可写位置移除')"
           :disabled="busy"
           @click="emit('batch', 'remove', writableInstalls)"
         >
@@ -374,7 +375,7 @@ function openUrl(url: string) {
 
     <section class="cap-mcp-section cap-mcp-section-last">
       <div class="cap-mcp-section-head">
-        <h4 class="cap-mcp-section-title">安装位置</h4>
+        <h4 class="cap-mcp-section-title">{{ t('安装位置') }}</h4>
         <span class="cap-mcp-count">{{ group.installs.length }}</span>
       </div>
       <div class="cap-mcp-installs">
@@ -388,8 +389,8 @@ function openUrl(url: string) {
                   {{ scopeLabel(inst.item.scope)
                   }}<template v-if="inst.item.origin !== inst.item.scope"> · {{ scopeLabel(inst.item.origin) }}</template>
                 </span>
-                <span v-if="!inst.item.targetId" class="cap-mcp-badge">只读</span>
-                <span v-if="inst.item.enabled === false" class="cap-mcp-badge cap-mcp-badge-warn">已停用</span>
+                <span v-if="!inst.item.targetId" class="cap-mcp-badge">{{ t('只读') }}</span>
+                <span v-if="inst.item.enabled === false" class="cap-mcp-badge cap-mcp-badge-warn">{{ t('已停用') }}</span>
               </div>
               <p v-if="skill(inst).description" class="cap-skill-desc">{{ skill(inst).description }}</p>
               <div class="cap-mcp-install-sub">
@@ -399,12 +400,12 @@ function openUrl(url: string) {
             </div>
             <div class="cap-mcp-install-actions">
               <BButton size="sm" variant="ghost" :disabled="busy || !skill(inst).hash" @click="inspect(inst)">{{
-                inspected === inst.key ? '收起正文' : '查看正文'
+                inspected === inst.key ? t('收起正文') : t('查看正文')
               }}</BButton>
               <CapabilityInstallationMenu
                 :kind="kind"
                 :installs="[inst]"
-                :label="inst.inventory.agentName + ' 安装操作'"
+                :label="inst.inventory.agentName + t(' 安装操作')"
                 :busy="busy"
                 @edit="emit('edit', $event)"
                 @batch="(action, installs) => emit('batch', action, installs)"
@@ -412,12 +413,12 @@ function openUrl(url: string) {
             </div>
           </div>
           <div v-if="inspected === inst.key" class="cap-skill-preview">
-            <BSpinner v-if="loading" label="正在读取 Skill" size="sm" />
+            <BSpinner v-if="loading" :label="t('正在读取 Skill')" size="sm" />
             <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
             <BSelectButton
               v-if="fileOptions.length > 1"
               v-model="file"
-              label="Skill 文件"
+              :label="t('Skill 文件')"
               :options="fileOptions"
             />
             <BScrollArea v-if="preview && preview.text !== null" :label="preview.path" class="capability-body">

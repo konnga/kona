@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { BButton, BSwitch, BTooltip } from '@buddy-ui/vue'
 import { ChevronDown } from '@lucide/vue'
@@ -36,12 +37,12 @@ async function setAgentVisible(agent: AgentInfo, visible: boolean) {
   try {
     await savePlatformSettings(next)
     toast.notify({
-      title: visible ? `已恢复显示 ${agent.name}` : `已隐藏 ${agent.name}（新建会话、新建任务与状态栏不再显示）`,
+      title: visible ? t('已恢复显示 {0}', { 0: agent.name }) : t('已隐藏 {0}（新建会话、新建任务与状态栏不再显示）', { 0: agent.name }),
       tone: 'success',
       duration: 2500,
     })
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '更新失败', tone: 'error', duration: 3000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('更新失败'), tone: 'error', duration: 3000 })
   }
 }
 
@@ -51,19 +52,19 @@ async function toggleIsolateNativeMemory(enabled: boolean) {
   try {
     await savePlatformSettings(next)
     toast.notify({
-      title: enabled ? '已开启外部 CLI 自动记忆隔离' : '已关闭外部 CLI 自动记忆隔离',
+      title: enabled ? t('已开启外部 CLI 自动记忆隔离') : t('已关闭外部 CLI 自动记忆隔离'),
       tone: 'success',
       duration: 2500,
     })
   } catch (cause) {
-    toast.notify({ title: cause instanceof Error ? cause.message : '保存失败', tone: 'error', duration: 3000 })
+    toast.notify({ title: cause instanceof Error ? cause.message : t('保存失败'), tone: 'error', duration: 3000 })
   }
 }
 const entries = computed(() => {
   const groups = [
-    { title: '已检测到', agents: props.agents.filter(agent => agent.supported && agent.installed) },
-    { title: '未检测到', agents: props.agents.filter(agent => agent.supported && !agent.installed) },
-    { title: '开放平台', agents: props.agents.filter(agent => !agent.supported && agent.id === 'doubao') },
+    { title: t('已检测到'), agents: props.agents.filter(agent => agent.supported && agent.installed) },
+    { title: t('未检测到'), agents: props.agents.filter(agent => agent.supported && !agent.installed) },
+    { title: t('开放平台'), agents: props.agents.filter(agent => !agent.supported && agent.id === 'doubao') },
   ]
   // Keep the keyed row mounted when a scan or install moves it to another group.
   return groups.filter(group => group.agents.length).flatMap(({ title, agents }) => [
@@ -77,7 +78,7 @@ function setupStatus(agent: AgentInfo) {
   if (step.kind === 'install' && agent.installation?.state !== 'installing') return ''
   if (step.kind === 'ready' && agent.modelCheck?.status !== 'passed') {
     if (agent.selectedProfile?.kind === 'api') return agent.selectedProfile.name
-    return agent.nativeAccount?.state === 'signed-in' || agent.accountConnected ? '已登录' : ''
+    return agent.nativeAccount?.state === 'signed-in' || agent.accountConnected ? t('已登录') : ''
   }
   return step.label
 }
@@ -87,7 +88,7 @@ function needsSetupAction(agent: AgentInfo) {
 function setupAction(agent: AgentInfo) {
   const step = agentSetupStep(agent)
   if (step.kind === 'login' || step.kind === 'repair') return step.action
-  if (!agent.installed && agent.installation?.state !== 'installing' && INSTALLABLE_AGENTS.includes(agent.id)) return '安装或选择程序'
+  if (!agent.installed && agent.installation?.state !== 'installing' && INSTALLABLE_AGENTS.includes(agent.id)) return t('安装或选择程序')
   return step.action
 }
 async function toggleSetup(id: AgentId, event?: MouseEvent) {
@@ -114,16 +115,16 @@ function reorder(source: string, target: string, after: boolean) {
 <template>
   <SortableList class="agent-settings" keyboard @reorder="reorder">
     <template #default="{ draggedId }">
-    <div class="agent-detection-result muted" role="status"><template v-if="detectedCount !== null">{{ detectedCount === 0 ? '检测完成，未找到本机 Agent 程序' : `检测完成，找到 ${detectedCount} 个 Agent` }}</template></div>
+    <div class="agent-detection-result muted" role="status"><template v-if="detectedCount !== null">{{ detectedCount === 0 ? t('检测完成，未找到本机 Agent 程序') : t('检测完成，找到 {0} 个 Agent', { 0: detectedCount }) }}</template></div>
     <div class="settings-card agent-global-card" data-setting-id="agents-isolate-memory">
       <div class="settings-row">
         <div class="settings-row-copy">
-          <span>隔离外部 CLI 自动记忆</span>
-          <p class="muted">启动 Claude Code / Codex 时跳过全局自动记忆写入与读取，避免跨项目上下文串味</p>
+          <span>{{ t('隔离外部 CLI 自动记忆') }}</span>
+          <p class="muted">{{ t('启动 Claude Code / Codex 时跳过全局自动记忆写入与读取，避免跨项目上下文串味') }}</p>
         </div>
         <BSwitch
           :model-value="platformSettingsState.isolateNativeMemory"
-          label="隔离外部 CLI 自动记忆"
+          :label="t('隔离外部 CLI 自动记忆')"
           :disabled="!available || platformSettingsSaving"
           @update:model-value="toggleIsolateNativeMemory"
         />
@@ -132,7 +133,7 @@ function reorder(source: string, target: string, after: boolean) {
     <template v-for="entry in entries" :key="entry.key">
       <h3 v-if="entry.kind === 'heading'" class="agent-settings-heading">
         <span>{{ entry.title }}</span>
-        <span v-if="entry.title === '已检测到' && hiddenInstalledCount" class="agent-settings-heading-meta">{{ hiddenInstalledCount }} 个已隐藏</span>
+        <span v-if="entry.title === '已检测到' && hiddenInstalledCount" class="agent-settings-heading-meta">{{ hiddenInstalledCount }} {{ t('个已隐藏') }}</span>
       </h3>
       <div
         v-else
@@ -154,22 +155,22 @@ function reorder(source: string, target: string, after: boolean) {
               :data-sort-group="entry.sortable ? entry.group : undefined"><AgentIcon :agent="entry.agent.id" />{{ entry.agent.name }}</strong>
             <div v-if="entry.agent.installed || entry.status" class="agent-setting-meta">
               <span v-if="entry.agent.version" :title="entry.agent.command ?? undefined">{{ entry.agent.version }}</span>
-              <span v-else-if="entry.agent.installed">版本未读取</span>
+              <span v-else-if="entry.agent.installed">{{ t('版本未读取') }}</span>
               <span v-if="entry.status" class="agent-availability" :data-ready="agentCanStart(entry.agent) && entry.agent.modelCheck?.status === 'passed' || undefined">{{ entry.status }}</span>
               <span
                 class="agent-health-pill"
                 :data-health="diagnoseAgentHealth(entry.agent).status"
                 :title="diagnoseAgentHealth(entry.agent).hint"
               >{{ diagnoseAgentHealth(entry.agent).label }}</span>
-              <span v-if="entry.agent.supported && entry.agent.installed && isAgentDisabled(entry.agent.id)" class="agent-hidden-pill">已隐藏</span>
+              <span v-if="entry.agent.supported && entry.agent.installed && isAgentDisabled(entry.agent.id)" class="agent-hidden-pill">{{ t('已隐藏') }}</span>
             </div>
-            <div v-if="entry.agent.supported" class="agent-capability-pills" aria-label="支持的能力">
+            <div v-if="entry.agent.supported" class="agent-capability-pills" :aria-label="t('支持的能力')">
               <span v-for="badge in agentCapabilitySummary(entry.agent).badges" :key="badge" class="agent-capability-pill">{{ badge }}</span>
             </div>
           </div>
           <div v-if="entry.agent.supported || entry.agent.id === 'doubao'" class="agent-setting-actions">
-            <BButton v-if="entry.agent.id === 'workbuddy'" variant="ghost" size="sm" @click.stop="emit('workbuddy')">开放平台配置</BButton>
-            <BButton v-if="entry.agent.id === 'doubao'" size="sm" @click.stop="emit('doubao')">配置与连接</BButton>
+            <BButton v-if="entry.agent.id === 'workbuddy'" variant="ghost" size="sm" @click.stop="emit('workbuddy')">{{ t('开放平台配置') }}</BButton>
+            <BButton v-if="entry.agent.id === 'doubao'" size="sm" @click.stop="emit('doubao')">{{ t('配置与连接') }}</BButton>
             <BButton
               v-if="needsSetupAction(entry.agent)"
               size="sm"
@@ -182,13 +183,13 @@ function reorder(source: string, target: string, after: boolean) {
             </BButton>
             <BTooltip
               v-if="entry.agent.supported && entry.agent.installed"
-              :text="isAgentDisabled(entry.agent.id) ? '已隐藏，开启后在新建会话、新建任务与状态栏显示' : '在新建会话、新建任务与状态栏中显示'"
+              :text="isAgentDisabled(entry.agent.id) ? t('已隐藏，开启后在新建会话、新建任务与状态栏显示') : t('在新建会话、新建任务与状态栏中显示')"
               side="top"
             >
               <span class="agent-visibility-switch" @click.stop>
                 <BSwitch
                   :model-value="!isAgentDisabled(entry.agent.id)"
-                  :label="`在工作台显示 ${entry.agent.name}`"
+                  :label="t('在工作台显示 {0}', { 0: entry.agent.name })"
                   :disabled="!available || platformSettingsSaving"
                   @update:model-value="setAgentVisible(entry.agent, $event)"
                 />
@@ -200,8 +201,8 @@ function reorder(source: string, target: string, after: boolean) {
               size="sm"
               icon-only
               class="agent-expand-toggle"
-              :aria-label="expanded === entry.agent.id ? `收起 ${entry.agent.name} 配置` : `展开 ${entry.agent.name} 配置`"
-              :title="expanded === entry.agent.id ? '收起配置' : '配置连接与账号'"
+              :aria-label="expanded === entry.agent.id ? t('收起 {0} 配置', { 0: entry.agent.name }) : t('展开 {0} 配置', { 0: entry.agent.name })"
+              :title="expanded === entry.agent.id ? t('收起配置') : t('配置连接与账号')"
               :disabled="!available && expanded !== entry.agent.id"
               :aria-expanded="expanded === entry.agent.id"
               :aria-controls="`${contentId}-${entry.agent.id}`"
@@ -219,7 +220,7 @@ function reorder(source: string, target: string, after: boolean) {
           :data-open="expanded === entry.agent.id || undefined"
           :aria-hidden="expanded !== entry.agent.id || undefined"
           role="region"
-          :aria-label="`${entry.agent.name} 设置`"
+          :aria-label="t('{0} 设置', { 0: entry.agent.name })"
         >
           <div class="agent-settings-content">
             <AgentSetupContent v-if="expanded === entry.agent.id" :agent="entry.agent" :available="available" open in-settings @changed="emit('changed')" @open-providers="emit('openProviders')" />

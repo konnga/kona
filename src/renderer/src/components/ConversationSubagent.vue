@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, provide, ref, watch, type InjectionKey } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSpinner } from '@buddy-ui/vue'
 import { AlertCircle, ArrowUpRight, Bot, CheckCircle2, ChevronDown, CircleSlash, RefreshCw } from '@lucide/vue'
@@ -86,14 +87,14 @@ const durationLabel = computed(() => {
 })
 const statusIcon = computed(() => failed.value ? AlertCircle : interrupted.value ? CircleSlash : completed.value ? CheckCircle2 : Bot)
 const statusText = computed(() => ({
-  running: '运行中',
-  unconfirmed: '待确认',
-  completed: '已完成',
-  errored: '失败',
-  failed: '失败',
-  interrupted: '已停止',
-  shutdown: '已关闭',
-  pendingInit: '初始化中',
+  running: t('运行中'),
+  unconfirmed: t('待确认'),
+  completed: t('已完成'),
+  errored: t('失败'),
+  failed: t('失败'),
+  interrupted: t('已停止'),
+  shutdown: t('已关闭'),
+  pendingInit: t('初始化中'),
 }[activeAgent.value.status] ?? ''))
 
 const canLoadTranscript = computed(() =>
@@ -116,7 +117,7 @@ async function loadTranscript(silent = false): Promise<void> {
   if (!silent || !transcriptItems.value) loadingTranscript.value = true
   transcriptError.value = ''
   try {
-    if (!window.desktop?.nativeSubagent) throw new Error('需重新载入桌面应用以查看子代理过程。')
+    if (!window.desktop?.nativeSubagent) throw new Error(t('需重新载入桌面应用以查看子代理过程。'))
     const result = await window.desktop.nativeSubagent({ ...ctx, subagentId: activeAgent.value.id })
     if (generation !== requestGeneration) return
     transcriptAgent.value = result.agent
@@ -125,7 +126,7 @@ async function loadTranscript(silent = false): Promise<void> {
     if (generation === requestGeneration) {
       transcriptError.value = cause instanceof Error
         ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-        : '读取子代理过程失败。'
+        : t('读取子代理过程失败。')
     }
   } finally {
     if (generation === requestGeneration) loadingTranscript.value = false
@@ -162,7 +163,7 @@ function toggleExpanded() {
     :data-state="activeAgent.status"
     :data-compact="compact || undefined"
     :data-expanded="expanded || undefined"
-    :aria-label="`子代理 ${title}`"
+    :aria-label="t('子代理 {0}', { 0: title })"
   >
     <div class="subagent-header-row">
       <button
@@ -173,14 +174,14 @@ function toggleExpanded() {
         @click="toggleExpanded"
       >
         <span class="subagent-status-icon" :data-state="activeAgent.status" aria-hidden="true">
-          <BSpinner v-if="running" label="子代理运行中" size="sm" />
+          <BSpinner v-if="running" :label="t('子代理运行中')" size="sm" />
           <component :is="statusIcon" v-else />
         </span>
         <span v-if="activeAgent.agentType" class="subagent-type">{{ activeAgent.agentType }}</span>
         <span class="subagent-title" :title="title">{{ title }}</span>
         <span class="subagent-metrics">
-          <span v-if="activeAgent.background && running" class="subagent-tag">后台</span>
-          <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} 工具</span>
+          <span v-if="activeAgent.background && running" class="subagent-tag">{{ t('后台') }}</span>
+          <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} {{ t('工具') }}</span>
           <span v-if="tokenLabel">{{ tokenLabel }}</span>
           <time v-if="durationLabel">{{ durationLabel }}</time>
           <span v-else-if="statusText && !completed">{{ statusText }}</span>
@@ -193,8 +194,8 @@ function toggleExpanded() {
         size="sm"
         icon-only
         class="subagent-open-full"
-        aria-label="在主视图查看该子代理"
-        title="切换到子代理视图"
+        :aria-label="t('在主视图查看该子代理')"
+        :title="t('切换到子代理视图')"
         @click="openSubagentView(activeAgent.id)"
       >
         <ArrowUpRight aria-hidden="true" />
@@ -206,11 +207,11 @@ function toggleExpanded() {
     <div v-if="expanded && hasExpandableBody" class="subagent-body">
       <div v-if="activeAgent.model || (activeAgent.spawnDepth && activeAgent.spawnDepth > 1)" class="subagent-meta">
         <span v-if="activeAgent.model">{{ activeAgent.model }}</span>
-        <span v-if="activeAgent.spawnDepth && activeAgent.spawnDepth > 1">层级 {{ activeAgent.spawnDepth }}</span>
+        <span v-if="activeAgent.spawnDepth && activeAgent.spawnDepth > 1">{{ t('层级') }} {{ activeAgent.spawnDepth }}</span>
       </div>
 
-      <BDisclosureGroup v-if="activeAgent.prompt" v-model:open="promptExpanded" variant="plain" label="委派任务" class="subagent-prompt">
-        <BScrollArea label="委派任务内容" class="subagent-prompt-scroll">
+      <BDisclosureGroup v-if="activeAgent.prompt" v-model:open="promptExpanded" variant="plain" :label="t('委派任务')" class="subagent-prompt">
+        <BScrollArea :label="t('委派任务内容')" class="subagent-prompt-scroll">
           <div class="subagent-prompt-text">{{ activeAgent.prompt }}</div>
         </BScrollArea>
       </BDisclosureGroup>
@@ -224,18 +225,18 @@ function toggleExpanded() {
           <BDisclosureGroup
             v-model:open="transcriptExpanded"
             variant="plain"
-            :label="transcriptItems ? `子代理过程（${transcriptItems.length} 条记录）` : '查看子代理过程'"
+            :label="transcriptItems ? t('子代理过程（{0} 条记录）', { 0: transcriptItems.length }) : t('查看子代理过程')"
             class="subagent-transcript-disclosure"
           >
             <div v-if="loadingTranscript && !transcriptItems" class="subagent-transcript-loading">
-              <BSpinner label="正在读取子代理过程" size="sm" />
-              <span>正在读取子代理过程…</span>
+              <BSpinner :label="t('正在读取子代理过程')" size="sm" />
+              <span>{{ t('正在读取子代理过程…') }}</span>
             </div>
             <p v-else-if="transcriptError" class="subagent-transcript-error" role="alert">
               {{ transcriptError }}
-              <BButton variant="ghost" size="sm" @click="loadTranscript()">重试</BButton>
+              <BButton variant="ghost" size="sm" @click="loadTranscript()">{{ t('重试') }}</BButton>
             </p>
-            <BScrollArea v-else-if="transcriptItems?.length" label="子代理对话过程" class="subagent-transcript-scroll">
+            <BScrollArea v-else-if="transcriptItems?.length" :label="t('子代理对话过程')" class="subagent-transcript-scroll">
               <div class="subagent-transcript-inner">
                 <AsyncConversationTimeline
                   :items="transcriptItems"
@@ -246,7 +247,7 @@ function toggleExpanded() {
                 />
               </div>
             </BScrollArea>
-            <p v-else-if="transcriptItems" class="subagent-transcript-empty">暂无子代理记录。</p>
+            <p v-else-if="transcriptItems" class="subagent-transcript-empty">{{ t('暂无子代理记录。') }}</p>
           </BDisclosureGroup>
           <BButton
             v-if="transcriptExpanded && (running || transcriptItems)"
@@ -254,7 +255,7 @@ function toggleExpanded() {
             size="sm"
             class="subagent-refresh"
             :disabled="loadingTranscript"
-            aria-label="刷新子代理过程"
+            :aria-label="t('刷新子代理过程')"
             @click="loadTranscript()"
           >
             <RefreshCw aria-hidden="true" />

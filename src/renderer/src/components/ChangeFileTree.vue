@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { BSearchField, BTreeView, type TreeNode } from '@buddy-ui/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { ChangeFile } from '../change-workspace'
@@ -62,7 +63,7 @@ function openFile(id: string) {
 }
 function title(file: ChangeFile): string {
   const state = gitStatusLabels[file.status as keyof typeof gitStatusLabels] ?? file.status
-  return [file.path, state, file.stats?.binary ? '二进制' : file.stats ? `+${file.stats.additions} −${file.stats.deletions}` : ''].filter(Boolean).join(' · ')
+  return [file.path, state, file.stats?.binary ? t('二进制') : file.stats ? `+${file.stats.additions} −${file.stats.deletions}` : ''].filter(Boolean).join(' · ')
 }
 
 let observer: ResizeObserver | undefined
@@ -77,11 +78,11 @@ defineExpose({ focusSearch: () => search.value?.focus() })
 
 <template>
   <div class="change-file-tree">
-    <BSearchField ref="search" v-model="query" label="筛选文件" hidden-label placeholder="筛选…" />
+    <BSearchField ref="search" v-model="query" :label="t('筛选文件')" hidden-label :placeholder="t('筛选…')" />
     <div ref="viewport" class="change-tree-viewport">
       <BTreeView :items="tree.items" :model-value="selected ? ['f:' + selected] : []"
-        :expanded="term ? tree.folders : expanded" :disabled="disabled ?? false" label="已更改的文件"
-        :empty-label="term ? '没有匹配的文件' : '没有文件变更'" show-lines virtual sticky-scroll :height="height" :item-height="28"
+        :expanded="term ? tree.folders : expanded" :disabled="disabled ?? false" :label="t('已更改的文件')"
+        :empty-label="term ? t('没有匹配的文件') : t('没有文件变更')" show-lines virtual sticky-scroll :height="height" :item-height="28"
         @update:model-value="choose" @update:expanded="!term && (expanded = $event)" @activate="openFile">
         <template #icon="{ item, expanded: open }">
           <FileEntryIcon :path="item.id.slice(2)" :kind="item.children ? 'directory' : 'file'" :expanded="open" />
@@ -93,7 +94,7 @@ defineExpose({ focusSearch: () => search.value?.focus() })
               <span v-if="byId.get(item.id)!.stats!.additions" class="git-additions">+{{ byId.get(item.id)!.stats!.additions }}</span>
               <span v-if="byId.get(item.id)!.stats!.deletions" class="git-deletions">−{{ byId.get(item.id)!.stats!.deletions }}</span>
             </span>
-            <span v-if="byId.get(item.id)!.stats?.binary" class="change-tree-status" title="二进制">B</span>
+            <span v-if="byId.get(item.id)!.stats?.binary" class="change-tree-status" :title="t('二进制')">B</span>
             <span v-else class="change-tree-status">{{ byId.get(item.id)!.status }}</span>
           </span>
           <span v-else :title="item.id.slice(2)">{{ item.label }}</span>

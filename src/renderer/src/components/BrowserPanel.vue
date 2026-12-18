@@ -3,6 +3,7 @@
 let viewportSequence = 0
 </script>
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BTextField } from '@buddy-ui/vue'
@@ -14,15 +15,16 @@ const emit = defineEmits<{ reference: [text: string]; capture: [image: BrowserCa
 const state = ref<BrowserState>({ tabs: [], activeId: null, revision: -1 })
 const tab = computed(() => state.value.tabs.find(tab => tab.id === props.tabId))
 const address = ref(''), error = ref(''), working = ref(false)
+const addressPlaceholder = computed(() => t('输入网址、localhost:端口 或 file:// 本地文件'))
 const field = ref<InstanceType<typeof BTextField>>(), host = ref<HTMLElement>()
 let stop: (() => void) | undefined, stopDesign: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
-function api() { if (!window.desktop) throw new Error('请在桌面应用中使用浏览器。'); return window.desktop }
+function api() { if (!window.desktop) throw new Error(t('请在桌面应用中使用浏览器。')); return window.desktop }
 function accept(next: BrowserState) { if (!disposed && next.revision >= state.value.revision) state.value = next }
 watch(() => [tab.value?.id, tab.value?.url], () => { address.value = tab.value?.url ?? '' })
 async function run(action: () => Promise<BrowserState>) {
   error.value = ''; working.value = true
   try { accept(await action()) }
-  catch (cause) { error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '浏览器操作失败。' }
+  catch (cause) { error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('浏览器操作失败。') }
   finally { working.value = false }
 }
 async function navigate() {
@@ -31,25 +33,25 @@ async function navigate() {
   await run(() => tab.value ? api().browserNavigate(tab.value.id, url) : api().browserOpen(url))
 }
 function action(value: BrowserAction) { if (tab.value) void run(() => api().browserAction(tab.value!.id, value)) }
-function reference() { if (tab.value?.url) emit('reference', `关于网页：${tab.value.title}\n${tab.value.url}\n`) }
+function reference() { if (tab.value?.url) emit('reference', t('关于网页：{0}\n{1}\n', { 0: tab.value.title, 1: tab.value.url })) }
 async function referenceDiagnostics() {
   if (!tab.value?.url) return
   error.value = ''
   try {
     const diag = await api().browserDiagnostics(tab.value.id)
-    const parts: string[] = [`网页调试信息（${tab.value.title} · ${tab.value.url}）：`]
+    const parts: string[] = [t('网页调试信息（{0} · {1}）：', { 0: tab.value.title, 1: tab.value.url })]
     if (diag.console.length) {
-      parts.push('控制台错误/警告：\n' + diag.console.slice(-15).map(e => `- [${e.level}] ${e.message}${e.source ? ` (${e.source}:${e.line})` : ''}`).join('\n'))
+      parts.push(t('控制台错误/警告：\n') + diag.console.slice(-15).map(e => `- [${e.level}] ${e.message}${e.source ? ` (${e.source}:${e.line})` : ''}`).join('\n'))
     }
     if (diag.network.length) {
-      parts.push('失败的网络请求：\n' + diag.network.slice(-15).map(n => `- ${n.method} ${n.url} → ${n.error}`).join('\n'))
+      parts.push(t('失败的网络请求：\n') + diag.network.slice(-15).map(n => `- ${n.method} ${n.url} → ${n.error}`).join('\n'))
     }
     if (!diag.console.length && !diag.network.length) {
-      parts.push('当前页面未捕获到控制台错误或失败的网络请求。')
+      parts.push(t('当前页面未捕获到控制台错误或失败的网络请求。'))
     }
     emit('reference', parts.join('\n\n') + '\n')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法读取页面调试信息。'
+    error.value = cause instanceof Error ? cause.message : t('无法读取页面调试信息。')
   }
 }
 async function capturePage() {
@@ -59,7 +61,7 @@ async function capturePage() {
     const shot = await api().browserCapture(tab.value.id)
     emit('capture', shot)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '页面截图失败。'
+    error.value = cause instanceof Error ? cause.message : t('页面截图失败。')
   }
 }
 async function toggleDesignMode() {
@@ -70,22 +72,28 @@ function handleDesignPick(tabId: string, el: BrowserDesignElement) {
   if (tabId !== props.tabId) return
   const styleLines = Object.entries(el.styles).map(([k, v]) => `  ${k}: ${v};`).join('\n')
   const parts = [
-    `网页元素引用（Design Mode · ${el.title || el.url}）：`,
-    `- 页面：${el.url}`,
-    `- 选择器：\`${el.selector}\`（${el.rect.width}×${el.rect.height}px）`,
-    ...(el.text ? [`- 文本内容：${el.text}`] : []),
-    ...(styleLines ? [`- 关键计算样式：\n\`\`\`css\n${styleLines}\n\`\`\``] : []),
-    `- HTML 片段：\n\`\`\`html\n${el.html}\n\`\`\``,
+    t('网页元素引用（Design Mode · {0}）：', { 0: el.title || el.url }),
+    t('- 页面：{0}', { 0: el.url }),
+    t('- 选择器：`{0}`（{1}×{2}px）', { 0: el.selector, 1: el.rect.width, 2: el.rect.height }),
+    ...(el.text ? [t('- 文本内容：{0}', { 0: el.text })] : []),
+    ...(styleLines ? [t('- 关键计算样式：\n```css\n{0}\n```', { 0: styleLines })] : []),
+    t('- HTML 片段：\n```html\n{0}\n```', { 0: el.html }),
   ]
   emit('reference', parts.join('\n') + '\n')
 }
-async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = '无法打开系统浏览器。' } }
+async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = t('无法打开系统浏览器。') } }
 function hasOpenOverlay() {
   const nodes = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-state="open"][data-reka-popper-content-wrapper]')
   for (let i = 0; i < nodes.length; i++) {
     if (nodes[i]?.getClientRects().length) return true
   }
   return false
+}
+function overlapsFloatingWorkspace(rect: DOMRect) {
+  const floating = document.querySelector('.floating-workspace')
+  if (!floating || !floating.getClientRects().length) return false
+  const box = floating.getBoundingClientRect()
+  return !(box.right <= rect.left || box.left >= rect.right || box.bottom <= rect.top || box.top >= rect.bottom)
 }
 function shouldPoll() {
   return !disposed && props.active && !document.hidden && Boolean(tab.value?.url) && !tab.value?.error
@@ -98,9 +106,11 @@ function frame(forceHide = false) {
     const element = host.value
     if (element && element.getClientRects().length > 0 && !hasOpenOverlay()) {
       const rect = element.getBoundingClientRect()
-      const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
-      const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
-      if (right > left && bottom > top) bounds = { x: left, y: top, width: right - left, height: bottom - top }
+      if (!overlapsFloatingWorkspace(rect)) {
+        const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+        const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
+        if (right > left && bottom > top) bounds = { x: left, y: top, width: right - left, height: bottom - top }
+      }
     }
   }
   const value = { tabId: props.tabId, bounds }
@@ -142,23 +152,23 @@ onMounted(async () => {
 onUnmounted(() => { stopTick(); frame(true); disposed = true; stop?.(); stopDesign?.(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', unload) })
 </script>
 <template>
-  <aside class="browser-panel" aria-label="内置浏览器">
+  <aside class="browser-panel" :aria-label="t('内置浏览器')">
     <form class="browser-toolbar" @submit.prevent="navigate">
-      <ActionButton variant="ghost" size="sm" icon-only label="网页后退" hint="后退" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="网页前进" hint="前进" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only :label="tab?.loading ? '停止加载网页' : '刷新网页'" :hint="tab?.loading ? '停止' : '刷新'" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></ActionButton>
-      <BTextField ref="field" v-model="address" label="网址" hidden-label clearable placeholder="输入网址、localhost:端口 或 file:// 本地文件" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
-      <ActionButton variant="ghost" size="sm" icon-only type="submit" label="打开网址" hint="打开" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="引用网页链接" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only :aria-pressed="Boolean(tab?.designMode)" :label="tab?.designMode ? '退出元素拾取（Esc）' : 'Design Mode：点击页面元素引用 HTML 与样式'" :disabled="!tab?.url" @click="toggleDesignMode"><Crosshair aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only class="browser-diag-btn" :label="tab?.issueCount ? `引用页面错误（${tab.issueCount}）` : '引用控制台与网络错误'" :disabled="!tab?.url" @click="referenceDiagnostics"><Bug aria-hidden="true" /><span v-if="tab?.issueCount" class="browser-issue-dot">{{ tab.issueCount > 9 ? '9+' : tab.issueCount }}</span></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="截图引用到对话" :disabled="!tab?.url" @click="capturePage"><Camera aria-hidden="true" /></ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only label="在系统浏览器打开" :disabled="!tab?.url || isFileBrowserURL(tab.url)" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('网页后退')" :hint="t('后退')" :disabled="!tab?.canGoBack" @click="action('back')"><ArrowLeft aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('网页前进')" :hint="t('前进')" :disabled="!tab?.canGoForward" @click="action('forward')"><ArrowRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="tab?.loading ? t('停止加载网页') : t('刷新网页')" :hint="tab?.loading ? t('停止') : t('刷新')" :disabled="!tab?.url" @click="action(tab?.loading ? 'stop' : 'reload')"><X v-if="tab?.loading" aria-hidden="true" /><RotateCw v-else aria-hidden="true" /></ActionButton>
+      <BTextField ref="field" v-model="address" :label="t('网址')" hidden-label clearable :placeholder="addressPlaceholder" :maxlength="8192" autocomplete="off" spellcheck="false" @keydown.esc="address = tab?.url ?? ''" />
+      <ActionButton variant="ghost" size="sm" icon-only type="submit" :label="t('打开网址')" :hint="t('打开')" :disabled="!address.trim() || working"><ArrowRight aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('引用网页链接')" :disabled="!tab?.url" @click="reference"><Link aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :aria-pressed="Boolean(tab?.designMode)" :label="tab?.designMode ? t('退出元素拾取（Esc）') : t('Design Mode：点击页面元素引用 HTML 与样式')" :disabled="!tab?.url" @click="toggleDesignMode"><Crosshair aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only class="browser-diag-btn" :label="tab?.issueCount ? t('引用页面错误（{0}）', { 0: tab.issueCount }) : t('引用控制台与网络错误')" :disabled="!tab?.url" @click="referenceDiagnostics"><Bug aria-hidden="true" /><span v-if="tab?.issueCount" class="browser-issue-dot">{{ tab.issueCount > 9 ? '9+' : tab.issueCount }}</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('截图引用到对话')" :disabled="!tab?.url" @click="capturePage"><Camera aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('在系统浏览器打开')" :disabled="!tab?.url || isFileBrowserURL(tab.url)" @click="external"><ArrowUpRight aria-hidden="true" /></ActionButton>
     </form>
     <p v-if="error" role="alert" class="browser-error">{{ error }}</p>
-    <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || '网页内容'">
-      <div v-if="tab?.error" class="browser-empty" role="alert"><Globe aria-hidden="true" /><p>{{ tab.error }}</p><BButton size="sm" @click="action('reload')">重新加载</BButton></div>
-      <div v-else-if="!tab?.url" class="browser-empty"><Globe aria-hidden="true" /><p>打开网页或预览本地项目</p></div>
+    <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || t('网页内容')">
+      <div v-if="tab?.error" class="browser-empty" role="alert"><Globe aria-hidden="true" /><p>{{ tab.error }}</p><BButton size="sm" @click="action('reload')">{{ t('重新加载') }}</BButton></div>
+      <div v-else-if="!tab?.url" class="browser-empty"><Globe aria-hidden="true" /><p>{{ t('打开网页或预览本地项目') }}</p></div>
     </div>
   </aside>
 </template>

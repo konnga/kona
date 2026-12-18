@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import { ExternalLink, FileText, Inbox, MessageSquare, RefreshCw, Send } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BTextArea, BTextField } from '@buddy-ui/vue'
@@ -40,11 +41,11 @@ const noteInfo = computed(() => {
   if (!raw) return null
   if (/spawn gh ENOENT/i.test(raw)) {
     return {
-      title: '未检测到 GitHub CLI (gh)',
-      detail: '安装 gh 并执行 gh auth login 后即可同步当前仓库的 Issues。',
+      title: t('未检测到 GitHub CLI (gh)'),
+      detail: t('安装 gh 并执行 gh auth login 后即可同步当前仓库的 Issues。'),
     }
   }
-  return { title: '无法同步事项', detail: raw }
+  return { title: t('无法同步事项'), detail: raw }
 })
 
 async function refresh() {
@@ -59,7 +60,7 @@ async function refresh() {
     issues.value = res.issues
     note.value = res.note
   } catch (cause) {
-    note.value = cause instanceof Error ? cause.message : '读取收件箱失败。'
+    note.value = cause instanceof Error ? cause.message : t('读取收件箱失败。')
     issues.value = []
   } finally {
     loading.value = false
@@ -71,7 +72,7 @@ async function saveLinearKey() {
   const res = await window.desktop.inboxSaveLinearKey(linearKeyDraft.value)
   linearConfigured.value = res.configured
   linearKeyDraft.value = ''
-  toast.notify({ title: res.configured ? 'Linear API Key 已保存' : '已清除 Linear API Key', tone: 'success', duration: 2500 })
+  toast.notify({ title: res.configured ? t('Linear API Key 已保存') : t('已清除 Linear API Key'), tone: 'success', duration: 2500 })
   await refresh()
 }
 
@@ -83,16 +84,16 @@ async function promoteToTask(issue: InboxIssue) {
       projectId: issue.projectId,
       agentId: agent,
       title: `${issue.number} ${issue.title}`.slice(0, 180),
-      goal: `来源：${issue.url}\n\n${issue.body || issue.title}`,
+      goal: t('来源：{0}\n\n{1}', { 0: issue.url, 1: issue.body || issue.title }),
       plan: '',
       isolated: true,
       historyMode: 'local',
     })
     emit('changed')
-    toast.notify({ title: `已将 ${issue.number} 转为独立 Worktree 任务`, tone: 'success', duration: 3500 })
+    toast.notify({ title: t('已将 {0} 转为独立 Worktree 任务', { 0: issue.number }), tone: 'success', duration: 3500 })
     emit('openTask', task.id)
   } catch (cause) {
-    note.value = cause instanceof Error ? cause.message : '创建任务失败。'
+    note.value = cause instanceof Error ? cause.message : t('创建任务失败。')
   }
 }
 
@@ -101,7 +102,7 @@ async function sendComment() {
   commenting.value = true
   try {
     const res = await window.desktop.inboxCommentGitHub(commentIssue.value.projectId, commentIssue.value.number, commentText.value)
-    toast.notify({ title: res.ok ? '已回写评论到 GitHub Issue' : '回写失败', description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
+    toast.notify({ title: res.ok ? t('已回写评论到 GitHub Issue') : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
     if (res.ok) {
       commentIssue.value = null
       commentText.value = ''
@@ -124,7 +125,7 @@ onMounted(() => { void refresh() })
     <div class="inbox-toolbar">
       <BSegmentedControl
         v-model="provider"
-        label="任务来源"
+        :label="t('任务来源')"
         :options="[
           { value: 'github', label: 'GitHub Issues' },
           { value: 'linear', label: 'Linear' },
@@ -132,19 +133,19 @@ onMounted(() => { void refresh() })
       />
       <BSelectButton
         v-model="projectId"
-        label="所属项目"
+        :label="t('所属项目')"
         :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
       />
-      <BSearchField v-model="query" label="搜索事项" hidden-label placeholder="按标题、编号或标签筛选…" />
-      <BButton size="sm" variant="ghost" :disabled="loading || !available" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
+      <BSearchField v-model="query" :label="t('搜索事项')" hidden-label :placeholder="t('按标题、编号或标签筛选…')" />
+      <BButton size="sm" variant="ghost" :disabled="loading || !available" @click="refresh"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
     </div>
 
     <div v-if="provider === 'linear'" class="inbox-linear-bar settings-card">
-      <BTextField v-model="linearKeyDraft" type="password" label="Linear Personal API Key" hidden-label :placeholder="linearConfigured ? '已配置 Linear API Key（输入新密钥覆盖，留空保存可清除）' : '输入 Linear Personal API Key (lin_api_...)'" />
-      <BButton size="sm" :disabled="!available" @click="saveLinearKey">保存密钥</BButton>
+      <BTextField v-model="linearKeyDraft" type="password" label="Linear Personal API Key" hidden-label :placeholder="linearConfigured ? t('已配置 Linear API Key（输入新密钥覆盖，留空保存可清除）') : t('输入 Linear Personal API Key (lin_api_...)')" />
+      <BButton size="sm" :disabled="!available" @click="saveLinearKey">{{ t('保存密钥') }}</BButton>
     </div>
 
-    <BScrollArea label="事项列表" class="inbox-scroll">
+    <BScrollArea :label="t('事项列表')" class="inbox-scroll">
       <div v-if="noteInfo && !filtered.length" class="inbox-empty settings-card" role="status">
         <Inbox aria-hidden="true" />
         <strong>{{ noteInfo.title }}</strong>
@@ -152,8 +153,8 @@ onMounted(() => { void refresh() })
       </div>
       <div v-else-if="!loading && !filtered.length" class="inbox-empty settings-card">
         <Inbox aria-hidden="true" />
-        <strong>暂无匹配事项</strong>
-        <p class="muted">切换项目或刷新列表以获取最新事项。</p>
+        <strong>{{ t('暂无匹配事项') }}</strong>
+        <p class="muted">{{ t('切换项目或刷新列表以获取最新事项。') }}</p>
       </div>
       <div v-else-if="filtered.length" class="settings-card">
         <p v-if="note" class="muted inbox-note" role="status">{{ note }}</p>
@@ -166,15 +167,15 @@ onMounted(() => { void refresh() })
           </div>
           <p v-if="issue.body" class="inbox-body">{{ issue.body.slice(0, 260) }}</p>
           <div class="inbox-actions">
-            <BButton size="sm" variant="primary" :disabled="!available" @click="promoteToTask(issue)"><FileText aria-hidden="true" />转为任务</BButton>
-            <BButton v-if="issue.provider === 'github'" size="sm" variant="ghost" :disabled="!available" @click="commentIssue = commentIssue?.id === issue.id ? null : issue"><MessageSquare aria-hidden="true" />评论回写</BButton>
-            <BButton size="sm" variant="ghost" @click="openExternal(issue.url)"><ExternalLink aria-hidden="true" />打开原链接</BButton>
+            <BButton size="sm" variant="primary" :disabled="!available" @click="promoteToTask(issue)"><FileText aria-hidden="true" />{{ t('转为任务') }}</BButton>
+            <BButton v-if="issue.provider === 'github'" size="sm" variant="ghost" :disabled="!available" @click="commentIssue = commentIssue?.id === issue.id ? null : issue"><MessageSquare aria-hidden="true" />{{ t('评论回写') }}</BButton>
+            <BButton size="sm" variant="ghost" @click="openExternal(issue.url)"><ExternalLink aria-hidden="true" />{{ t('打开原链接') }}</BButton>
           </div>
           <form v-if="commentIssue?.id === issue.id" class="inbox-comment-form" @submit.prevent="sendComment">
-            <BTextArea v-model="commentText" label="评论内容" placeholder="输入要写回 GitHub Issue 的进展或说明…" :rows="3" />
+            <BTextArea v-model="commentText" :label="t('评论内容')" :placeholder="t('输入要写回 GitHub Issue 的进展或说明…')" :rows="3" />
             <div class="inbox-comment-actions">
-              <BButton size="sm" variant="primary" type="submit" :disabled="commenting || !commentText.trim()"><Send aria-hidden="true" />发送评论</BButton>
-              <BButton size="sm" variant="ghost" type="button" @click="commentIssue = null">取消</BButton>
+              <BButton size="sm" variant="primary" type="submit" :disabled="commenting || !commentText.trim()"><Send aria-hidden="true" />{{ t('发送评论') }}</BButton>
+              <BButton size="sm" variant="ghost" type="button" @click="commentIssue = null">{{ t('取消') }}</BButton>
             </div>
           </form>
         </div>

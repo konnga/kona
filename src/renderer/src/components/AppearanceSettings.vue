@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { AlertTriangle, Check, Copy, Download, Plus, RotateCcw, Upload, X } from '@lucide/vue'
 import {
@@ -44,10 +45,10 @@ const preferences = defineModel<AppearancePreferences>('preferences', { required
 
 const toast = useAppToast()
 
-const modeMeta: Record<AppearanceMode, { id: AppearanceMode; label: string }> = {
-  light: { id: 'light', label: '浅色主题' },
-  dark: { id: 'dark', label: '深色主题' },
-}
+const modeMeta: Record<AppearanceMode, { id: AppearanceMode; label: string }> = liveI18n(() => ({
+  light: { id: 'light', label: t('浅色主题') },
+  dark: { id: 'dark', label: t('深色主题') },
+}))
 const activeMode = computed(() => modeMeta[props.effectiveTheme])
 const activePalette = computed(() => preferences.value[activeMode.value.id])
 const previewStyle = computed(() => appearanceStyle(activeMode.value.id, preferences.value))
@@ -87,11 +88,11 @@ watch(activePalette, palette => {
 }, { immediate: true })
 
 const swatches = ['#006adc', '#635bff', '#00916f', '#d97706', '#dc3545', '#1d1d1f', '#ffffff']
-const densityOptions: { value: AppearanceDensity; label: string }[] = [
-  { value: 'compact', label: '紧凑' },
-  { value: 'comfortable', label: '舒适' },
-  { value: 'spacious', label: '宽松' },
-]
+const densityOptions: { value: AppearanceDensity; label: string }[] = liveI18n(() => ([
+  { value: 'compact', label: t('紧凑') },
+  { value: 'comfortable', label: t('舒适') },
+  { value: 'spacious', label: t('宽松') },
+]))
 
 const uiZoomOptions: { value: string; label: string }[] = [
   { value: '0.9', label: '90%' },
@@ -100,10 +101,10 @@ const uiZoomOptions: { value: string; label: string }[] = [
   { value: '1.25', label: '125%' },
 ]
 
-const usageDisplayOptions: { value: UsageDisplayMode; label: string }[] = [
-  { value: 'remaining', label: '剩余 %' },
-  { value: 'used', label: '已用 %' },
-]
+const usageDisplayOptions: { value: UsageDisplayMode; label: string }[] = liveI18n(() => ([
+  { value: 'remaining', label: t('剩余 %') },
+  { value: 'used', label: t('已用 %') },
+]))
 
 function updateUiZoom(value: string) {
   const num = Number(value)
@@ -120,13 +121,13 @@ function primaryFontName(stack: string): string {
 const uiFontOptions = computed(() => {
   const current = activePalette.value.uiFont
   if (UI_FONTS.some(item => item.value === current)) return UI_FONTS
-  return [...UI_FONTS, { value: current, label: `自定义：${primaryFontName(current)}` }]
+  return [...UI_FONTS, { value: current, label: t('自定义：{0}', { 0: primaryFontName(current) }) }]
 })
 
 const codeFontOptions = computed(() => {
   const current = activePalette.value.codeFont
   if (CODE_FONTS.some(item => item.value === current)) return CODE_FONTS
-  return [...CODE_FONTS, { value: current, label: `自定义：${primaryFontName(current)}` }]
+  return [...CODE_FONTS, { value: current, label: t('自定义：{0}', { 0: primaryFontName(current) }) }]
 })
 
 function updatePalette(mode: AppearanceMode, patch: Partial<AppearancePalette>) {
@@ -161,7 +162,6 @@ function applyPresetPalette(mode: AppearanceMode, palette: AppearancePalette) {
       ...clonePalette(palette),
       uiFont: preferences.value[mode].uiFont,
       codeFont: preferences.value[mode].codeFont,
-      translucentSidebar: preferences.value[mode].translucentSidebar,
     },
   }
   feedback[mode] = ''
@@ -183,7 +183,7 @@ function saveCustomTheme() {
   }
   newThemeName.value = ''
   savingTheme.value = false
-  toast.notify({ title: `已保存主题「${name}」`, tone: 'success', duration: 3000 })
+  toast.notify({ title: t('已保存主题「{0}」', { 0: name }), tone: 'success', duration: 3000 })
 }
 
 function deleteCustomTheme(item: SavedAppearanceTheme) {
@@ -193,9 +193,9 @@ function deleteCustomTheme(item: SavedAppearanceTheme) {
     customThemes: preferences.value.customThemes.filter(themeItem => themeItem.id !== item.id),
   }
   toast.notify({
-    title: `已删除主题「${item.name}」`,
+    title: t('已删除主题「{0}」', { 0: item.name }),
     duration: 5000,
-    action: { label: '撤销', altText: '撤销删除自定义主题' },
+    action: { label: t('撤销'), altText: t('撤销删除自定义主题') },
     onAction: () => {
       preferences.value = { ...preferences.value, customThemes: prev }
     },
@@ -208,9 +208,9 @@ function fixForegroundContrast() {
   const fixed = readableForeground(preferences.value[mode].background, prev)
   updatePalette(mode, { foreground: fixed })
   toast.notify({
-    title: '已自动校正前景色以提升可读性',
+    title: t('已自动校正前景色以提升可读性'),
     duration: 4500,
-    action: { label: '撤销', altText: '撤销前景色校正' },
+    action: { label: t('撤销'), altText: t('撤销前景色校正') },
     onAction: () => updatePalette(mode, { foreground: prev }),
   })
 }
@@ -249,9 +249,9 @@ function resetContrast(mode: AppearanceMode) {
   if (prev === target) return
   updatePalette(mode, { contrast: target })
   toast.notify({
-    title: `对比度已重置为 ${target}`,
+    title: t('对比度已重置为 {0}', { 0: target }),
     duration: 4000,
-    action: { label: '撤销', altText: '撤销重置对比度' },
+    action: { label: t('撤销'), altText: t('撤销重置对比度') },
     onAction: () => updatePalette(mode, { contrast: prev }),
   })
 }
@@ -262,9 +262,9 @@ function resetFontSize(key: 'uiFontSize' | 'codeFontSize', label: string) {
   if (prev === target) return
   updateGlobal(key, target)
   toast.notify({
-    title: `${label}已重置为 ${target} px`,
+    title: t('{0}已重置为 {1} px', { 0: label, 1: target }),
     duration: 4000,
-    action: { label: '撤销', altText: `撤销重置${label}` },
+    action: { label: t('撤销'), altText: t('撤销重置{0}', { 0: label }) },
     onAction: () => updateGlobal(key, prev),
   })
 }
@@ -272,11 +272,11 @@ function resetFontSize(key: 'uiFontSize' | 'codeFontSize', label: string) {
 function resetPalette(mode: AppearanceMode) {
   const prev = clonePalette(preferences.value[mode])
   preferences.value = { ...preferences.value, [mode]: clonePalette(DEFAULT_APPEARANCE[mode]) }
-  feedback[mode] = '已恢复默认外观。'
+  feedback[mode] = t('已恢复默认外观。')
   toast.notify({
-    title: `已恢复默认${modeMeta[mode].label}`,
+    title: t('已恢复默认{0}', { 0: modeMeta[mode].label }),
     duration: 5000,
-    action: { label: '撤销', altText: '撤销恢复默认主题' },
+    action: { label: t('撤销'), altText: t('撤销恢复默认主题') },
     onAction: () => {
       preferences.value = { ...preferences.value, [mode]: prev }
       feedback[mode] = ''
@@ -307,9 +307,9 @@ function resetInterface() {
   workbenchPreferences.reducedMotion = false
   workbenchPreferences.usageDisplayMode = 'remaining'
   toast.notify({
-    title: '界面设置已恢复默认',
+    title: t('界面设置已恢复默认'),
     duration: 5000,
-    action: { label: '撤销', altText: '撤销恢复界面默认设置' },
+    action: { label: t('撤销'), altText: t('撤销恢复界面默认设置') },
     onAction: () => {
       preferences.value = {
         ...preferences.value,
@@ -337,7 +337,7 @@ async function copyTheme(mode: AppearanceMode) {
       if (copiedMode.value === mode) copiedMode.value = null
     }, 1600)
   } catch {
-    feedback[mode] = '无法访问剪贴板，请使用下方的导入与导出区域。'
+    feedback[mode] = t('无法访问剪贴板，请使用下方的导入与导出区域。')
     importOpen[mode] = true
     importJson[mode] = text
   }
@@ -345,7 +345,7 @@ async function copyTheme(mode: AppearanceMode) {
 
 function exportTheme(mode: AppearanceMode, paired = false) {
   importJson[mode] = serializeAppearanceTheme(mode, preferences.value, paired)
-  feedback[mode] = paired ? '已展开浅色与深色配色对，可复制或下载。' : '配置已展开，可手动复制。'
+  feedback[mode] = paired ? t('已展开浅色与深色配色对，可复制或下载。') : t('配置已展开，可手动复制。')
 }
 
 function downloadTheme(mode: AppearanceMode, paired = false) {
@@ -359,7 +359,7 @@ function downloadTheme(mode: AppearanceMode, paired = false) {
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
-  toast.notify({ title: paired ? '已导出浅深配色对文件' : '已导出主题配置文件', tone: 'success', duration: 3000 })
+  toast.notify({ title: paired ? t('已导出浅深配色对文件') : t('已导出主题配置文件'), tone: 'success', duration: 3000 })
 }
 
 function applyImportText(mode: AppearanceMode, raw: string) {
@@ -372,24 +372,24 @@ function applyImportText(mode: AppearanceMode, raw: string) {
   const prevDark = clonePalette(preferences.value.dark)
   if (result.kind === 'paired') {
     preferences.value = { ...preferences.value, light: result.light, dark: result.dark }
-    feedback[mode] = '浅色与深色配色对已应用。'
+    feedback[mode] = t('浅色与深色配色对已应用。')
     toast.notify({
-      title: '已导入浅色与深色配色对',
+      title: t('已导入浅色与深色配色对'),
       tone: 'success',
       duration: 5000,
-      action: { label: '撤销', altText: '撤销导入主题' },
+      action: { label: t('撤销'), altText: t('撤销导入主题') },
       onAction: () => {
         preferences.value = { ...preferences.value, light: prevLight, dark: prevDark }
       },
     })
   } else {
     preferences.value = { ...preferences.value, [result.mode]: result.palette }
-    feedback[mode] = '主题配置已应用。'
+    feedback[mode] = t('主题配置已应用。')
     toast.notify({
-      title: '主题配置已导入',
+      title: t('主题配置已导入'),
       tone: 'success',
       duration: 5000,
-      action: { label: '撤销', altText: '撤销导入主题' },
+      action: { label: t('撤销'), altText: t('撤销导入主题') },
       onAction: () => {
         preferences.value = { ...preferences.value, [result.mode]: result.mode === 'light' ? prevLight : prevDark }
       },
@@ -404,7 +404,7 @@ function importTheme(mode: AppearanceMode) {
 async function handleFileLoad(file: File | undefined) {
   if (!file) return
   if (file.size > 128 * 1024) {
-    feedback[activeMode.value.id] = '文件过大，请选择有效的主题 JSON 文件。'
+    feedback[activeMode.value.id] = t('文件过大，请选择有效的主题 JSON 文件。')
     return
   }
   const text = await file.text()
@@ -428,12 +428,12 @@ function onDrop(event: DragEvent) {
 <template>
   <div class="appearance-settings">
     <section class="appearance-theme-mode" data-setting-id="appearance-mode">
-      <h2>主题</h2>
-      <div class="appearance-modes" role="group" aria-label="外观模式">
+      <h2>{{ t('主题') }}</h2>
+      <div class="appearance-modes" role="group" :aria-label="t('外观模式')">
         <BButton v-for="mode in [
-          { value: 'system', label: '跟随系统', layers: ['light', 'dark'] },
-          { value: 'light', label: '浅色', layers: ['light'] },
-          { value: 'dark', label: '深色', layers: ['dark'] },
+          { value: 'system', label: t('跟随系统'), layers: ['light', 'dark'] },
+          { value: 'light', label: t('浅色'), layers: ['light'] },
+          { value: 'dark', label: t('深色'), layers: ['dark'] },
         ]" :key="mode.value" variant="ghost" class="appearance-choice" :aria-pressed="theme === mode.value" @click="theme = mode.value as 'system' | 'light' | 'dark'">
           <span class="appearance-frame" aria-hidden="true">
             <span class="appearance-preview" :data-split="mode.value === 'system' || undefined">
@@ -452,17 +452,17 @@ function onDrop(event: DragEvent) {
         <h2>{{ activeMode.label }}</h2>
         <div class="appearance-heading-actions">
           <BButton size="sm" variant="ghost" :disabled="paletteAtDefault" @click="resetPalette(activeMode.id)">
-            <RotateCcw aria-hidden="true" />恢复默认
+            <RotateCcw aria-hidden="true" />{{ t('恢复默认') }}
           </BButton>
           <BButton size="sm" variant="ghost" class="appearance-copy-btn" @click="copyTheme(activeMode.id)">
             <Check v-if="copiedMode === activeMode.id" aria-hidden="true" />
             <Copy v-else aria-hidden="true" />
-            <span>{{ copiedMode === activeMode.id ? '已复制' : '复制配置' }}</span>
+            <span>{{ copiedMode === activeMode.id ? t('已复制') : t('复制配置') }}</span>
           </BButton>
         </div>
       </header>
 
-      <div class="appearance-presets" data-setting-id="appearance-presets" role="group" aria-label="主题预设">
+      <div class="appearance-presets" data-setting-id="appearance-presets" role="group" :aria-label="t('主题预设')">
         <button
           v-for="preset in presetsForMode"
           :key="preset.id"
@@ -501,7 +501,7 @@ function onDrop(event: DragEvent) {
           <button
             type="button"
             class="appearance-preset-remove"
-            :aria-label="`删除主题 ${saved.name}`"
+            :aria-label="t('删除主题 {0}', { 0: saved.name })"
             @click="deleteCustomTheme(saved)"
           >
             <X aria-hidden="true" />
@@ -515,18 +515,18 @@ function onDrop(event: DragEvent) {
           @click="savingTheme = true"
         >
           <Plus aria-hidden="true" />
-          <span>保存当前</span>
+          <span>{{ t('保存当前') }}</span>
         </button>
       </div>
 
       <form v-if="savingTheme" class="appearance-save-form" @submit.prevent="saveCustomTheme">
-        <BTextField v-model="newThemeName" label="主题名称" placeholder="输入自定义主题名称" hidden-label clearable />
-        <BButton size="sm" type="submit" :disabled="!newThemeName.trim()">保存</BButton>
-        <BButton size="sm" variant="ghost" type="button" @click="savingTheme = false; newThemeName = ''">取消</BButton>
+        <BTextField v-model="newThemeName" :label="t('主题名称')" :placeholder="t('输入自定义主题名称')" hidden-label clearable />
+        <BButton size="sm" type="submit" :disabled="!newThemeName.trim()">{{ t('保存') }}</BButton>
+        <BButton size="sm" variant="ghost" type="button" @click="savingTheme = false; newThemeName = ''">{{ t('取消') }}</BButton>
       </form>
 
       <div class="appearance-workbench-preview" :style="previewStyle" :data-theme="activeMode.id" data-layout="desktop">
-        <aside class="mini-sidebar" :data-translucent="activePalette.translucentSidebar || undefined" aria-hidden="true">
+        <aside class="mini-sidebar" aria-hidden="true">
           <div class="mini-traffic"><i /><i /><i /></div>
           <span class="mini-nav-item is-active" />
           <span class="mini-nav-item" />
@@ -534,8 +534,8 @@ function onDrop(event: DragEvent) {
         </aside>
         <div class="mini-main">
           <div class="mini-message">
-            <span class="mini-message-text">主题实时预览 · 语法高亮与界面层次</span>
-            <span class="mini-accent-btn">发送</span>
+            <span class="mini-message-text">{{ t('主题实时预览 · 语法高亮与界面层次') }}</span>
+            <span class="mini-accent-btn">{{ t('发送') }}</span>
           </div>
           <div class="appearance-code-preview">
             <code><span class="tok-kw">const</span> <span class="tok-fn">theme</span> = &#123;</code>
@@ -554,19 +554,19 @@ function onDrop(event: DragEvent) {
 
       <div v-if="lowContrast" class="appearance-contrast-warning" role="status">
         <AlertTriangle aria-hidden="true" />
-        <span>背景与前景对比度为 {{ currentContrast.toFixed(1) }}:1，低于 4.5:1 可读标准</span>
-        <BButton size="sm" variant="ghost" @click="fixForegroundContrast">自动校正前景色</BButton>
+        <span>{{ t('背景与前景对比度为') }} {{ currentContrast.toFixed(1) }}{{ t(':1，低于 4.5:1 可读标准') }}</span>
+        <BButton size="sm" variant="ghost" @click="fixForegroundContrast">{{ t('自动校正前景色') }}</BButton>
       </div>
 
       <div class="appearance-theme-fields">
         <div class="appearance-setting-row" data-setting-id="appearance-accent">
-          <span>强调色</span>
-          <BColorPicker :model-value="activePalette.accent" label="强调色" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { accent: $event })" />
+          <span>{{ t('强调色') }}</span>
+          <BColorPicker :model-value="activePalette.accent" :label="t('强调色')" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { accent: $event })" />
           <input
             v-model="colorDrafts.accent"
             class="appearance-hex-input"
             type="text"
-            aria-label="强调色色值"
+            :aria-label="t('强调色色值')"
             spellcheck="false"
             @blur="commitColorDraft('accent')"
             @keydown.enter.prevent="commitColorDraft('accent')"
@@ -574,13 +574,13 @@ function onDrop(event: DragEvent) {
           >
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-background">
-          <span>背景</span>
-          <BColorPicker :model-value="activePalette.background" label="背景" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { background: $event })" />
+          <span>{{ t('背景') }}</span>
+          <BColorPicker :model-value="activePalette.background" :label="t('背景')" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { background: $event })" />
           <input
             v-model="colorDrafts.background"
             class="appearance-hex-input"
             type="text"
-            aria-label="背景色值"
+            :aria-label="t('背景色值')"
             spellcheck="false"
             @blur="commitColorDraft('background')"
             @keydown.enter.prevent="commitColorDraft('background')"
@@ -588,13 +588,13 @@ function onDrop(event: DragEvent) {
           >
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-foreground">
-          <span>前景</span>
-          <BColorPicker :model-value="activePalette.foreground" label="前景" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { foreground: $event })" />
+          <span>{{ t('前景') }}</span>
+          <BColorPicker :model-value="activePalette.foreground" :label="t('前景')" :swatches="swatches" presentation="well" @update:model-value="updatePalette(activeMode.id, { foreground: $event })" />
           <input
             v-model="colorDrafts.foreground"
             class="appearance-hex-input"
             type="text"
-            aria-label="前景色值"
+            :aria-label="t('前景色值')"
             spellcheck="false"
             @blur="commitColorDraft('foreground')"
             @keydown.enter.prevent="commitColorDraft('foreground')"
@@ -603,57 +603,50 @@ function onDrop(event: DragEvent) {
         </div>
         <div class="appearance-setting-row appearance-font-row" data-setting-id="appearance-ui-font">
           <div class="appearance-row-label">
-            <span>界面字体</span>
-            <span class="appearance-font-sample" :style="{ fontFamily: activePalette.uiFont }">Aa 界面预览 0123</span>
+            <span>{{ t('界面字体') }}</span>
+            <span class="appearance-font-sample" :style="{ fontFamily: activePalette.uiFont }">{{ t('Aa 界面预览 0123') }}</span>
           </div>
           <div class="appearance-font-controls">
-            <BSelectButton :model-value="activePalette.uiFont" label="界面字体" :options="uiFontOptions" @update:model-value="updatePalette(activeMode.id, { uiFont: $event })" />
-            <BButton size="sm" variant="ghost" @click="openCustomFont('ui')">{{ customFontOpen.ui ? '收起' : '自定义' }}</BButton>
+            <BSelectButton :model-value="activePalette.uiFont" :label="t('界面字体')" :options="uiFontOptions" @update:model-value="updatePalette(activeMode.id, { uiFont: $event })" />
+            <BButton size="sm" variant="ghost" @click="openCustomFont('ui')">{{ customFontOpen.ui ? t('收起') : t('自定义') }}</BButton>
           </div>
           <form v-if="customFontOpen.ui" class="appearance-custom-font-form" @submit.prevent="applyCustomFont('ui')">
-            <BTextField v-model="customFontDraft.ui" label="自定义界面字体" placeholder="输入本机已安装字体名称，如 PingFang SC" hidden-label />
-            <BButton size="sm" type="submit">应用</BButton>
+            <BTextField v-model="customFontDraft.ui" :label="t('自定义界面字体')" :placeholder="t('输入本机已安装字体名称，如 PingFang SC')" hidden-label />
+            <BButton size="sm" type="submit">{{ t('应用') }}</BButton>
           </form>
         </div>
         <div class="appearance-setting-row appearance-font-row" data-setting-id="appearance-code-font">
           <div class="appearance-row-label">
-            <span>代码字体</span>
+            <span>{{ t('代码字体') }}</span>
             <code class="appearance-font-sample mono" :style="{ fontFamily: activePalette.codeFont, fontVariantLigatures: preferences.codeLigatures ? 'normal' : 'none' }">0O 1lI =&gt; !== === -&gt;</code>
           </div>
           <div class="appearance-font-controls">
-            <BSelectButton :model-value="activePalette.codeFont" label="代码字体" :options="codeFontOptions" @update:model-value="updatePalette(activeMode.id, { codeFont: $event })" />
-            <BButton size="sm" variant="ghost" @click="openCustomFont('code')">{{ customFontOpen.code ? '收起' : '自定义' }}</BButton>
+            <BSelectButton :model-value="activePalette.codeFont" :label="t('代码字体')" :options="codeFontOptions" @update:model-value="updatePalette(activeMode.id, { codeFont: $event })" />
+            <BButton size="sm" variant="ghost" @click="openCustomFont('code')">{{ customFontOpen.code ? t('收起') : t('自定义') }}</BButton>
           </div>
           <form v-if="customFontOpen.code" class="appearance-custom-font-form" @submit.prevent="applyCustomFont('code')">
-            <BTextField v-model="customFontDraft.code" label="自定义代码字体" placeholder="输入本机等宽字体，如 Maple Mono" hidden-label />
-            <BButton size="sm" type="submit">应用</BButton>
+            <BTextField v-model="customFontDraft.code" :label="t('自定义代码字体')" :placeholder="t('输入本机等宽字体，如 Maple Mono')" hidden-label />
+            <BButton size="sm" type="submit">{{ t('应用') }}</BButton>
           </form>
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-code-ligatures">
-          <span>代码连字</span>
-          <BSwitch :model-value="preferences.codeLigatures" label="代码连字" @update:model-value="updateGlobal('codeLigatures', $event)" />
+          <span>{{ t('代码连字') }}</span>
+          <BSwitch :model-value="preferences.codeLigatures" :label="t('代码连字')" @update:model-value="updateGlobal('codeLigatures', $event)" />
         </div>
         <div class="appearance-setting-row appearance-terminal-theme-row" data-setting-id="appearance-terminal-theme">
-          <span class="appearance-terminal-theme-label">终端配色</span>
+          <span class="appearance-terminal-theme-label">{{ t('终端配色') }}</span>
           <TerminalThemePicker variant="settings" :mode="activeMode.id" :appearance="preferences" />
         </div>
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-contrast"
-          title="双击滑块恢复默认对比度"
+          :title="t('双击滑块恢复默认对比度')"
           @dblclick="resetContrast(activeMode.id)"
         >
-          <BSlider :model-value="activePalette.contrast" label="对比度" :min="0" :max="100" :step="5" :value-text="String(activePalette.contrast)" @update:model-value="updatePalette(activeMode.id, { contrast: $event })" />
-        </div>
-        <div class="appearance-setting-row" data-setting-id="appearance-translucent-sidebar">
-          <div class="appearance-row-label">
-            <span>半透明侧边栏</span>
-            <p class="appearance-row-hint">在 macOS 上启用系统级毛玻璃侧边栏材质</p>
-          </div>
-          <BSwitch :model-value="activePalette.translucentSidebar" label="半透明侧边栏" @update:model-value="updatePalette(activeMode.id, { translucentSidebar: $event })" />
+          <BSlider :model-value="activePalette.contrast" :label="t('对比度')" :min="0" :max="100" :step="5" :value-text="String(activePalette.contrast)" @update:model-value="updatePalette(activeMode.id, { contrast: $event })" />
         </div>
         <div class="appearance-import-row" data-setting-id="appearance-import-export">
-          <BDisclosureGroup v-model:open="importOpen[activeMode.id]" label="导入与导出主题" variant="plain" class="appearance-import-disclosure">
+          <BDisclosureGroup v-model:open="importOpen[activeMode.id]" :label="t('导入与导出主题')" variant="plain" class="appearance-import-disclosure">
             <div
               class="appearance-import"
               :data-drag="dragActive || undefined"
@@ -663,15 +656,15 @@ function onDrop(event: DragEvent) {
             >
               <input ref="fileInput" type="file" accept="application/json,.json" hidden @change="onFileChange">
               <div class="appearance-import-toolbar">
-                <BButton size="sm" variant="ghost" @click="fileInput?.click()"><Upload aria-hidden="true" />导入文件</BButton>
-                <BButton size="sm" variant="ghost" @click="downloadTheme(activeMode.id, false)"><Download aria-hidden="true" />下载当前</BButton>
-                <BButton size="sm" variant="ghost" @click="downloadTheme(activeMode.id, true)"><Download aria-hidden="true" />下载配色对</BButton>
-                <BButton size="sm" variant="ghost" @click="exportTheme(activeMode.id, false)">生成配置</BButton>
+                <BButton size="sm" variant="ghost" @click="fileInput?.click()"><Upload aria-hidden="true" />{{ t('导入文件') }}</BButton>
+                <BButton size="sm" variant="ghost" @click="downloadTheme(activeMode.id, false)"><Download aria-hidden="true" />{{ t('下载当前') }}</BButton>
+                <BButton size="sm" variant="ghost" @click="downloadTheme(activeMode.id, true)"><Download aria-hidden="true" />{{ t('下载配色对') }}</BButton>
+                <BButton size="sm" variant="ghost" @click="exportTheme(activeMode.id, false)">{{ t('生成配置') }}</BButton>
               </div>
-              <BTextArea v-model="importJson[activeMode.id]" label="主题 JSON" hidden-label placeholder="粘贴单主题或浅/深配色对 JSON，或将 .json 文件拖放到此处" :rows="5" class="appearance-json-input" />
+              <BTextArea v-model="importJson[activeMode.id]" :label="t('主题 JSON')" hidden-label :placeholder="t('粘贴单主题或浅/深配色对 JSON，或将 .json 文件拖放到此处')" :rows="5" class="appearance-json-input" />
               <div class="appearance-import-footer">
                 <span v-if="feedback[activeMode.id]" class="appearance-import-status" role="status">{{ feedback[activeMode.id] }}</span>
-                <BButton size="sm" variant="primary" :disabled="!importJson[activeMode.id].trim()" @click="importTheme(activeMode.id)">导入并应用</BButton>
+                <BButton size="sm" variant="primary" :disabled="!importJson[activeMode.id].trim()" @click="importTheme(activeMode.id)">{{ t('导入并应用') }}</BButton>
               </div>
             </div>
           </BDisclosureGroup>
@@ -681,47 +674,47 @@ function onDrop(event: DragEvent) {
 
     <section class="appearance-global-settings">
       <header class="appearance-theme-heading">
-        <h2>界面</h2>
+        <h2>{{ t('界面') }}</h2>
         <BButton size="sm" variant="ghost" :disabled="interfaceAtDefault" @click="resetInterface">
-          <RotateCcw aria-hidden="true" />恢复默认
+          <RotateCcw aria-hidden="true" />{{ t('恢复默认') }}
         </BButton>
       </header>
       <div class="appearance-theme-fields">
         <div class="appearance-setting-row" data-setting-id="appearance-density">
-          <span>界面密度</span>
-          <BSegmentedControl :model-value="preferences.density" label="界面密度" :options="densityOptions" @update:model-value="updateGlobal('density', $event as AppearanceDensity)" />
+          <span>{{ t('界面密度') }}</span>
+          <BSegmentedControl :model-value="preferences.density" :label="t('界面密度')" :options="densityOptions" @update:model-value="updateGlobal('density', $event as AppearanceDensity)" />
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-ui-zoom">
-          <span>界面缩放</span>
-          <BSegmentedControl :model-value="String(workbenchPreferences.uiZoom)" label="界面缩放" :options="uiZoomOptions" @update:model-value="updateUiZoom" />
+          <span>{{ t('界面缩放') }}</span>
+          <BSegmentedControl :model-value="String(workbenchPreferences.uiZoom)" :label="t('界面缩放')" :options="uiZoomOptions" @update:model-value="updateUiZoom" />
         </div>
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-ui-font-size"
-          title="双击滑块恢复默认字号"
-          @dblclick="resetFontSize('uiFontSize', '界面字号')"
+          :title="t('双击滑块恢复默认字号')"
+          @dblclick="resetFontSize('uiFontSize', t('界面字号'))"
         >
-          <BSlider :model-value="preferences.uiFontSize" label="界面字号" :min="12" :max="20" :step="1" :value-text="preferences.uiFontSize + ' px'" @update:model-value="updateGlobal('uiFontSize', $event)" />
+          <BSlider :model-value="preferences.uiFontSize" :label="t('界面字号')" :min="12" :max="20" :step="1" :value-text="preferences.uiFontSize + ' px'" @update:model-value="updateGlobal('uiFontSize', $event)" />
         </div>
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-code-font-size"
-          title="双击滑块恢复默认代码字号"
-          @dblclick="resetFontSize('codeFontSize', '代码字号')"
+          :title="t('双击滑块恢复默认代码字号')"
+          @dblclick="resetFontSize('codeFontSize', t('代码字号'))"
         >
-          <BSlider :model-value="preferences.codeFontSize" label="代码字号" :min="10" :max="20" :step="1" :value-text="preferences.codeFontSize + ' px'" @update:model-value="updateGlobal('codeFontSize', $event)" />
+          <BSlider :model-value="preferences.codeFontSize" :label="t('代码字号')" :min="10" :max="20" :step="1" :value-text="preferences.codeFontSize + ' px'" @update:model-value="updateGlobal('codeFontSize', $event)" />
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-usage-display">
-          <span>状态栏额度显示</span>
-          <BSegmentedControl v-model="workbenchPreferences.usageDisplayMode" label="状态栏额度显示" :options="usageDisplayOptions" />
+          <span>{{ t('状态栏额度显示') }}</span>
+          <BSegmentedControl v-model="workbenchPreferences.usageDisplayMode" :label="t('状态栏额度显示')" :options="usageDisplayOptions" />
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-reduced-motion">
-          <span>减少动态效果</span>
-          <BSwitch v-model="workbenchPreferences.reducedMotion" label="减少动态效果" />
+          <span>{{ t('减少动态效果') }}</span>
+          <BSwitch v-model="workbenchPreferences.reducedMotion" :label="t('减少动态效果')" />
         </div>
         <div class="appearance-setting-row" data-setting-id="appearance-pointer-cursors">
-          <span>交互控件使用指针光标</span>
-          <BSwitch :model-value="preferences.pointerCursors" label="交互控件使用指针光标" @update:model-value="updateGlobal('pointerCursors', $event)" />
+          <span>{{ t('交互控件使用指针光标') }}</span>
+          <BSwitch :model-value="preferences.pointerCursors" :label="t('交互控件使用指针光标')" @update:model-value="updateGlobal('pointerCursors', $event)" />
         </div>
       </div>
     </section>
@@ -795,10 +788,6 @@ function onDrop(event: DragEvent) {
   display: flex; flex-direction: column; gap: 6px; padding: 10px 8px;
   border-right: 1px solid var(--au-line);
   background: var(--au-surface-muted);
-}
-.mini-sidebar[data-translucent] {
-  background: color-mix(in srgb, var(--au-bg) 72%, transparent);
-  backdrop-filter: blur(12px);
 }
 .mini-traffic { display: flex; gap: 4px; margin-bottom: 4px; }
 .mini-traffic > i { display: block; width: 6px; height: 6px; border-radius: 999px; background: var(--au-text-tertiary); opacity: .45; }

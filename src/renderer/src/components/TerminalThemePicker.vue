@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Check, Palette } from '@lucide/vue'
 import { BButton, BPopover } from '@buddy-ui/vue'
@@ -100,7 +101,7 @@ onUnmounted(clearPreview)
   <BPopover
     v-if="variant === 'popover'"
     v-model:open="open"
-    label="终端主题"
+    :label="t('终端主题')"
     side="top"
     align="end"
     :width="256"
@@ -110,8 +111,8 @@ onUnmounted(clearPreview)
         size="sm"
         variant="ghost"
         icon-only
-        aria-label="终端主题"
-        title="终端主题"
+        :aria-label="t('终端主题')"
+        :title="t('终端主题')"
         :aria-expanded="open"
       >
         <Palette aria-hidden="true" />
@@ -120,7 +121,7 @@ onUnmounted(clearPreview)
     <div
       class="terminal-theme-list"
       role="radiogroup"
-      aria-label="终端主题"
+      :aria-label="t('终端主题')"
       @mouseleave="clearPreview"
     >
       <template v-for="(item, index) in items" :key="item.preset.id">
@@ -179,7 +180,7 @@ onUnmounted(clearPreview)
     <div
       class="terminal-theme-grid"
       role="radiogroup"
-      aria-label="终端配色"
+      :aria-label="t('终端配色')"
       @mouseleave="clearPreview"
     >
       <button

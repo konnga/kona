@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import type { UsageGroup } from '../../../shared/usage-dashboard'
 import { USAGE_AGENT_LABELS } from '../../../shared/usage-dashboard'
 import { usageMoney, usageNumber } from '../usage-presentation'
@@ -12,8 +13,8 @@ defineProps<{ project: string; source: string; model: UsageGroup; share: string 
   <div class="usage-project-tooltip" role="tooltip" :aria-label="source + ' ' + model.label + ' ' + share">
     <div class="usage-project-tooltip-heading"><AgentIcon :agent="source" /><UsageModelIcon :model="model.model ?? model.id" /><span :title="model.label">{{ USAGE_AGENT_LABELS[source] ?? source }} · {{ model.label }}</span></div>
     <div class="usage-project-tooltip-values"><strong>{{ usageNumber(model.tokens) }} Token</strong><strong>{{ usageMoney(model) }}</strong></div>
-    <p>{{ share }} · 占 {{ project }} Token</p>
-    <p v-if="model.unpricedTokens">{{ usageNumber(model.unpricedTokens) }} Token 尚未计价</p>
+    <p>{{ share }} {{ t('· 占') }} {{ project }} Token</p>
+    <p v-if="model.unpricedTokens">{{ usageNumber(model.unpricedTokens) }} {{ t('Token 尚未计价') }}</p>
   </div>
 </template>
 

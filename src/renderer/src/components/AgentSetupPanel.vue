@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { BButton, BSheet } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
@@ -18,11 +19,11 @@ function done() {
 }
 </script>
 <template>
-  <BSheet v-model:open="open" :title="`${agent?.name ?? 'Agent'} 设置`" description="" class="agent-setup-sheet">
+  <BSheet v-model:open="open" :title="t('{0} 设置', { 0: agent?.name ?? 'Agent' })" description="" class="agent-setup-sheet">
     <AgentSetupContent ref="content" :open="open" :agent="agent" :available="available" @changed="emit('changed')" @open-providers="open = false; emit('openProviders')" />
     <template #footer>
-      <BButton @click="open = false">{{ ready ? '关闭' : '稍后处理' }}</BButton>
-      <BButton v-if="ready" variant="primary" :disabled="content?.busy || !available" @click="done">完成</BButton>
+      <BButton @click="open = false">{{ ready ? t('关闭') : t('稍后处理') }}</BButton>
+      <BButton v-if="ready" variant="primary" :disabled="content?.busy || !available" @click="done">{{ t('完成') }}</BButton>
     </template>
   </BSheet>
 </template>

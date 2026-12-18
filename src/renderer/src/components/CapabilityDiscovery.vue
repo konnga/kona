@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { BButton, BSelectButton, BSpinner, BTextField } from '@buddy-ui/vue'
@@ -32,11 +33,11 @@ const skillSources = [
   { value: 'skillhub', label: 'SkillHub' },
   { value: 'github', label: 'GitHub' },
 ]
-const mcpSources = [
-  { value: 'modelscope', label: '魔搭' },
+const mcpSources = liveI18n(() => ([
+  { value: 'modelscope', label: t('魔搭') },
   { value: 'mcpso', label: 'mcp.so' },
-  { value: 'local', label: '本机 npm / npx' },
-]
+  { value: 'local', label: t('本机 npm / npx') },
+]))
 const sources = computed(() => (props.kind === 'skill' ? skillSources : mcpSources))
 const source = ref<Source>(props.kind === 'skill' ? 'skills-sh' : 'modelscope')
 const draft = ref(''),
@@ -67,7 +68,7 @@ const shown = computed(() => {
 function message(e: unknown) {
   return e instanceof Error
     ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
-    : '读取失败。'
+    : t('读取失败。')
 }
 function skillEntry(skill: SkillMarketItem): Entry {
   return {
@@ -136,10 +137,10 @@ async function load(append = false) {
         key: 'local:' + i,
         title: local.label,
         description: local.description,
-        source: '本机 npm / npx',
+        source: t('本机 npm / npx'),
         local,
       }))
-      notices.value = [...r.issues, ...(r.limited ? ['扫描达到上限，清单不完整。'] : [])]
+      notices.value = [...r.issues, ...(r.limited ? [t('扫描达到上限，清单不完整。')] : [])]
       count = incoming.length
     } else if (src === 'modelscope' || src === 'mcpso') {
       const r = await window.desktop!.searchMcpMarket(applied.value, nextPage, src)
@@ -190,7 +191,7 @@ function search() {
   if (props.kind === 'skill' && /^(?:https?:\/\/|(?:www\.)?github\.com\/)/i.test(q)) {
     const item = githubRepository(q)
     if (!item) {
-      inputError.value = '请输入 GitHub 仓库地址，如 https://github.com/owner/repo。'
+      inputError.value = t('请输入 GitHub 仓库地址，如 https://github.com/owner/repo。')
       return
     }
     void inspect(skillEntry(item))
@@ -236,11 +237,11 @@ onBeforeUnmount(() => {
     @skill="emit('skill', $event)"
     @mcp="emit('mcp', $event)"
   />
-  <section v-else class="cap-discovery" :aria-label="kind === 'skill' ? 'Skill 市场' : 'MCP 市场'">
+  <section v-else class="cap-discovery" :aria-label="kind === 'skill' ? t('Skill 市场') : t('MCP 市场')">
     <div class="cap-actions">
       <BSelectButton
         :model-value="source"
-        label="市场来源"
+        :label="t('市场来源')"
         :options="sources"
         @update:model-value="chooseSource"
       /><ActionButton
@@ -248,7 +249,7 @@ onBeforeUnmount(() => {
         size="sm"
         variant="ghost"
         :disabled="busy"
-        :label="source === 'local' ? '重新扫描' : '刷新市场'"
+        :label="source === 'local' ? t('重新扫描') : t('刷新市场')"
         @click="load()"
         ><RefreshCw aria-hidden="true"
       /></ActionButton>
@@ -256,42 +257,42 @@ onBeforeUnmount(() => {
     <form class="cap-market-search" @submit.prevent="search">
       <BTextField
         v-model="draft"
-        :label="source === 'local' ? '筛选本机包' : '搜索市场'"
+        :label="source === 'local' ? t('筛选本机包') : t('搜索市场')"
         hidden-label
         :maxlength="kind === 'skill' ? 120 : 200"
         :placeholder="
           source === 'local'
-            ? '按包名筛选'
+            ? t('按包名筛选')
             : kind === 'skill'
-              ? '搜索 Skill 或输入 GitHub 仓库地址'
-              : '搜索 MCP 服务'
+              ? t('搜索 Skill 或输入 GitHub 仓库地址')
+              : t('搜索 MCP 服务')
         "
       />
-      <ActionButton v-if="source !== 'local'" type="submit" size="sm" icon-only label="搜索市场"
+      <ActionButton v-if="source !== 'local'" type="submit" size="sm" icon-only :label="t('搜索市场')"
         ><Search aria-hidden="true"
       /></ActionButton>
     </form>
     <p v-if="inputError || error" class="capability-error" role="alert">
-      {{ inputError || error }} <BButton v-if="error" size="sm" @click="load(retryMore)">重试</BButton>
+      {{ inputError || error }} <BButton v-if="error" size="sm" @click="load(retryMore)">{{ t('重试') }}</BButton>
       <BButton
         v-if="error && source === 'mcpso'"
         size="sm"
         variant="ghost"
         @click="chooseSource('modelscope', true)"
-        >在魔搭查找</BButton
+        >{{ t('在魔搭查找') }}</BButton
       >
     </p>
     <details v-if="notices.length">
-      <summary>扫描提示（{{ notices.length }}）</summary>
+      <summary>{{ t('扫描提示（') }}{{ notices.length }}）</summary>
       <p v-for="note in notices" :key="note">{{ note }}</p>
     </details>
-    <BSpinner v-if="busy && !rows.length" :label="source === 'local' ? '正在扫描本机包' : '正在读取市场'" />
+    <BSpinner v-if="busy && !rows.length" :label="source === 'local' ? t('正在扫描本机包') : t('正在读取市场')" />
     <p v-else-if="ready && !shown.length" class="capability-empty" role="status">
-      {{ source === 'local' && !rows.length ? '没有发现本机 MCP 包' : '没有匹配的结果' }}
+      {{ source === 'local' && !rows.length ? t('没有发现本机 MCP 包') : t('没有匹配的结果') }}
     </p>
     <ul v-if="shown.length" class="market-results">
       <li v-for="row in shown" :key="row.key">
-        <button type="button" class="market-item" :aria-label="'预览 ' + row.title" @click="inspect(row)">
+        <button type="button" class="market-item" :aria-label="t('预览 ') + row.title" @click="inspect(row)">
           <span
             ><strong>{{ row.title }}</strong
             ><span v-if="row.description" class="summary">{{ row.description }}</span
@@ -301,7 +302,7 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <BButton v-if="hasMore && !error" size="sm" :disabled="busy" @click="load(true)"
-      >加载更多（{{ rows.length }} / {{ total }}）</BButton
+      >{{ t('加载更多（') }}{{ rows.length }} / {{ total }}）</BButton
     >
   </section>
 </template>

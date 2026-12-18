@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { Menu } from '@lucide/vue'
 import type { PlanFeedback } from '../plan-feedback'
@@ -23,13 +24,13 @@ const props = defineProps<{ snapshot: Snapshot; available: boolean; connectionEr
 const emit = defineEmits<{ openSession: [id: string]; execute: [task: Task]; reviewFiles: [id: string]; planFeedback: [value: PlanFeedback]; navigation: []; taskFeedback: [value: { sessionId: string; text: string }]; changed: [] }>()
 
 const section = ref<TaskWorkspaceSection>('tasks')
-const sectionOptions = [
-  { value: 'tasks', label: '任务' },
-  { value: 'inbox', label: '收件箱' },
-  { value: 'blind-review', label: '盲审讨论' },
-  { value: 'compare', label: '多 Agent 对比' },
+const sectionOptions = liveI18n(() => ([
+  { value: 'tasks', label: t('任务') },
+  { value: 'inbox', label: t('收件箱') },
+  { value: 'blind-review', label: t('盲审讨论') },
+  { value: 'compare', label: t('多 Agent 对比') },
   { value: 'worktrees', label: 'Worktree' },
-]
+]))
 const comparePrefill = ref<{ projectId: string; title: string; prompt: string } | null>(null)
 function sendReviewToCompare(payload: { projectId: string; title: string; prompt: string }) {
   comparePrefill.value = payload
@@ -43,14 +44,14 @@ const tasks = computed(() => props.snapshot.tasks ?? [])
 const query = ref('')
 const project = ref('all')
 const view = ref<'board' | 'list'>('board')
-const viewOptions = [
-  { value: 'list', label: '列表' },
-  { value: 'board', label: '看板' },
-]
+const viewOptions = liveI18n(() => ([
+  { value: 'list', label: t('列表') },
+  { value: 'board', label: t('看板') },
+]))
 
 const filtered = computed(() => tasks.value.filter(task => (project.value === 'all' || task.projectId === project.value) && `${task.title}\n${task.goal}`.toLowerCase().includes(query.value.toLowerCase())))
 const showEmptyIllustration = computed(() => section.value === 'tasks' && props.available && !props.connectionError && !tasks.value.length && project.value === 'all' && !query.value)
-const emptyTaskHint = '创建任务，关联执行会话与验收结果。'
+const emptyTaskHint = t('创建任务，关联执行会话与验收结果。')
 const createOpen = ref(false), libraryOpen = ref(false), selectedId = ref('')
 const createButton = ref<InstanceType<typeof ActionButton>>()
 function beginCreate() {
@@ -66,7 +67,7 @@ function projectName(id: string) { return props.snapshot.projects.find(project =
 function taskAgent(task: Task) { return props.snapshot.sessions.find(session => session.id === task.currentSessionId)?.agentId ?? 'codex' }
 function activity(task: Task) {
   const sessions = props.snapshot.sessions.filter(session => task.sessionIds.includes(session.id))
-  return sessions.some(session => session.state === 'awaiting') ? '等待确认' : sessions.some(session => sessionActive(session.state)) ? '正在执行' : task.latestRun?.status === 'failed' ? '运行失败' : task.latestRun?.status === 'cancelled' ? '已停止' : null
+  return sessions.some(session => session.state === 'awaiting') ? t('等待确认') : sessions.some(session => sessionActive(session.state)) ? t('正在执行') : task.latestRun?.status === 'failed' ? t('运行失败') : task.latestRun?.status === 'cancelled' ? t('已停止') : null
 }
 function open(task: Task) { selectedId.value = task.id }
 function openTaskById(id: string) {
@@ -88,14 +89,14 @@ function onTaskCreated(task: Task, execute: boolean) {
 }
 </script>
 <template>
-  <section class="task-workspace" aria-label="任务工作区">
+  <section class="task-workspace" :aria-label="t('任务工作区')">
     <header class="task-heading">
-      <ActionButton class="mobile-only" variant="ghost" label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
-      <h1>任务</h1>
-      <BSegmentedControl v-model="section" label="任务分区" :options="sectionOptions" />
+      <ActionButton class="mobile-only" variant="ghost" :label="t('打开会话导航')" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
+      <h1>{{ t('任务') }}</h1>
+      <BSegmentedControl v-model="section" :label="t('任务分区')" :options="sectionOptions" />
       <div v-if="section === 'tasks'" class="task-heading-actions">
-        <BButton :disabled="!available" @click="libraryOpen = true">角色与模板</BButton>
-        <ActionButton ref="createButton" variant="primary" label="新建任务" shortcut="newTask" :disabled="!available || !snapshot.projects.length" @click="beginCreate">新建任务</ActionButton>
+        <BButton :disabled="!available" @click="libraryOpen = true">{{ t('角色与模板') }}</BButton>
+        <ActionButton ref="createButton" variant="primary" :label="t('新建任务')" shortcut="newTask" :disabled="!available || !snapshot.projects.length" @click="beginCreate">{{ t('新建任务') }}</ActionButton>
       </div>
     </header>
     <p v-if="connectionError" class="inspection-error" role="alert">{{ connectionError }}</p>
@@ -118,14 +119,14 @@ function onTaskCreated(task: Task, execute: boolean) {
 
     <template v-else>
       <div class="task-toolbar">
-        <BSelectButton v-model="project" label="任务项目" :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
-        <BSearchField v-model="query" label="搜索任务" hidden-label placeholder="搜索任务" />
-        <BSegmentedControl v-model="view" label="任务视图" :options="viewOptions" />
+        <BSelectButton v-model="project" :label="t('任务项目')" :options="[{ value: 'all', label: t('所有项目') }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
+        <BSearchField v-model="query" :label="t('搜索任务')" hidden-label :placeholder="t('搜索任务')" />
+        <BSegmentedControl v-model="view" :label="t('任务视图')" :options="viewOptions" />
       </div>
       <BScrollArea
         v-if="!showEmptyIllustration || view === 'board'"
         :orientation="view === 'board' ? 'horizontal' : 'vertical'"
-        :label="view === 'board' ? '任务泳道' : '任务列表'"
+        :label="view === 'board' ? t('任务泳道') : t('任务列表')"
         class="task-scroll"
         :class="{ 'task-scroll-empty-board': showEmptyIllustration }"
       >
@@ -137,12 +138,12 @@ function onTaskCreated(task: Task, execute: boolean) {
               <span v-if="activity(task)" class="task-card-activity">{{ activity(task) }}</span>
               <span class="task-card-meta"><AgentIcon :agent="taskAgent(task)" /><small>{{ projectName(task.projectId) }}</small></span>
             </BButton>
-            <p v-if="!showEmptyIllustration && !filtered.some(task => task.status === status)" class="task-lane-empty">没有任务</p>
+            <p v-if="!showEmptyIllustration && !filtered.some(task => task.status === status)" class="task-lane-empty">{{ t('没有任务') }}</p>
           </BScrollArea>
         </div>
         <div v-else class="task-list">
-          <p v-if="!filtered.length" class="muted task-empty">{{ query ? '没有匹配的任务。' : emptyTaskHint }}</p>
-          <BButton v-for="task in filtered" :key="task.id" variant="ghost" class="task-row" :aria-label="`任务 ${task.title}`" @click="open(task)"><span><strong>{{ task.title }}</strong><small>{{ projectName(task.projectId) }}</small></span><span>{{ activity(task) || TASK_LABELS[task.status] }}</span></BButton>
+          <p v-if="!filtered.length" class="muted task-empty">{{ query ? t('没有匹配的任务。') : emptyTaskHint }}</p>
+          <BButton v-for="task in filtered" :key="task.id" variant="ghost" class="task-row" :aria-label="t('任务 {0}', { 0: task.title })" @click="open(task)"><span><strong>{{ task.title }}</strong><small>{{ projectName(task.projectId) }}</small></span><span>{{ activity(task) || TASK_LABELS[task.status] }}</span></BButton>
         </div>
       </BScrollArea>
       <div v-if="showEmptyIllustration" class="illustrated-empty-state task-illustrated-empty">

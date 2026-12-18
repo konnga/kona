@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { BSpinner } from '@buddy-ui/vue'
 import { Wrench, Terminal, File, Search, Globe, Clock } from '@lucide/vue'
@@ -21,16 +22,16 @@ const icon = computed(() => props.progress?.kind === 'thinking' ? Wrench : ({ co
 <template>
   <div class="native-turn-status" role="status" aria-live="polite" :data-state="confirmed ? 'running' : 'unconfirmed'">
     <div v-if="progress?.text" class="native-progress-activity">
-      <BSpinner v-if="confirmed" :label="`${agentLabel} 正在处理`" size="sm" />
+      <BSpinner v-if="confirmed" :label="t('{0} 正在处理', { 0: agentLabel })" size="sm" />
       <component v-else :is="icon" class="native-progress-icon" aria-hidden="true" />
-      <span class="native-progress-label">{{ progress.active && confirmed ? '正在执行' : progress.kind === 'thinking' ? '思考过程' : '最近执行' }}</span>
+      <span class="native-progress-label">{{ progress.active && confirmed ? t('正在执行') : progress.kind === 'thinking' ? t('思考过程') : t('最近执行') }}</span>
       <span class="native-progress-text">{{ progress.text }}</span>
       <time>{{ elapsed }}</time>
       <span v-if="tokenText" class="native-progress-tokens">{{ tokenText }}</span>
     </div>
     <div v-if="!progress?.text" class="native-progress-status">
-      <BSpinner v-if="confirmed" :label="`${agentLabel} 正在处理`" size="sm" />
-      <span>{{ confirmed ? `${agentLabel} 正在处理` : `${agentLabel} 本轮尚未确认结束` }}</span>
+      <BSpinner v-if="confirmed" :label="t('{0} 正在处理', { 0: agentLabel })" size="sm" />
+      <span>{{ confirmed ? t('{0} 正在处理', { 0: agentLabel }) : t('{0} 本轮尚未确认结束', { 0: agentLabel }) }}</span>
       <span aria-hidden="true">·</span><time>{{ elapsed }}</time>
       <template v-if="tokenText"><span aria-hidden="true">·</span><span class="native-progress-tokens">{{ tokenText }}</span></template>
     </div>

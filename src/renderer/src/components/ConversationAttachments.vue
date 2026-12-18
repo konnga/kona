@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { Attachment } from '../../../shared/protocol'
@@ -49,7 +50,7 @@ async function load(file: Attachment) {
   if (pending.has(file.id) || loaded.value[file.id]?.image) return
   if (!window.desktop?.readAttachment) {
     if (!getAttachmentPreview(file.id)?.previewUrl) {
-      loaded.value[file.id] = { error: '请在桌面应用中查看图片。' }
+      loaded.value[file.id] = { error: t('请在桌面应用中查看图片。') }
     }
     return
   }
@@ -60,7 +61,7 @@ async function load(file: Attachment) {
     if (seq !== generation) return
     if (result.kind !== 'image') {
       if (!getAttachmentPreview(file.id)?.previewUrl) {
-        loaded.value[file.id] = { error: result.kind === 'unsupported' ? result.reason : '图片暂时无法预览。' }
+        loaded.value[file.id] = { error: result.kind === 'unsupported' ? result.reason : t('图片暂时无法预览。') }
       }
       return
     }
@@ -75,7 +76,7 @@ async function load(file: Attachment) {
   } catch (cause) {
     if (seq === generation && !getAttachmentPreview(file.id)?.previewUrl) {
       loaded.value[file.id] = {
-        error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '图片暂时无法读取。',
+        error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('图片暂时无法读取。'),
       }
     }
   } finally {
@@ -126,7 +127,7 @@ onBeforeUnmount(() => {
           type="button"
           class="image-viewer-trigger"
           aria-haspopup="dialog"
-          :aria-label="`查看图片 ${entry.file.name}`"
+          :aria-label="t('查看图片 {0}', { 0: entry.file.name })"
           @click.stop="open(entry.file.id, $event)"
         >
           <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
@@ -136,9 +137,9 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="entry.error" class="conversation-image-error" role="status">
           <span>{{ entry.error }}</span>
-          <BButton size="sm" variant="ghost" @click="load(entry.file)">重试</BButton>
+          <BButton size="sm" variant="ghost" @click="load(entry.file)">{{ t('重试') }}</BButton>
         </div>
-        <span v-else class="conversation-image-placeholder">正在读取图片…</span>
+        <span v-else class="conversation-image-placeholder">{{ t('正在读取图片…') }}</span>
       </figure>
     </div>
   </ImageViewer>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { BButton, BPopover, BSelectButton, BSplitView } from '@buddy-ui/vue'
 import { ChevronsDownUp, ChevronsUpDown, Columns2, FileSearch, Folders, GitCommitHorizontal, RefreshCw, TextWrap } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
@@ -20,21 +21,21 @@ const props = defineProps<{
 }>()
 const treeOpen = defineModel<boolean>('treeOpen', { required: true })
 const emit = defineEmits<{ scope: [scope: ChangeScope]; select: [path: string]; openFile: [path: string]; refresh: []; history: [] }>()
-const treeWidth = ref(32)
+const detailWidth = ref(68)
 const fileTree = ref<InstanceType<typeof ChangeFileTree>>()
 const menuOpen = ref(false)
 const textToolsDisabled = computed(() => props.scope === 'conflict' || !props.selected)
 const options = computed(() => changeScopeOptions(props.scope, { turnAvailable: props.turnAvailable, conflicts: props.conflicts }))
-const statusMeta = [
-  { code: 'A', label: '新增', kind: 'added' },
-  { code: 'M', label: '修改', kind: 'modified' },
-  { code: 'D', label: '删除', kind: 'deleted' },
-  { code: 'R', label: '重命名', kind: 'renamed' },
-  { code: 'C', label: '复制', kind: 'copied' },
-  { code: 'T', label: '类型变化', kind: 'modified' },
-  { code: '?', label: '未跟踪', kind: 'untracked' },
-  { code: 'U', label: '冲突', kind: 'conflicted' },
-] as const
+const statusMeta = liveI18n(() => ([
+  { code: 'A', label: t('新增'), kind: 'added' },
+  { code: 'M', label: t('修改'), kind: 'modified' },
+  { code: 'D', label: t('删除'), kind: 'deleted' },
+  { code: 'R', label: t('重命名'), kind: 'renamed' },
+  { code: 'C', label: t('复制'), kind: 'copied' },
+  { code: 'T', label: t('类型变化'), kind: 'modified' },
+  { code: '?', label: t('未跟踪'), kind: 'untracked' },
+  { code: 'U', label: t('冲突'), kind: 'conflicted' },
+] as const))
 
 function normalizeStatusCode(raw: string): string {
   const s = raw.trim().toUpperCase()
@@ -73,64 +74,64 @@ async function searchFiles() {
 </script>
 
 <template>
-  <section class="change-workbench" :data-tree-open="treeOpen || undefined" aria-label="变更工作区">
+  <section class="change-workbench" :data-tree-open="treeOpen || undefined" :aria-label="t('变更工作区')">
     <header class="change-toolbar">
       <div class="change-toolbar-leading">
         <div class="change-scope-pill">
           <BSelectButton class="change-scope-select" :model-value="scope" :options="options"
-            label="变更范围" :disabled="disabled ?? false" @update:model-value="changeScope" />
-          <div v-if="totals" class="change-scope-stats" role="group" aria-label="Git 变更统计" :title="summaryHint">
+            :label="t('变更范围')" :disabled="disabled ?? false" @update:model-value="changeScope" />
+          <div v-if="totals" class="change-scope-stats" role="group" :aria-label="t('Git 变更统计')" :title="summaryHint">
             <span class="git-additions">+{{ totals.additions.toLocaleString() }}</span>
             <span class="git-deletions">−{{ totals.deletions.toLocaleString() }}</span>
           </div>
-          <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} 个文件</span>
+          <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} {{ t('个文件') }}</span>
         </div>
-        <div v-if="statusCounts.length" class="change-status-pill" role="group" aria-label="文件变更分类统计">
+        <div v-if="statusCounts.length" class="change-status-pill" role="group" :aria-label="t('文件变更分类统计')">
           <span v-for="item in statusCounts" :key="item.code" class="change-status-badge" :data-kind="item.kind"
-            :title="`${item.label} ${item.count} 个文件`" :aria-label="`${item.label} ${item.count}`">
+            :title="t('{0} {1} 个文件', { 0: item.label, 1: item.count })" :aria-label="`${item.label} ${item.count}`">
             <span class="change-status-code">{{ item.code }}</span><span class="change-status-num">{{ item.count }}</span>
           </span>
         </div>
       </div>
       <div class="change-toolbar-actions">
-        <div class="change-tools-pill" role="group" aria-label="变更操作">
-          <BPopover v-model:open="menuOpen" label="Git 操作" side="bottom" align="end">
+        <div class="change-tools-pill" role="group" :aria-label="t('变更操作')">
+          <BPopover v-model:open="menuOpen" :label="t('Git 操作')" side="bottom" align="end">
             <template #trigger>
-              <ActionButton variant="ghost" size="sm" icon-only label="Git 操作" :tooltip-disabled="menuOpen" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></ActionButton>
+              <ActionButton variant="ghost" size="sm" icon-only :label="t('Git 操作')" :tooltip-disabled="menuOpen" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></ActionButton>
             </template>
             <div class="change-toolbar-menu">
               <slot name="menu" :close="closeMenu" />
-              <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">分支与提交历史</BButton>
+              <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">{{ t('分支与提交历史') }}</BButton>
             </div>
           </BPopover>
           <slot name="tools" />
-          <ActionButton v-if="!treeOpen" variant="ghost" size="sm" icon-only label="筛选变更文件" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
-          <ActionButton variant="ghost" size="sm" icon-only label="刷新变更" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="!treeOpen" variant="ghost" size="sm" icon-only :label="t('筛选变更文件')" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('刷新变更')" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
           <span class="change-tools-divider" aria-hidden="true" />
-          <ActionButton variant="ghost" size="sm" icon-only label="自动换行" :disabled="textToolsDisabled"
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('自动换行')" :disabled="textToolsDisabled"
             :aria-pressed="changeDiffDisplay.wrap" @click="changeDiffDisplay.wrap = !changeDiffDisplay.wrap"><TextWrap aria-hidden="true" /></ActionButton>
-          <ActionButton variant="ghost" size="sm" icon-only label="折叠未修改的行" :disabled="textToolsDisabled"
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('折叠未修改的行')" :disabled="textToolsDisabled"
             :aria-pressed="changeDiffDisplay.hideContext" @click="changeDiffDisplay.hideContext = !changeDiffDisplay.hideContext">
             <ChevronsUpDown v-if="changeDiffDisplay.hideContext" aria-hidden="true" />
             <ChevronsDownUp v-else aria-hidden="true" />
           </ActionButton>
-          <ActionButton variant="ghost" size="sm" icon-only label="并排显示差异" :disabled="textToolsDisabled"
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('并排显示差异')" :disabled="textToolsDisabled"
             :aria-pressed="changeDiffDisplay.split" @click="changeDiffDisplay.split = !changeDiffDisplay.split">
             <Columns2 aria-hidden="true" />
           </ActionButton>
         </div>
         <ActionButton class="change-tree-button" variant="ghost" size="sm" icon-only
-          :label="treeOpen ? '隐藏已更改的文件' : '显示已更改的文件'"
+          :label="treeOpen ? t('隐藏已更改的文件') : t('显示已更改的文件')"
           :aria-pressed="treeOpen" @click="treeOpen = !treeOpen"><Folders aria-hidden="true" /></ActionButton>
       </div>
     </header>
     <slot name="status" />
-    <BSplitView v-model="treeWidth" label="变更浏览" primary-label="已更改的文件列表" secondary-label="变更详情"
-      :min="24" :max="56" :responsive="false" :disabled="!treeOpen" class="change-split">
-      <template #primary>
+    <BSplitView v-model="detailWidth" :label="t('变更浏览')" :primary-label="t('变更详情')" :secondary-label="t('已更改的文件列表')"
+      :min="44" :max="76" :responsive="false" :disabled="!treeOpen" class="change-split">
+      <template #primary><slot /></template>
+      <template #secondary>
         <ChangeFileTree ref="fileTree" :files="files" :selected="selected" :disabled="disabled ?? false" @select="emit('select', $event)" @open-file="emit('openFile', $event)" />
       </template>
-      <template #secondary><slot /></template>
     </BSplitView>
     <footer v-if="$slots.footer" class="change-footer"><slot name="footer" /></footer>
   </section>
@@ -182,14 +183,15 @@ async function searchFiles() {
 .change-toolbar-menu { display: grid; gap: 4px; }
 .change-toolbar-menu > :deep(.au-button) { justify-content: flex-start; }
 .change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }
-.change-split > :deep(.au-split-primary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
-.change-split > :deep(.au-split-secondary) { min-width: 0; }
+.change-split > :deep(.au-split-primary) { min-width: 0; }
+.change-split > :deep(.au-split-secondary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
 .change-split > :deep(.au-split-handle) { flex-basis: 5px; background: linear-gradient(to right, transparent 2px, var(--au-line) 2px 3px, transparent 3px); }
 .change-split > :deep(.au-split-handle:not(:hover, :focus-visible) > span) { opacity: 0; }
-.change-split > :deep(.au-split-primary > .au-scroll-area-viewport) { overflow: hidden !important; }
-.change-split > :deep(.au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content) { width: 100%; height: 100%; min-width: 0; }
-.change-split > :deep(.au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 100%; }
-.change-workbench:not([data-tree-open]) .change-split > :deep(:is(.au-split-primary, .au-split-handle)) { display: none; }
+.change-split > :deep(.au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 100%; }
+.change-split > :deep(.au-split-secondary > .au-scroll-area-viewport) { overflow: hidden !important; }
+.change-split > :deep(.au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content) { width: 100%; height: 100%; min-width: 0; }
+.change-workbench:not([data-tree-open]) .change-split > :deep(:is(.au-split-secondary, .au-split-handle)) { display: none; }
+.change-workbench:not([data-tree-open]) .change-split > :deep(.au-split-primary) { flex: 1 1 auto; }
 .change-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--au-line); flex: none; }
 @container change-workbench (max-width: 380px) {
   .change-toolbar { gap: 4px; padding-inline: 5px; }

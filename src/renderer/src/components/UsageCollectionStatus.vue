@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, ref } from 'vue'
 import { CircleAlert, Check, RefreshCw } from '@lucide/vue'
@@ -11,8 +12,8 @@ const open = ref(false), busy = ref(''), error = ref(''), all = ref(false)
 const relevant = computed(() => props.sources.filter(row => row.state !== 'absent'))
 const issues = computed(() => relevant.value.filter(row => row.state === 'failed' || row.state === 'partial'))
 const rows = computed(() => all.value ? props.sources : relevant.value)
-const labels = { pending: '尚未采集', success: '已更新', partial: '部分完成', failed: '更新失败', absent: '未发现记录' }
-const time = (at?: number | null) => at ? new Date(at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '尚无'
+const labels = liveI18n(() => ({ pending: t('尚未采集'), success: t('已更新'), partial: t('部分完成'), failed: t('更新失败'), absent: t('未发现记录') }))
+const time = (at?: number | null) => at ? new Date(at).toLocaleString(intlLocale(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : t('尚无')
 async function retry(row: UsageSourceStatus) {
   if (!row.id || busy.value) return
   busy.value = row.id; error.value = ''
@@ -20,22 +21,22 @@ async function retry(row: UsageSourceStatus) {
 }
 </script>
 <template>
-  <BPopover v-model:open="open" title="采集状态" label="采集状态" :width="380" align="end">
-    <template #trigger><ActionButton variant="ghost" size="sm" icon-only :label="issues.length ? `${issues.length} 个来源更新未完成，查看采集状态` : '查看采集状态'" :hint="issues.length ? '部分来源更新未完成' : '采集状态'"><CircleAlert v-if="issues.length" class="usage-collection-warning" aria-hidden="true" /><Check v-else aria-hidden="true" /></ActionButton></template>
-    <BScrollArea class="usage-collection-list" label="采集来源">
+  <BPopover v-model:open="open" :title="t('采集状态')" :label="t('采集状态')" :width="380" align="end">
+    <template #trigger><ActionButton variant="ghost" size="sm" icon-only :label="issues.length ? t('{0} 个来源更新未完成，查看采集状态', { 0: issues.length }) : t('查看采集状态')" :hint="issues.length ? t('部分来源更新未完成') : t('采集状态')"><CircleAlert v-if="issues.length" class="usage-collection-warning" aria-hidden="true" /><Check v-else aria-hidden="true" /></ActionButton></template>
+    <BScrollArea class="usage-collection-list" :label="t('采集来源')">
       <div v-for="row in rows" :key="row.id ?? row.label" class="usage-collection-row">
         <AgentIcon :agent="row.agent" />
         <div>
           <strong>{{ row.label }}</strong><span class="usage-collection-state">{{ labels[row.state ?? 'pending'] }}</span>
-          <small>成功 {{ time(row.succeededAt) }} · 尝试 {{ time(row.attemptedAt) }}</small>
+          <small>{{ t('成功') }} {{ time(row.succeededAt) }} {{ t('· 尝试') }} {{ time(row.attemptedAt) }}</small>
           <p v-if="row.issues.length">{{ row.issues.join('；') }}</p>
         </div>
-        <ActionButton v-if="row.state !== 'absent'" variant="ghost" size="sm" icon-only :label="`重试 ${row.label}`" :disabled="!available || !!busy" @click="retry(row)">
+        <ActionButton v-if="row.state !== 'absent'" variant="ghost" size="sm" icon-only :label="t('重试 {0}', { 0: row.label })" :disabled="!available || !!busy" @click="retry(row)">
           <RefreshCw aria-hidden="true" :class="{ 'usage-collection-spinning': busy === row.id }" />
         </ActionButton>
       </div>
     </BScrollArea>
-    <BButton size="sm" variant="ghost" @click="all = !all">{{ all ? '收起未发现来源' : `全部来源（${sources.length}）` }}</BButton>
+    <BButton size="sm" variant="ghost" @click="all = !all">{{ all ? t('收起未发现来源') : t('全部来源（{0}）', { 0: sources.length }) }}</BButton>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
   </BPopover>
 </template>

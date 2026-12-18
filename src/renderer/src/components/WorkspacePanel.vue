@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onUnmounted, ref, shallowReactive, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSpinner, BTextArea } from '@buddy-ui/vue'
@@ -106,7 +107,7 @@ async function refresh(): Promise<void> {
     if (target && paths.has(target)) {
       expanded.add(target)
       selected.value = target
-    } else if (props.fileTarget?.path) error.value = `当前比较范围内没有 ${props.fileTarget.path} 的差异。`
+    } else if (props.fileTarget?.path) error.value = t('当前比较范围内没有 {0} 的差异。', { 0: props.fileTarget.path })
     else if (!selected.value && result.files[0] && !referenceNote.value) {
       selected.value = result.files[0].path
       expanded.add(selected.value)
@@ -172,7 +173,7 @@ function addNote(): boolean {
   const diff = selectedDiff.value
   if (!props.session || !selection.value || loading.value || diff?.state !== 'ready') return false
   try {
-    if (notes.value.length >= 20) throw new Error('每批最多添加 20 条批注。')
+    if (notes.value.length >= 20) throw new Error(t('每批最多添加 20 条批注。'))
     const next = reviewNote(crypto.randomUUID(), selected.value, diff.patch, selection.value, comment.value)
     drafts.value[props.session.id] = [...notes.value, next]; clearSelection(); error.value = ''; return true
   } catch (cause) { commentError.value = cause instanceof Error ? cause.message : String(cause); return false }
@@ -184,7 +185,7 @@ function feedback(): void {
   try {
     const batch = notes.value.length
       ? reviewFeedbackBatch(notes.value)
-      : { text: selected.value ? `请检查文件 ${JSON.stringify(selected.value)} 的改动，` : '请检查当前工作目录的改动，' }
+      : { text: selected.value ? t('请检查文件 {0} 的改动，', { 0: JSON.stringify(selected.value) }) : t('请检查当前工作目录的改动，') }
     emit('feedback', { sessionId: props.session.id, ...batch })
     delete drafts.value[props.session.id]
     emit('update:open', false)
@@ -204,14 +205,14 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
     @scope="emit('scope', $event)" @select="selectFile" @open-file="emit('openFile', $event)" @refresh="refresh" @history="emit('history')">
     <div ref="inspector" class="workspace-inspector">
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-      <BSpinner v-if="loading" label="读取工作目录" />
+      <BSpinner v-if="loading" :label="t('读取工作目录')" />
       <template v-else-if="changes">
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
-        <p v-else-if="!changes.files.length" class="muted">没有文件改动。</p>
+        <p v-else-if="!changes.files.length" class="muted">{{ t('没有文件改动。') }}</p>
         <div v-else class="review-file-list">
           <article v-for="file in previewFiles" :key="file.path" class="review-file" :data-review-file="file.path" :aria-label="file.path">
             <header class="review-file-header" data-expanded>
-              <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="`打开文件 ${file.path}`" :title="file.path"
+              <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="t('打开文件 {0}', { 0: file.path })" :title="file.path"
                 :disabled="file.status.startsWith('D')" @click.stop="emit('openFile', file.path)">
                 <FileEntryIcon :path="file.path" /><span>{{ filename(file.path) }}</span>
               </BButton>
@@ -222,15 +223,15 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
               </span>
               <span v-else class="git-status">{{ file.status }}</span>
               <template v-if="selected === file.path && files.length > 1">
-                <ActionButton variant="ghost" size="sm" icon-only label="上一个变更文件" :disabled="selectedIndex <= 0" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
-                <ActionButton variant="ghost" size="sm" icon-only label="下一个变更文件" :disabled="selectedIndex >= files.length - 1" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
+                <ActionButton variant="ghost" size="sm" icon-only :label="t('上一个变更文件')" :disabled="selectedIndex <= 0" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
+                <ActionButton variant="ghost" size="sm" icon-only :label="t('下一个变更文件')" :disabled="selectedIndex >= files.length - 1" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
               </template>
             </header>
             <div class="review-file-body">
-              <BSpinner v-if="!file.diff || file.diff.state === 'loading'" label="读取差异" />
+              <BSpinner v-if="!file.diff || file.diff.state === 'loading'" :label="t('读取差异')" />
               <div v-else-if="file.diff.state === 'error'" class="review-file-error">
                 <p role="alert" class="inspection-error">{{ file.diff.message }}</p>
-                <BButton size="sm" @click="diffs.delete(file.path); loadDiff(file.path)">重试</BButton>
+                <BButton size="sm" @click="diffs.delete(file.path); loadDiff(file.path)">{{ t('重试') }}</BButton>
               </div>
               <WorkspaceReviewDiff v-else :rows="file.diff.rows" :file-path="file.path" :selection="selected === file.path ? selection : null"
                 :reference-rows="referenceNote?.path === file.path ? referenceRows : []" :reference-side="referenceNote?.side"
@@ -240,12 +241,12 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
                   <div v-if="selection" class="review-comment">
                     <div class="review-selection">
                       <span>{{ reviewLocation(selection) }}</span>
-                      <BButton size="sm" variant="ghost" :aria-pressed="extending" @click="extending = !extending">{{ extending ? '点击终点行号' : '选择范围' }}</BButton>
-                      <BButton size="sm" variant="ghost" @click="clearSelection">取消选择</BButton>
+                      <BButton size="sm" variant="ghost" :aria-pressed="extending" @click="extending = !extending">{{ extending ? t('点击终点行号') : t('选择范围') }}</BButton>
+                      <BButton size="sm" variant="ghost" @click="clearSelection">{{ t('取消选择') }}</BButton>
                     </div>
-                    <BTextArea v-model="comment" label="修改建议" hidden-label placeholder="写下修改建议…" :maxlength="4000" :rows="3" />
+                    <BTextArea v-model="comment" :label="t('修改建议')" hidden-label :placeholder="t('写下修改建议…')" :maxlength="4000" :rows="3" />
                     <p v-if="commentError" role="alert" class="inspection-error">{{ commentError }}</p>
-                    <BButton class="review-add-comment" size="sm" :disabled="!comment.trim() || loading || loadingDiff || notes.length >= 20" @click="addNote">添加批注</BButton>
+                    <BButton class="review-add-comment" size="sm" :disabled="!comment.trim() || loading || loadingDiff || notes.length >= 20" @click="addNote">{{ t('添加批注') }}</BButton>
                   </div>
                 </template>
               </WorkspaceReviewDiff>
@@ -255,17 +256,17 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
       </template>
       <article v-if="referenceReady && referenceNote && !referenceRows.length" class="review-note review-reference" data-review-destination tabindex="-1">
         <strong>{{ referenceNote.path }} · {{ reviewLocation(referenceNote) }}</strong>
-        <p role="status" class="muted">{{ error || referenceDiff?.state === 'error' ? '无法核对当前差异。以下是批注时的片段。' : '原差异已变化或不再可见。以下是批注时的片段。' }}</p>
+        <p role="status" class="muted">{{ error || referenceDiff?.state === 'error' ? t('无法核对当前差异。以下是批注时的片段。') : t('原差异已变化或不再可见。以下是批注时的片段。') }}</p>
         <pre>{{ referenceNote.code }}</pre>
       </article>
       <CodeReviews v-if="session && !projectScope" :session-id="session.id" :open="open" :available="available" :running="running" :target="sentReviewTarget" :focus-ready="!loading && !loadingDiff" @open-file="emit('openFile', $event)" />
-      <div v-if="notes.length" class="review-notes" aria-label="代码批注">
-        <article v-for="note in notes" :key="note.id" class="review-note"><strong>{{ note.path }}</strong><span class="muted">{{ reviewLocation(note) }}</span><p>{{ note.comment }}</p><p v-if="note.stale" class="muted">差异已变化，此批注保留原审阅片段。</p><BDisclosureGroup label="审阅片段"><pre>{{ note.code }}</pre></BDisclosureGroup><BButton variant="ghost" size="sm" :aria-label="`移除 ${note.path} ${reviewLocation(note)} 的批注`" @click="removeNote(note.id)">移除批注</BButton></article>
+      <div v-if="notes.length" class="review-notes" :aria-label="t('代码批注')">
+        <article v-for="note in notes" :key="note.id" class="review-note"><strong>{{ note.path }}</strong><span class="muted">{{ reviewLocation(note) }}</span><p>{{ note.comment }}</p><p v-if="note.stale" class="muted">{{ t('差异已变化，此批注保留原审阅片段。') }}</p><BDisclosureGroup :label="t('审阅片段')"><pre>{{ note.code }}</pre></BDisclosureGroup><BButton variant="ghost" size="sm" :aria-label="t('移除 {0} {1} 的批注', { 0: note.path, 1: reviewLocation(note) })" @click="removeNote(note.id)">{{ t('移除批注') }}</BButton></article>
       </div>
     </div>
     <template #footer>
-      <BButton v-if="referenceNote" size="sm" @click="emit('returnToDraft')">返回草稿</BButton>
-      <BButton v-if="!referenceNote || notes.length || selection" :disabled="loading || loadingDiff || (!notes.length && !changes?.files.length)" @click="feedback">{{ notes.length || selection && comment.trim() ? `加入反馈草稿${notes.length ? `（${notes.length}）` : ''}` : '反馈给 Agent' }}</BButton>
+      <BButton v-if="referenceNote" size="sm" @click="emit('returnToDraft')">{{ t('返回草稿') }}</BButton>
+      <BButton v-if="!referenceNote || notes.length || selection" :disabled="loading || loadingDiff || (!notes.length && !changes?.files.length)" @click="feedback">{{ notes.length || selection && comment.trim() ? t('加入反馈草稿{0}', { 0: notes.length ? `（${notes.length}）` : '' }) : t('反馈给 Agent') }}</BButton>
     </template>
   </ChangeWorkspaceLayout>
 </template>

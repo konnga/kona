@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import { ChevronDown, ChevronRight, Clock, Columns2, LayoutDashboard } from '@lucide/vue'
@@ -158,7 +159,7 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
     class="agent-dock"
     :data-collapsed="collapsed || undefined"
     :data-embedded="!scrollable || undefined"
-    aria-label="Agent 总览"
+    :aria-label="t('Agent 总览')"
   >
     <header class="agent-dock-header">
       <BButton
@@ -182,7 +183,7 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
         variant="ghost"
         size="sm"
         icon-only
-        label="打开总览"
+        :label="t('打开总览')"
         side="top"
         @click="emit('openOverview')"
       >
@@ -193,7 +194,7 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
     <component
       :is="scrollable ? BScrollArea : 'div'"
       v-if="!collapsed"
-      v-bind="scrollable ? { label: '活跃 Agent', class: 'agent-dock-scroll' } : { class: 'agent-dock-plain' }"
+      v-bind="scrollable ? { label: t('活跃 Agent'), class: 'agent-dock-scroll' } : { class: 'agent-dock-plain' }"
     >
       <div class="agent-dock-body">
         <div v-for="group in groups" :key="group.key" class="agent-dock-group" :data-group="group.key">
@@ -229,7 +230,7 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
                 <BSpinner
                   v-if="entry.status === 'working' || opening === entry.key"
                   size="sm"
-                  :label="opening === entry.key ? '正在打开会话' : entry.statusLabel"
+                  :label="opening === entry.key ? t('正在打开会话') : entry.statusLabel"
                   class="agent-dock-spinner"
                 />
                 <Clock v-else-if="entry.status === 'queued'" class="agent-dock-queued-icon" aria-hidden="true" />
@@ -241,8 +242,8 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
               v-if="!isDisabled(entry)"
               type="button"
               class="agent-dock-split-btn"
-              title="在分屏中打开"
-              aria-label="在分屏中打开"
+              :title="t('在分屏中打开')"
+              :aria-label="t('在分屏中打开')"
               @click.stop="openSplit(entry)"
             >
               <Columns2 aria-hidden="true" />

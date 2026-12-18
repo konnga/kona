@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { BScrollArea, BSpinner } from '@buddy-ui/vue'
 import { AlertCircle, CheckCircle2, Circle, CircleSlash } from '@lucide/vue'
@@ -32,9 +33,9 @@ function tooltipFor(agent: ConversationAgent): string {
 </script>
 
 <template>
-  <div class="native-subagent-bar" role="region" aria-label="会话代理切换">
-    <BScrollArea orientation="horizontal" label="主会话与子代理列表" class="native-subagent-scroll">
-      <div class="native-subagent-tabs" role="tablist" aria-label="切换主会话或子代理">
+  <div class="native-subagent-bar" role="region" :aria-label="t('会话代理切换')">
+    <BScrollArea orientation="horizontal" :label="t('主会话与子代理列表')" class="native-subagent-scroll">
+      <div class="native-subagent-tabs" role="tablist" :aria-label="t('切换主会话或子代理')">
         <button
           type="button"
           role="tab"
@@ -44,10 +45,10 @@ function tooltipFor(agent: ConversationAgent): string {
           @click="selected = null"
         >
           <span class="subagent-tab-dot" :data-running="mainRunning || undefined" aria-hidden="true">
-            <BSpinner v-if="mainRunning" label="主会话运行中" size="sm" />
+            <BSpinner v-if="mainRunning" :label="t('主会话运行中')" size="sm" />
             <span v-else class="subagent-dot-core" />
           </span>
-          <span class="subagent-tab-name">主会话</span>
+          <span class="subagent-tab-name">{{ t('主会话') }}</span>
         </button>
 
         <button
@@ -63,7 +64,7 @@ function tooltipFor(agent: ConversationAgent): string {
           @click="selected = agent.id"
         >
           <span class="subagent-tab-icon" :data-state="agent.status" aria-hidden="true">
-            <BSpinner v-if="agent.status === 'running'" label="子代理运行中" size="sm" />
+            <BSpinner v-if="agent.status === 'running'" :label="t('子代理运行中')" size="sm" />
             <component :is="statusIcon(agent.status)" v-else />
           </span>
           <span v-if="agent.agentType" class="subagent-tab-type">{{ agent.agentType }}</span>
@@ -75,7 +76,7 @@ function tooltipFor(agent: ConversationAgent): string {
       </div>
     </BScrollArea>
     <span v-if="runningSubagents.length" class="subagent-bar-running-count" aria-live="polite">
-      {{ runningSubagents.length }} 运行中
+      {{ runningSubagents.length }} {{ t('运行中') }}
     </span>
   </div>
 </template>

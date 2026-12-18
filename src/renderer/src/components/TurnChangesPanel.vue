@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import { changeFileTotals, type ChangeScope } from '../change-workspace'
@@ -29,10 +30,10 @@ watch(() => props.files, files => {
         <BButton variant="ghost" size="sm" class="change-diff-name" :title="file.path" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><FileEntryIcon :path="file.path" /><span>{{ file.path }}</span></BButton>
       </header>
       <template v-for="(patch, index) in rows" :key="index">
-        <p v-if="rows.length > 1" class="change-empty">第 {{ index + 1 }} 次编辑</p>
+        <p v-if="rows.length > 1" class="change-empty">{{ t('第') }} {{ index + 1 }} {{ t('次编辑') }}</p>
         <WorkspaceReviewDiff :rows="patch" :file-path="file.path" :selection="null" :reference-rows="[]" :reviewable="false" />
       </template>
     </template>
-    <p v-else class="change-empty">最近一轮没有完整的文件补丁记录。</p>
+    <p v-else class="change-empty">{{ t('最近一轮没有完整的文件补丁记录。') }}</p>
   </ChangeWorkspaceLayout>
 </template>

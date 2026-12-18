@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, provide, ref, toRef, watch } from 'vue'
 import { nativeImageContextKey } from '../native-image-context'
 import type { NativeReadInput } from '../../../shared/native-history'
@@ -85,7 +86,7 @@ defineExpose({ reveal, showEarlier, captureAnchor, restoreAnchor, retainSelectio
     <ConversationTurn v-if="'turn' in entry" :entry="entry" @answer="emit('answer', $event)" @reference="emit('reference', $event)" @fork="emit('fork', $event)" />
     <ConversationProcess v-else-if="'process' in entry" :entry="entry" />
     <ConversationTool v-else-if="entry.item.kind === 'tool'" :row="entry" />
-    <section v-else-if="entry.item.state === 'pending' && entry.item.requestId && (entry.item.kind === 'approval' || entry.item.kind === 'question')" class="pending-request" :data-pending-item="entry.item.id" :data-request-id="entry.item.requestId" :aria-label="entry.item.title || (entry.item.kind === 'approval' ? '等待确认' : '待回答')" tabindex="-1"><ConversationItem :item="entry.item" @answer="emit('answer', $event)" /></section>
+    <section v-else-if="entry.item.state === 'pending' && entry.item.requestId && (entry.item.kind === 'approval' || entry.item.kind === 'question')" class="pending-request" :data-pending-item="entry.item.id" :data-request-id="entry.item.requestId" :aria-label="entry.item.title || (entry.item.kind === 'approval' ? t('等待确认') : t('待回答'))" tabindex="-1"><ConversationItem :item="entry.item" @answer="emit('answer', $event)" /></section>
     <ConversationItem v-else :item="entry.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" @fork="emit('fork', $event)" />
   </div>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { BSelectButton } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo } from '../../../shared/protocol'
@@ -27,8 +28,8 @@ function update(value: string) {
   <BSelectButton
     :model-value="modelValue"
     :options="options"
-    label="选择 Agent"
-    placeholder="未检测到程序"
+    :label="t('选择 Agent')"
+    :placeholder="t('未检测到程序')"
     variant="ghost"
     size="sm"
     :disabled="disabled || !agents.length"

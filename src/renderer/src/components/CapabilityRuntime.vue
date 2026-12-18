@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, intlLocale } from '../i18n'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import { Activity } from '@lucide/vue'
@@ -27,7 +28,7 @@ async function inspect() {
     const result = await window.desktop!.inspectCapabilityRuntime(props.session.id)
     if (seq === generation) report.value = result
   } catch (cause) {
-    if (seq === generation) error.value = cause instanceof Error ? cause.message : '原生核验失败。'
+    if (seq === generation) error.value = cause instanceof Error ? cause.message : t('原生核验失败。')
   } finally {
     if (seq === generation) busy.value = false
   }
@@ -38,14 +39,14 @@ async function inspect() {
     <section class="sheet-card cap-runtime-bar">
       <div class="cap-runtime-bar-copy">
         <Activity aria-hidden="true" />
-        <p class="muted">读取现有 Codex 会话的原生清单。MCP 发现可能建立连接。</p>
+        <p class="muted">{{ t('读取现有 Codex 会话的原生清单。MCP 发现可能建立连接。') }}</p>
       </div>
-      <BButton variant="secondary" size="sm" :disabled="busy" @click="inspect">{{ busy ? '正在核验…' : '核验当前进程' }}</BButton>
+      <BButton variant="secondary" size="sm" :disabled="busy" @click="inspect">{{ busy ? t('正在核验…') : t('核验当前进程') }}</BButton>
     </section>
     <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
     <template v-if="report">
       <div class="cap-runtime-meta">
-        <span>{{ new Date(report.checkedAt).toLocaleString('zh-CN') }}</span>
+        <span>{{ new Date(report.checkedAt).toLocaleString(intlLocale()) }}</span>
         <span v-if="report.detail">· {{ report.detail }}</span>
       </div>
       <div v-if="kind === 'mcp'" class="cap-runtime-cards">
@@ -54,26 +55,26 @@ async function inspect() {
             <strong>{{ server.name }}</strong>
             <span class="sheet-pill" :data-tone="server.status === 'ready' || server.status === 'connected' ? 'success' : 'neutral'">{{ server.status }}</span>
           </div>
-          <p class="cap-meta">认证：{{ server.auth }}</p>
+          <p class="cap-meta">{{ t('认证：') }}{{ server.auth }}</p>
           <div class="cap-runtime-tools">
-            <span class="cap-meta">工具：</span>
+            <span class="cap-meta">{{ t('工具：') }}</span>
             <template v-if="server.tools.length">
               <code v-for="tool in server.tools" :key="tool" class="cap-runtime-chip">{{ tool }}</code>
             </template>
-            <span v-else class="cap-meta">无</span>
+            <span v-else class="cap-meta">{{ t('无') }}</span>
           </div>
         </article>
-        <p v-if="!report.servers.length" class="cap-runtime-empty">当前进程未报告 MCP 服务。</p>
+        <p v-if="!report.servers.length" class="cap-runtime-empty">{{ t('当前进程未报告 MCP 服务。') }}</p>
       </div>
       <div v-else class="cap-runtime-cards">
         <article v-for="skill in report.skills" :key="skill.path" class="cap-runtime-row">
           <div class="cap-runtime-row-head">
             <strong>{{ skill.name }}</strong>
-            <span class="sheet-pill" :data-tone="skill.enabled ? 'success' : 'warning'">{{ skill.enabled ? '启用' : '停用' }}</span>
+            <span class="sheet-pill" :data-tone="skill.enabled ? 'success' : 'warning'">{{ skill.enabled ? t('启用') : t('停用') }}</span>
           </div>
           <code class="capability-path">{{ skill.path }}</code>
         </article>
-        <p v-if="!report.skills.length" class="cap-runtime-empty">当前进程未报告 Skill。</p>
+        <p v-if="!report.skills.length" class="cap-runtime-empty">{{ t('当前进程未报告 Skill。') }}</p>
       </div>
     </template>
   </div>

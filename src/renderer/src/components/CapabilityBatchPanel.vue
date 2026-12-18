@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { BButton, BCheckbox, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
@@ -24,17 +25,17 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; changed: []; recovery: [Inventory] }>()
 const transfer = computed(() => props.action === 'copy' || props.action === 'sync')
-const verbs = {
-  copy: '安装到其他位置',
-  sync: '同步已有安装',
-  enable: '批量启用',
-  disable: '批量停用',
-  remove: '批量移除',
-}
+const verbs = liveI18n(() => ({
+  copy: t('安装到其他位置'),
+  sync: t('同步已有安装'),
+  enable: t('批量启用'),
+  disable: t('批量停用'),
+  remove: t('批量移除'),
+}))
 const initial = props.sources[0]?.inventory.context
 const scope = ref(initial?.projectId ? 'project:' + initial.projectId : 'user')
 const scopeOptions = computed(() => [
-  { value: 'user', label: '用户配置' },
+  { value: 'user', label: t('用户配置') },
   ...props.projects.map((p) => ({ value: 'project:' + p.id, label: p.name })),
 ])
 const found = shallowRef<Destination[]>([]),
@@ -67,7 +68,7 @@ const dirty = computed(() =>
 const reported = (e: unknown) =>
   e instanceof Error
     ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    : '无法准备变更。'
+    : t('无法准备变更。')
 function select(key: string, on: boolean) {
   checked.value = on ? [...checked.value, key] : checked.value.filter((id) => id !== key)
 }
@@ -158,7 +159,7 @@ async function preview() {
   try {
     const groups = groupedRequests()
     if (groups.some((group) => group.sources.length * Math.max(1, group.targetIds.length) > 64)) {
-      error.value = '每个范围一次最多预览 64 项变更，请减少选择。'
+      error.value = t('每个范围一次最多预览 64 项变更，请减少选择。')
       return
     }
     for (const group of groups) {
@@ -250,8 +251,8 @@ onBeforeUnmount(() => {
           >
         </div>
         <template v-if="transfer">
-          <BSelectButton v-model="scope" label="目标范围" :options="scopeOptions" :disabled="pending" />
-          <BSpinner v-if="scanning" label="正在检查目标" />
+          <BSelectButton v-model="scope" :label="t('目标范围')" :options="scopeOptions" :disabled="pending" />
+          <BSpinner v-if="scanning" :label="t('正在检查目标')" />
           <div v-for="dest in found" :key="dest.key" class="cap-batch-target">
             <AgentIcon :agent="dest.inventory.context.agentId" />
             <BCheckbox
@@ -262,9 +263,9 @@ onBeforeUnmount(() => {
               @update:model-value="select(dest.key, $event)"
             />
           </div>
-          <p v-if="!scanning && !found.length" role="status">这个范围没有可写目标。</p>
+          <p v-if="!scanning && !found.length" role="status">{{ t('这个范围没有可写目标。') }}</p>
           <details v-if="scanIssues.length">
-            <summary>读取失败（{{ scanIssues.length }}）</summary>
+            <summary>{{ t('读取失败（') }}{{ scanIssues.length }}）</summary>
             <p v-for="issue in scanIssues" :key="issue">{{ issue }}</p>
           </details>
         </template>
@@ -278,31 +279,31 @@ onBeforeUnmount(() => {
           size="sm"
           variant="ghost"
           @click="emit('recovery', row.inventory)"
-          >查看此范围的恢复记录</BButton
+          >{{ t('查看此范围的恢复记录') }}</BButton
         >
         <div v-for="(entry, i) in row.plan?.entries" :key="i">
           <b>{{ entry.name }}</b> · {{ entry.summary }}<code>{{ entry.path }}</code>
         </div>
       </article>
-      <p v-if="dirty" role="alert" class="capability-error">请先保存或放弃目标目录中的文件草稿。</p>
+      <p v-if="dirty" role="alert" class="capability-error">{{ t('请先保存或放弃目标目录中的文件草稿。') }}</p>
       <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
     </div>
     <template #footer>
-      <BButton :disabled="writing" @click="close">{{ stage === 'result' ? '完成' : '取消' }}</BButton>
-      <BButton v-if="stage === 'review'" :disabled="writing" @click="back">重新选择</BButton>
+      <BButton :disabled="writing" @click="close">{{ stage === 'result' ? t('完成') : t('取消') }}</BButton>
+      <BButton v-if="stage === 'review'" :disabled="writing" @click="back">{{ t('重新选择') }}</BButton>
       <BButton
         v-if="stage === 'choose'"
         variant="primary"
         :disabled="pending || !sources.length || (transfer && !selected.length)"
         @click="preview"
-        >{{ pending ? '正在准备…' : '预览变更' }}</BButton
+        >{{ pending ? t('正在准备…') : t('预览变更') }}</BButton
       >
       <BButton
         v-if="stage === 'review' && ready.length"
         variant="primary"
         :disabled="writing || dirty"
         @click="apply"
-        >{{ writing ? '正在应用…' : '应用此变更' }}</BButton
+        >{{ writing ? t('正在应用…') : t('应用此变更') }}</BButton
       >
     </template>
   </BSheet>

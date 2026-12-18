@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
 import { BButton, BSelectButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import { ChevronLeft } from '@lucide/vue'
@@ -59,17 +60,17 @@ const fileOptions = computed(() => [
 const preview = computed(() => (bundle.value ? previewSkillFile(bundle.value, file.value) : null))
 </script>
 <template>
-  <section class="market-preview" aria-label="导入预览">
+  <section class="market-preview" :aria-label="t('导入预览')">
     <div class="cap-actions">
       <BButton variant="ghost" size="sm" @click="emit('back')"
-        ><ChevronLeft aria-hidden="true" />返回结果</BButton
+        ><ChevronLeft aria-hidden="true" />{{ t('返回结果') }}</BButton
       >
       <BButton
         v-if="bundle || candidate"
         size="sm"
         :disabled="busy || !!error || !canInstall"
         @click="bundle ? emit('skill', bundle) : candidate && emit('mcp', candidate)"
-        >检查并导入</BButton
+        >{{ t('检查并导入') }}</BButton
       >
     </div>
     <header>
@@ -77,64 +78,64 @@ const preview = computed(() => (bundle.value ? previewSkillFile(bundle.value, fi
       <h3>{{ title }}</h3>
       <p v-if="description">{{ description }}</p>
     </header>
-    <BSpinner v-if="busy" label="正在读取预览" />
+    <BSpinner v-if="busy" :label="t('正在读取预览')" />
     <div v-else-if="error" role="alert" class="capability-error">
-      {{ error }} <BButton size="sm" @click="emit('retry')">重试</BButton>
+      {{ error }} <BButton size="sm" @click="emit('retry')">{{ t('重试') }}</BButton>
     </div>
     <p v-else-if="!options.length" role="status">
-      没有可导入的{{ kind === 'skill' ? ' Skill' : '启动配置' }}。
+      {{ t('没有可导入的') }}{{ kind === 'skill' ? ' Skill' : t('启动配置') }}。
     </p>
     <template v-else>
       <BSelectButton
         v-if="options.length > 1"
         v-model="selection"
-        :label="kind === 'skill' ? '选择 Skill' : '选择启动配置'"
+        :label="kind === 'skill' ? t('选择 Skill') : t('选择启动配置')"
         :options="options"
       />
       <p v-if="inspection?.issue" role="alert" class="capability-error">{{ inspection.issue }}</p>
       <template v-if="bundle && preview">
-        <BSelectButton v-if="fileOptions.length > 1" v-model="file" label="预览文件" :options="fileOptions" />
+        <BSelectButton v-if="fileOptions.length > 1" v-model="file" :label="t('预览文件')" :options="fileOptions" />
         <div>
           <small>{{ preview.path }}</small>
           <BScrollArea v-if="preview.text !== null" :label="preview.path" class="capability-body">
-            <pre>{{ preview.text || '（空文件）' }}</pre>
+            <pre>{{ preview.text || t('（空文件）') }}</pre>
           </BScrollArea>
           <p v-if="preview.note">{{ preview.note }}</p>
         </div>
       </template>
       <dl v-else-if="candidate">
-        <dt>名称</dt>
+        <dt>{{ t('名称') }}</dt>
         <dd>{{ candidate.input.name }}</dd>
-        <dt>连接方式</dt>
+        <dt>{{ t('连接方式') }}</dt>
         <dd>{{ candidate.input.transport }}</dd>
         <template v-if="candidate.input.transport === 'stdio'"
-          ><dt>命令</dt>
+          ><dt>{{ t('命令') }}</dt>
           <dd>
             <code>{{ candidate.input.command }}</code>
           </dd>
           <template v-if="candidate.input.args.length"
-            ><dt>参数</dt>
+            ><dt>{{ t('参数') }}</dt>
             <dd>
               <pre>{{ candidate.input.args.join('\n') }}</pre>
             </dd></template
           >
           <template v-if="candidate.input.cwd"
-            ><dt>工作目录</dt>
+            ><dt>{{ t('工作目录') }}</dt>
             <dd>{{ candidate.input.cwd }}</dd></template
           ></template
         >
         <template v-else
-          ><dt>服务地址</dt>
+          ><dt>{{ t('服务地址') }}</dt>
           <dd>
             <code>{{ candidate.input.url }}</code>
           </dd></template
         >
         <template v-if="candidate.requiredSecrets.length"
-          ><dt>需要的变量</dt>
+          ><dt>{{ t('需要的变量') }}</dt>
           <dd>{{ candidate.requiredSecrets.join('、') }}</dd></template
         >
         <template v-if="Object.keys(candidate.input.references).length"
-          ><dt>配置引用</dt>
+          ><dt>{{ t('配置引用') }}</dt>
           <dd>
             <pre>{{
               Object.entries(candidate.input.references)

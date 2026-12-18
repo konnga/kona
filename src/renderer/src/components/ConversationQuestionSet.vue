@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, reactive, watch } from 'vue'
 import { BButton, BSelectButton, BTextField } from '@buddy-ui/vue'
 import type { ChatItem, PermissionAnswer } from '../../../shared/protocol'
@@ -17,24 +18,24 @@ function submit(allowed: boolean) {
 }
 </script>
 <template>
-  <section class="conversation-questions" :data-resolution="set.resolution" aria-label="会话问题">
+  <section class="conversation-questions" :data-resolution="set.resolution" :aria-label="t('会话问题')">
     <MarkdownMessage v-if="prose" :text="prose" />
     <div v-for="q in set.questions" :key="q.id" class="conversation-question">
       <template v-if="actionable">
-        <BSelectButton v-if="q.options.length" :model-value="answers[q.id] ?? ''" :label="q.title" :options="q.options.map(value => ({ value, label: value }))" placeholder="选择回答" @update:model-value="answers[q.id] = $event" />
-        <BTextField :label="q.title" :hidden-label="!!q.options.length" :model-value="answers[q.id] ?? ''" :maxlength="20000" :placeholder="q.options.length ? '也可以输入自己的回答' : '输入回答'" @update:model-value="answers[q.id] = $event" />
+        <BSelectButton v-if="q.options.length" :model-value="answers[q.id] ?? ''" :label="q.title" :options="q.options.map(value => ({ value, label: value }))" :placeholder="t('选择回答')" @update:model-value="answers[q.id] = $event" />
+        <BTextField :label="q.title" :hidden-label="!!q.options.length" :model-value="answers[q.id] ?? ''" :maxlength="20000" :placeholder="q.options.length ? t('也可以输入自己的回答') : t('输入回答')" @update:model-value="answers[q.id] = $event" />
       </template>
       <template v-else>
         <p class="conversation-question-title">{{ q.title }}</p>
-        <p v-if="q.answer !== undefined" class="conversation-question-answer">{{ q.answer || '未提供回答' }}</p>
+        <p v-if="q.answer !== undefined" class="conversation-question-answer">{{ q.answer || t('未提供回答') }}</p>
         <ul v-else-if="q.options.length"><li v-for="option in q.options" :key="option">{{ option }}</li></ul>
       </template>
     </div>
-    <div v-if="actionable" class="inline-actions"><BButton size="sm" variant="ghost" @click="submit(false)">跳过</BButton><BButton size="sm" variant="primary" :disabled="set.questions.some(q => !answers[q.id]?.trim())" @click="submit(true)">提交回答</BButton></div>
-    <p v-if="set.resolution === 'unconfirmed' && item.state !== 'running'" class="question-status">{{ set.questions.some(q => q.answer !== undefined) ? '部分回答已记录' : '尚未观察到回答' }} · 在 Codex 中处理</p>
-    <p v-else-if="set.resolution === 'sending'" class="question-status" role="status">正在提交回答…</p>
-    <p v-else-if="set.resolution === 'skipped' || set.resolution === 'expired'" class="question-status">{{ set.resolution === 'skipped' ? '已跳过' : '此请求已结束' }}</p>
-    <p v-else-if="set.resolution === 'delivery-unknown'" class="question-status" role="status">回答是否送达尚未确认，请查看后续回复。</p>
+    <div v-if="actionable" class="inline-actions"><BButton size="sm" variant="ghost" @click="submit(false)">{{ t('跳过') }}</BButton><BButton size="sm" variant="primary" :disabled="set.questions.some(q => !answers[q.id]?.trim())" @click="submit(true)">{{ t('提交回答') }}</BButton></div>
+    <p v-if="set.resolution === 'unconfirmed' && item.state !== 'running'" class="question-status">{{ set.questions.some(q => q.answer !== undefined) ? t('部分回答已记录') : t('尚未观察到回答') }} {{ t('· 在 Codex 中处理') }}</p>
+    <p v-else-if="set.resolution === 'sending'" class="question-status" role="status">{{ t('正在提交回答…') }}</p>
+    <p v-else-if="set.resolution === 'skipped' || set.resolution === 'expired'" class="question-status">{{ set.resolution === 'skipped' ? t('已跳过') : t('此请求已结束') }}</p>
+    <p v-else-if="set.resolution === 'delivery-unknown'" class="question-status" role="status">{{ t('回答是否送达尚未确认，请查看后续回复。') }}</p>
     <p v-if="set.error" class="question-status" role="alert">{{ set.error }}</p>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
@@ -44,6 +45,7 @@ const emit = defineEmits<{
   history: [projectId: string]
   refresh: [projectId: string, agentId?: AgentId]
   more: [projectId: string, agentId: AgentId]
+  removeProject: [projectId: string]
   reorderAgents: [ids: readonly AgentId[]]
 }>()
 
@@ -99,7 +101,7 @@ function sessionRows(projectId: string, agentId?: AgentId) {
 function sessionAgent(node: Extract<NavigationTreeNode, { kind: 'session' }>) {
   return grouped.value && !node.pinned ? node.row.agentId : undefined
 }
-const projectName = (id: string) => projectsById.value.get(id)?.project.name ?? '项目'
+const projectName = (id: string) => projectsById.value.get(id)?.project.name ?? t('项目')
 
 const tree = computed(() => {
   const nodes = new Map<string, NavigationTreeNode>()
@@ -123,7 +125,7 @@ const tree = computed(() => {
     if (!searching.value && (visible.length < rows.length || older)) {
       const loading = visible.length === rows.length && agents.some(({ scan }) => scan?.cursor && (scan.loading || scan.queued))
       children.push(add({
-        id: 'more:' + scope, label: loading ? '正在读取会话…' : '显示更多', kind: 'more', projectId,
+        id: 'more:' + scope, label: loading ? t('正在读取会话…') : t('显示更多'), kind: 'more', projectId,
         ...(agentId ? { agentId } : {}),
         disabled: loading || (visible.length === rows.length && !props.available),
       }))
@@ -133,7 +135,7 @@ const tree = computed(() => {
       children.push(add({ id: 'error:' + projectId, label: error.message, kind: 'open-error', projectId, disabled: true }))
     for (const agent of agents) if (agent.scan?.error)
       children.push(add({
-        id: 'scan:' + agent.key, label: '未能读取 ' + agent.name + ' 会话', kind: 'scan-error', projectId, agent,
+        id: 'scan:' + agent.key, label: t('未能读取 ') + agent.name + t(' 会话'), kind: 'scan-error', projectId, agent,
       }))
     return children
   }
@@ -145,7 +147,7 @@ const tree = computed(() => {
     const entry = pinned.get(id)
     return entry ? [session(entry.projectId, entry.row, true)] : []
   })
-  if (pins.length) items.push(add({ id: 'pinned', kind: 'pinned', label: '置顶', children: pins }))
+  if (pins.length) items.push(add({ id: 'pinned', kind: 'pinned', label: t('置顶'), children: pins }))
 
   if (!preferences.value.projectsCollapsed || searching.value) for (const project of projects.value) {
     const id = project.project.id
@@ -293,8 +295,8 @@ function orderActions(node: NavigationTreeNode): MenuEntry[] {
   if (!order || order.ids.length < 2) return []
   const index = order.ids.indexOf(order.id)
   return [
-    { id: 'move-up', label: '上移', disabled: index <= 0 },
-    { id: 'move-down', label: '下移', disabled: index < 0 || index === order.ids.length - 1 },
+    { id: 'move-up', label: t('上移'), disabled: index <= 0 },
+    { id: 'move-down', label: t('下移'), disabled: index < 0 || index === order.ids.length - 1 },
   ]
 }
 function actions(node: NavigationTreeNode): MenuEntry[] {
@@ -304,14 +306,15 @@ function actions(node: NavigationTreeNode): MenuEntry[] {
   const scratch = isScratchProject(node.projectId)
   return [
     ...(!scratch ? [
-      { id: 'refresh', label: '刷新会话', disabled: !props.available },
-      { id: 'history', label: '查看原生会话', disabled: !props.available },
+      { id: 'refresh', label: t('刷新会话'), disabled: !props.available },
+      { id: 'history', label: t('查看原生会话'), disabled: !props.available },
     ] : []),
     ...(agents.length ? [{
-      id: 'new-with-agent', label: '选择 Agent 新建会话',
+      id: 'new-with-agent', label: t('选择 Agent 新建会话'),
       children: agents.map(agent => ({ id: 'create:' + agent.id, label: agent.name })),
     }] : []),
     ...moves.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
+    ...(!scratch ? [{ id: 'remove-project', label: t('移除项目'), disabled: !props.available, danger: true, separatorBefore: true }] : []),
   ]
 }
 function selectAction(node: NavigationTreeNode, action: string) {
@@ -324,6 +327,7 @@ function selectAction(node: NavigationTreeNode, action: string) {
   } else if (node.kind === 'project') {
     if (action === 'refresh') emit('refresh', node.projectId)
     else if (action === 'history') emit('history', node.projectId)
+    else if (action === 'remove-project') emit('removeProject', node.projectId)
     else if (action.startsWith('create:')) emit('create', node.projectId, action.slice(7) as AgentId)
   }
 }
@@ -394,7 +398,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 </script>
 
 <template>
-  <div ref="viewport" class="sessions-scroll" role="region" aria-label="会话列表"
+  <div ref="viewport" class="sessions-scroll" role="region" :aria-label="t('会话列表')"
     :style="{ '--session-row-height': `${rowHeight}px`, height: compact && tree.items.length ? `${layout.indexes.size * rowHeight}px` : undefined }">
   <SortableList class="session-navigation-list" keyboard :virtual-groups="layout.groups" :row-height="rowHeight" @reorder="reorder" @focus-item="focusRow">
     <template #default="{ draggedId }">
@@ -412,7 +416,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
       :items="tree.items"
       :model-value="selectedIds"
       :expanded="tree.expanded"
-      label="项目与会话"
+      :label="t('项目与会话')"
       @scroll.capture.passive="overlays?.closePreview()"
       @pointermove="overlays?.hover($event)"
       @pointerleave="overlays?.closePreview()"
@@ -443,7 +447,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
       <template #actions="{ item }">
         <template v-for="node in [tree.nodes.get(item.id)!]" :key="node.id">
           <BMenu v-if="nodeActions.get(item.id)?.length" :items="nodeActions.get(item.id)!" @select="selectAction(node, $event)">
-            <ActionButton class="project-tree-action navigation-row-menu" variant="ghost" size="sm" icon-only :label="item.label + ' 选项'">
+            <ActionButton class="project-tree-action navigation-row-menu" variant="ghost" size="sm" icon-only :label="item.label + t(' 选项')">
               <Ellipsis aria-hidden="true" />
             </ActionButton>
             <template #item="{ item: entry }">
@@ -457,22 +461,22 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
           <ActionButton
             v-if="!compact && !archived && node.kind === 'session' && !node.disabled && editingId !== item.id"
             variant="ghost" size="sm" icon-only class="project-tree-action session-split-action"
-            :label="'在分屏中打开 ' + node.label" hint="在分屏中打开"
+            :label="t('在分屏中打开 ') + node.label" :hint="t('在分屏中打开')"
             :data-action-node="node.id" @click="activateRowAction"
           ><Columns2 aria-hidden="true" /></ActionButton>
           <ActionButton
             v-if="!archived && (node.kind === 'project' || node.kind === 'agent')"
             variant="ghost" size="sm" icon-only class="project-tree-action"
-            :label="'在 ' + projectName(node.projectId) + ' 新建' + (node.kind === 'agent' ? ' ' + node.label + ' ' : '') + '会话'" hint="新会话"
+            :label="t('在 ') + projectName(node.projectId) + t(' 新建') + (node.kind === 'agent' ? ' ' + node.label + ' ' : '') + t('会话')" :hint="t('新会话')"
             :data-action-node="node.id" @click="activateRowAction"
           ><Plus aria-hidden="true" /></ActionButton>
           <template v-if="node.kind === 'scan-error'">
-            <BPopover v-if="node.agent.scan?.error" label="读取失败详情" side="right" align="start" :width="260" :show-close="false">
+            <BPopover v-if="node.agent.scan?.error" :label="t('读取失败详情')" side="right" align="start" :width="260" :show-close="false">
               <template #trigger>
                 <ActionButton
                   class="project-tree-action navigation-scan-action"
                   variant="ghost" size="sm" icon-only
-                  label="查看读取失败详情" hint="详情"
+                  :label="t('查看读取失败详情')" :hint="t('详情')"
                 ><Info aria-hidden="true" /></ActionButton>
               </template>
               <p class="navigation-scan-popover">{{ node.agent.scan.error }}</p>
@@ -481,8 +485,8 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
               class="project-tree-action navigation-scan-action"
               variant="ghost" size="sm" icon-only
               :disabled="!available || !!node.agent.scan?.loading || !!node.agent.scan?.queued"
-              :label="'重试读取 ' + projectName(node.projectId) + ' 的 ' + node.agent.name + ' 会话'"
-              hint="重试"
+              :label="t('重试读取 ') + projectName(node.projectId) + t(' 的 ') + node.agent.name + t(' 会话')"
+              :hint="t('重试')"
               @click="emit('refresh', node.projectId, node.agent.id)"
             ><RefreshCw aria-hidden="true" /></ActionButton>
           </template>
@@ -492,7 +496,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
     </template>
     <div v-else-if="query || archived && !preferences.projectsCollapsed" class="sidebar-empty-state">
       <EmptyStateIllustration :scene="query ? 'searchEmpty' : 'archivedEmpty'" class="sidebar-empty-illustration" />
-      <p class="sidebar-empty">{{ query ? '没有匹配的项目或会话' : '没有归档会话' }}</p>
+      <p class="sidebar-empty">{{ query ? t('没有匹配的项目或会话') : t('没有归档会话') }}</p>
     </div>
     </template>
     <template #preview="{ id }">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import SessionUsageChart from './SessionUsageChart.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -34,22 +35,22 @@ const usage = computed(() => metrics.value?.usage)
 const context = computed(() => usage.value?.context)
 const percentage = computed(() => context.value?.limit ? Math.round(context.value.used / context.value.limit * 100) : null)
 const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math.max(0, context.value.used / context.value.limit * 100)) : null)
-const usageTitle = computed(() => `${props.agent?.name ?? props.session.agentId} · 会话用量`)
+const usageTitle = computed(() => t('{0} · 会话用量', { 0: props.agent?.name ?? props.session.agentId }))
 const agentLabel = computed(() => props.agent?.name ?? props.session.agentId)
 const tokenCount = (value: number | null | undefined) => value == null ? '—' : value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : String(value)
 function duration(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s` }
 const sampledNow = computed(() => metrics.value ? metrics.value.sampledAt + Math.max(0, now.value - receivedAt) : now.value)
 const executionMs = computed(() => { const timing = metrics.value?.timing; return timing ? timing.executionMs + (running.value && timing.activeStartedAt ? Math.max(0, sampledNow.value - timing.activeStartedAt) : 0) : null })
 const turnMs = computed(() => { const latest = props.latestRun ?? metrics.value?.timing.latest; return latest ? Math.max(0, (latest.endedAt ?? sampledNow.value) - latest.startedAt) : null })
-const gitLabel = computed(() => gitWaiting.value && !git.value ? 'Git 等待更新' : !props.available && !git.value ? props.runtime.state === 'updating' ? 'Git 更新中' : 'Git 离线' : !git.value ? 'Git —' : git.value.state === 'not-git' ? '非 Git' : git.value.state === 'unavailable' ? 'Git 待更新' : git.value.branch || 'Git')
-const gitKinds: { key: keyof SessionGitCounts; mark: string; label: string }[] = [
-  { key: 'modified', mark: 'M', label: '修改' }, { key: 'added', mark: 'A', label: '新增' },
-  { key: 'deleted', mark: 'D', label: '删除' }, { key: 'renamed', mark: 'R', label: '重命名' },
-  { key: 'copied', mark: 'C', label: '复制' }, { key: 'typeChanged', mark: 'T', label: '类型变化' },
-  { key: 'untracked', mark: '?', label: '未跟踪' }, { key: 'conflicted', mark: '!', label: '冲突' },
-]
+const gitLabel = computed(() => gitWaiting.value && !git.value ? t('Git 等待更新') : !props.available && !git.value ? props.runtime.state === 'updating' ? t('Git 更新中') : t('Git 离线') : !git.value ? 'Git —' : git.value.state === 'not-git' ? t('非 Git') : git.value.state === 'unavailable' ? t('Git 待更新') : git.value.branch || 'Git')
+const gitKinds: { key: keyof SessionGitCounts; mark: string; label: string }[] = liveI18n(() => ([
+  { key: 'modified', mark: 'M', label: t('修改') }, { key: 'added', mark: 'A', label: t('新增') },
+  { key: 'deleted', mark: 'D', label: t('删除') }, { key: 'renamed', mark: 'R', label: t('重命名') },
+  { key: 'copied', mark: 'C', label: t('复制') }, { key: 'typeChanged', mark: 'T', label: t('类型变化') },
+  { key: 'untracked', mark: '?', label: t('未跟踪') }, { key: 'conflicted', mark: '!', label: t('冲突') },
+]))
 const gitChanges = computed(() => gitKinds.map(kind => ({ ...kind, count: git.value?.counts?.[kind.key] ?? 0 })).filter(kind => kind.count > 0))
-const gitSummary = computed(() => git.value?.state !== 'ready' ? gitLabel.value : `${git.value.branch} · ${git.value.changed ? gitChanges.value.length ? gitChanges.value.map(kind => `${kind.label} ${kind.count}`).join('，') : `${git.value.changed} 项改动` : '工作目录干净'}`)
+const gitSummary = computed(() => git.value?.state !== 'ready' ? gitLabel.value : `${git.value.branch} · ${git.value.changed ? gitChanges.value.length ? gitChanges.value.map(kind => `${kind.label} ${kind.count}`).join('，') : t('{0} 项改动', { 0: git.value.changed }) : t('工作目录干净')}`)
 const stale = computed(() => !props.available || !!metricError.value || !!metrics.value?.usageError)
 let generation = 0, disposed = false, gitBusy = false, metricsAt = 0, gitAt = 0, receivedAt = Date.now()
 let timer: ReturnType<typeof setInterval> | undefined
@@ -58,10 +59,10 @@ async function loadMetrics(force = false) {
   if (!visible() || metricsBusy.value || metricsWaiting.value && !force) return
   const seq = generation, id = props.session.id; metricsBusy.value = true; metricsAt = Date.now()
   try {
-    if (!window.desktop?.sessionMetrics) { metricsWaiting.value = true; metricError.value = '当前应用尚未提供统计接口，更新后自动读取。'; return }
+    if (!window.desktop?.sessionMetrics) { metricsWaiting.value = true; metricError.value = t('当前应用尚未提供统计接口，更新后自动读取。'); return }
     const value = await window.desktop.sessionMetrics(id, force)
     if (seq === generation && value.sessionId === props.session.id) { metrics.value = value; metricsWaiting.value = false; metricError.value = ''; receivedAt = Date.now(); now.value = Date.now() }
-  } catch (error) { if (seq === generation) { metricsWaiting.value = runtimeUpdateRequired(error); metricError.value = metricsWaiting.value ? '旧后台尚不支持此统计接口，更新后自动读取。' : '会话状态暂时无法读取，请稍后刷新。' } }
+  } catch (error) { if (seq === generation) { metricsWaiting.value = runtimeUpdateRequired(error); metricError.value = metricsWaiting.value ? t('旧后台尚不支持此统计接口，更新后自动读取。') : t('会话状态暂时无法读取，请稍后刷新。') } }
   finally { if (seq === generation) metricsBusy.value = false }
 }
 async function loadGit(force = false) {
@@ -73,7 +74,7 @@ async function loadGit(force = false) {
   } catch (error) {
     if (seq === generation) {
       gitWaiting.value = runtimeUpdateRequired(error)
-      if (!gitWaiting.value) git.value = { ...(git.value ?? { branch: '', changed: 0, staged: 0, unstaged: 0, untracked: 0, conflicts: 0, ahead: 0, behind: 0, updatedAt: Date.now() }), state: 'unavailable', error: 'Git 状态暂时无法读取。' }
+      if (!gitWaiting.value) git.value = { ...(git.value ?? { branch: '', changed: 0, staged: 0, unstaged: 0, untracked: 0, conflicts: 0, ahead: 0, behind: 0, updatedAt: Date.now() }), state: 'unavailable', error: t('Git 状态暂时无法读取。') }
     }
   }
   finally { if (seq === generation) gitBusy = false }
@@ -94,60 +95,60 @@ onMounted(() => { timer = setInterval(tick, 1000); window.addEventListener('focu
 onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.removeEventListener('focus', activate); document.removeEventListener('visibilitychange', activate) })
 </script>
 <template>
-  <div class="session-status-bar" role="group" aria-label="会话状态栏" :data-agent="session.agentId">
-    <BPopover v-if="!isScratchProject(session.projectId)" v-model:open="gitOpen" label="工作目录 Git" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
+  <div class="session-status-bar" role="group" :aria-label="t('会话状态栏')" :data-agent="session.agentId">
+    <BPopover v-if="!isScratchProject(session.projectId)" v-model:open="gitOpen" :label="t('工作目录 Git')" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
       <template #trigger>
-        <BButton variant="ghost" size="sm" class="session-status-git" aria-label="查看 Git 状态" :aria-description="gitSummary" :title="gitSummary">
+        <BButton variant="ghost" size="sm" class="session-status-git" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary" :title="gitSummary">
           <GitBranch aria-hidden="true" />
-          <span class="session-status-branch" :data-ready="(git?.state === 'ready' && !!git.branch) || undefined">{{ gitLabel }}<span v-if="git?.state === 'ready' && git.changed" aria-label="有未提交改动">*</span></span>
-          <span v-if="git?.state === 'ready'" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" title="重启后台后可查看改动分类">{{ git.changed }} 项</span></span>
+          <span class="session-status-branch" :data-ready="(git?.state === 'ready' && !!git.branch) || undefined">{{ gitLabel }}<span v-if="git?.state === 'ready' && git.changed" :aria-label="t('有未提交改动')">*</span></span>
+          <span v-if="git?.state === 'ready'" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" :title="t('重启后台后可查看改动分类')">{{ git.changed }} {{ t('项') }}</span></span>
           <span v-if="git?.state === 'ready' && (git.ahead || git.behind)" class="session-status-ahead">↑{{ git.ahead }} ↓{{ git.behind }}</span>
         </BButton>
       </template>
       <header class="session-usage-header">
-        <h2 ref="gitHeading" tabindex="-1">工作目录 Git</h2>
+        <h2 ref="gitHeading" tabindex="-1">{{ t('工作目录 Git') }}</h2>
         <div class="session-usage-actions">
-          <ActionButton size="sm" variant="ghost" icon-only label="刷新" hint="刷新" :disabled="!available || gitBusy" :aria-busy="gitBusy" @click="loadGit(true)"><RefreshCw aria-hidden="true" /></ActionButton>
-          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="gitOpen = false"><X aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('刷新')" :hint="t('刷新')" :disabled="!available || gitBusy" :aria-busy="gitBusy" @click="loadGit(true)"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭')" @click="gitOpen = false"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
       <div class="session-status-details">
         <p class="session-status-cwd">{{ session.cwd }}</p>
-        <p v-if="!available || gitWaiting || git?.error" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次状态。' : '后台未连接，显示上次状态。' : gitWaiting ? '旧后台尚不支持 Git 状态接口，更新后自动读取。' : git?.error }}</p>
+        <p v-if="!available || gitWaiting || git?.error" role="status">{{ !available ? runtime.state === 'updating' ? t('正在更新后台，显示上次状态。') : t('后台未连接，显示上次状态。') : gitWaiting ? t('旧后台尚不支持 Git 状态接口，更新后自动读取。') : git?.error }}</p>
         <template v-if="git?.state === 'ready'">
-          <dl><dt>分支</dt><dd>{{ git.branch }}</dd><dt>改动总数</dt><dd>{{ git.changed }} 项</dd><template v-for="kind in gitChanges" :key="kind.key"><dt>{{ kind.mark }} · {{ kind.label }}</dt><dd>{{ kind.count }}</dd></template><dt>已暂存</dt><dd>{{ git.staged }}</dd><dt>未暂存</dt><dd>{{ git.unstaged }}</dd></dl>
-          <p v-if="gitCompatibility" class="session-status-note">正在使用旧后台的 Git 读取接口，重命名可能分别计为新增和删除。</p>
+          <dl><dt>{{ t('分支') }}</dt><dd>{{ git.branch }}</dd><dt>{{ t('改动总数') }}</dt><dd>{{ git.changed }} {{ t('项') }}</dd><template v-for="kind in gitChanges" :key="kind.key"><dt>{{ kind.mark }} · {{ kind.label }}</dt><dd>{{ kind.count }}</dd></template><dt>{{ t('已暂存') }}</dt><dd>{{ git.staged }}</dd><dt>{{ t('未暂存') }}</dt><dd>{{ git.unstaged }}</dd></dl>
+          <p v-if="gitCompatibility" class="session-status-note">{{ t('正在使用旧后台的 Git 读取接口，重命名可能分别计为新增和删除。') }}</p>
           <div class="session-git-footer">
-            <BButton size="sm" variant="primary" @click="gitOpen = false; emit('changes')">查看改动</BButton>
+            <BButton size="sm" variant="primary" @click="gitOpen = false; emit('changes')">{{ t('查看改动') }}</BButton>
           </div>
         </template>
-        <p v-else-if="git?.state === 'not-git'" class="session-status-note">当前目录不属于 Git 仓库。</p>
+        <p v-else-if="git?.state === 'not-git'" class="session-status-note">{{ t('当前目录不属于 Git 仓库。') }}</p>
       </div>
     </BPopover>
     <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" aria-label="查看上下文与 token 用量" :data-stale="stale || undefined"><span class="session-status-metric" title="上下文占用"><span>上下文</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? '待更新' : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" :aria-label="t('查看上下文与 token 用量')" :data-stale="stale || undefined"><span class="session-status-metric" :title="t('上下文占用')"><span>{{ t('上下文') }}</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? t('待更新') : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
         <div class="session-usage-actions">
-          <ActionButton size="sm" variant="ghost" icon-only label="刷新会话用量" hint="刷新" :disabled="!available || metricsBusy" :aria-busy="metricsBusy" @click="loadMetrics(true)"><RefreshCw aria-hidden="true" /></ActionButton>
-          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="usageOpen = false"><X aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('刷新会话用量')" :hint="t('刷新')" :disabled="!available || metricsBusy" :aria-busy="metricsBusy" @click="loadMetrics(true)"><RefreshCw aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭')" @click="usageOpen = false"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
       <div class="session-status-details">
-        <p v-if="stale" role="status">{{ !available ? runtime.state === 'updating' ? '正在更新后台，显示上次读数。' : '后台未连接，显示上次读数。' : metricError || metrics?.usageError }}</p>
-        <SessionUsageChart :tokens="usage?.tokens" :context="context" show-context total-label="累计 Token" />
-        <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} 更新</p>
+        <p v-if="stale" role="status">{{ !available ? runtime.state === 'updating' ? t('正在更新后台，显示上次读数。') : t('后台未连接，显示上次读数。') : metricError || metrics?.usageError }}</p>
+        <SessionUsageChart :tokens="usage?.tokens" :context="context" show-context :total-label="t('累计 Token')" />
+        <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} {{ t('更新') }}</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="timeOpen" label="运行时长" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" aria-label="查看运行时长" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? `${agentLabel} 运行中` : external.state === 'unconfirmed' ? `${agentLabel} 待确认` : '已运行' }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? '运行中' : '已运行' }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
+    <BPopover v-model:open="timeOpen" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" :aria-label="t('查看运行时长')" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? t('{0} 运行中', { 0: agentLabel }) : external.state === 'unconfirmed' ? t('{0} 待确认', { 0: agentLabel }) : t('已运行') }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? t('运行中') : t('已运行') }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
       <header class="session-usage-header">
-        <h2 ref="timeHeading" tabindex="-1">运行时长</h2>
+        <h2 ref="timeHeading" tabindex="-1">{{ t('运行时长') }}</h2>
         <div class="session-usage-actions">
-          <ActionButton size="sm" variant="ghost" icon-only label="关闭" @click="timeOpen = false"><X aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭')" @click="timeOpen = false"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
-      <div class="session-status-details"><p v-if="external" class="session-status-note">当前轮次由 {{ agentLabel }} 客户端执行，{{ external.endedAt ? '已读取原生结束记录' : externalConfirmed ? '已读取原生开始记录' : '尚未读取到结束记录' }}。<template v-if="!external.endedAt">如需停止，请在原客户端操作。</template></p><dl><template v-if="external"><dt>会话累计运行</dt><dd>{{ duration(externalSessionMs) }}</dd><dt>{{ external.endedAt ? '原生最近一轮' : '当前一轮' }}</dt><dd>{{ duration(externalTurnMs) }}</dd><template v-if="external.completedTurns"><dt>原生已完成轮数</dt><dd>{{ external.completedTurns }}</dd></template></template><dt>{{ external ? 'Kona 累计执行' : '累计运行' }}</dt><dd>{{ executionMs === null ? '未提供' : duration(executionMs) }}</dd><dt>{{ external ? 'Kona 最近一轮' : running ? '当前一轮' : '最近一轮' }}</dt><dd>{{ turnMs === null ? '尚未运行' : duration(turnMs) }}</dd><dt>Kona 运行轮数</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl></div>
+      <div class="session-status-details"><p v-if="external" class="session-status-note">{{ t('当前轮次由') }} {{ agentLabel }} {{ t('客户端执行，') }}{{ external.endedAt ? t('已读取原生结束记录') : externalConfirmed ? t('已读取原生开始记录') : t('尚未读取到结束记录') }}。<template v-if="!external.endedAt">{{ t('如需停止，请在原客户端操作。') }}</template></p><dl><template v-if="external"><dt>{{ t('会话累计运行') }}</dt><dd>{{ duration(externalSessionMs) }}</dd><dt>{{ external.endedAt ? t('原生最近一轮') : t('当前一轮') }}</dt><dd>{{ duration(externalTurnMs) }}</dd><template v-if="external.completedTurns"><dt>{{ t('原生已完成轮数') }}</dt><dd>{{ external.completedTurns }}</dd></template></template><dt>{{ external ? t('Kona 累计执行') : t('累计运行') }}</dt><dd>{{ executionMs === null ? t('未提供') : duration(executionMs) }}</dd><dt>{{ external ? t('Kona 最近一轮') : running ? t('当前一轮') : t('最近一轮') }}</dt><dd>{{ turnMs === null ? t('尚未运行') : duration(turnMs) }}</dd><dt>{{ t('Kona 运行轮数') }}</dt><dd>{{ metrics?.timing.runs ?? 0 }}</dd></dl></div>
     </BPopover>
   </div>
 </template>

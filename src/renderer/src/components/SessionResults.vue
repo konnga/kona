@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n, intlLocale } from '../i18n'
 import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { ShieldCheck } from '@lucide/vue'
 import { BButton, BDisclosureGroup, BSelectButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
@@ -44,13 +45,13 @@ async function runGates() {
     const runs = await window.desktop.platformRunGates(props.session.id)
     gateRuns.value = runs
     if (!runs.length) {
-      toast.notify({ title: '当前项目未配置质量门禁命令（可在设置 → 项目中配置）', duration: 4000 })
+      toast.notify({ title: t('当前项目未配置质量门禁命令（可在设置 → 项目中配置）'), duration: 4000 })
     } else {
       const passed = runs.filter(r => r.passed).length
-      toast.notify({ title: `质量门禁完成：${passed} / ${runs.length} 通过`, tone: passed === runs.length ? 'success' : 'error', duration: 4000 })
+      toast.notify({ title: t('质量门禁完成：{0} / {1} 通过', { 0: passed, 1: runs.length }), tone: passed === runs.length ? 'success' : 'error', duration: 4000 })
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '质量门禁运行失败。'
+    error.value = cause instanceof Error ? cause.message : t('质量门禁运行失败。')
   } finally {
     runningGates.value = false
   }
@@ -61,15 +62,15 @@ const currentTask = computed(() => props.task?.currentSessionId === props.sessio
 const artifacts = computed(() => (receipt.value?.files ?? report.value?.artifacts ?? []).slice(0, fileLimit.value))
 const completed = computed(() => !!result.value && result.value.run.status !== 'running')
 const failedEvidence = computed(() => result.value?.evidence.filter(item => item.exitCode !== null && item.exitCode !== 0 || item.state === 'failed').length ?? 0)
-const states = { running: '正在执行', completed: '本轮执行已结束', cancelled: '本轮已停止', failed: '本轮执行失败' }
-const changes = { added: '新增', modified: '修改', deleted: '删除', reported: '文件记录' }
+const states = liveI18n(() => ({ running: t('正在执行'), completed: t('本轮执行已结束'), cancelled: t('本轮已停止'), failed: t('本轮执行失败') }))
+const changes = liveI18n(() => ({ added: t('新增'), modified: t('修改'), deleted: t('删除'), reported: t('文件记录') }))
 const runLabel = (run: TaskRun) => {
-  const text = new Date(run.startedAt).toLocaleString('zh-CN')
-  return runs.value.filter(other => new Date(other.startedAt).toLocaleString('zh-CN') === text).length > 1 ? `${text} · ${run.id.slice(0, 6)}` : text
+  const text = new Date(run.startedAt).toLocaleString(intlLocale())
+  return runs.value.filter(other => new Date(other.startedAt).toLocaleString(intlLocale()) === text).length > 1 ? `${text} · ${run.id.slice(0, 6)}` : text
 }
-const evidenceLabel = (item: RunEvidence) => `${item.command?.slice(0, 110) || (item.kind === 'command' ? '执行命令' : item.kind === 'file' ? '文件操作' : item.tool === 'tool' ? '工具调用' : item.tool)} · ${item.exitCode !== null ? '退出 ' + item.exitCode : { running: '运行中', completed: '已完成', failed: '失败', cancelled: '已取消', unknown: '未确认结束' }[item.state]}`
+const evidenceLabel = (item: RunEvidence) => `${item.command?.slice(0, 110) || (item.kind === 'command' ? t('执行命令') : item.kind === 'file' ? t('文件操作') : item.tool === 'tool' ? t('工具调用') : item.tool)} · ${item.exitCode !== null ? t('退出 ') + item.exitCode : { running: t('运行中'), completed: t('已完成'), failed: t('失败'), cancelled: t('已取消'), unknown: t('未确认结束') }[item.state]}`
 let generation = 0, listGeneration = 0
-function api() { if (!window.desktop) throw new Error('请在桌面应用中查看结果。'); return window.desktop }
+function api() { if (!window.desktop) throw new Error(t('请在桌面应用中查看结果。')); return window.desktop }
 async function load(runId: string) {
   const id = props.session.id, seq = ++generation
   if (result.value?.run.id !== runId) result.value = null
@@ -83,7 +84,7 @@ async function load(runId: string) {
       const taskId = props.task?.id ?? value.report?.task?.id
       if (taskId) { const record = await api().taskResultReceipt(taskId, runId); if (seq === generation) receipt.value = record }
     }
-  } catch (cause) { if (seq === generation) error.value = cause instanceof Error ? cause.message : '结果读取失败。' }
+  } catch (cause) { if (seq === generation) error.value = cause instanceof Error ? cause.message : t('结果读取失败。') }
   finally { if (seq === generation) loading.value = false }
 }
 async function refresh() {
@@ -101,14 +102,14 @@ async function refresh() {
     const next = runs.value.some(run => run.id === preferred) ? preferred : history[0]?.id ?? ''
     if (next === selectedRun.value) await load(next)
     else selectedRun.value = next
-  } catch (cause) { if (seq === listGeneration) error.value = cause instanceof Error ? cause.message : '结果读取失败。' }
+  } catch (cause) { if (seq === listGeneration) error.value = cause instanceof Error ? cause.message : t('结果读取失败。') }
 }
 async function earlier() {
   const id = props.session.id, last = historyCursor.value, seq = ++listGeneration
   if (!last || historyLoading.value) return
   historyLoading.value = true
   try { const page = await api().sessionRuns(id, last); if (seq === listGeneration && id === props.session.id) { runs.value.push(...page.filter(run => !runs.value.some(existing => existing.id === run.id))); hasEarlier.value = page.length === 50; historyCursor.value = page.at(-1)?.id ?? last } }
-  catch (cause) { if (seq === listGeneration) error.value = cause instanceof Error ? cause.message : '执行历史读取失败。' }
+  catch (cause) { if (seq === listGeneration) error.value = cause instanceof Error ? cause.message : t('执行历史读取失败。') }
   finally { historyLoading.value = false }
 }
 watch(selectedRun, runId => {
@@ -128,7 +129,7 @@ async function readAnswer(open: boolean) {
   const seq = generation, id = props.session.id, runId = selectedRun.value
   answerLoading.value = true
   try { const value = await api().runAnswer(id, runId); if (seq === generation) answers.value = value }
-  catch (cause) { if (seq === generation) error.value = cause instanceof Error ? cause.message : '原生回复读取失败。' }
+  catch (cause) { if (seq === generation) error.value = cause instanceof Error ? cause.message : t('原生回复读取失败。') }
   finally { if (seq === generation) answerLoading.value = false }
 }
 async function readEvidence(item: RunEvidence, open: boolean) {
@@ -137,7 +138,7 @@ async function readEvidence(item: RunEvidence, open: boolean) {
   if (source.has(item.key)) return
   const seq = generation, id = props.session.id, runId = selectedRun.value
   try { const value = await api().runEvidence(id, runId, item.key); if (seq === generation) source.set(item.key, value) }
-  catch (cause) { if (seq === generation) sourceErrors.set(item.key, cause instanceof Error ? cause.message : '原工具记录不可读取。') }
+  catch (cause) { if (seq === generation) sourceErrors.set(item.key, cause instanceof Error ? cause.message : t('原工具记录不可读取。')) }
 }
 function openOriginal(path: string) { receiptPreview.value = false; snapshotPath.value = path; snapshotOpen.value = true }
 function openArtifact(path: string, snapshot: boolean) {
@@ -147,63 +148,63 @@ function openArtifact(path: string, snapshot: boolean) {
 onUnmounted(() => { generation++; listGeneration++ })
 </script>
 <template>
-  <BScrollArea class="session-results" :class="{ 'has-task': currentTask }" label="执行结果">
+  <BScrollArea class="session-results" :class="{ 'has-task': currentTask }" :label="t('执行结果')">
     <div class="result-context">
       <h2 class="result-heading">{{ report?.task?.title ?? session.title }}</h2>
-      <div class="result-run-picker"><BSelectButton v-if="runs.length" v-model="selectedRun" :disabled="actionBusy" label="执行记录" :options="runs.map(run => ({ value: run.id, label: runLabel(run) }))" /><BButton v-if="hasEarlier" size="sm" variant="ghost" :disabled="historyLoading" @click="earlier">更早的执行</BButton><BButton size="sm" variant="ghost" :disabled="loading || actionBusy" @click="refresh">刷新结果</BButton></div>
+      <div class="result-run-picker"><BSelectButton v-if="runs.length" v-model="selectedRun" :disabled="actionBusy" :label="t('执行记录')" :options="runs.map(run => ({ value: run.id, label: runLabel(run) }))" /><BButton v-if="hasEarlier" size="sm" variant="ghost" :disabled="historyLoading" @click="earlier">{{ t('更早的执行') }}</BButton><BButton size="sm" variant="ghost" :disabled="loading || actionBusy" @click="refresh">{{ t('刷新结果') }}</BButton></div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-      <BSpinner v-if="loading" label="读取执行结果" />
+      <BSpinner v-if="loading" :label="t('读取执行结果')" />
       <template v-else-if="result">
-        <p class="result-run-state" :data-state="result.run.status" role="status">{{ states[result.run.status] }}<time v-if="result.run.endedAt">{{ new Date(result.run.endedAt).toLocaleString('zh-CN') }}</time></p>
-        <p v-if="report?.state === 'interrupted'" class="inspection-error">后台曾中断，未取得执行结束版本。</p>
-        <p v-else-if="!report || report.state === 'unavailable'" class="muted">此运行没有可用的文件采集记录。</p>
+        <p class="result-run-state" :data-state="result.run.status" role="status">{{ states[result.run.status] }}<time v-if="result.run.endedAt">{{ new Date(result.run.endedAt).toLocaleString(intlLocale()) }}</time></p>
+        <p v-if="report?.state === 'interrupted'" class="inspection-error">{{ t('后台曾中断，未取得执行结束版本。') }}</p>
+        <p v-else-if="!report || report.state === 'unavailable'" class="muted">{{ t('此运行没有可用的文件采集记录。') }}</p>
         <p v-for="notice in report?.notices" :key="notice" class="muted">{{ notice }}</p>
-        <section v-if="artifacts.length" class="result-artifacts" aria-label="本轮文件">
-          <h3>{{ receipt ? receipt.state === 'accepted' ? '已接受的任务结果' : '待验收文件' : '本轮文件' }}</h3>
+        <section v-if="artifacts.length" class="result-artifacts" :aria-label="t('本轮文件')">
+          <h3>{{ receipt ? receipt.state === 'accepted' ? t('已接受的任务结果') : t('待验收文件') : t('本轮文件') }}</h3>
           <div v-for="file in artifacts" :key="file.path" class="result-artifact-row">
             <BButton size="sm" variant="ghost" :disabled="!file.snapshot && !file.after && file.current !== 'changed'" @click="openArtifact(file.path, file.snapshot)">{{ file.path }}</BButton>
-            <span>{{ changes[file.change] }}</span><span v-if="file.current === 'changed' || file.current === 'missing'" class="artifact-stale">{{ file.current === 'missing' ? '当前已不存在' : '当前版本已变化' }}</span>
+            <span>{{ changes[file.change] }}</span><span v-if="file.current === 'changed' || file.current === 'missing'" class="artifact-stale">{{ file.current === 'missing' ? t('当前已不存在') : t('当前版本已变化') }}</span>
           </div>
-          <BButton v-if="(receipt?.files.length ?? report?.artifacts.length ?? 0) > artifacts.length" size="sm" variant="ghost" @click="fileLimit += 50">显示更多文件</BButton>
-          <p class="result-scope">{{ receipt ? '验收记录保留当时确认的文件版本。' : '执行前后的目录变化和 Agent 文件记录，可能包含外部修改。' }}</p>
+          <BButton v-if="(receipt?.files.length ?? report?.artifacts.length ?? 0) > artifacts.length" size="sm" variant="ghost" @click="fileLimit += 50">{{ t('显示更多文件') }}</BButton>
+          <p class="result-scope">{{ receipt ? t('验收记录保留当时确认的文件版本。') : t('执行前后的目录变化和 Agent 文件记录，可能包含外部修改。') }}</p>
         </section>
-        <p v-else-if="report?.state === 'captured' && report.before?.complete && report.after?.complete" class="muted">本轮未发现文件变化。</p>
-        <BDisclosureGroup v-if="receipt && report?.artifacts.length" v-model:open="originalFilesOpen" variant="plain" label="本轮原文件记录"><BButton v-for="file in report.artifacts" :key="file.path" :disabled="!file.snapshot" variant="ghost" size="sm" @click="openOriginal(file.path)">{{ file.path }}</BButton></BDisclosureGroup>
+        <p v-else-if="report?.state === 'captured' && report.before?.complete && report.after?.complete" class="muted">{{ t('本轮未发现文件变化。') }}</p>
+        <BDisclosureGroup v-if="receipt && report?.artifacts.length" v-model:open="originalFilesOpen" variant="plain" :label="t('本轮原文件记录')"><BButton v-for="file in report.artifacts" :key="file.path" :disabled="!file.snapshot" variant="ghost" size="sm" @click="openOriginal(file.path)">{{ file.path }}</BButton></BDisclosureGroup>
         <p v-for="notice in receipt?.notices" :key="notice" class="muted">{{ notice }}</p>
         <div class="result-actions">
-          <BButton size="sm" @click="emit('files')">查看文件</BButton>
-          <BButton size="sm" variant="ghost" @click="emit('changes')">查看改动</BButton>
-          <BButton size="sm" variant="ghost" :disabled="!available || runningGates" @click="runGates"><ShieldCheck aria-hidden="true" />{{ runningGates ? '门禁检查中…' : '运行质量门禁' }}</BButton>
-          <span v-if="sessionTokensTotal" class="muted result-tokens-badge">累计 {{ sessionTokensTotal.toLocaleString() }} tokens</span>
+          <BButton size="sm" @click="emit('files')">{{ t('查看文件') }}</BButton>
+          <BButton size="sm" variant="ghost" @click="emit('changes')">{{ t('查看改动') }}</BButton>
+          <BButton size="sm" variant="ghost" :disabled="!available || runningGates" @click="runGates"><ShieldCheck aria-hidden="true" />{{ runningGates ? t('门禁检查中…') : t('运行质量门禁') }}</BButton>
+          <span v-if="sessionTokensTotal" class="muted result-tokens-badge">{{ t('累计') }} {{ sessionTokensTotal.toLocaleString() }} tokens</span>
         </div>
-        <section v-if="gateRuns.length" class="result-gates" aria-label="质量门禁结果">
+        <section v-if="gateRuns.length" class="result-gates" :aria-label="t('质量门禁结果')">
           <div v-for="gate in gateRuns" :key="gate.gateId" class="result-gate-item" :data-passed="gate.passed || undefined">
             <div class="result-gate-head">
               <strong>{{ gate.name }}</strong>
-              <span>{{ gate.passed ? `通过 · ${gate.durationMs}ms` : `失败（退出码 ${gate.exitCode}）` }}</span>
+              <span>{{ gate.passed ? t('通过 · {0}ms', { 0: gate.durationMs }) : t('失败（退出码 {0}）', { 0: gate.exitCode }) }}</span>
             </div>
             <pre v-if="!gate.passed && gate.output" class="result-gate-output">{{ gate.output.slice(0, 1200) }}</pre>
           </div>
         </section>
-        <BDisclosureGroup v-if="report?.replies.length || report?.nativeTurnId" :open="answerOpen" variant="plain" label="本轮回复" @update:open="readAnswer">
-          <BSpinner v-if="answerLoading" label="读取本轮回复" /><div v-else class="result-answer"><MarkdownMessage v-for="item in answers" :key="item.id" :text="item.text" /><p v-if="!answers.length" class="muted">当前缓存和原生历史中没有匹配的正文。</p></div>
+        <BDisclosureGroup v-if="report?.replies.length || report?.nativeTurnId" :open="answerOpen" variant="plain" :label="t('本轮回复')" @update:open="readAnswer">
+          <BSpinner v-if="answerLoading" :label="t('读取本轮回复')" /><div v-else class="result-answer"><MarkdownMessage v-for="item in answers" :key="item.id" :text="item.text" /><p v-if="!answers.length" class="muted">{{ t('当前缓存和原生历史中没有匹配的正文。') }}</p></div>
         </BDisclosureGroup>
-        <BDisclosureGroup v-if="result.evidence.length" v-model:open="evidenceOpen" variant="plain" class="result-evidence" :data-failed="failedEvidence || undefined" :label="failedEvidence ? `执行依据 · ${failedEvidence} 项失败` : '执行依据'">
+        <BDisclosureGroup v-if="result.evidence.length" v-model:open="evidenceOpen" variant="plain" class="result-evidence" :data-failed="failedEvidence || undefined" :label="failedEvidence ? t('执行依据 · {0} 项失败', { 0: failedEvidence }) : t('执行依据')">
           <div v-for="item in result.evidence" :key="item.key" class="run-evidence" :data-failed="item.exitCode !== null && item.exitCode !== 0 || item.state === 'failed' || undefined">
             <BDisclosureGroup :open="expanded.has(item.key)" variant="plain" :label="evidenceLabel(item)" @update:open="readEvidence(item, $event)">
               <p v-if="sourceErrors.get(item.key)" role="alert" class="inspection-error">{{ sourceErrors.get(item.key) }}</p>
               <template v-else-if="source.has(item.key)"><pre v-if="source.get(item.key)?.command">{{ source.get(item.key)?.command }}</pre><pre>{{ source.get(item.key)?.output }}</pre></template>
-              <BSpinner v-else label="读取原执行记录" />
-              <p v-if="source.get(item.key)?.truncated" class="muted">原记录较长，当前显示开头部分。</p>
+              <BSpinner v-else :label="t('读取原执行记录')" />
+              <p v-if="source.get(item.key)?.truncated" class="muted">{{ t('原记录较长，当前显示开头部分。') }}</p>
             </BDisclosureGroup>
           </div>
-          <p class="result-scope">退出码和工具状态来自 Agent 协议；不等同于目标已验收。</p>
+          <p class="result-scope">{{ t('退出码和工具状态来自 Agent 协议；不等同于目标已验收。') }}</p>
         </BDisclosureGroup>
-        <BDisclosureGroup v-model:open="filesOpen" variant="plain" label="工作目录文件"><BScrollArea class="result-files" label="工作目录文件列表"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></BScrollArea></BDisclosureGroup>
-        <section v-if="report?.task && (!currentTask || currentTask.goal !== report.task.goal)" class="result-run-goal"><h3>执行时的目标</h3><p>{{ report.task.goal }}</p></section>
-        <BDisclosureGroup v-if="report?.task?.plan" v-model:open="runPlanOpen" variant="plain" label="执行时的计划"><p class="task-copy">{{ report.task.plan }}</p></BDisclosureGroup>
+        <BDisclosureGroup v-model:open="filesOpen" variant="plain" :label="t('工作目录文件')"><BScrollArea class="result-files" :label="t('工作目录文件列表')"><BButton v-for="file in files" :key="file.path" variant="ghost" size="sm" @click="emit('files', file.path)">{{ file.name }}</BButton></BScrollArea></BDisclosureGroup>
+        <section v-if="report?.task && (!currentTask || currentTask.goal !== report.task.goal)" class="result-run-goal"><h3>{{ t('执行时的目标') }}</h3><p>{{ report.task.goal }}</p></section>
+        <BDisclosureGroup v-if="report?.task?.plan" v-model:open="runPlanOpen" variant="plain" :label="t('执行时的计划')"><p class="task-copy">{{ report.task.plan }}</p></BDisclosureGroup>
       </template>
-      <p v-else-if="!runs.length" class="muted">此会话尚无执行记录。</p>
+      <p v-else-if="!runs.length" class="muted">{{ t('此会话尚无执行记录。') }}</p>
     </div>
     <div v-if="task" v-show="currentTask && result" class="result-task-details"><TaskDetails :task="task" :snapshot="snapshot" :available="available && completed" embedded result-mode @busy-change="actionBusy = $event"
       @open-session="emit('openSession', $event)" @continue-session="emit('continueSession', $event)" @execute="emit('execute', $event)" @review-files="emit('changes')"

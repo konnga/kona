@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { CaseSensitive, Check, ChevronDown, ChevronUp, Copy, Quote, Search, X } from '@lucide/vue'
 import { openBrowserKey } from '../browser-context'
@@ -40,8 +41,8 @@ let pendingStream = '', streamFrame: number | undefined, lastBaseY = -1
 let scrollFrame: number | undefined, syncedScrollTop = 0
 const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
 const media = matchMedia('(prefers-color-scheme: dark)')
-function api() { if (!window.desktop) throw new Error('请在桌面应用中使用终端。'); return window.desktop }
-function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '终端操作失败。' }
+function api() { if (!window.desktop) throw new Error(t('请在桌面应用中使用终端。')); return window.desktop }
+function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('终端操作失败。') }
 function theme() {
   if (!terminal || !mount.value) return
   const tokenSource = mount.value.closest('.workspace') ?? document.documentElement
@@ -83,7 +84,7 @@ function quoteSelection() {
   const text = selectionText.value.trim()
   const target = quoteTargetId.value
   if (!text || !target) return
-  emit('quote', { sessionId: target, text: `以下为终端输出片段：\n\`\`\`\n${text.slice(0, 8000)}\n\`\`\`` })
+  emit('quote', { sessionId: target, text: t('以下为终端输出片段：\n```\n{0}\n```', { 0: text.slice(0, 8000) }) })
   terminal?.clearSelection()
   selectionText.value = ''
 }
@@ -376,7 +377,7 @@ onMounted(async () => {
   terminal.buffer.onBufferChange(scheduleScrollSync)
   terminal.onData(data => {
     if (props.closing || !props.available || inputFailed.value || current.value?.state !== 'running') return
-    if (input.length + data.length > 65536) { error.value = '输入过长，请分批粘贴。'; return }
+    if (input.length + data.length > 65536) { error.value = t('输入过长，请分批粘贴。'); return }
     input += data
     if (!writing) void flush()
   })
@@ -405,8 +406,8 @@ onUnmounted(() => {
 defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
 </script>
 <template>
-  <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :data-closing="closing || undefined" :style="terminalBackground ? { '--kona-terminal-bg': terminalBackground } : undefined" :data-terminal-id="terminalId || undefined" aria-label="终端工作区">
-    <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }} <BButton size="sm" :disabled="opening || closing" @click="reconnect">重新连接</BButton></p>
+  <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :data-closing="closing || undefined" :style="terminalBackground ? { '--kona-terminal-bg': terminalBackground } : undefined" :data-terminal-id="terminalId || undefined" :aria-label="t('终端工作区')">
+    <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }} <BButton size="sm" :disabled="opening || closing" @click="reconnect">{{ t('重新连接') }}</BButton></p>
     <div v-if="!hideHeader && (current || selectionText)" class="terminal-header-bar">
       <div v-if="current" class="terminal-location-group">
         <code class="terminal-location">{{ current.cwd }}</code>
@@ -415,7 +416,7 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
           size="sm"
           variant="ghost"
           icon-only
-          :label="copiedPath ? '已复制路径' : '复制路径'"
+          :label="copiedPath ? t('已复制路径') : t('复制路径')"
           side="bottom"
           @mousedown.prevent
           @click="copyPath"
@@ -425,14 +426,14 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         </ActionButton>
       </div>
       <div v-if="selectionText && quoteTargetId" class="terminal-header-actions">
-        <BButton size="sm" variant="ghost" @mousedown.prevent @click="quoteSelection"><Quote aria-hidden="true" />引用选中输出</BButton>
+        <BButton size="sm" variant="ghost" @mousedown.prevent @click="quoteSelection"><Quote aria-hidden="true" />{{ t('引用选中输出') }}</BButton>
       </div>
     </div>
     <div
       v-if="searchOpen"
       class="terminal-search-bar"
       role="search"
-      aria-label="搜索终端输出"
+      :aria-label="t('搜索终端输出')"
       @keydown.esc.prevent.stop="closeSearch"
     >
       <Search class="terminal-search-icon" aria-hidden="true" />
@@ -441,8 +442,8 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         v-model="searchQuery"
         type="text"
         class="terminal-search-input"
-        placeholder="搜索终端历史…"
-        aria-label="搜索终端历史"
+        :placeholder="t('搜索终端历史…')"
+        :aria-label="t('搜索终端历史')"
         spellcheck="false"
         @keydown.enter.prevent="stepSearch($event.shiftKey ? -1 : 1)"
       >
@@ -456,7 +457,7 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         icon-only
         :data-active="searchCaseSensitive || undefined"
         :aria-pressed="searchCaseSensitive"
-        label="区分大小写"
+        :label="t('区分大小写')"
         side="bottom"
         @mousedown.prevent
         @click="toggleCaseSensitive"
@@ -469,7 +470,7 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         variant="ghost"
         icon-only
         :disabled="!searchMatches.length"
-        label="上一个匹配"
+        :label="t('上一个匹配')"
         side="bottom"
         @mousedown.prevent
         @click="stepSearch(-1)"
@@ -482,7 +483,7 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         variant="ghost"
         icon-only
         :disabled="!searchMatches.length"
-        label="下一个匹配"
+        :label="t('下一个匹配')"
         side="bottom"
         @mousedown.prevent
         @click="stepSearch(1)"
@@ -494,7 +495,7 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
         size="sm"
         variant="ghost"
         icon-only
-        label="关闭搜索"
+        :label="t('关闭搜索')"
         side="bottom"
         @mousedown.prevent
         @click="closeSearch"
@@ -509,27 +510,27 @@ defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
       @mousedown.prevent
       @click="quoteSelection"
     >
-      <Quote aria-hidden="true" />引用选中输出
+      <Quote aria-hidden="true" />{{ t('引用选中输出') }}
     </button>
-    <p v-if="!current && !opening && !closing && !error && !connectionError && !available" class="muted terminal-empty">等待后台就绪。</p>
-    <p v-else-if="!current && !opening && !closing && !error && !connectionError && session.archived" class="muted terminal-empty">先恢复会话，再打开终端。</p>
-    <p v-else-if="!current && !opening && !closing && !error && !connectionError && !selected && !canCreate" class="muted terminal-empty">后台正在等待版本切换，暂无法新建终端；关闭已有终端并等待后台更新后会自动连接。</p>
+    <p v-if="!current && !opening && !closing && !error && !connectionError && !available" class="muted terminal-empty">{{ t('等待后台就绪。') }}</p>
+    <p v-else-if="!current && !opening && !closing && !error && !connectionError && session.archived" class="muted terminal-empty">{{ t('先恢复会话，再打开终端。') }}</p>
+    <p v-else-if="!current && !opening && !closing && !error && !connectionError && !selected && !canCreate" class="muted terminal-empty">{{ t('后台正在等待版本切换，暂无法新建终端；关闭已有终端并等待后台更新后会自动连接。') }}</p>
     <div v-if="opening && !current" class="terminal-loading">
-      <BSpinner label="正在连接终端" size="sm" />
+      <BSpinner :label="t('正在连接终端')" size="sm" />
     </div>
     <BScrollArea
       ref="scroll"
       class="terminal-screen"
       :class="{ 'terminal-screen-empty': !current }"
-      label="终端历史"
+      :label="t('终端历史')"
       :scroll-target="scrollViewport ?? null"
       @scroll="scrollTerminal"
     >
-      <div ref="mount" class="terminal-emulator" aria-label="终端输入与输出" />
+      <div ref="mount" class="terminal-emulator" :aria-label="t('终端输入与输出')" />
       <div ref="scrollViewport" class="terminal-scroll-viewport" inert aria-hidden="true">
         <div ref="scrollContent" />
       </div>
     </BScrollArea>
-    <p v-if="current?.state === 'exited'" role="status" class="muted">终端已结束{{ current.exitCode === null ? '' : `，退出码 ${current.exitCode}` }}。</p>
+    <p v-if="current?.state === 'exited'" role="status" class="muted">{{ t('终端已结束') }}{{ current.exitCode === null ? '' : t('，退出码 {0}', { 0: current.exitCode }) }}。</p>
   </section>
 </template>

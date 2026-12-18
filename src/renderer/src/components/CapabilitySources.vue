@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, ref } from 'vue'
 import { BDisclosureGroup, BSearchField } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
@@ -7,17 +8,17 @@ import { scopeLabel } from '../capability-inventory'
 const props = defineProps<{ inventories: Inventory[]; kind: CapabilityKind }>()
 const query = ref(''),
   opened = ref<Record<string, boolean>>({})
-const label = {
-  native: '原生配置候选',
-  disabled: '本会话已禁用',
-  isolated: '隔离配置',
-  unknown: '生效范围待核验',
-}
+const label = liveI18n(() => ({
+  native: t('原生配置候选'),
+  disabled: t('本会话已禁用'),
+  isolated: t('隔离配置'),
+  unknown: t('生效范围待核验'),
+}))
 // The library scans each Agent globally and per project; name the scope so repeated Agents stay distinct.
 const scopeName = ({ context }: Inventory) =>
-  context.id.startsWith('capability:user:') ? '全局'
-    : context.id.startsWith('capability:project:') ? context.cwd.split(/[\\/]/).filter(Boolean).pop() ?? '项目'
-    : '当前会话'
+  context.id.startsWith('capability:user:') ? t('全局')
+    : context.id.startsWith('capability:project:') ? context.cwd.split(/[\\/]/).filter(Boolean).pop() ?? t('项目')
+    : t('当前会话')
 const lists = computed(() =>
   props.inventories.map((inv) => ({
     inv,
@@ -34,7 +35,7 @@ const lists = computed(() =>
 <template>
   <div class="cap-sources-view">
     <div class="cap-sources-search">
-      <BSearchField v-model="query" label="筛选来源" hidden-label placeholder="搜索来源目录" />
+      <BSearchField v-model="query" :label="t('筛选来源')" hidden-label :placeholder="t('搜索来源目录')" />
     </div>
     <section v-for="{ inv, name, policy, sources } in lists" :key="inv.context.id" :aria-label="name" class="cap-source-section">
       <header class="cap-source-section-head">
@@ -45,7 +46,7 @@ const lists = computed(() =>
         <BDisclosureGroup
           :open="!!opened[inv.context.id]"
           @update:open="opened[inv.context.id] = $event"
-          label="会话加载范围"
+          :label="t('会话加载范围')"
           variant="plain"
         >
           <div class="cap-source-notes">
@@ -63,14 +64,14 @@ const lists = computed(() =>
           <div class="cap-source-row-top">
             <strong>{{ scopeLabel(s.origin) }}</strong>
             <span class="sheet-pill" :data-tone="s.status === 'scanned' ? 'success' : s.status === 'error' ? 'danger' : 'neutral'">{{
-              s.status === 'missing' ? '未找到' : s.status === 'error' ? '读取失败' : '已扫描'
+              s.status === 'missing' ? t('未找到') : s.status === 'error' ? t('读取失败') : t('已扫描')
             }}</span>
           </div>
           <code class="capability-path">{{ s.path }}</code>
           <p v-if="s.problem" class="capability-error">{{ s.problem }}</p>
         </article>
       </div>
-      <p v-else class="cap-source-empty">没有匹配的来源</p>
+      <p v-else class="cap-source-empty">{{ t('没有匹配的来源') }}</p>
     </section>
   </div>
 </template>

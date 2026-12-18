@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { BCheckbox, BTreeView, type TreeNode } from '@buddy-ui/vue'
 import { Folder } from '@lucide/vue'
@@ -36,10 +37,10 @@ function scopeBranch(i: Installation): Branch {
   if (i.item.scope === 'project' || i.item.scope === 'local') {
     const path = i.item.projectRoot ?? i.inventory.context.cwd
     const name = props.projects.find((project) => project.path === path)?.name ?? path.split(/[\\/]/).at(-1)
-    return { id: path, label: '项目 · ' + (name || path), path, order: 1 }
+    return { id: path, label: t('项目 · ') + (name || path), path, order: 1 }
   }
   const origin = i.item.origin
-  return { id: origin, label: origin === 'user' ? '全局' : scopeLabel(origin), order: origin === 'user' ? 0 : 2 }
+  return { id: origin, label: origin === 'user' ? t('全局') : scopeLabel(origin), order: origin === 'user' ? 0 : 2 }
 }
 const tree = computed(() => {
   const roots = new Map<string, { root: Branch; names: Set<string>; branches: Map<string, { branch: Branch; rows: Map<string, ResourceGroup> }> }>()
@@ -103,13 +104,13 @@ function checkedState(row: ResourceGroup) {
 }
 </script>
 <template>
-  <BTreeView class="cap-skill-tree" :items="tree.items" :model-value="[]" :expanded="expanded" label="按 Agent 与来源浏览 Skills"
+  <BTreeView class="cap-skill-tree" :items="tree.items" :model-value="[]" :expanded="expanded" :label="t('按 Agent 与来源浏览 Skills')"
     show-lines @update:expanded="setExpanded" @update:model-value="select">
     <template #label="{ item }">
       <template v-for="node in [tree.nodes.get(item.id)!]" :key="node.id">
         <button v-if="node.row" type="button" tabindex="-1" class="cap-tree-skill" :data-name="node.label" :data-node="node.id"
-          :data-disabled-skill="node.disabledSkill || undefined" :aria-label="'查看 ' + node.label" :title="node.description || node.label">
-          <span class="cap-tree-name"><strong>{{ node.label }}</strong><small v-if="node.disabledSkill">已禁用</small><small v-if="node.row.drift || node.row.stateDrift">有漂移</small></span>
+          :data-disabled-skill="node.disabledSkill || undefined" :aria-label="t('查看 ') + node.label" :title="node.description || node.label">
+          <span class="cap-tree-name"><strong>{{ node.label }}</strong><small v-if="node.disabledSkill">{{ t('已禁用') }}</small><small v-if="node.row.drift || node.row.stateDrift">{{ t('有漂移') }}</small></span>
           <span v-if="node.description" class="cap-tree-description">{{ node.description }}</span>
         </button>
         <span v-else class="cap-tree-branch" :title="node.path || node.label">
@@ -119,10 +120,10 @@ function checkedState(row: ResourceGroup) {
     </template>
     <template #actions="{ item }">
       <template v-for="node in [tree.nodes.get(item.id)!]" :key="node.id">
-        <span class="cap-tree-count">{{ node.count }}{{ node.children && tree.items.includes(node) ? ' 个 Skill' : '' }}</span>
+        <span class="cap-tree-count">{{ node.count }}{{ node.children && tree.items.includes(node) ? t(' 个 Skill') : '' }}</span>
         <template v-if="node.row">
-          <BCheckbox v-if="selecting" :label="'选择 ' + node.label" :model-value="checkedState(node.row)" @update:model-value="emit('check', node.row.installs, $event)" />
-          <CapabilityInstallationMenu v-else kind="skill" :installs="node.row.installs" :label="node.label + ' 操作'" :busy="busy"
+          <BCheckbox v-if="selecting" :label="t('选择 ') + node.label" :model-value="checkedState(node.row)" @update:model-value="emit('check', node.row.installs, $event)" />
+          <CapabilityInstallationMenu v-else kind="skill" :installs="node.row.installs" :label="node.label + t(' 操作')" :busy="busy"
             @edit="emit('edit', $event)" @batch="(action, installs) => emit('batch', action, installs)" />
         </template>
       </template>

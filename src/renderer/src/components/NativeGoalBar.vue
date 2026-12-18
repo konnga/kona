@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { BScrollArea } from '@buddy-ui/vue'
 import { ChevronDown, Target } from '@lucide/vue'
 import type { NativeGoal } from '../../../shared/native-history'
 import { conversationDuration } from '../conversation-format'
 defineProps<{ goal: NativeGoal }>()
-const labels = { active: '进行中的目标', paused: '目标已暂停', blocked: '目标受阻', usageLimited: '已达用量限制', budgetLimited: '已达目标预算', complete: '目标已完成' }
+const labels = liveI18n(() => ({ active: t('进行中的目标'), paused: t('目标已暂停'), blocked: t('目标受阻'), usageLimited: t('已达用量限制'), budgetLimited: t('已达目标预算'), complete: t('目标已完成') }))
 </script>
 <template>
   <details class="native-goal" :data-goal-status="goal.status">
@@ -13,7 +14,7 @@ const labels = { active: '进行中的目标', paused: '目标已暂停', blocke
       <span class="native-goal-objective">{{ goal.objective }}</span>
       <time>{{ conversationDuration(goal.timeUsedSeconds * 1000) }}</time><ChevronDown class="goal-chevron" aria-hidden="true" />
     </summary>
-    <BScrollArea label="目标详情" class="native-goal-scroll"><div class="native-goal-details"><p>{{ goal.objective }}</p><span>{{ goal.tokensUsed.toLocaleString() }} tokens<span v-if="goal.tokenBudget !== null"> / {{ goal.tokenBudget.toLocaleString() }}</span></span></div></BScrollArea>
+    <BScrollArea :label="t('目标详情')" class="native-goal-scroll"><div class="native-goal-details"><p>{{ goal.objective }}</p><span>{{ goal.tokensUsed.toLocaleString() }} tokens<span v-if="goal.tokenBudget !== null"> / {{ goal.tokenBudget.toLocaleString() }}</span></span></div></BScrollArea>
   </details>
 </template>
 <style scoped>

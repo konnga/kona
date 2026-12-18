@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Copy, GitBranch, Quote } from '@lucide/vue'
@@ -24,22 +25,22 @@ async function copy() {
     copied.value = true
     reset = setTimeout(() => { copied.value = false }, 2000)
   } catch {
-    if (seq === generation) error.value = '复制失败，请选择正文复制。'
+    if (seq === generation) error.value = t('复制失败，请选择正文复制。')
   } finally { if (seq === generation) copying.value = false }
 }
 </script>
 <template>
-  <div class="message-actions" :data-active="copied || !!error || undefined" role="group" aria-label="消息操作">
-    <ActionButton variant="ghost" size="sm" icon-only label="复制此消息" :hint="copied ? '已复制' : '复制消息'" :disabled="copying" @click="copy">
+  <div class="message-actions" :data-active="copied || !!error || undefined" role="group" :aria-label="t('消息操作')">
+    <ActionButton variant="ghost" size="sm" icon-only :label="t('复制此消息')" :hint="copied ? t('已复制') : t('复制消息')" :disabled="copying" @click="copy">
       <Check v-if="copied" aria-hidden="true" /><Copy v-else aria-hidden="true" />
     </ActionButton>
-    <ActionButton variant="ghost" size="sm" icon-only label="引用此消息" :hint="text.length > 12000 ? '消息过长，请选择需要的片段' : '引用消息'" :disabled="text.length > 12000" @click="emit('reference', text)">
+    <ActionButton variant="ghost" size="sm" icon-only :label="t('引用此消息')" :hint="text.length > 12000 ? t('消息过长，请选择需要的片段') : t('引用消息')" :disabled="text.length > 12000" @click="emit('reference', text)">
       <Quote aria-hidden="true" />
     </ActionButton>
-    <ActionButton v-if="editable" variant="ghost" size="sm" icon-only label="编辑并分叉重发" hint="编辑此消息并从此处分叉会话" @click="emit('edit', text)">
+    <ActionButton v-if="editable" variant="ghost" size="sm" icon-only :label="t('编辑并分叉重发')" :hint="t('编辑此消息并从此处分叉会话')" @click="emit('edit', text)">
       <GitBranch aria-hidden="true" />
     </ActionButton>
-    <span v-if="copied" class="message-action-status" role="status">消息已复制</span>
+    <span v-if="copied" class="message-action-status" role="status">{{ t('消息已复制') }}</span>
     <span v-if="error" class="message-action-error" role="alert">{{ error }}</span>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { BMenu, BTooltip, type MenuEntry } from '@buddy-ui/vue'
 import { Archive, ArchiveRestore, Columns2, Copy, Eye, EyeOff, Folder, GitFork, Monitor, Pencil, Pin, PinOff } from '@lucide/vue'
@@ -117,26 +118,26 @@ const items = computed<MenuEntry[]>(() => {
   const unavailable = !!node.disabled || !props.available
   const busy = !!thread?.active || !!session && sessionActive(session.state)
   const unread = props.unread.has(node.id)
-  const entries: MenuEntry[] = [{ id: 'rename', label: '重命名', shortcut: 'R', disabled: unavailable }]
+  const entries: MenuEntry[] = [{ id: 'rename', label: t('重命名'), shortcut: 'R', disabled: unavailable }]
   if (!session?.archived) {
     entries.push(
-      { id: 'pin', label: node.pinned ? '取消置顶' : '置顶', shortcut: 'P', disabled: !!node.disabled },
-      { id: unread ? 'read' : 'unread', label: unread ? '标记为已读' : '标记为未读', shortcut: 'U', disabled: !!node.disabled || busy },
+      { id: 'pin', label: node.pinned ? t('取消置顶') : t('置顶'), shortcut: 'P', disabled: !!node.disabled },
+      { id: unread ? 'read' : 'unread', label: unread ? t('标记为已读') : t('标记为未读'), shortcut: 'U', disabled: !!node.disabled || busy },
     )
-    if (!props.compact) entries.push({ id: 'split', label: '在分屏中打开', shortcut: 'W', disabled: !!node.disabled })
+    if (!props.compact) entries.push({ id: 'split', label: t('在分屏中打开'), shortcut: 'W', disabled: !!node.disabled })
     if (session?.historyMode === 'local' && !session.nativeLinked) {
-      entries.push({ id: 'fork', label: '创建聊天分支', disabled: unavailable || busy, separatorBefore: true })
+      entries.push({ id: 'fork', label: t('创建聊天分支'), disabled: unavailable || busy, separatorBefore: true })
     }
   }
-  entries.push({ id: 'copy', label: '复制', separatorBefore: true, children: [
-    { id: 'title', label: '会话标题' },
-    { id: 'id', label: '会话 ID' },
-    ...(session?.nativeId ? [{ id: 'native-id', label: '原生会话 ID' }] : []),
-    { id: 'cwd', label: '工作目录', disabled: !cwd },
+  entries.push({ id: 'copy', label: t('复制'), separatorBefore: true, children: [
+    { id: 'title', label: t('会话标题') },
+    { id: 'id', label: t('会话 ID') },
+    ...(session?.nativeId ? [{ id: 'native-id', label: t('原生会话 ID') }] : []),
+    { id: 'cwd', label: t('工作目录'), disabled: !cwd },
   ] })
   entries.push(session?.archived
-    ? { id: 'restore', label: '恢复会话', shortcut: 'A', separatorBefore: true, disabled: unavailable }
-    : { id: 'archive', label: '归档', shortcut: 'A', separatorBefore: true, disabled: unavailable || busy })
+    ? { id: 'restore', label: t('恢复会话'), shortcut: 'A', separatorBefore: true, disabled: unavailable }
+    : { id: 'archive', label: t('归档'), shortcut: 'A', separatorBefore: true, disabled: unavailable || busy })
   return entries
 })
 async function select(action: string) {
@@ -153,8 +154,8 @@ async function select(action: string) {
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
-    toast.notify({ title: '已复制', duration: 1800 })
-  } catch { toast.notify({ title: '复制失败', tone: 'error' }) }
+    toast.notify({ title: t('已复制'), duration: 1800 })
+  } catch { toast.notify({ title: t('复制失败'), tone: 'error' }) }
 }
 </script>
 

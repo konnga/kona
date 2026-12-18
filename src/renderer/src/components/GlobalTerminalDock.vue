@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Check, ChevronDown, Columns2, Loader2, Maximize2, Minimize2, Plus, Search, Terminal, X } from '@lucide/vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
@@ -188,7 +189,7 @@ watch([() => tabs.value.length, open, maximized], () => {
 const terminalStates = reactive(new Map<string, WorkspaceTerminalState>())
 const terminals = new WorkspaceTerminals(terminalStates, {
   bridge: () => {
-    if (!window.desktop) throw new Error('请在桌面应用中使用终端。')
+    if (!window.desktop) throw new Error(t('请在桌面应用中使用终端。'))
     return window.desktop
   },
   canCreate: sessionId => {
@@ -272,12 +273,12 @@ function paneLabel(pane: GlobalTerminalPane): string {
   if (pane.cwd) return workspaceFolderName(pane.cwd)
   const ctx = contextFor(pane)
   if (ctx.cwd) return workspaceFolderName(ctx.cwd)
-  return '终端'
+  return t('终端')
 }
 
 function tabLabel(tab: GlobalTerminalTab): string {
   const primary = focusedPaneOf(tab)
-  return primary ? paneLabel(primary) : '终端'
+  return primary ? paneLabel(primary) : t('终端')
 }
 
 function tabExited(tab: GlobalTerminalTab): boolean {
@@ -286,15 +287,15 @@ function tabExited(tab: GlobalTerminalTab): boolean {
 
 function tabTooltip(tab: GlobalTerminalTab): string {
   const primary = focusedPaneOf(tab)
-  if (!primary) return '终端'
+  if (!primary) return t('终端')
   const parts: string[] = []
   const owner = ownerLabel(primary.sessionId)
   if (owner) parts.push(owner)
   const cwd = primary.cwd || contextFor(primary).cwd
   if (cwd) parts.push(cwd)
-  if (tab.panes.length > 1) parts.push(`已分屏（${tab.panes.length} 个终端）`)
-  if (tabExited(tab)) parts.push(primary.exitCode === null ? '已结束' : `已结束（退出码 ${primary.exitCode}）`)
-  return parts.join('\n') || '终端'
+  if (tab.panes.length > 1) parts.push(t('已分屏（{0} 个终端）', { 0: tab.panes.length }))
+  if (tabExited(tab)) parts.push(primary.exitCode === null ? t('已结束') : t('已结束（退出码 {0}）', { 0: primary.exitCode }))
+  return parts.join('\n') || t('终端')
 }
 
 function quoteTarget(pane: GlobalTerminalPane): string | null {
@@ -345,7 +346,7 @@ function selectTab(tab: GlobalTerminalTab, focusButton = false) {
 
 function createPane(fresh = true, targetOverride?: { sessionId: string; cwd: string }): GlobalTerminalPane | null {
   if (runningCount.value >= 8) {
-    error.value = '最多同时打开 8 个终端，请先关闭部分终端。'
+    error.value = t('最多同时打开 8 个终端，请先关闭部分终端。')
     return null
   }
   error.value = ''
@@ -379,7 +380,7 @@ function splitActiveTab() {
   const tab = activeTab.value
   if (!tab || !props.available) return
   if (tab.panes.length >= MAX_PANES_PER_TAB) {
-    error.value = `单个终端标签最多左右分屏 ${MAX_PANES_PER_TAB} 个终端。`
+    error.value = t('单个终端标签最多左右分屏 {0} 个终端。', { 0: MAX_PANES_PER_TAB })
     return
   }
   const source = focusedPaneOf(tab)
@@ -750,7 +751,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
     :data-terminal-themed="!resolvedTerminalTheme.isAuto || undefined"
     :data-terminal-appearance="!resolvedTerminalTheme.isAuto ? resolvedTerminalTheme.chrome.appearance : undefined"
     :style="dockStyle"
-    aria-label="全局终端面板"
+    :aria-label="t('全局终端面板')"
     @keydown="dockKeydown"
   >
     <div
@@ -759,14 +760,14 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
       class="global-terminal-resize"
       role="separator"
       tabindex="0"
-      aria-label="调整终端面板高度"
+      :aria-label="t('调整终端面板高度')"
       aria-orientation="horizontal"
       :aria-valuemin="MIN_HEIGHT"
       :aria-valuemax="maxHeight()"
       :aria-valuenow="height"
-      :aria-valuetext="`${height} 像素`"
+      :aria-valuetext="t('{0} 像素', { 0: height })"
       :data-dragging="dragging || undefined"
-      title="拖动调整终端高度，双击恢复默认"
+      :title="t('拖动调整终端高度，双击恢复默认')"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @pointerup="upResize"
@@ -776,8 +777,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
       @dblclick="height = DEFAULT_HEIGHT"
     />
     <header ref="headerRef" class="global-terminal-header">
-      <BScrollArea ref="tabScroll" label="全局终端标签栏" orientation="horizontal" class="global-terminal-tab-scroll">
-        <div ref="tabListRef" role="tablist" aria-label="终端标签" class="global-terminal-tab-list">
+      <BScrollArea ref="tabScroll" :label="t('全局终端标签栏')" orientation="horizontal" class="global-terminal-tab-scroll">
+        <div ref="tabListRef" role="tablist" :aria-label="t('终端标签')" class="global-terminal-tab-list">
           <div
             v-for="(tab, index) in tabs"
             :key="tab.id"
@@ -809,8 +810,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
               size="sm"
               icon-only
               :disabled="isTabClosing(tab)"
-              :label="`关闭终端 ${tabLabel(tab)}`"
-              :hint="tab.panes.length > 1 ? '关闭此标签内全部终端' : '关闭并结束终端'"
+              :label="t('关闭终端 {0}', { 0: tabLabel(tab) })"
+              :hint="tab.panes.length > 1 ? t('关闭此标签内全部终端') : t('关闭并结束终端')"
               :tabindex="tab.id === activeTab?.id ? 0 : -1"
               @click="closeTab(tab)"
             >
@@ -824,8 +825,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
         variant="ghost"
         size="sm"
         icon-only
-        label="新建终端"
-        hint="新建终端标签页"
+        :label="t('新建终端')"
+        :hint="t('新建终端标签页')"
         :disabled="!available || runningCount >= 8"
         @click="createPrimaryTab(true)"
       >
@@ -837,8 +838,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           class="global-terminal-cwd"
           :data-copied="copiedCwd || undefined"
           :style="{ maxWidth: `${cwdMaxWidth}px` }"
-          :title="copiedCwd ? '已复制路径' : `点击复制路径\n${activeCwd}`"
-          :aria-label="copiedCwd ? '已复制终端路径' : `复制终端路径 ${activeCwd}`"
+          :title="copiedCwd ? t('已复制路径') : t('点击复制路径\n{0}', { 0: activeCwd })"
+          :aria-label="copiedCwd ? t('已复制终端路径') : t('复制终端路径 {0}', { 0: activeCwd })"
           @mousedown.prevent
           @click="copyActiveCwd"
         >
@@ -852,8 +853,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           size="sm"
           icon-only
           class="global-terminal-split-btn"
-          label="在当前终端内分屏"
-          :hint="isMac ? '在当前标签内左右分屏（⌘D）' : '在当前标签内左右分屏（Ctrl+Shift+D）'"
+          :label="t('在当前终端内分屏')"
+          :hint="isMac ? t('在当前标签内左右分屏（⌘D）') : t('在当前标签内左右分屏（Ctrl+Shift+D）')"
           :disabled="!activeTab || !available || runningCount >= 8 || activeTab.panes.length >= MAX_PANES_PER_TAB"
           @mousedown.prevent
           @click="splitActiveTab"
@@ -864,8 +865,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           variant="ghost"
           size="sm"
           icon-only
-          label="搜索终端内容"
-          :hint="isMac ? '搜索终端历史（⌘F）' : '搜索终端历史（Ctrl+Shift+F）'"
+          :label="t('搜索终端内容')"
+          :hint="isMac ? t('搜索终端历史（⌘F）') : t('搜索终端历史（Ctrl+Shift+F）')"
           :disabled="!focusedPane"
           @mousedown.prevent
           @click="openActiveSearch"
@@ -877,7 +878,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           variant="ghost"
           size="sm"
           icon-only
-          :label="maximized ? '还原终端高度' : '最大化终端'"
+          :label="maximized ? t('还原终端高度') : t('最大化终端')"
           @click="maximized = !maximized"
         >
           <Minimize2 v-if="maximized" aria-hidden="true" />
@@ -887,8 +888,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           variant="ghost"
           size="sm"
           icon-only
-          label="隐藏终端"
-          hint="隐藏终端（后台保持运行）"
+          :label="t('隐藏终端')"
+          :hint="t('隐藏终端（后台保持运行）')"
           shortcut="toggleTerminal"
           @click="hide"
         >
@@ -914,13 +915,13 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
             class="global-terminal-split-handle"
             role="separator"
             tabindex="0"
-            aria-label="调整左右终端分屏比例"
+            :aria-label="t('调整左右终端分屏比例')"
             aria-orientation="vertical"
             :aria-valuemin="Math.round(MIN_PANE_RATIO * 100)"
             :aria-valuemax="Math.round((1 - MIN_PANE_RATIO) * 100)"
             :aria-valuenow="Math.round((tab.ratios[paneIndex - 1] ?? 0.5) * 100)"
             :data-dragging="splitDraggingIndex === paneIndex - 1 || undefined"
-            title="拖动调整分屏宽度，双击恢复均分"
+            :title="t('拖动调整分屏宽度，双击恢复均分')"
             @pointerdown="startSplitResize(tab, paneIndex - 1, $event)"
             @pointermove="moveSplitResize"
             @pointerup="upSplitResize"
@@ -943,8 +944,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
               size="sm"
               icon-only
               :disabled="stateOf(pane).status === 'closing'"
-              :label="`关闭分屏 ${paneLabel(pane)}`"
-              hint="关闭此分屏终端"
+              :label="t('关闭分屏 {0}', { 0: paneLabel(pane) })"
+              :hint="t('关闭此分屏终端')"
               side="bottom"
               @mousedown.prevent
               @click="closePane(tab, pane)"
@@ -976,8 +977,8 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
       </div>
       <div v-if="!tabs.length" class="global-terminal-empty">
         <EmptyStateIllustration scene="terminalEmpty" class="global-terminal-empty-illustration" />
-        <p class="muted">{{ available ? '还没有打开的终端。' : '等待后台连接后可新建终端。' }}</p>
-        <BButton v-if="available" size="sm" @click="createPrimaryTab(true)"><Plus aria-hidden="true" />新建终端</BButton>
+        <p class="muted">{{ available ? t('还没有打开的终端。') : t('等待后台连接后可新建终端。') }}</p>
+        <BButton v-if="available" size="sm" @click="createPrimaryTab(true)"><Plus aria-hidden="true" />{{ t('新建终端') }}</BButton>
       </div>
     </div>
   </section>

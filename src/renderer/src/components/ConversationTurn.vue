@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { BDisclosureGroup } from '@buddy-ui/vue'
 import { computed, inject } from 'vue'
 import { conversationDuration } from '../conversation-format'
@@ -34,19 +35,19 @@ const fileChangesReply = computed(() => fileChanges.value && props.entry.visible
 const processLabel = computed(() => {
   const parts: string[] = []
   if (props.entry.turn.nativeType === 'turnEnd' && props.entry.turn.turn?.durationMs !== undefined) {
-    parts.push(`用时 ${conversationDuration(props.entry.turn.turn.durationMs)}`)
+    parts.push(t('用时 {0}', { 0: conversationDuration(props.entry.turn.turn.durationMs) }))
   } else {
-    parts.push(props.entry.calls ? `本轮过程 · ${props.entry.calls} 次工具调用` : '本轮过程')
+    parts.push(props.entry.calls ? t('本轮过程 · {0} 次工具调用', { 0: props.entry.calls }) : t('本轮过程'))
   }
-  if (subagents.value) parts.push(`${subagents.value} 个子代理`)
-  if (failures.value) parts.push(`${failures.value} 次工具失败`)
+  if (subagents.value) parts.push(t('{0} 个子代理', { 0: subagents.value }))
+  if (failures.value) parts.push(t('{0} 次工具失败', { 0: failures.value }))
   return parts.join(' · ')
 })
 </script>
 <template>
   <div class="conversation-turn" :data-conversation-row="entry.id">
     <BDisclosureGroup v-if="entry.work.length" v-model:open="expanded" variant="plain" :label="processLabel" class="conversation-process">
-      <div class="process-items"><p v-if="entry.turn.turn?.partial" class="muted">此轮仅显示已加载的记录，可在会话顶部加载更早内容。</p><template v-for="row in flat(entry.work)" :key="row.id"><ConversationTool v-if="row.item.kind === 'tool'" :row="row" /><ConversationItem v-else :item="row.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template></div>
+      <div class="process-items"><p v-if="entry.turn.turn?.partial" class="muted">{{ t('此轮仅显示已加载的记录，可在会话顶部加载更早内容。') }}</p><template v-for="row in flat(entry.work)" :key="row.id"><ConversationTool v-if="row.item.kind === 'tool'" :row="row" /><ConversationItem v-else :item="row.item" @answer="emit('answer', $event)" @reference="emit('reference', $event)" /></template></div>
     </BDisclosureGroup>
     <template v-for="unit in entry.visible" :key="unit.id">
       <ConversationProcess v-if="'process' in unit" :entry="unit" />

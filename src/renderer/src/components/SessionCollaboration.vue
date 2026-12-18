@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
@@ -26,7 +27,7 @@ const writable = computed(() => props.available && props.task?.currentSessionId 
   && !props.snapshot.sessions.some(session => props.task?.sessionIds.includes(session.id) && sessionActive(session.state)))
 let generation = 0, reading: { key: string; promise: Promise<void> } | null = null
 const key = () => props.task && props.active && props.available ? `${props.task.id}:${props.task.revision}` : ''
-function failure(cause: unknown) { return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '暂时无法读取子任务。' }
+function failure(cause: unknown) { return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('暂时无法读取子任务。') }
 function refresh(): Promise<void> {
   const current = key(), taskId = props.task?.id
   if (!current || !taskId || !window.desktop) return Promise.resolve()
@@ -66,7 +67,7 @@ async function restore(position: CollaborationPosition | null, isCurrent: () => 
 }
 defineExpose({ capture, restore, refresh })
 function open(task: Task, view: CollaborationTarget['view'], pending?: PendingWork) { emit('open', { task, view, ...(pending ? { pending } : {}) }) }
-function pendingLabel(item: PendingWork) { return item.kind === 'approval' ? item.request?.kind === 'question' ? '回答问题' : '处理确认' : item.kind === 'code-review' ? '复审批注' : item.kind === 'failure' ? '查看失败' : '检查结果' }
+function pendingLabel(item: PendingWork) { return item.kind === 'approval' ? item.request?.kind === 'question' ? t('回答问题') : t('处理确认') : item.kind === 'code-review' ? t('复审批注') : item.kind === 'failure' ? t('查看失败') : t('检查结果') }
 function included(childId: string) {
   const row = rows.value.find(row => row.child.task.id === childId), record = added[`${props.sessionId}:${childId}`]
   return !!row?.child.result && !row.child.stale && !!record && record.version === resultVersion(row.child.result) && props.draft.includes(record.text.trim())
@@ -79,9 +80,9 @@ async function feedback(childId: string) {
   try {
     const value = await window.desktop.taskResultFeedback(taskId, childId)
     if (taskId !== props.task?.id || sessionId !== props.sessionId || !props.active) return
-    if (value.sessionId !== sessionId || props.task.currentSessionId !== sessionId) throw new Error('父任务会话已变化，请重新检查结果。')
+    if (value.sessionId !== sessionId || props.task.currentSessionId !== sessionId) throw new Error(t('父任务会话已变化，请重新检查结果。'))
     const current = rows.value.find(row => row.child.task.id === childId)?.child
-    if (!writable.value || !current?.result || current.stale || resultVersion(current.result) !== resultVersion(result)) throw new Error('子任务结果已变化，请重新检查。')
+    if (!writable.value || !current?.result || current.stale || resultVersion(current.result) !== resultVersion(result)) throw new Error(t('子任务结果已变化，请重新检查。'))
     added[`${sessionId}:${childId}`] = { version: resultVersion(result), text: value.text }
     emit('feedback', value)
   } catch (cause) { if (taskId === props.task?.id && sessionId === props.sessionId) error.value = failure(cause) }
@@ -96,24 +97,24 @@ async function stop(id: string) {
 }
 </script>
 <template>
-  <section v-if="task && (rows.length || parent && !hasReturn || error)" ref="root" class="session-collaboration" aria-label="任务协作" tabindex="-1">
-    <p v-if="error" role="alert" class="inspection-error">{{ error }} <BButton size="sm" variant="ghost" :disabled="loading || !available" @click="refresh">重新读取</BButton></p>
-    <BButton v-if="parent && !hasReturn" variant="ghost" size="sm" @click="emit('parent', parent)">父任务：{{ parent.title }}</BButton>
-    <BDisclosureGroup v-if="rows.length" :open="opened[task.id] ?? true" variant="plain" :label="`子任务 · ${rows.length}`" @update:open="opened[task.id] = $event">
-      <BScrollArea ref="scroll" label="子任务进展" class="collaboration-list" :style="{ height: `min(34vh, ${Math.min(rows.length * 116, 350)}px)` }">
-        <article v-for="row in rows" :key="row.child.task.id" class="collaboration-card" :data-child-id="row.child.task.id" :aria-label="`协作 ${row.child.task.title}`">
-          <div class="collaboration-heading"><BButton class="collaboration-title" variant="ghost" size="sm" data-collaboration-action="open" @click="open(row.child.task, 'conversation')">{{ row.child.task.title }}</BButton><span class="collaboration-state">{{ included(row.child.task.id) ? '已加入草稿' : row.state }}</span></div>
-          <div class="collaboration-context"><span class="collaboration-agent">{{ row.entry?.agent ?? '未找到执行会话' }}</span><span v-if="row.summary" class="collaboration-summary">{{ row.summary.length > 160 ? row.summary.slice(0, 160) + '…' : row.summary }}</span></div>
+  <section v-if="task && (rows.length || parent && !hasReturn || error)" ref="root" class="session-collaboration" :aria-label="t('任务协作')" tabindex="-1">
+    <p v-if="error" role="alert" class="inspection-error">{{ error }} <BButton size="sm" variant="ghost" :disabled="loading || !available" @click="refresh">{{ t('重新读取') }}</BButton></p>
+    <BButton v-if="parent && !hasReturn" variant="ghost" size="sm" @click="emit('parent', parent)">{{ t('父任务：') }}{{ parent.title }}</BButton>
+    <BDisclosureGroup v-if="rows.length" :open="opened[task.id] ?? true" variant="plain" :label="t('子任务 · {0}', { 0: rows.length })" @update:open="opened[task.id] = $event">
+      <BScrollArea ref="scroll" :label="t('子任务进展')" class="collaboration-list" :style="{ height: `min(34vh, ${Math.min(rows.length * 116, 350)}px)` }">
+        <article v-for="row in rows" :key="row.child.task.id" class="collaboration-card" :data-child-id="row.child.task.id" :aria-label="t('协作 {0}', { 0: row.child.task.title })">
+          <div class="collaboration-heading"><BButton class="collaboration-title" variant="ghost" size="sm" data-collaboration-action="open" @click="open(row.child.task, 'conversation')">{{ row.child.task.title }}</BButton><span class="collaboration-state">{{ included(row.child.task.id) ? t('已加入草稿') : row.state }}</span></div>
+          <div class="collaboration-context"><span class="collaboration-agent">{{ row.entry?.agent ?? t('未找到执行会话') }}</span><span v-if="row.summary" class="collaboration-summary">{{ row.summary.length > 160 ? row.summary.slice(0, 160) + '…' : row.summary }}</span></div>
           <div class="collaboration-actions">
             <BButton v-if="row.pending[0]" size="sm" data-collaboration-action="pending" @click="open(row.child.task, 'request', row.pending[0])">{{ pendingLabel(row.pending[0]) }}</BButton>
-            <BButton v-else-if="row.child.task.status === 'accepted' && (!row.child.result || row.child.stale)" size="sm" data-collaboration-action="return" @click="open(row.child.task, 'task')">回传结果</BButton>
-            <BButton v-else-if="row.run && !row.active" size="sm" data-collaboration-action="results" @click="open(row.child.task, 'results')">检查结果</BButton>
-            <BButton v-else-if="row.child.task.status === 'todo' && !row.waiting.length && !row.queued" size="sm" data-collaboration-action="execute" :disabled="!available || !!busy" @click="open(row.child.task, 'execute')">执行子任务</BButton>
-            <BButton v-if="row.child.result && !row.child.stale" size="sm" variant="ghost" data-collaboration-action="feedback" :disabled="!writable || !!busy || included(row.child.task.id)" @click="feedback(row.child.task.id)">检查并加入草稿</BButton>
-            <BButton v-if="row.active && row.entry" size="sm" variant="ghost" :disabled="!available || !!busy || row.entry.session.state === 'stopping'" @click="stop(row.entry.session.id)">停止</BButton>
-            <BButton size="sm" variant="ghost" :aria-expanded="expanded[row.child.task.id] ?? false" :aria-controls="`collaboration-detail-${row.child.task.id}`" @click="expanded[row.child.task.id] = !expanded[row.child.task.id]">详情</BButton>
+            <BButton v-else-if="row.child.task.status === 'accepted' && (!row.child.result || row.child.stale)" size="sm" data-collaboration-action="return" @click="open(row.child.task, 'task')">{{ t('回传结果') }}</BButton>
+            <BButton v-else-if="row.run && !row.active" size="sm" data-collaboration-action="results" @click="open(row.child.task, 'results')">{{ t('检查结果') }}</BButton>
+            <BButton v-else-if="row.child.task.status === 'todo' && !row.waiting.length && !row.queued" size="sm" data-collaboration-action="execute" :disabled="!available || !!busy" @click="open(row.child.task, 'execute')">{{ t('执行子任务') }}</BButton>
+            <BButton v-if="row.child.result && !row.child.stale" size="sm" variant="ghost" data-collaboration-action="feedback" :disabled="!writable || !!busy || included(row.child.task.id)" @click="feedback(row.child.task.id)">{{ t('检查并加入草稿') }}</BButton>
+            <BButton v-if="row.active && row.entry" size="sm" variant="ghost" :disabled="!available || !!busy || row.entry.session.state === 'stopping'" @click="stop(row.entry.session.id)">{{ t('停止') }}</BButton>
+            <BButton size="sm" variant="ghost" :aria-expanded="expanded[row.child.task.id] ?? false" :aria-controls="`collaboration-detail-${row.child.task.id}`" @click="expanded[row.child.task.id] = !expanded[row.child.task.id]">{{ t('详情') }}</BButton>
           </div>
-          <div v-if="expanded[row.child.task.id]" :id="`collaboration-detail-${row.child.task.id}`" role="region" :aria-label="`${row.child.task.title}的目标与结果`">
+          <div v-if="expanded[row.child.task.id]" :id="`collaboration-detail-${row.child.task.id}`" role="region" :aria-label="t('{0}的目标与结果', { 0: row.child.task.title })">
             <p class="collaboration-copy">{{ row.child.task.goal }}</p>
             <p v-if="row.child.result" class="collaboration-copy">{{ row.child.result.summary }}</p>
             <ul v-if="row.child.result?.files.length" class="collaboration-files"><li v-for="file in row.child.result.files.slice(0, 50)" :key="file.path">{{ file.path }}</li></ul>
@@ -121,7 +122,7 @@ async function stop(id: string) {
           </div>
         </article>
       </BScrollArea>
-      <BButton size="sm" variant="ghost" class="collaboration-manage" @click="emit('manage')">管理分派与依赖</BButton>
+      <BButton size="sm" variant="ghost" class="collaboration-manage" @click="emit('manage')">{{ t('管理分派与依赖') }}</BButton>
     </BDisclosureGroup>
   </section>
 </template>

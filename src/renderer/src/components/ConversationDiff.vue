@@ -1,21 +1,22 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 const props = defineProps<{ text: string }>()
-const expanded = ref(false), copyLabel = ref('复制差异')
+const expanded = ref(false), copyLabel = ref(t('复制差异'))
 const lines = computed(() => props.text.split('\n'))
 const visible = computed(() => expanded.value ? lines.value : lines.value.slice(0, 16))
 function kind(line: string) { return line.startsWith('@@') ? 'hunk' : line.startsWith('+') && !line.startsWith('+++') ? 'add' : line.startsWith('-') && !line.startsWith('---') ? 'delete' : 'context' }
 async function copy() {
-  try { await navigator.clipboard.writeText(props.text); copyLabel.value = '已复制' }
-  catch { copyLabel.value = '复制失败，重试' }
+  try { await navigator.clipboard.writeText(props.text); copyLabel.value = t('已复制') }
+  catch { copyLabel.value = t('复制失败，重试') }
 }
 </script>
 <template>
   <div class="native-diff">
-    <div class="native-diff-toolbar"><span>执行时差异</span><BButton variant="ghost" size="sm" @click="copy">{{ copyLabel }}</BButton></div>
-    <BScrollArea label="执行时差异内容" orientation="both" :style="{ height: `${Math.min(420, visible.length * 20 + 16)}px` }"><pre><code><span v-for="(line, index) in visible" :key="index" :data-change="kind(line)">{{ line || ' ' }}</span></code></pre></BScrollArea>
-    <BButton v-if="lines.length > 16" variant="ghost" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起差异' : `展开完整差异（${lines.length} 行）` }}</BButton>
+    <div class="native-diff-toolbar"><span>{{ t('执行时差异') }}</span><BButton variant="ghost" size="sm" @click="copy">{{ copyLabel }}</BButton></div>
+    <BScrollArea :label="t('执行时差异内容')" orientation="both" :style="{ height: `${Math.min(420, visible.length * 20 + 16)}px` }"><pre><code><span v-for="(line, index) in visible" :key="index" :data-change="kind(line)">{{ line || ' ' }}</span></code></pre></BScrollArea>
+    <BButton v-if="lines.length > 16" variant="ghost" size="sm" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? t('收起差异') : t('展开完整差异（{0} 行）', { 0: lines.length }) }}</BButton>
   </div>
 </template>
 <style scoped>

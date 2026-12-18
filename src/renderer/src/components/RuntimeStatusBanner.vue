@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { RuntimeStatus } from '../../../shared/runtime'
@@ -30,15 +31,15 @@ function confirmForceRestart() {
 
 <template>
   <div v-if="runtime.detail && runtime.state !== 'connected'" class="runtime-banner" :data-inset="inset || undefined" role="status">
-    <span>{{ confirming ? '立即切换将关闭旧后台中打开的终端和进行中的操作，历史会话均已保留，确认切换吗？' : runtime.detail }}</span>
+    <span>{{ confirming ? t('立即切换将关闭旧后台中打开的终端和进行中的操作，历史会话均已保留，确认切换吗？') : runtime.detail }}</span>
     <div v-if="runtime.state !== 'updating'" class="runtime-banner-actions">
       <template v-if="confirming">
-        <BButton variant="ghost" size="sm" @click="confirming = false">取消</BButton>
-        <BButton variant="primary" size="sm" @click="confirmForceRestart">确认切换</BButton>
+        <BButton variant="ghost" size="sm" @click="confirming = false">{{ t('取消') }}</BButton>
+        <BButton variant="primary" size="sm" @click="confirmForceRestart">{{ t('确认切换') }}</BButton>
       </template>
       <template v-else>
-        <BButton v-if="runtime.canForceRestart && !runtime.canRestart" size="sm" @click="requestForceRestart">立即切换后台</BButton>
-        <BButton v-if="runtime.canRestart || runtime.state === 'disconnected' || !runtime.canForceRestart" size="sm" :disabled="runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">重新连接</BButton>
+        <BButton v-if="runtime.canForceRestart && !runtime.canRestart" size="sm" @click="requestForceRestart">{{ t('立即切换后台') }}</BButton>
+        <BButton v-if="runtime.canRestart || runtime.state === 'disconnected' || !runtime.canForceRestart" size="sm" :disabled="runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">{{ t('重新连接') }}</BButton>
       </template>
     </div>
   </div>

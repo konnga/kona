@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount, ref } from 'vue'
 
 const props = defineProps<{ side: 'left' | 'right'; modelValue: number; min: number; max: number }>()
@@ -42,7 +43,7 @@ onBeforeUnmount(() => finish())
 </script>
 
 <template>
-  <div ref="handle" class="conversation-width-handle" :data-side="side" :data-dragging="dragging || undefined" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="side === 'left' ? '会话区左侧宽度' : '会话区右侧宽度'" :aria-valuemin="min" :aria-valuemax="max" :aria-valuenow="modelValue" :aria-valuetext="`${modelValue} 像素`" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="finish()" @keydown="key" />
+  <div ref="handle" class="conversation-width-handle" :data-side="side" :data-dragging="dragging || undefined" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="side === 'left' ? t('会话区左侧宽度') : t('会话区右侧宽度')" :aria-valuemin="min" :aria-valuemax="max" :aria-valuenow="modelValue" :aria-valuetext="t('{0} 像素', { 0: modelValue })" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="finish()" @keydown="key" />
 </template>
 
 <style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
@@ -166,7 +167,7 @@ const projectOptions = computed(() => props.projects.map((p) => {
     agents: agents.value.filter((a) => counts.has(a.id)).map((a) => ({ value: a.id, label: a.name, count: counts.get(a.id) })) }
 }))
 const contextLabel = computed(() => {
-  const project = selectedProject.value?.name ?? (scope.value === 'current' ? '当前会话' : scope.value === 'user' ? '用户配置' : '')
+  const project = selectedProject.value?.name ?? (scope.value === 'current' ? t('当前会话') : scope.value === 'user' ? t('用户配置') : '')
   const platform = agentOptions.value.find((item) => item.value === agent.value)?.label
   return [project, platform].filter(Boolean).join(' · ')
 })
@@ -202,9 +203,9 @@ const nativeSession = computed(() =>
 )
 const views = computed(() => [
   { value: 'skills', label: 'Skills', icon: Blocks, count: count(librarySkills.value.length) },
-  { value: 'groups', label: '技能包', icon: Layers, count: groupCount.value ?? undefined },
+  { value: 'groups', label: t('技能包'), icon: Layers, count: groupCount.value ?? undefined },
   { value: 'mcp', label: 'MCP Servers', icon: Server, count: count(libraryMcp.value.length) },
-  { value: 'instructions', label: 'AI 指令', icon: FileText, count: instructionCount.value ?? undefined },
+  { value: 'instructions', label: t('AI 指令'), icon: FileText, count: instructionCount.value ?? undefined },
 ])
 const resourcePage = computed(() => props.kind === 'skill' ? 'skills' : 'mcp')
 const sidebarPage = computed(() => view.value === 'groups' ? 'groups'
@@ -228,12 +229,12 @@ function navigate(value: string) {
 }
 defineExpose({ showPage })
 const sourceOptions = computed(() => [
-  { value: 'all', label: '全部来源' },
-  { value: 'writable', label: '可管理' },
-  { value: 'readonly', label: '只读' },
+  { value: 'all', label: t('全部来源') },
+  { value: 'writable', label: t('可管理') },
+  { value: 'readonly', label: t('只读') },
   ...[...new Set(groups.value.flatMap((g) => g.installs.map((i) => i.item.origin)))].map((value) => ({
     value,
-    label: value === 'user' ? '全局' : scopeLabel(value),
+    label: value === 'user' ? t('全局') : scopeLabel(value),
   })),
 ])
 const contextKey = computed(() =>
@@ -306,7 +307,7 @@ const group = computed(() => {
   return row && groups.value.find((g) => g.name === row.name)
 })
 const showList = computed(() => !group.value || splitMcp.value)
-const titles: Record<string, string> = { groups: '技能包', instructions: 'AI 指令', market: '发现', sources: '扫描来源', runtime: '运行时' }
+const titles: Record<string, string> = liveI18n(() => ({ groups: t('技能包'), instructions: t('AI 指令'), market: t('发现'), sources: t('扫描来源'), runtime: t('运行时') }))
 const missingMembers = computed(
   () => preset.value?.skills.filter((name) => !groups.value.some((g) => g.name === name)) ?? [],
 )
@@ -419,12 +420,12 @@ function batchItems() {
     checked.value.every((i) => i.inventory.report.targets.find((t) => t.id === i.item.targetId)?.toggle)
   const unique = new Set(checked.value.map((i) => i.item.name)).size === checked.value.length
   return [
-    { id: 'copy', label: '安装到其他位置…', disabled: !unique },
-    { id: 'sync', label: '同步已有安装…', disabled: !unique },
-    { id: 'enable', label: '启用…', disabled: !canToggle },
-    { id: 'disable', label: '停用…', disabled: !canToggle },
-    { id: 'remove', label: '移除…', danger: true, disabled: !canManage },
-    ...(props.kind === 'skill' ? [{ id: 'group', label: '保存为技能包…', separatorBefore: true }] : []),
+    { id: 'copy', label: t('安装到其他位置…'), disabled: !unique },
+    { id: 'sync', label: t('同步已有安装…'), disabled: !unique },
+    { id: 'enable', label: t('启用…'), disabled: !canToggle },
+    { id: 'disable', label: t('停用…'), disabled: !canToggle },
+    { id: 'remove', label: t('移除…'), danger: true, disabled: !canManage },
+    ...(props.kind === 'skill' ? [{ id: 'group', label: t('保存为技能包…'), separatorBefore: true }] : []),
   ]
 }
 function batchMenu(id: string) {
@@ -433,14 +434,14 @@ function batchMenu(id: string) {
 }
 const menu = computed(() => [
   ...(props.kind === 'skill' && view.value === 'installed' && showList.value
-    ? [{ id: 'import', label: '导入 Skill', disabled: !canInstall.value }] : []),
-  { id: 'market', label: '发现' },
-  { id: 'sources', label: '扫描来源' },
-  ...(nativeSession.value ? [{ id: 'runtime', label: '运行时' }] : []),
-  { id: 'user', label: '用户配置', separatorBefore: true },
-  { id: 'status', label: '配置状态', children: statusOptions.map((option) => ({ id: 'status:' + option.value, label: option.label })) },
-  { id: 'history', label: '恢复记录', disabled: !inventories.value.length },
-  ...(nativeSession.value && props.kind === 'mcp' ? [{ id: 'legacy', label: '恢复副本' }] : []),
+    ? [{ id: 'import', label: t('导入 Skill'), disabled: !canInstall.value }] : []),
+  { id: 'market', label: t('发现') },
+  { id: 'sources', label: t('扫描来源') },
+  ...(nativeSession.value ? [{ id: 'runtime', label: t('运行时') }] : []),
+  { id: 'user', label: t('用户配置'), separatorBefore: true },
+  { id: 'status', label: t('配置状态'), children: statusOptions.map((option) => ({ id: 'status:' + option.value, label: option.label })) },
+  { id: 'history', label: t('恢复记录'), disabled: !inventories.value.length },
+  ...(nativeSession.value && props.kind === 'mcp' ? [{ id: 'legacy', label: t('恢复副本') }] : []),
 ])
 function more(id: string) {
   if (id === 'import') requestEditor('import')
@@ -454,15 +455,15 @@ function more(id: string) {
     statusFilter.value = id.slice(7)
   }
 }
-const statusOptions = [
-  { value: 'all', label: '全部状态' },
-  { value: 'enabled', label: '已启用' },
-  { value: 'disabled', label: '已停用' },
-]
-const sortOptions = [
-  { value: 'name', label: '按名称' },
-  { value: 'recent', label: '最近修改' },
-]
+const statusOptions = liveI18n(() => ([
+  { value: 'all', label: t('全部状态') },
+  { value: 'enabled', label: t('已启用') },
+  { value: 'disabled', label: t('已停用') },
+]))
+const sortOptions = liveI18n(() => ([
+  { value: 'name', label: t('按名称') },
+  { value: 'recent', label: t('最近修改') },
+]))
 function selectBatch(value: boolean) {
   resetSelection()
   selecting.value = value
@@ -476,10 +477,10 @@ let detailNode = ''
 const detailBack = ref<InstanceType<typeof ActionButton>>()
 const skillGroupsRef = ref<InstanceType<typeof CapabilitySkillGroups>>()
 const instructionsRef = ref<InstanceType<typeof CapabilityInstructionsPanel>>()
-const groupImportMenu = [
-  { id: 'sync-skillbuddy', label: '从本机 SkillBuddy 同步' },
-  { id: 'import-json', label: '导入技能包 JSON…' },
-]
+const groupImportMenu = liveI18n(() => ([
+  { id: 'sync-skillbuddy', label: t('从本机 SkillBuddy 同步') },
+  { id: 'import-json', label: t('导入技能包 JSON…') },
+]))
 function onGroupImportMenu(id: string) {
   if (id === 'sync-skillbuddy') void skillGroupsRef.value?.syncSkillBuddy()
   else if (id === 'import-json') skillGroupsRef.value?.importJson()
@@ -500,7 +501,7 @@ function clearGroup() {
 const changed = () => configurationChanged()
 </script>
 <template>
-  <section ref="workbench" class="cap-workbench" :aria-label="kind === 'skill' ? 'Skills 管理' : 'MCP 管理'">
+  <section ref="workbench" class="cap-workbench" :aria-label="kind === 'skill' ? t('Skills 管理') : t('MCP 管理')">
     <CapabilitySidebar
       :id="sidebarId"
       :collapsed="sidebarCollapsed"
@@ -520,100 +521,100 @@ const changed = () => configurationChanged()
       @update:width="sidebarWidth = $event"
       @reset-width="sidebarWidth = SIDEBAR_DEFAULT_WIDTH"
     />
-    <section ref="content" class="cap-content" :aria-label="kind === 'skill' ? 'Skills 内容' : 'MCP 内容'">
+    <section ref="content" class="cap-content" :aria-label="kind === 'skill' ? t('Skills 内容') : t('MCP 内容')">
       <header class="cap-head" :data-inventory="view === 'installed' && showList || undefined" :data-filters-open="filterOpen || undefined">
         <template v-if="view === 'installed' && showList">
           <div class="cap-search">
-            <BSearchField v-model="query" hidden-label label="筛选配置" :placeholder="kind === 'skill' ? '搜索 skills' : '搜索 MCP 服务'" />
+            <BSearchField v-model="query" hidden-label :label="t('筛选配置')" :placeholder="kind === 'skill' ? t('搜索 skills') : t('搜索 MCP 服务')" />
           </div>
-          <ActionButton class="cap-compact-filters" size="sm" icon-only variant="ghost" label="筛选与排序"
+          <ActionButton class="cap-compact-filters" size="sm" icon-only variant="ghost" :label="t('筛选与排序')"
             :aria-expanded="filterOpen" @click="filterOpen = !filterOpen"><Filter aria-hidden="true" /></ActionButton>
           <div class="cap-list-controls">
-            <BSelectButton v-model="originFilter" label="配置来源" :options="sourceOptions" />
-            <BSelectButton v-model="sort" label="排序" :options="sortOptions" />
+            <BSelectButton v-model="originFilter" :label="t('配置来源')" :options="sourceOptions" />
+            <BSelectButton v-model="sort" :label="t('排序')" :options="sortOptions" />
             <BButton variant="secondary" size="sm" class="cap-drift-toggle" :aria-pressed="driftOnly" @click="driftOnly = !driftOnly">
-              <TriangleAlert aria-hidden="true" />仅看漂移
+              <TriangleAlert aria-hidden="true" />{{ t('仅看漂移') }}
             </BButton>
-            <div v-if="kind === 'skill'" class="cap-view-mode" role="group" aria-label="清单布局">
-              <ActionButton variant="ghost" size="sm" icon-only label="平铺" :aria-pressed="layout === 'grid'" @click="layout = 'grid'"><LayoutGrid aria-hidden="true" /></ActionButton>
-              <ActionButton variant="ghost" size="sm" icon-only label="树形列表" :aria-pressed="layout === 'tree'" @click="layout = 'tree'"><ListTree aria-hidden="true" /></ActionButton>
+            <div v-if="kind === 'skill'" class="cap-view-mode" role="group" :aria-label="t('清单布局')">
+              <ActionButton variant="ghost" size="sm" icon-only :label="t('平铺')" :aria-pressed="layout === 'grid'" @click="layout = 'grid'"><LayoutGrid aria-hidden="true" /></ActionButton>
+              <ActionButton variant="ghost" size="sm" icon-only :label="t('树形列表')" :aria-pressed="layout === 'tree'" @click="layout = 'tree'"><ListTree aria-hidden="true" /></ActionButton>
             </div>
-            <label class="cap-batch-mode"><span>批量管理</span><BSwitch label="批量管理" :model-value="selecting" @update:model-value="selectBatch" /></label>
+            <label class="cap-batch-mode"><span>{{ t('批量管理') }}</span><BSwitch :label="t('批量管理')" :model-value="selecting" @update:model-value="selectBatch" /></label>
           </div>
         </template>
         <div v-else-if="view === 'installed' && group" class="cap-page-heading">
-          <ActionButton ref="detailBack" variant="ghost" size="sm" icon-only label="返回清单" @click="clearGroup">
+          <ActionButton ref="detailBack" variant="ghost" size="sm" icon-only :label="t('返回清单')" @click="clearGroup">
             <ChevronLeft aria-hidden="true" />
           </ActionButton>
           <h2 :title="group.name">{{ group.name }}</h2>
         </div>
         <div v-else class="cap-page-heading">
-          <ActionButton v-if="view !== 'groups' && view !== 'instructions'" variant="ghost" size="sm" icon-only label="返回清单" @click="view = 'installed'"><ChevronLeft aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="view !== 'groups' && view !== 'instructions'" variant="ghost" size="sm" icon-only :label="t('返回清单')" @click="view = 'installed'"><ChevronLeft aria-hidden="true" /></ActionButton>
           <h2>{{ titles[view] }}</h2>
         </div>
         <div class="cap-head-actions">
-          <ActionButton v-if="kind === 'mcp' && view === 'installed' && showList" size="sm" icon-only variant="ghost" label="新增 MCP" :disabled="!canInstall"
+          <ActionButton v-if="kind === 'mcp' && view === 'installed' && showList" size="sm" icon-only variant="ghost" :label="t('新增 MCP')" :disabled="!canInstall"
             @click="requestEditor('create')"><Plus aria-hidden="true" /></ActionButton>
           <template v-if="view === 'groups'">
-            <ActionButton size="sm" icon-only variant="ghost" label="新建技能包"
+            <ActionButton size="sm" icon-only variant="ghost" :label="t('新建技能包')"
               @click="skillGroupsRef?.create()"><Plus aria-hidden="true" /></ActionButton>
             <BMenu :items="groupImportMenu" @select="onGroupImportMenu">
-              <ActionButton size="sm" icon-only variant="ghost" label="导入技能包"><Download aria-hidden="true" /></ActionButton>
+              <ActionButton size="sm" icon-only variant="ghost" :label="t('导入技能包')"><Download aria-hidden="true" /></ActionButton>
             </BMenu>
           </template>
-          <ActionButton v-if="view === 'instructions'" size="sm" icon-only variant="ghost" label="新建 AI 指令"
+          <ActionButton v-if="view === 'instructions'" size="sm" icon-only variant="ghost" :label="t('新建 AI 指令')"
             @click="instructionsRef?.openCreate()"><Plus aria-hidden="true" /></ActionButton>
           <ActionButton
             size="sm"
             icon-only
             variant="ghost"
-            :label="view !== 'instructions' && view !== 'groups' && busy ? '取消扫描' : '刷新'"
+            :label="view !== 'instructions' && view !== 'groups' && busy ? t('取消扫描') : t('刷新')"
             @click="view === 'instructions' ? instructionsRef?.reload() : view === 'groups' ? skillGroupsRef?.reload() : busy ? cancel() : load()"
           >
             <X v-if="view !== 'instructions' && view !== 'groups' && busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
           </ActionButton>
           <BMenu v-if="view !== 'instructions'" :items="menu" @select="more">
-            <ActionButton size="sm" icon-only variant="ghost" label="管理菜单"><Ellipsis aria-hidden="true" /></ActionButton>
+            <ActionButton size="sm" icon-only variant="ghost" :label="t('管理菜单')"><Ellipsis aria-hidden="true" /></ActionButton>
           </BMenu>
-          <ActionButton size="sm" icon-only variant="ghost" :label="sidebarCollapsed ? '展开管理侧栏' : '收起管理侧栏'"
+          <ActionButton size="sm" icon-only variant="ghost" :label="sidebarCollapsed ? t('展开管理侧栏') : t('收起管理侧栏')"
             :aria-controls="sidebarId" :aria-expanded="!sidebarCollapsed" @click="collapsedOverride = !sidebarCollapsed">
             <PanelLeftOpen v-if="sidebarCollapsed" aria-hidden="true" /><PanelLeftClose v-else aria-hidden="true" />
           </ActionButton>
         </div>
       </header>
       <div v-if="sidebarCollapsed && contextLabel && view !== 'groups' && view !== 'instructions'" class="cap-current-context">
-        <BButton size="sm" variant="ghost" title="选择 Agent 和范围" @click="collapsedOverride = false">
+        <BButton size="sm" variant="ghost" :title="t('选择 Agent 和范围')" @click="collapsedOverride = false">
           {{ contextLabel }}
         </BButton>
       </div>
       <div v-show="view === 'installed'" class="cap-installed">
-        <BScrollArea v-if="busy || issues.length || inventories.some((i) => i.report.truncated)" class="cap-notices" label="扫描状态">
+        <BScrollArea v-if="busy || issues.length || inventories.some((i) => i.report.truncated)" class="cap-notices" :label="t('扫描状态')">
           <div v-if="busy" class="cap-progress" role="status">
-            <BSpinner size="sm" label="扫描配置" />正在扫描配置
+            <BSpinner size="sm" :label="t('扫描配置')" />{{ t('正在扫描配置') }}
           </div>
           <p v-for="issue in issues" :key="issue" role="alert" class="capability-error">{{ issue }}</p>
           <p v-if="inventories.some((i) => i.report.truncated)" class="cap-meta" role="status">
-            扫描达到上限，清单可能不完整。
+            {{ t('扫描达到上限，清单可能不完整。') }}
           </p>
         </BScrollArea>
         <div class="cap-inventory-body" :data-split="(splitMcp && !!group) || undefined">
-          <BScrollArea v-show="showList" class="cap-scroll" label="已安装清单">
+          <BScrollArea v-show="showList" class="cap-scroll" :label="t('已安装清单')">
             <div class="cap-stack">
               <div v-if="preset" class="cap-actions">
                 <strong><Folder aria-hidden="true" /> {{ preset.name }}</strong
-                ><BButton variant="ghost" size="sm" @click="preset = null">全部 Skills</BButton>
+                ><BButton variant="ghost" size="sm" @click="preset = null">{{ t('全部 Skills') }}</BButton>
               </div>
               <p v-if="missingMembers.length" class="cap-meta">
-                此范围尚未安装：{{ missingMembers.join('、') }}
+                {{ t('此范围尚未安装：') }}{{ missingMembers.join('、') }}
               </p>
               <div v-if="selecting" class="cap-actions cap-selection">
                 <BButton size="sm" variant="ghost" @click="selectVisible"
-                  ><CheckCheck aria-hidden="true" />全选</BButton
+                  ><CheckCheck aria-hidden="true" />{{ t('全选') }}</BButton
                 ><BMenu :items="batchItems()" @select="batchMenu"
                   ><BButton size="sm" :disabled="!checked.length || busy"
-                    >操作（{{ checked.length }}）</BButton
+                    >{{ t('操作（') }}{{ checked.length }}）</BButton
                   ></BMenu
-                ><BButton size="sm" variant="ghost" @click="resetSelection">完成选择</BButton>
+                ><BButton size="sm" variant="ghost" @click="resetSelection">{{ t('完成选择') }}</BButton>
               </div>
               <CapabilitySkillTree v-if="kind === 'skill' && layout === 'tree' && visible.length"
                 :rows="visible" :projects="projects" :project="selectedProject" :selecting="selecting" :checked="checkedKeys" :busy="busy"
@@ -623,7 +624,7 @@ const changed = () => configurationChanged()
                     <button
                       type="button"
                       class="cap-resource-link"
-                      :aria-label="'查看 ' + g.name"
+                      :aria-label="t('查看 ') + g.name"
                       :data-name="g.name"
                       :aria-current="splitMcp && group?.name === g.name ? 'true' : undefined"
                       @click="selectGroup(g.name)"
@@ -644,12 +645,12 @@ const changed = () => configurationChanged()
                             :agent="id"
                           />{{
                             g.installs.length > 1
-                              ? g.installs.length + ' 个来源'
+                              ? g.installs.length + t(' 个来源')
                               : scopeLabel(g.installs[0]!.item.origin)
                           }}<span v-if="kind === 'mcp'">
                             · {{ (g.installs[0]!.item as CapabilityMcp).transport }}</span
-                          ><span v-if="g.drift || g.stateDrift" class="cap-drift">同名差异</span
-                          ><span v-if="g.installs.every((i) => i.item.enabled === false)">已停用</span></small
+                          ><span v-if="g.drift || g.stateDrift" class="cap-drift">{{ t('同名差异') }}</span
+                          ><span v-if="g.installs.every((i) => i.item.enabled === false)">{{ t('已停用') }}</span></small
                         > </span
                       ><ChevronRight v-if="!splitMcp" aria-hidden="true" />
                     </button>
@@ -671,16 +672,16 @@ const changed = () => configurationChanged()
                 <EmptyStateIllustration scene="capabilitiesEmpty" />
                 <span>{{
                   filtered
-                    ? '没有符合筛选条件的安装'
+                    ? t('没有符合筛选条件的安装')
                     : kind === 'skill'
-                      ? '没有发现已安装的 Skill'
-                      : '没有发现 MCP 配置'
+                      ? t('没有发现已安装的 Skill')
+                      : t('没有发现 MCP 配置')
                 }}</span
-                ><BButton v-if="filtered" variant="ghost" size="sm" @click="clearFilters">清除筛选</BButton>
+                ><BButton v-if="filtered" variant="ghost" size="sm" @click="clearFilters">{{ t('清除筛选') }}</BButton>
               </div>
             </div>
           </BScrollArea>
-          <BScrollArea v-if="group" :key="group.name" class="cap-scroll cap-detail-scroll" :label="group.name + ' 详情'">
+          <BScrollArea v-if="group" :key="group.name" class="cap-scroll cap-detail-scroll" :label="group.name + t(' 详情')">
             <CapabilityResourceDetail
               :kind="kind"
               :group="group"
@@ -694,7 +695,7 @@ const changed = () => configurationChanged()
           </BScrollArea>
         </div>
       </div>
-      <BScrollArea v-if="visited.has('market')" v-show="view === 'market'" class="cap-scroll" label="发现">
+      <BScrollArea v-if="visited.has('market')" v-show="view === 'market'" class="cap-scroll" :label="t('发现')">
         <CapabilityDiscovery
           :kind="kind"
           :active="open && view === 'market'"
@@ -704,13 +705,13 @@ const changed = () => configurationChanged()
           @mcp="requestEditor('create', null, $event)"
         />
       </BScrollArea>
-      <BScrollArea v-if="visited.has('sources')" v-show="view === 'sources'" class="cap-scroll" label="扫描来源">
+      <BScrollArea v-if="visited.has('sources')" v-show="view === 'sources'" class="cap-scroll" :label="t('扫描来源')">
         <CapabilitySources :inventories="inventories" :kind="kind" />
       </BScrollArea>
-      <BScrollArea v-if="nativeSession && visited.has('runtime')" v-show="view === 'runtime'" class="cap-scroll" label="运行时">
+      <BScrollArea v-if="nativeSession && visited.has('runtime')" v-show="view === 'runtime'" class="cap-scroll" :label="t('运行时')">
         <CapabilityRuntime :session="nativeSession" :kind="kind" />
       </BScrollArea>
-      <BScrollArea v-if="visited.has('groups')" v-show="view === 'groups'" class="cap-scroll" label="技能包">
+      <BScrollArea v-if="visited.has('groups')" v-show="view === 'groups'" class="cap-scroll" :label="t('技能包')">
         <CapabilitySkillGroups ref="skillGroupsRef" :selected="presetMembers" :active="open && view === 'groups'" @use="useGroup" @count="groupCount = $event" />
       </BScrollArea>
       <CapabilityInstructionsPanel
@@ -728,7 +729,7 @@ const changed = () => configurationChanged()
   <BSheet
     v-if="choose"
     :open="true"
-    :title="choose.role === 'recovery' ? '选择恢复记录的范围' : '选择安装位置'"
+    :title="choose.role === 'recovery' ? t('选择恢复记录的范围') : t('选择安装位置')"
     description=""
     side="right"
     @update:open="!$event && (choose = null)"

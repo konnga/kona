@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   BAlertDialog,
@@ -151,19 +152,19 @@ const enabledModels = computed(() => form.value.models.filter(m => m.enabled))
 
 const missingRequiredFields = computed(() => {
   const missing: string[] = []
-  if (!form.value.name.trim()) missing.push('供应商名称')
-  if (!form.value.baseUrl.trim()) missing.push('服务地址')
-  else if (baseUrlError.value) missing.push('有效的服务地址')
+  if (!form.value.name.trim()) missing.push(t('供应商名称'))
+  if (!form.value.baseUrl.trim()) missing.push(t('服务地址'))
+  else if (baseUrlError.value) missing.push(t('有效的服务地址'))
   if (!isLocalForm.value && !hasEffectiveKey.value) missing.push('API Key')
-  if (!selectedTargetAgents.value.length) missing.push('至少一个适用 Agent')
-  if (!enabledModels.value.length) missing.push('至少一个启用模型')
-  if (websiteUrlError.value) missing.push('有效的官网链接')
-  if (envRowsError.value) missing.push('合法的环境变量')
+  if (!selectedTargetAgents.value.length) missing.push(t('至少一个适用 Agent'))
+  if (!enabledModels.value.length) missing.push(t('至少一个启用模型'))
+  if (websiteUrlError.value) missing.push(t('有效的官网链接'))
+  if (envRowsError.value) missing.push(t('合法的环境变量'))
   return missing
 })
 
 const saveDisabledReason = computed(() =>
-  missingRequiredFields.value.length ? `请先完善：${missingRequiredFields.value.join('、')}` : '',
+  missingRequiredFields.value.length ? t('请先完善：{0}', { 0: missingRequiredFields.value.join('、') }) : '',
 )
 
 const canProbe = computed(() => {
@@ -182,8 +183,8 @@ const canCreate = computed(() =>
 
 const createDisabledReason = computed(() => {
   if (!props.available || loading.value || switchingLocked.value) return ''
-  if (mode.value === 'create') return '当前正在新建供应商，请先填写并保存或放弃草稿'
-  if (drafts.value.length > 0) return '已有未保存的新建供应商草稿，请先保存或放弃'
+  if (mode.value === 'create') return t('当前正在新建供应商，请先填写并保存或放弃草稿')
+  if (drafts.value.length > 0) return t('已有未保存的新建供应商草稿，请先保存或放弃')
   return ''
 })
 
@@ -215,7 +216,7 @@ const configPreview = computed(() => {
 
   if (form.value.protocol === 'openai-responses') {
     const lines = [
-      '# Codex config.toml（独立隔离目录）',
+      t('# Codex config.toml（独立隔离目录）'),
       `model = ${JSON.stringify(defaultModel)}`,
       'model_provider = "kona"',
       '[model_providers.kona]',
@@ -225,7 +226,7 @@ const configPreview = computed(() => {
       'wire_api = "responses"',
     ]
     if (Object.keys(extraEnv).length) {
-      lines.push('', '# 自定义环境变量', ...Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`))
+      lines.push('', t('# 自定义环境变量'), ...Object.entries(extraEnv).map(([k, v]) => `${k}=${v}`))
     }
     return lines.join('\n')
   }
@@ -268,7 +269,7 @@ const configPreview = computed(() => {
 function cleanError(cause: unknown): string {
   return cause instanceof Error
     ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    : '操作失败，请重试。'
+    : t('操作失败，请重试。')
 }
 
 function protocolMeta(protocol: ModelProviderProtocol) {
@@ -297,9 +298,9 @@ const removeConfirmDescription = computed(() => {
   if (!target) return ''
   const active = activeAgentsForProvider(target)
   if (active.length) {
-    return `当前正被 ${active.map(agentName).join('、')} 使用。删除后将同时清除已加密保存的 API Key，并恢复对应 Agent 的默认配置。`
+    return t('当前正被 {0} 使用。删除后将同时清除已加密保存的 API Key，并恢复对应 Agent 的默认配置。', { 0: active.map(agentName).join('、') })
   }
-  return '删除后将同时清除已加密保存的 API Key，此操作无法撤销。'
+  return t('删除后将同时清除已加密保存的 API Key，此操作无法撤销。')
 })
 
 const apiKeyRevealed = ref(false)
@@ -613,7 +614,7 @@ function addManualModel() {
   const id = form.value.newModelId.trim()
   if (!id) return
   if (form.value.models.some(m => m.id === id)) {
-    formError.value = `模型「${id}」已在列表中。`
+    formError.value = t('模型「{0}」已在列表中。', { 0: id })
     return
   }
   formError.value = ''
@@ -803,7 +804,7 @@ async function save() {
       showForm(synced)
     }
     emit('changed')
-    message.success(wasEdit ? '已保存供应商配置' : '已添加模型供应商', { id: 'provider:save', duration: 2400 })
+    message.success(wasEdit ? t('已保存供应商配置') : t('已添加模型供应商'), { id: 'provider:save', duration: 2400 })
   } catch (cause) {
     const detail = cleanError(cause)
     formError.value = detail
@@ -824,7 +825,7 @@ async function removeCurrent() {
     providers.value = providers.value.filter(item => item.id !== target.id)
     showForm(drafts.value[0] ?? providerForm(providers.value[0]))
     emit('changed')
-    message.success(`已移除「${target.name}」`, { duration: 2400 })
+    message.success(t('已移除「{0}」', { 0: target.name }), { duration: 2400 })
   } catch (cause) {
     const detail = cleanError(cause)
     formError.value = detail
@@ -839,7 +840,7 @@ async function testCurrent() {
   const revision = probeRevision
   testing.value = true
   formError.value = ''
-  message.loading('正在测试连接…', { id: PROVIDER_TEST_MESSAGE_ID })
+  message.loading(t('正在测试连接…'), { id: PROVIDER_TEST_MESSAGE_ID })
   testMessageOpen = true
   try {
     const result = await window.desktop.testModelProvider(buildProbeInput())
@@ -870,7 +871,7 @@ async function fetchModelsForCurrent() {
   formError.value = ''
   formNotice.value = ''
   const msgId = 'provider:fetch-models'
-  message.loading('正在从接口拉取模型列表…', { id: msgId })
+  message.loading(t('正在从接口拉取模型列表…'), { id: msgId })
   try {
     const { models } = await window.desktop.fetchModelProviderModels(buildProbeInput())
     if (revision !== probeRevision) { message.dismiss(msgId); return }
@@ -886,15 +887,15 @@ async function fetchModelsForCurrent() {
       form.value.defaultModel = form.value.models[0]!.id
     }
     const summary = added > 0
-      ? `已拉取 ${models.length} 个模型，新增 ${added} 个（保存后生效）。`
-      : `共返回 ${models.length} 个模型，均已在列表中。`
+      ? t('已拉取 {0} 个模型，新增 {1} 个（保存后生效）。', { 0: models.length, 1: added })
+      : t('共返回 {0} 个模型，均已在列表中。', { 0: models.length })
     formNotice.value = summary
     message.success(summary, { id: msgId, duration: 3500 })
   } catch (cause) {
     if (revision === probeRevision) {
       const detail = cleanError(cause)
       formError.value = detail
-      message.error(`拉取模型失败：${detail}`, { id: msgId, duration: 5000, closable: true })
+      message.error(t('拉取模型失败：{0}', { 0: detail }), { id: msgId, duration: 5000, closable: true })
     } else {
       message.dismiss(msgId)
     }
@@ -914,8 +915,8 @@ async function applyToAgent(agentId: AgentId, useThisProvider: boolean) {
     emit('changed')
     message.success(
       useThisProvider
-        ? `${agentName(agentId)} 已切换为「${provider.name}」`
-        : `${agentName(agentId)} 已恢复本机配置`,
+        ? t('{0} 已切换为「{1}」', { 0: agentName(agentId), 1: provider.name })
+        : t('{0} 已恢复本机配置', { 0: agentName(agentId) }),
       { duration: 2400 },
     )
   } catch (cause) {
@@ -957,11 +958,11 @@ const importSelectedKeys = ref<string[]>([])
 const importAppFilter = ref('all')
 const importConflictStrategy = ref<CcSwitchConflictStrategy>('skip')
 
-const conflictStrategyOptions: Array<{ value: CcSwitchConflictStrategy; label: string }> = [
-  { value: 'skip', label: '跳过已有' },
-  { value: 'overwrite', label: '覆盖已有' },
-  { value: 'copy', label: '保留副本' },
-]
+const conflictStrategyOptions: Array<{ value: CcSwitchConflictStrategy; label: string }> = liveI18n(() => ([
+  { value: 'skip', label: t('跳过已有') },
+  { value: 'overwrite', label: t('覆盖已有') },
+  { value: 'copy', label: t('保留副本') },
+]))
 
 const importAppTypes = computed(() => {
   const seen = new Set<string>()
@@ -1102,16 +1103,16 @@ async function runCcSwitchImport() {
     await load()
     emit('changed')
     const parts: string[] = []
-    if (result.imported > 0) parts.push(`新增 ${result.imported} 个`)
-    if (result.overwritten > 0) parts.push(`覆盖 ${result.overwritten} 个`)
-    if (result.skipped > 0) parts.push(`跳过 ${result.skipped} 个`)
+    if (result.imported > 0) parts.push(t('新增 {0} 个', { 0: result.imported }))
+    if (result.overwritten > 0) parts.push(t('覆盖 {0} 个', { 0: result.overwritten }))
+    if (result.skipped > 0) parts.push(t('跳过 {0} 个', { 0: result.skipped }))
     if (result.failed.length > 0) {
       importError.value = result.failed.map(item => `${item.name}：${item.reason}`).join('；')
-      if (parts.length) message.info(`已导入（${parts.join('，')}）`, { duration: 3000 })
+      if (parts.length) message.info(t('已导入（{0}）', { 0: parts.join('，') }), { duration: 3000 })
       await loadCcSwitchPreview(false)
     } else {
       importOpen.value = false
-      const summary = parts.length ? `已从 cc-switch 导入：${parts.join('，')}` : '没有需要导入的供应商'
+      const summary = parts.length ? t('已从 cc-switch 导入：{0}', { 0: parts.join('，') }) : t('没有需要导入的供应商')
       if (result.imported + result.overwritten > 0) message.success(summary, { duration: 2800 })
       else message.info(summary, { duration: 2800 })
     }
@@ -1133,12 +1134,12 @@ onMounted(() => { if (props.available) void load() })
     <p v-if="listError" role="alert" class="inspection-error">{{ listError }}</p>
 
     <div v-if="loading && !providers.length" class="provider-loading">
-      <BSpinner size="sm" label="正在加载模型供应商" />
-      <span>正在加载…</span>
+      <BSpinner size="sm" :label="t('正在加载模型供应商')" />
+      <span>{{ t('正在加载…') }}</span>
     </div>
 
     <!-- Top selector grid: pick any configured provider to edit inline below -->
-    <section v-if="hasProviderList" class="provider-selector-grid" aria-label="模型供应商列表">
+    <section v-if="hasProviderList" class="provider-selector-grid" :aria-label="t('模型供应商列表')">
       <button
         v-for="provider in providers"
         :key="provider.id"
@@ -1163,16 +1164,16 @@ onMounted(() => { if (props.available) void load() })
               :key="agentId"
               class="provider-tile-agent"
               :data-in-use="isAgentUsingProvider(agentId, provider.id) || undefined"
-              :title="isAgentUsingProvider(agentId, provider.id) ? `${agentName(agentId)} 当前使用中` : agentName(agentId)"
+              :title="isAgentUsingProvider(agentId, provider.id) ? t('{0} 当前使用中', { 0: agentName(agentId) }) : agentName(agentId)"
             >
               <AgentIcon :agent="agentId" />
               <span>{{ agentName(agentId) }}</span>
             </span>
-            <span v-if="!provider.targetAgents.length" class="provider-tile-unassigned">未分配 Agent</span>
+            <span v-if="!provider.targetAgents.length" class="provider-tile-unassigned">{{ t('未分配 Agent') }}</span>
           </div>
           <div class="provider-tile-meta">
-            <span v-if="activeAgentsForProvider(provider).length" class="provider-badge provider-badge-active">使用中</span>
-            <span class="provider-tile-count">{{ provider.models.filter(m => m.enabled).length }} 模型</span>
+            <span v-if="activeAgentsForProvider(provider).length" class="provider-badge provider-badge-active">{{ t('使用中') }}</span>
+            <span class="provider-tile-count">{{ provider.models.filter(m => m.enabled).length }} {{ t('模型') }}</span>
           </div>
         </div>
       </button>
@@ -1188,41 +1189,41 @@ onMounted(() => { if (props.available) void load() })
         <span class="provider-tile-head">
           <BrandIcon v-if="draft.presetId" :brand="providerBrand(draft.presetId)" />
           <Server v-else aria-hidden="true" />
-          <strong class="provider-tile-name">{{ draft.name.trim() || `新供应商 ${index + 1}` }}</strong>
-          <span class="provider-badge provider-badge-dirty">未保存</span>
+          <strong class="provider-tile-name">{{ draft.name.trim() || t('新供应商 {0}', { 0: index + 1 }) }}</strong>
+          <span class="provider-badge provider-badge-dirty">{{ t('未保存') }}</span>
         </span>
       </button>
     </section>
 
     <!-- Unsaved changes guard when switching away -->
     <div v-if="pendingSwitch" class="provider-dirty-guard" role="alert">
-      <span>当前供应商配置尚未保存，切换将放弃未保存修改。</span>
+      <span>{{ t('当前供应商配置尚未保存，切换将放弃未保存修改。') }}</span>
       <div class="provider-dirty-guard-actions">
-        <BButton variant="ghost" size="sm" @click="pendingSwitch = null">继续编辑</BButton>
-        <BButton size="sm" :disabled="switchingLocked" @click="switchProvider(pendingSwitch)">放弃并切换</BButton>
+        <BButton variant="ghost" size="sm" @click="pendingSwitch = null">{{ t('继续编辑') }}</BButton>
+        <BButton size="sm" :disabled="switchingLocked" @click="switchProvider(pendingSwitch)">{{ t('放弃并切换') }}</BButton>
       </div>
     </div>
 
     <!-- Full inline editor directly below the selected provider -->
-    <section class="provider-detail" :data-with-list="hasProviderList || undefined" :aria-label="mode === 'edit' ? '编辑模型供应商' : '新建模型供应商'">
+    <section class="provider-detail" :data-with-list="hasProviderList || undefined" :aria-label="mode === 'edit' ? t('编辑模型供应商') : t('新建模型供应商')">
       <header class="provider-detail-bar">
         <div class="provider-detail-title">
-          <h2>{{ mode === 'edit' ? (form.name.trim() || '编辑模型供应商') : '新建模型供应商' }}</h2>
+          <h2>{{ mode === 'edit' ? (form.name.trim() || t('编辑模型供应商')) : t('新建模型供应商') }}</h2>
           <label
             v-if="mode === 'edit'"
             class="provider-enable-toggle"
             :data-disabled="togglingEnabled || undefined"
-            :title="form.enabled ? '停用后保留配置，不作为可选模型来源' : '启用后可在模型来源中选择此供应商'"
+            :title="form.enabled ? t('停用后保留配置，不作为可选模型来源') : t('启用后可在模型来源中选择此供应商')"
           >
             <BSwitch
               :model-value="form.enabled"
-              label="启用此供应商"
+              :label="t('启用此供应商')"
               :disabled="togglingEnabled"
               @update:model-value="handleEnabledToggle"
             />
-            <span>{{ form.enabled ? '已启用' : '已停用' }}</span>
+            <span>{{ form.enabled ? t('已启用') : t('已停用') }}</span>
           </label>
-          <span v-if="isDirty && mode === 'edit'" class="provider-badge provider-badge-dirty">未保存</span>
+          <span v-if="isDirty && mode === 'edit'" class="provider-badge provider-badge-dirty">{{ t('未保存') }}</span>
         </div>
         <div class="provider-detail-actions">
           <BButton
@@ -1233,7 +1234,7 @@ onMounted(() => { if (props.available) void load() })
             @click="testCurrent"
           >
             <Wifi v-if="!testing" aria-hidden="true" />
-            {{ testing ? '测试中…' : '测试连接' }}
+            {{ testing ? t('测试中…') : t('测试连接') }}
           </BButton>
           <BButton
             v-if="isDirty && mode === 'edit'"
@@ -1242,7 +1243,7 @@ onMounted(() => { if (props.available) void load() })
             :disabled="saving"
             @click="revertDraft"
           >
-            还原
+            {{ t('还原') }}
           </BButton>
           <BButton
             v-if="mode === 'edit' && editingId"
@@ -1252,13 +1253,13 @@ onMounted(() => { if (props.available) void load() })
             :disabled="!available || saving"
             @click="confirmRemoveOpen = true"
           >
-            <Trash2 v-if="!removing" aria-hidden="true" />删除
+            <Trash2 v-if="!removing" aria-hidden="true" />{{ t('删除') }}
           </BButton>
           <BButton v-else-if="drafts.length" variant="ghost" size="sm" :disabled="saving" @click="discardDraft">
-            <X aria-hidden="true" />放弃草稿
+            <X aria-hidden="true" />{{ t('放弃草稿') }}
           </BButton>
           <BButton variant="primary" size="sm" :loading="saving" :disabled="!canSave" :title="saveDisabledReason || undefined" @click="save">
-            {{ saving ? '保存中…' : '保存配置' }}
+            {{ saving ? t('保存中…') : t('保存配置') }}
           </BButton>
         </div>
       </header>
@@ -1267,7 +1268,7 @@ onMounted(() => { if (props.available) void load() })
       <p v-if="formNotice" role="status" class="provider-inline-notice">{{ formNotice }}</p>
 
       <!-- Preset quick-fill strip when creating -->
-      <div v-if="mode === 'create'" class="provider-presets-strip" role="group" aria-label="选择供应商预设">
+      <div v-if="mode === 'create'" class="provider-presets-strip" role="group" :aria-label="t('选择供应商预设')">
         <button
           type="button"
           class="provider-preset-chip"
@@ -1276,7 +1277,7 @@ onMounted(() => { if (props.available) void load() })
           @click="applyPreset()"
         >
           <SlidersHorizontal aria-hidden="true" />
-          自定义
+          {{ t('自定义') }}
         </button>
         <button
           v-for="preset in MODEL_PROVIDER_PRESETS"
@@ -1295,19 +1296,19 @@ onMounted(() => { if (props.available) void load() })
       <!-- 1. Connection & auth -->
       <div class="settings-card provider-card">
         <div class="provider-form-grid">
-          <BTextField v-model="form.name" label="供应商名称" placeholder="例如 DeepSeek / 自建中转 / 公司网关" :maxlength="80" required />
+          <BTextField v-model="form.name" :label="t('供应商名称')" :placeholder="t('例如 DeepSeek / 自建中转 / 公司网关')" :maxlength="80" required />
           <div class="au-field provider-select-field">
             <span class="au-label">
-              接口协议
-              <span v-if="protocolLocked" class="provider-label-hint">（已有会话使用，已锁定）</span>
+              {{ t('接口协议') }}
+              <span v-if="protocolLocked" class="provider-label-hint">{{ t('（已有会话使用，已锁定）') }}</span>
             </span>
-            <BSelectButton v-model="form.protocol" label="接口协议" :options="protocolOptions" :disabled="protocolLocked" />
+            <BSelectButton v-model="form.protocol" :label="t('接口协议')" :options="protocolOptions" :disabled="protocolLocked" />
           </div>
         </div>
 
         <BTextField
           v-model="form.baseUrl"
-          label="服务地址（Base URL）"
+          :label="t('服务地址（Base URL）')"
           :placeholder="protocolMeta(form.protocol).endpointPlaceholder"
           :maxlength="2000"
           :error="baseUrlError"
@@ -1322,34 +1323,34 @@ onMounted(() => { if (props.available) void load() })
           revealable
           autocomplete="off"
           spellcheck="false"
-          :placeholder="isLocalForm ? '本机服务可留空' : 'sk-...'"
+          :placeholder="isLocalForm ? t('本机服务可留空') : 'sk-...'"
           :maxlength="32768"
           :required="!isLocalForm"
         />
 
         <div class="provider-form-grid">
           <div class="provider-website-field">
-            <BTextField v-model="form.websiteUrl" label="控制台 / 官网（可选）" placeholder="https://..." :maxlength="2000" :error="websiteUrlError" />
+            <BTextField v-model="form.websiteUrl" :label="t('控制台 / 官网（可选）')" placeholder="https://..." :maxlength="2000" :error="websiteUrlError" />
             <BButton
               v-if="form.websiteUrl.trim()"
               variant="ghost"
               size="sm"
               icon-only
-              aria-label="打开官网链接"
+              :aria-label="t('打开官网链接')"
               class="provider-website-open"
               @click="openWebsite"
             >
               <ExternalLink aria-hidden="true" />
             </BButton>
           </div>
-          <BTextField v-model="form.notes" label="备注（可选）" placeholder="记录用途、计费或限额说明" :maxlength="500" />
+          <BTextField v-model="form.notes" :label="t('备注（可选）')" :placeholder="t('记录用途、计费或限额说明')" :maxlength="500" />
         </div>
       </div>
 
       <!-- 2. Target Agents interactive routing diagram -->
       <section class="provider-section">
         <div class="provider-section-head">
-          <h3>应用于哪些 Agent</h3>
+          <h3>{{ t('应用于哪些 Agent') }}</h3>
           <span class="provider-section-meta">{{ protocolMeta(form.protocol).label }}</span>
         </div>
         <div
@@ -1385,7 +1386,7 @@ onMounted(() => { if (props.available) void load() })
             <div class="provider-route-source-head">
               <BrandIcon v-if="currentBrand" :brand="currentBrand" />
               <Server v-else class="provider-route-source-icon" aria-hidden="true" />
-              <strong>{{ form.name.trim() || '当前供应商' }}</strong>
+              <strong>{{ form.name.trim() || t('当前供应商') }}</strong>
             </div>
             <span class="provider-route-source-sub">{{ sourceHostLabel }}</span>
             <span
@@ -1398,7 +1399,7 @@ onMounted(() => { if (props.available) void load() })
 
           <div class="provider-route-spacer" aria-hidden="true" />
 
-          <div class="provider-route-targets" role="group" aria-label="选择适用 Agent">
+          <div class="provider-route-targets" role="group" :aria-label="t('选择适用 Agent')">
             <div
               v-for="agentId in compatibleAgents"
               :key="agentId"
@@ -1406,7 +1407,7 @@ onMounted(() => { if (props.available) void load() })
               role="switch"
               tabindex="0"
               :aria-checked="form.targetAgents.includes(agentId)"
-              :aria-label="`允许 ${agentName(agentId)} 使用此供应商`"
+              :aria-label="t('允许 {0} 使用此供应商', { 0: agentName(agentId) })"
               :data-lit="form.targetAgents.includes(agentId) || undefined"
               :data-active="(form.targetAgents.includes(agentId) && editingId && isAgentUsingProvider(agentId, editingId)) || undefined"
               @click="toggleTargetAgent(agentId, !form.targetAgents.includes(agentId))"
@@ -1425,10 +1426,10 @@ onMounted(() => { if (props.available) void load() })
                 <div class="provider-agent-copy">
                   <div class="provider-agent-title">
                     <strong>{{ agentName(agentId) }}</strong>
-                    <span v-if="agentInfo(agentId) && !agentInfo(agentId)!.installed" class="provider-badge">未安装</span>
+                    <span v-if="agentInfo(agentId) && !agentInfo(agentId)!.installed" class="provider-badge">{{ t('未安装') }}</span>
                   </div>
                   <span v-if="otherSelectedProviderName(agentId)" class="provider-agent-sub">
-                    当前：{{ otherSelectedProviderName(agentId) }}
+                    {{ t('当前：') }}{{ otherSelectedProviderName(agentId) }}
                   </span>
                 </div>
               </div>
@@ -1440,11 +1441,11 @@ onMounted(() => { if (props.available) void load() })
                     class="provider-route-default-pill"
                     data-active
                     :disabled="switchingAgent === agentId"
-                    title="点击切回本机配置"
+                    :title="t('点击切回本机配置')"
                     @click="applyToAgent(agentId, false)"
                   >
                     <Check aria-hidden="true" />
-                    当前使用
+                    {{ t('当前使用') }}
                   </button>
                   <button
                     v-else
@@ -1453,21 +1454,21 @@ onMounted(() => { if (props.available) void load() })
                     :disabled="switchingAgent === agentId"
                     @click="applyToAgent(agentId, true)"
                   >
-                    设为当前
+                    {{ t('设为当前') }}
                   </button>
                 </template>
-                <span v-else-if="needsSaveToApply(agentId)" class="provider-agent-sub">保存后可设为当前</span>
+                <span v-else-if="needsSaveToApply(agentId)" class="provider-agent-sub">{{ t('保存后可设为当前') }}</span>
               </div>
             </div>
           </div>
         </div>
-        <p v-if="!selectedTargetAgents.length" role="alert" class="inspection-error">请至少选择一个适用 Agent。</p>
+        <p v-if="!selectedTargetAgents.length" role="alert" class="inspection-error">{{ t('请至少选择一个适用 Agent。') }}</p>
       </section>
 
       <!-- 3. Models list + Claude slot mapping (cc-switch style) -->
       <section class="provider-section">
         <div class="provider-section-head">
-          <h3>模型列表</h3>
+          <h3>{{ t('模型列表') }}</h3>
           <BButton
             variant="ghost"
             size="sm"
@@ -1476,20 +1477,20 @@ onMounted(() => { if (props.available) void load() })
             @click="fetchModelsForCurrent"
           >
             <RefreshCw v-if="!fetchingModels" aria-hidden="true" />
-            {{ fetchingModels ? '拉取中…' : '从接口拉取模型' }}
+            {{ fetchingModels ? t('拉取中…') : t('从接口拉取模型') }}
           </BButton>
         </div>
 
         <div class="settings-card provider-card">
           <div class="provider-model-add" @keydown.enter.prevent="!saving && addManualModel()">
-            <BTextField v-model="form.newModelId" label="模型 ID" hidden-label placeholder="模型 ID，如 claude-sonnet-4-6 / deepseek-chat" :maxlength="200" />
-            <BTextField v-model="form.newModelName" label="显示名（可选）" hidden-label placeholder="显示名（可选）" :maxlength="200" />
+            <BTextField v-model="form.newModelId" :label="t('模型 ID')" hidden-label :placeholder="t('模型 ID，如 claude-sonnet-4-6 / deepseek-chat')" :maxlength="200" />
+            <BTextField v-model="form.newModelName" :label="t('显示名（可选）')" hidden-label :placeholder="t('显示名（可选）')" :maxlength="200" />
             <BButton size="sm" :disabled="!form.newModelId.trim()" @click="!saving && addManualModel()">
-              <Plus aria-hidden="true" />添加模型
+              <Plus aria-hidden="true" />{{ t('添加模型') }}
             </BButton>
           </div>
 
-          <BScrollArea v-if="form.models.length" label="供应商模型列表" class="provider-models-scroll">
+          <BScrollArea v-if="form.models.length" :label="t('供应商模型列表')" class="provider-models-scroll">
             <div class="provider-models-list">
               <div v-for="group in groupedModels" :key="group.key" class="provider-model-group">
                 <div class="provider-model-group-head">
@@ -1506,7 +1507,7 @@ onMounted(() => { if (props.available) void load() })
                     class="provider-group-toggle"
                     @click="!saving && toggleVendorGroup(group)"
                   >
-                    {{ group.enabledCount < group.models.length ? '全选' : '全不选' }}
+                    {{ group.enabledCount < group.models.length ? t('全选') : t('全不选') }}
                   </button>
                 </div>
 
@@ -1520,7 +1521,7 @@ onMounted(() => { if (props.available) void load() })
                     <span class="provider-model-check" @click.stop>
                       <BCheckbox
                         :model-value="item.enabled"
-                        :label="`启用 ${item.name}`"
+                        :label="t('启用 {0}', { 0: item.name })"
                         size="sm"
                         @update:model-value="!saving && toggleFormModel(item.id, Boolean($event))"
                       />
@@ -1536,27 +1537,27 @@ onMounted(() => { if (props.available) void load() })
                       type="button"
                       class="provider-pill-toggle"
                       :data-active="item.reasoning || undefined"
-                      title="标记为支持推理 / 思考"
+                      :title="t('标记为支持推理 / 思考')"
                       @click="!saving && toggleReasoning(item.id)"
                     >
-                      <Sparkles aria-hidden="true" />推理
+                      <Sparkles aria-hidden="true" />{{ t('推理') }}
                     </button>
                     <button
                       type="button"
                       class="provider-pill-toggle"
                       :data-active="form.defaultModel === item.id || undefined"
-                      :title="form.defaultModel === item.id ? '当前默认模型' : '设为默认模型'"
+                      :title="form.defaultModel === item.id ? t('当前默认模型') : t('设为默认模型')"
                       @click="!saving && setDefaultModel(item.id)"
                     >
                       <Check v-if="form.defaultModel === item.id" aria-hidden="true" />
                       <Star v-else aria-hidden="true" />
-                      {{ form.defaultModel === item.id ? '默认' : '设默认' }}
+                      {{ form.defaultModel === item.id ? t('默认') : t('设默认') }}
                     </button>
                     <BButton
                       variant="ghost"
                       size="sm"
                       icon-only
-                      :aria-label="`移除 ${item.id}`"
+                      :aria-label="t('移除 {0}', { 0: item.id })"
                       @click="!saving && removeFormModel(item.id)"
                     >
                       <X aria-hidden="true" />
@@ -1566,19 +1567,19 @@ onMounted(() => { if (props.available) void load() })
               </div>
             </div>
           </BScrollArea>
-          <p v-else class="provider-empty-hint">填完服务地址和密钥后可直接点击右上角「从接口拉取模型」，或在此手动添加。</p>
-          <p v-if="form.models.length && !enabledModels.length" role="alert" class="inspection-error">请至少启用一个模型。</p>
+          <p v-else class="provider-empty-hint">{{ t('填完服务地址和密钥后可直接点击右上角「从接口拉取模型」，或在此手动添加。') }}</p>
+          <p v-if="form.models.length && !enabledModels.length" role="alert" class="inspection-error">{{ t('请至少启用一个模型。') }}</p>
 
           <div v-if="showClaudeMapping" class="provider-mapping-block">
-            <h4>Claude 模型槽位映射（可选）</h4>
+            <h4>{{ t('Claude 模型槽位映射（可选）') }}</h4>
             <datalist id="provider-model-id-suggestions">
               <option v-for="item in form.models" :key="item.id" :value="item.id" />
             </datalist>
             <div class="provider-mapping-grid">
-              <BTextField v-model="form.mappingSonnet" list="provider-model-id-suggestions" label="Sonnet 模型" placeholder="ANTHROPIC_DEFAULT_SONNET_MODEL" :maxlength="200" />
-              <BTextField v-model="form.mappingOpus" list="provider-model-id-suggestions" label="Opus 模型" placeholder="ANTHROPIC_DEFAULT_OPUS_MODEL" :maxlength="200" />
-              <BTextField v-model="form.mappingHaiku" list="provider-model-id-suggestions" label="Haiku 模型" placeholder="ANTHROPIC_DEFAULT_HAIKU_MODEL" :maxlength="200" />
-              <BTextField v-model="form.mappingSmallFast" list="provider-model-id-suggestions" label="快速轻量模型" placeholder="ANTHROPIC_SMALL_FAST_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingSonnet" list="provider-model-id-suggestions" :label="t('Sonnet 模型')" placeholder="ANTHROPIC_DEFAULT_SONNET_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingOpus" list="provider-model-id-suggestions" :label="t('Opus 模型')" placeholder="ANTHROPIC_DEFAULT_OPUS_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingHaiku" list="provider-model-id-suggestions" :label="t('Haiku 模型')" placeholder="ANTHROPIC_DEFAULT_HAIKU_MODEL" :maxlength="200" />
+              <BTextField v-model="form.mappingSmallFast" list="provider-model-id-suggestions" :label="t('快速轻量模型')" placeholder="ANTHROPIC_SMALL_FAST_MODEL" :maxlength="200" />
             </div>
           </div>
         </div>
@@ -1586,10 +1587,10 @@ onMounted(() => { if (props.available) void load() })
 
       <!-- 4. Advanced custom env & config preview (cc-switch style) -->
       <div class="settings-card provider-advanced-card">
-        <BDisclosureGroup v-model:open="form.advancedOpen" label="自定义环境变量与配置预览" variant="plain">
+        <BDisclosureGroup v-model:open="form.advancedOpen" :label="t('自定义环境变量与配置预览')" variant="plain">
           <div class="provider-advanced-body">
             <div class="provider-env-head">
-              <span>自定义环境变量</span>
+              <span>{{ t('自定义环境变量') }}</span>
               <div class="provider-env-shortcuts">
                 <button
                   v-if="form.protocol === 'anthropic-messages'"
@@ -1597,7 +1598,7 @@ onMounted(() => { if (props.available) void load() })
                   class="provider-mini-chip"
                   @click="addEnvRow('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1')"
                 >
-                  + 禁用遥测流量
+                  {{ t('+ 禁用遥测流量') }}
                 </button>
                 <button
                   v-if="form.protocol === 'anthropic-messages'"
@@ -1605,19 +1606,19 @@ onMounted(() => { if (props.available) void load() })
                   class="provider-mini-chip"
                   @click="addEnvRow('API_TIMEOUT_MS', '300000')"
                 >
-                  + 超时 300s
+                  {{ t('+ 超时 300s') }}
                 </button>
                 <BButton variant="ghost" size="sm" :disabled="form.envRows.length >= 32" @click="!saving && addEnvRow()">
-                  <Plus aria-hidden="true" />新增变量
+                  <Plus aria-hidden="true" />{{ t('新增变量') }}
                 </BButton>
               </div>
             </div>
 
             <div v-if="form.envRows.length" class="provider-env-list">
               <div v-for="(row, index) in form.envRows" :key="index" class="provider-env-row">
-                <BTextField v-model="row.key" label="变量名" hidden-label placeholder="如 API_TIMEOUT_MS" :maxlength="64" />
-                <BTextField v-model="row.value" label="变量值" hidden-label placeholder="变量值" :maxlength="2000" />
-                <BButton variant="ghost" size="sm" icon-only aria-label="移除环境变量" @click="!saving && removeEnvRow(index)">
+                <BTextField v-model="row.key" :label="t('变量名')" hidden-label :placeholder="t('如 API_TIMEOUT_MS')" :maxlength="64" />
+                <BTextField v-model="row.value" :label="t('变量值')" hidden-label :placeholder="t('变量值')" :maxlength="2000" />
+                <BButton variant="ghost" size="sm" icon-only :aria-label="t('移除环境变量')" @click="!saving && removeEnvRow(index)">
                   <X aria-hidden="true" />
                 </BButton>
               </div>
@@ -1625,7 +1626,7 @@ onMounted(() => { if (props.available) void load() })
             <p v-if="envRowsError" role="alert" class="inspection-error">{{ envRowsError }}</p>
 
             <div class="provider-preview">
-              <span class="provider-preview-label">运行时注入预览（密钥已脱敏）</span>
+              <span class="provider-preview-label">{{ t('运行时注入预览（密钥已脱敏）') }}</span>
               <pre><code>{{ configPreview }}</code></pre>
             </div>
           </div>
@@ -1635,7 +1636,7 @@ onMounted(() => { if (props.available) void load() })
 
     <BSheet
       :open="importOpen"
-      title="从 cc-switch 导入"
+      :title="t('从 cc-switch 导入')"
       description=""
       side="right"
       class="provider-import-sheet"
@@ -1649,10 +1650,10 @@ onMounted(() => { if (props.available) void load() })
           </span>
           <div class="provider-import-source-actions">
             <BButton variant="ghost" size="sm" :disabled="importLoading || importing" @click="loadCcSwitchPreview(true)">
-              <FolderOpen aria-hidden="true" />选择文件
+              <FolderOpen aria-hidden="true" />{{ t('选择文件') }}
             </BButton>
             <BButton variant="ghost" size="sm" :disabled="importLoading || importing" @click="loadCcSwitchPreview(false)">
-              <RefreshCw aria-hidden="true" />重新扫描
+              <RefreshCw aria-hidden="true" />{{ t('重新扫描') }}
             </BButton>
           </div>
         </div>
@@ -1660,19 +1661,19 @@ onMounted(() => { if (props.available) void load() })
         <p v-if="importError" role="alert" class="inspection-error">{{ importError }}</p>
 
         <div v-if="importLoading" class="provider-loading">
-          <BSpinner size="sm" label="正在读取 cc-switch 配置" />
-          <span>正在读取配置…</span>
+          <BSpinner size="sm" :label="t('正在读取 cc-switch 配置')" />
+          <span>{{ t('正在读取配置…') }}</span>
         </div>
 
         <div v-else-if="importPreview && !importPreview.found" class="provider-import-empty">
-          <p>未在本机找到默认配置（{{ importPreview.sourceLabel }}）。</p>
+          <p>{{ t('未在本机找到默认配置（') }}{{ importPreview.sourceLabel }}）。</p>
           <BButton size="sm" :disabled="importing" @click="loadCcSwitchPreview(true)">
-            <FolderOpen aria-hidden="true" />选择 .db / .json 文件
+            <FolderOpen aria-hidden="true" />{{ t('选择 .db / .json 文件') }}
           </BButton>
         </div>
 
         <template v-else-if="importPreview && importPreview.candidates.length">
-          <div v-if="importAppTypes.length > 1" class="provider-import-filters" role="tablist" aria-label="按来源筛选">
+          <div v-if="importAppTypes.length > 1" class="provider-import-filters" role="tablist" :aria-label="t('按来源筛选')">
             <button
               type="button"
               role="tab"
@@ -1681,7 +1682,7 @@ onMounted(() => { if (props.available) void load() })
               :data-active="importAppFilter === 'all' || undefined"
               @click="importAppFilter = 'all'"
             >
-              <span>全部</span>
+              <span>{{ t('全部') }}</span>
               <span class="provider-import-tab-count">{{ importPreview.candidates.length }}</span>
             </button>
             <button
@@ -1692,7 +1693,7 @@ onMounted(() => { if (props.available) void load() })
               class="provider-import-tab"
               :aria-selected="importAppFilter === appType"
               :data-active="importAppFilter === appType || undefined"
-              :title="`${appTypeLabel(appType)}：已选 ${appTypeSelectedCount(appType)} / ${appTypeCount(appType)}`"
+              :title="t('{0}：已选 {1} / {2}', { 0: appTypeLabel(appType), 1: appTypeSelectedCount(appType), 2: appTypeCount(appType) })"
               @click="importAppFilter = appType"
             >
               <AgentIcon v-if="appTypeAgentId(appType)" :agent="appTypeAgentId(appType)!" />
@@ -1705,10 +1706,10 @@ onMounted(() => { if (props.available) void load() })
           <div class="provider-import-toolbar">
             <span class="provider-import-count">
               <template v-if="importAppFilter === 'all'">
-                已选 {{ importSelectedKeys.length }} / {{ importableCandidates.length }}
+                {{ t('已选') }} {{ importSelectedKeys.length }} / {{ importableCandidates.length }}
               </template>
               <template v-else>
-                当前已选 {{ visibleSelectedCount }} / {{ visibleImportableCandidates.length }} · 共 {{ importSelectedKeys.length }} 项
+                {{ t('当前已选') }} {{ visibleSelectedCount }} / {{ visibleImportableCandidates.length }} {{ t('· 共') }} {{ importSelectedKeys.length }} {{ t('项') }}
               </template>
             </span>
             <div class="provider-import-source-actions">
@@ -1718,7 +1719,7 @@ onMounted(() => { if (props.available) void load() })
                 :disabled="importing || !visibleImportableCandidates.length || visibleSelectedCount === visibleImportableCandidates.length"
                 @click="selectAllImportable"
               >
-                {{ importAppFilter === 'all' ? '全选' : '全选当前' }}
+                {{ importAppFilter === 'all' ? t('全选') : t('全选当前') }}
               </BButton>
               <BButton
                 variant="ghost"
@@ -1726,14 +1727,14 @@ onMounted(() => { if (props.available) void load() })
                 :disabled="importing || !visibleSelectedCount"
                 @click="clearImportSelection"
               >
-                {{ importAppFilter === 'all' ? '清空' : '清空当前' }}
+                {{ importAppFilter === 'all' ? t('清空') : t('清空当前') }}
               </BButton>
             </div>
           </div>
 
           <div v-if="hasSelectedConflict" class="provider-import-conflict">
-            <span>同名或同地址处理</span>
-            <BSegmentedControl v-model="importConflictStrategy" label="冲突处理策略" :options="conflictStrategyOptions" :disabled="importing" />
+            <span>{{ t('同名或同地址处理') }}</span>
+            <BSegmentedControl v-model="importConflictStrategy" :label="t('冲突处理策略')" :options="conflictStrategyOptions" :disabled="importing" />
           </div>
 
           <div class="provider-import-list">
@@ -1761,11 +1762,11 @@ onMounted(() => { if (props.available) void load() })
                     <span>{{ appTypeLabel(item.appType) }}</span>
                   </span>
                   <span v-if="item.protocol" class="provider-badge">{{ protocolMeta(item.protocol).shortLabel }}</span>
-                  <span v-if="item.isCurrent" class="provider-badge provider-badge-active">当前</span>
-                  <span v-if="item.alreadyExists" class="provider-badge provider-badge-dirty">已存在</span>
+                  <span v-if="item.isCurrent" class="provider-badge provider-badge-active">{{ t('当前') }}</span>
+                  <span v-if="item.alreadyExists" class="provider-badge provider-badge-dirty">{{ t('已存在') }}</span>
                 </div>
                 <p v-if="item.importable" class="provider-import-sub" :title="item.baseUrl">
-                  {{ item.baseUrl }} · {{ item.modelCount }} 模型
+                  {{ item.baseUrl }} · {{ item.modelCount }} {{ t('模型') }}
                 </p>
                 <p v-else class="provider-import-sub">{{ item.skipReason }}</p>
               </div>
@@ -1774,28 +1775,28 @@ onMounted(() => { if (props.available) void load() })
         </template>
 
         <div v-else-if="importPreview" class="provider-import-empty">
-          <p>该配置中没有可导入的供应商。</p>
+          <p>{{ t('该配置中没有可导入的供应商。') }}</p>
         </div>
       </div>
 
       <template #footer>
-        <BButton variant="ghost" size="sm" :disabled="importing" @click="importOpen = false">取消</BButton>
+        <BButton variant="ghost" size="sm" :disabled="importing" @click="importOpen = false">{{ t('取消') }}</BButton>
         <BButton
           variant="primary"
           size="sm"
           :disabled="importing || importLoading || !importSelectedKeys.length"
           @click="runCcSwitchImport"
         >
-          {{ importing ? '导入中…' : `导入已选（${importSelectedKeys.length}）` }}
+          {{ importing ? t('导入中…') : t('导入已选（{0}）', { 0: importSelectedKeys.length }) }}
         </BButton>
       </template>
     </BSheet>
     <BAlertDialog
       v-model:open="confirmRemoveOpen"
-      :title="`删除供应商「${selectedProvider?.name ?? ''}」？`"
+      :title="t('删除供应商「{0}」？', { 0: selectedProvider?.name ?? '' })"
       :description="removeConfirmDescription"
-      confirm-label="确认删除"
-      cancel-label="取消"
+      :confirm-label="t('确认删除')"
+      :cancel-label="t('取消')"
       danger
       :confirm-disabled="removing"
       @confirm="removeCurrent"

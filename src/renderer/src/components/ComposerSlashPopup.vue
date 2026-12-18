@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import {
@@ -170,16 +171,16 @@ defineExpose({ move, selectActive, hasItems })
 </script>
 
 <template>
-  <div v-if="open" class="slash-popup settings-card" role="dialog" aria-label="斜杠命令与 Skills">
+  <div v-if="open" class="slash-popup settings-card" role="dialog" :aria-label="t('斜杠命令与 Skills')">
     <header class="slash-popup-head">
-      <span class="slash-popup-title">命令与 Skills</span>
-      <BButton size="sm" variant="ghost" icon-only aria-label="关闭命令菜单" @click="emit('close')"><X aria-hidden="true" /></BButton>
+      <span class="slash-popup-title">{{ t('命令与 Skills') }}</span>
+      <BButton size="sm" variant="ghost" icon-only :aria-label="t('关闭命令菜单')" @click="emit('close')"><X aria-hidden="true" /></BButton>
     </header>
     <div ref="listHost">
-      <BScrollArea label="命令候选项" class="slash-popup-list">
-        <p v-if="!flatRows.length && !loadingSkills" class="muted slash-empty">没有匹配的命令或 Skill。</p>
+      <BScrollArea :label="t('命令候选项')" class="slash-popup-list">
+        <p v-if="!flatRows.length && !loadingSkills" class="muted slash-empty">{{ t('没有匹配的命令或 Skill。') }}</p>
         <template v-if="matchedCommands.length">
-          <div class="slash-group-label">快捷命令</div>
+          <div class="slash-group-label">{{ t('快捷命令') }}</div>
           <button
             v-for="(cmd, idx) in matchedCommands"
             :key="cmd.id"
@@ -201,8 +202,8 @@ defineExpose({ move, selectActive, hasItems })
           </button>
         </template>
         <template v-if="matchedSkills.length || loadingSkills">
-          <div class="slash-group-label">已安装 Skills</div>
-          <p v-if="loadingSkills && !matchedSkills.length" class="muted slash-empty">正在读取可用 Skills…</p>
+          <div class="slash-group-label">{{ t('已安装 Skills') }}</div>
+          <p v-if="loadingSkills && !matchedSkills.length" class="muted slash-empty">{{ t('正在读取可用 Skills…') }}</p>
           <button
             v-for="(skill, idx) in matchedSkills"
             :key="skill.id"
@@ -217,7 +218,7 @@ defineExpose({ move, selectActive, hasItems })
             <div class="slash-row-body">
               <div class="slash-row-head">
                 <code>/{{ skill.name }}</code>
-                <span class="slash-scope">{{ skill.scope === 'project' ? '项目' : '全局' }}</span>
+                <span class="slash-scope">{{ skill.scope === 'project' ? t('项目') : t('全局') }}</span>
               </div>
               <span class="muted">{{ skill.description }}</span>
             </div>

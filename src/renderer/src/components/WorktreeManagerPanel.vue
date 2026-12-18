@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { FolderGit2, RefreshCw, Trash2 } from '@lucide/vue'
 import { BButton, BCheckbox, BScrollArea, BSelectButton } from '@buddy-ui/vue'
@@ -25,7 +26,7 @@ async function refresh() {
   try {
     records.value = await window.desktop.platformWorktrees()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法读取 Worktree 列表。'
+    error.value = cause instanceof Error ? cause.message : t('无法读取 Worktree 列表。')
   } finally {
     loading.value = false
   }
@@ -57,7 +58,7 @@ async function prune(item: WorktreeRecord) {
     await refresh()
     emit('changed')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '清理 Worktree 失败。'
+    error.value = cause instanceof Error ? cause.message : t('清理 Worktree 失败。')
   } finally {
     busy.delete(item.path)
   }
@@ -72,19 +73,19 @@ onMounted(() => { void refresh() })
       <div class="worktree-toolbar-filters">
         <BSelectButton
           v-model="projectFilter"
-          label="按项目筛选"
-          :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
+          :label="t('按项目筛选')"
+          :options="[{ value: 'all', label: t('所有项目') }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
         />
-        <BCheckbox v-model="onlyCleanable" label="仅可清理" />
-        <BCheckbox v-model="deleteBranch" label="同时删分支" />
+        <BCheckbox v-model="onlyCleanable" :label="t('仅可清理')" />
+        <BCheckbox v-model="deleteBranch" :label="t('同时删分支')" />
       </div>
-      <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
+      <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
     </div>
 
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
-    <BScrollArea label="Worktree 列表" class="worktree-scroll">
-      <p v-if="!loading && !filtered.length" class="muted">没有符合条件的 Worktree。</p>
+    <BScrollArea :label="t('Worktree 列表')" class="worktree-scroll">
+      <p v-if="!loading && !filtered.length" class="muted">{{ t('没有符合条件的 Worktree。') }}</p>
       <div v-else class="settings-card">
         <div v-for="item in filtered" :key="item.path" class="settings-row worktree-row">
           <div class="worktree-copy">
@@ -93,18 +94,18 @@ onMounted(() => { void refresh() })
               <strong>{{ item.projectName }}</strong>
               <code class="worktree-branch">{{ item.branch }}</code>
               <span class="muted">{{ item.commit }}</span>
-              <span v-if="item.isMain" class="worktree-pill">主目录</span>
-              <span v-else-if="item.prunable" class="worktree-pill warn">已失效</span>
-              <span v-else-if="item.dirty" class="worktree-pill warn">{{ item.dirtyCount }} 处未提交</span>
-              <span v-else class="worktree-pill ok">干净</span>
-              <span v-if="item.sessionArchived" class="worktree-pill">关联会话已归档</span>
-              <span v-else-if="!item.isMain && !item.sessionId" class="worktree-pill">孤立副本</span>
+              <span v-if="item.isMain" class="worktree-pill">{{ t('主目录') }}</span>
+              <span v-else-if="item.prunable" class="worktree-pill warn">{{ t('已失效') }}</span>
+              <span v-else-if="item.dirty" class="worktree-pill warn">{{ item.dirtyCount }} {{ t('处未提交') }}</span>
+              <span v-else class="worktree-pill ok">{{ t('干净') }}</span>
+              <span v-if="item.sessionArchived" class="worktree-pill">{{ t('关联会话已归档') }}</span>
+              <span v-else-if="!item.isMain && !item.sessionId" class="worktree-pill">{{ t('孤立副本') }}</span>
             </div>
             <span class="worktree-path">{{ item.path }}</span>
-            <span v-if="item.sessionTitle" class="muted">关联会话：{{ item.sessionTitle }}</span>
+            <span v-if="item.sessionTitle" class="muted">{{ t('关联会话：') }}{{ item.sessionTitle }}</span>
           </div>
           <div class="worktree-actions">
-            <BButton v-if="item.sessionId" size="sm" variant="ghost" @click="emit('openSession', item.sessionId)">打开会话</BButton>
+            <BButton v-if="item.sessionId" size="sm" variant="ghost" @click="emit('openSession', item.sessionId)">{{ t('打开会话') }}</BButton>
             <BButton
               v-if="!item.isMain"
               size="sm"
@@ -112,7 +113,7 @@ onMounted(() => { void refresh() })
               :disabled="!available || !canPrune(item) || busy.has(item.path)"
               @click="prune(item)"
             >
-              <Trash2 aria-hidden="true" />{{ busy.has(item.path) ? '清理中…' : '清理' }}
+              <Trash2 aria-hidden="true" />{{ busy.has(item.path) ? t('清理中…') : t('清理') }}
             </BButton>
           </div>
         </div>

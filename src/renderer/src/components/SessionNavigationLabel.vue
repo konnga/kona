@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, ref, watchEffect } from "vue";
 import { AlertCircle, Folder, FolderOpen, MessageSquare, Pin } from "@lucide/vue";
 import { BButton, BSpinner } from "@buddy-ui/vue";
@@ -16,14 +17,14 @@ const props = defineProps<{
   completedUnread?: boolean;
 }>();
 const row = computed(() => props.node.kind === 'session' ? props.node.row : undefined);
-const states = {
+const states = liveI18n(() => ({
   idle: "",
-  starting: "启动中",
-  running: "正在执行",
-  awaiting: "等待确认",
-  stopping: "正在停止",
-  error: "运行失败",
-};
+  starting: t('启动中'),
+  running: t('正在执行'),
+  awaiting: t('等待确认'),
+  stopping: t('正在停止'),
+  error: t('运行失败'),
+}));
 const externalActive = ref(false);
 watchEffect((onCleanup) => {
   const thread = row.value?.thread;
@@ -41,7 +42,7 @@ watchEffect((onCleanup) => {
 });
 const activity = computed(() => {
   const local = row.value?.session?.state;
-  return local && local !== 'idle' ? states[local] : externalActive.value ? '原生会话运行中' : '';
+  return local && local !== 'idle' ? states[local] : externalActive.value ? t('原生会话运行中') : '';
 });
 const active = computed(() =>
   props.opening === props.node.id ||
@@ -49,7 +50,7 @@ const active = computed(() =>
     ((!row.value?.session || row.value.session.state === 'idle') && externalActive.value),
 );
 const spinnerLabel = computed(() =>
-  props.opening === props.node.id ? '正在打开会话' : activity.value,
+  props.opening === props.node.id ? t('正在打开会话') : activity.value,
 );
 </script>
 <template>
@@ -91,9 +92,9 @@ const spinnerLabel = computed(() =>
     <AgentIcon v-if="!grouped || node.pinned" :agent="node.row.agentId" />
     <span class="session-link-copy"
       ><span class="session-title">{{ node.label }}</span
-      ><small v-if="row?.session?.worktree">独立副本</small></span
+      ><small v-if="row?.session?.worktree">{{ t('独立副本') }}</small></span
     >
-    <BSpinner v-if="active" size="sm" :label="spinnerLabel || '会话运行中'" class="navigation-session-spinner" />
+    <BSpinner v-if="active" size="sm" :label="spinnerLabel || t('会话运行中')" class="navigation-session-spinner" />
     <span
       v-else-if="activity"
       class="activity-dot"
@@ -105,7 +106,7 @@ const spinnerLabel = computed(() =>
       v-else-if="completedUnread"
       class="activity-dot"
       data-completed
-      aria-label="未读"
+      :aria-label="t('未读')"
     />
   </BButton>
   <BButton
@@ -129,6 +130,6 @@ const spinnerLabel = computed(() =>
           : undefined
     "
     :title="node.kind === 'scan-error' ? node.agent.scan?.error : undefined"
-    ><AlertCircle v-if="node.kind === 'scan-error'" class="navigation-scan-icon" aria-hidden="true" /><span>{{ node.kind === 'scan-error' ? '读取失败' : node.label }}</span></span
+    ><AlertCircle v-if="node.kind === 'scan-error'" class="navigation-scan-icon" aria-hidden="true" /><span>{{ node.kind === 'scan-error' ? t('读取失败') : node.label }}</span></span
   >
 </template>

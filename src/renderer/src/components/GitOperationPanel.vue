@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSheet, BSpinner } from '@buddy-ui/vue'
 import type { WorkspaceContext } from '../../../shared/workspace'
@@ -10,13 +11,13 @@ const plan = ref<GitOperationPlan | null>(null), result = ref<GitOperationResult
 const planOwner = ref('')
 const label = ref('')
 const recoveryOpen = ref(false), commitsOpen = ref(false)
-const title = computed(() => `${props.action === 'continue' ? '继续' : '中止'}${label.value || ' Git 操作'}`)
+const title = computed(() => `${props.action === 'continue' ? t('继续') : t('中止')}${label.value || t(' Git 操作')}`)
 const unsaved = computed(() => workspaceDirtyFiles(plan.value?.root ?? props.session.cwd, props.sessions))
 const cannotApply = computed(() => props.disabled || writing.value || loading.value || !plan.value || !!plan.value.blocked || !!unsaved.value.length)
 let generation = 0
 let opener: HTMLElement | null = null
 function returnFocus(event: Event) { if (opener?.isConnected) { event.preventDefault(); opener.focus() } }
-function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Git 操作失败。' }
+function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('Git 操作失败。') }
 async function discard(value: GitOperationPlan | null, id = planOwner.value) { if (value) await window.desktop!.discardGitOperation(id, value.id).catch(() => {}) }
 async function prepare(fresh = false) {
   if (writing.value) return
@@ -59,7 +60,7 @@ onUnmounted(() => { generation++; void discard(plan.value) })
 <template>
   <BSheet :open="open" :title="title" description="" side="right" class="git-operation-panel" @update:open="!$event && close()" @close-auto-focus="returnFocus">
     <div class="git-operation-content">
-      <div v-if="loading || writing" class="git-remote-loading"><BSpinner :label="writing ? '执行 Git 操作' : '检查 Git 操作'" size="sm" /></div>
+      <div v-if="loading || writing" class="git-remote-loading"><BSpinner :label="writing ? t('执行 Git 操作') : t('检查 Git 操作')" size="sm" /></div>
       <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
       <template v-if="result">
         <section class="sheet-card">
@@ -68,39 +69,39 @@ onUnmounted(() => { generation++; void discard(plan.value) })
             <strong>{{ result.branch }}</strong>
             <code v-if="result.head" class="history-oid-chip">{{ result.head }}</code>
           </div>
-          <BScrollArea v-if="result.conflicts.length" label="新的冲突文件" class="git-operation-files">
+          <BScrollArea v-if="result.conflicts.length" :label="t('新的冲突文件')" class="git-operation-files">
             <code v-for="path in result.conflicts" :key="path">{{ path }}</code>
           </BScrollArea>
         </section>
         <section class="sheet-card">
-          <BDisclosureGroup v-model:open="recoveryOpen" label="本次恢复副本" variant="plain">
+          <BDisclosureGroup v-model:open="recoveryOpen" :label="t('本次恢复副本')" variant="plain">
             <code class="git-recovery-path">{{ result.recoveryPath }}</code>
-            <p class="muted">保存操作前的文件、暂存内容及 Git 元数据，供手动恢复；不会自动还原。</p>
+            <p class="muted">{{ t('保存操作前的文件、暂存内容及 Git 元数据，供手动恢复；不会自动还原。') }}</p>
           </BDisclosureGroup>
         </section>
       </template>
       <template v-else-if="plan">
         <section class="sheet-card">
           <dl class="sheet-kv-grid">
-            <div><dt>当前引用</dt><dd><strong>{{ plan.fromRef?.replace('refs/heads/', '') || '分离 HEAD' }}</strong> <code class="history-oid-chip">{{ plan.fromOid }}</code></dd></div>
-            <div v-if="action === 'abort'"><dt>还原目标</dt><dd><strong>{{ plan.targetRef?.replace('refs/heads/', '') || '分离 HEAD' }}</strong> <code class="history-oid-chip">{{ plan.targetOid }}</code></dd></div>
-            <div class="sheet-kv-wide"><dt>仓库目录</dt><dd><code>{{ plan.root }}</code></dd></div>
+            <div><dt>{{ t('当前引用') }}</dt><dd><strong>{{ plan.fromRef?.replace('refs/heads/', '') || t('分离 HEAD') }}</strong> <code class="history-oid-chip">{{ plan.fromOid }}</code></dd></div>
+            <div v-if="action === 'abort'"><dt>{{ t('还原目标') }}</dt><dd><strong>{{ plan.targetRef?.replace('refs/heads/', '') || t('分离 HEAD') }}</strong> <code class="history-oid-chip">{{ plan.targetOid }}</code></dd></div>
+            <div class="sheet-kv-wide"><dt>{{ t('仓库目录') }}</dt><dd><code>{{ plan.root }}</code></dd></div>
           </dl>
-          <p class="muted" v-if="action === 'continue'">提交当前暂存内容并继续原生 Git 操作；可能进入下一处冲突，沿用仓库提交说明、钩子和签名。</p>
-          <p class="muted" v-else>中止会还原文件与暂存区，已编辑的冲突结果可能被移除；执行前会保存本地恢复副本。</p>
+          <p class="muted" v-if="action === 'continue'">{{ t('提交当前暂存内容并继续原生 Git 操作；可能进入下一处冲突，沿用仓库提交说明、钩子和签名。') }}</p>
+          <p class="muted" v-else>{{ t('中止会还原文件与暂存区，已编辑的冲突结果可能被移除；执行前会保存本地恢复副本。') }}</p>
         </section>
         <p v-if="plan.blocked" class="inspection-error" role="alert">{{ plan.blocked }}</p>
-        <p v-if="unsaved.length" class="inspection-error" role="alert">有 {{ unsaved.length }} 个未保存草稿，请先保存或放弃。</p>
+        <p v-if="unsaved.length" class="inspection-error" role="alert">{{ t('有') }} {{ unsaved.length }} {{ t('个未保存草稿，请先保存或放弃。') }}</p>
         <section v-if="plan.files.length" class="sheet-card sheet-card-flush">
-          <BScrollArea label="操作涉及的文件" class="git-operation-files">
+          <BScrollArea :label="t('操作涉及的文件')" class="git-operation-files">
             <div v-for="file in plan.files" :key="file.path">
               <code>{{ file.path }}</code>
-              <span class="sheet-pill" :data-tone="file.conflict ? 'danger' : 'neutral'">{{ file.conflict ? '冲突' : file.index !== ' ' ? '已暂存' : file.worktree !== ' ' ? '未暂存' : action === 'abort' ? '还原' : '后续提交' }}</span>
+              <span class="sheet-pill" :data-tone="file.conflict ? 'danger' : 'neutral'">{{ file.conflict ? t('冲突') : file.index !== ' ' ? t('已暂存') : file.worktree !== ' ' ? t('未暂存') : action === 'abort' ? t('还原') : t('后续提交') }}</span>
             </div>
           </BScrollArea>
         </section>
         <section v-if="plan.commits.length" class="sheet-card">
-          <BDisclosureGroup v-model:open="commitsOpen" label="涉及的提交" variant="plain">
+          <BDisclosureGroup v-model:open="commitsOpen" :label="t('涉及的提交')" variant="plain">
             <div v-for="commit in plan.commits" :key="commit.oid" class="git-operation-commit">
               <code class="history-commit-sha">{{ commit.oid.slice(0, 12) }}</code>
               <span>{{ commit.subject }}</span>
@@ -108,7 +109,7 @@ onUnmounted(() => { generation++; void discard(plan.value) })
           </BDisclosureGroup>
         </section>
         <section v-if="plan.message && action === 'continue'" class="sheet-card">
-          <BDisclosureGroup v-model:open="messageOpen" label="原生提交说明" variant="plain">
+          <BDisclosureGroup v-model:open="messageOpen" :label="t('原生提交说明')" variant="plain">
             <pre class="git-operation-message">{{ plan.message }}</pre>
           </BDisclosureGroup>
         </section>
@@ -116,11 +117,11 @@ onUnmounted(() => { generation++; void discard(plan.value) })
     </div>
     <template #footer>
       <template v-if="!result">
-        <BButton :disabled="writing" @click="close">取消</BButton>
-        <BButton variant="secondary" :disabled="loading || writing || disabled" @click="prepare(true)">{{ error || plan ? '重新检查' : '检查 Git 操作' }}</BButton>
-        <BButton v-if="plan" :variant="action === 'abort' ? 'danger' : 'primary'" :disabled="cannotApply" @click="apply">{{ action === 'abort' ? '确认中止' : '确认继续' }}</BButton>
+        <BButton :disabled="writing" @click="close">{{ t('取消') }}</BButton>
+        <BButton variant="secondary" :disabled="loading || writing || disabled" @click="prepare(true)">{{ error || plan ? t('重新检查') : t('检查 Git 操作') }}</BButton>
+        <BButton v-if="plan" :variant="action === 'abort' ? 'danger' : 'primary'" :disabled="cannotApply" @click="apply">{{ action === 'abort' ? t('确认中止') : t('确认继续') }}</BButton>
       </template>
-      <BButton v-else variant="primary" @click="close">{{ result.status === 'completed' ? '完成' : '查看当前状态' }}</BButton>
+      <BButton v-else variant="primary" @click="close">{{ result.status === 'completed' ? t('完成') : t('查看当前状态') }}</BButton>
     </template>
   </BSheet>
 </template>

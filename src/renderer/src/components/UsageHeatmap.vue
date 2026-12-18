@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover, BScrollArea, BSpinner } from '@buddy-ui/vue'
 import type { UsageDay } from '../../../shared/usage-dashboard'
@@ -10,8 +11,8 @@ const emit = defineEmits<{ selectDate: [date: string] }>()
 const root = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
 const openDay = ref(''), focused = ref('')
 const compact = ref(window.innerWidth < 768)
-const weekdays = ['一', '二', '三', '四', '五', '六', '日']
-const heading = (id: string) => `${id} · 周${weekdays[(new Date(`${id}T12:00:00Z`).getUTCDay() + 6) % 7]}`
+const weekdays = liveI18n(() => ([t('一'), t('二'), t('三'), t('四'), t('五'), t('六'), t('日')]))
+const heading = (id: string) => t('{0} · 周{1}', { 0: id, 1: weekdays[(new Date(`${id}T12:00:00Z`).getUTCDay() + 6) % 7] })
 const activeDays = computed(() => props.days.filter(day => day.tokens > 0).length)
 const maximum = computed(() => Math.max(1, ...props.days.map(day => day.tokens)))
 const byDay = computed(() => new Map(props.days.map(day => [day.id, day])))
@@ -25,7 +26,7 @@ const weeks = computed(() => {
   }))
 })
 const grid = computed(() => weekdays.map((label, day) => ({ label, cells: weeks.value.map((week, column) => ({ index: day * weeks.value.length + column, day: week.days[day] })) })))
-const monthLabels = computed(() => weeks.value.map((week, index) => index === 0 || week.id.slice(0, 7) !== weeks.value[index - 1]?.id.slice(0, 7) ? `${Number(week.id.slice(5, 7))}月` : ''))
+const monthLabels = computed(() => weeks.value.map((week, index) => index === 0 || week.id.slice(0, 7) !== weeks.value[index - 1]?.id.slice(0, 7) ? t('{0}月', { 0: Number(week.id.slice(5, 7)) }) : ''))
 const active = computed(() => byDay.value.get(openDay.value))
 const modelRows = computed(() => {
   const models = active.value?.models ?? []
@@ -33,7 +34,7 @@ const modelRows = computed(() => {
   const rows = direct.map((model, index) => ({ id: model.id, label: model.label, tokens: model.tokens, unknown: usageUnknown(model), color: usageColors[index % usageColors.length]!, other: false }))
   if (models.length > 6) {
     const tail = models.slice(5)
-    rows.push({ id: 'other', label: `其他（${tail.length}）`, tokens: tail.reduce((n, row) => n + row.tokens, 0), unknown: tail.every(usageUnknown), color: usageChartColors.other, other: true })
+    rows.push({ id: 'other', label: t('其他（{0}）', { 0: tail.length }), tokens: tail.reduce((n, row) => n + row.tokens, 0), unknown: tail.every(usageUnknown), color: usageChartColors.other, other: true })
   }
   return rows
 })
@@ -83,32 +84,32 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 </script>
 
 <template>
-  <section ref="root" class="usage-card usage-heatmap" aria-label="活跃记录">
-    <div class="usage-card-heading"><h2>活跃记录<span class="usage-period">近一年</span></h2><span class="usage-quiet">{{ activeDays }} 天有用量</span></div>
+  <section ref="root" class="usage-card usage-heatmap" :aria-label="t('活跃记录')">
+    <div class="usage-card-heading"><h2>{{ t('活跃记录') }}<span class="usage-period">{{ t('近一年') }}</span></h2><span class="usage-quiet">{{ activeDays }} {{ t('天有用量') }}</span></div>
     <p v-if="error" role="status" class="usage-empty">{{ error }}</p>
-    <BSpinner v-else-if="!days.length && loading" label="正在读取活跃记录" />
-    <BScrollArea v-else ref="scroll" label="每日活跃用量" orientation="horizontal" class="usage-calendar-scroll">
-      <div class="usage-calendar" role="group" aria-label="每日活跃用量矩阵" :style="{ '--usage-weeks': weeks.length }">
+    <BSpinner v-else-if="!days.length && loading" :label="t('正在读取活跃记录')" />
+    <BScrollArea v-else ref="scroll" :label="t('每日活跃用量')" orientation="horizontal" class="usage-calendar-scroll">
+      <div class="usage-calendar" role="group" :aria-label="t('每日活跃用量矩阵')" :style="{ '--usage-weeks': weeks.length }">
         <span />
         <span v-for="(label, index) in monthLabels" :key="weeks[index]!.id" class="usage-calendar-month" aria-hidden="true">{{ label }}</span>
         <template v-for="row in grid" :key="row.label">
           <span class="usage-calendar-weekday" aria-hidden="true">{{ row.label }}</span>
           <template v-for="cell in row.cells" :key="cell.index">
-            <BPopover v-if="cell.day" :open="openDay === cell.day.id" :label="`${cell.day.id} 用量详情`" :trigger-mode="compact ? 'click' : 'hover'" side="top" :width="360" :show-close="false" class="usage-day-popover" @update:open="setOpen(cell.day.id, $event)" @open-auto-focus.prevent @close-auto-focus.prevent>
+            <BPopover v-if="cell.day" :open="openDay === cell.day.id" :label="t('{0} 用量详情', { 0: cell.day.id })" :trigger-mode="compact ? 'click' : 'hover'" side="top" :width="360" :show-close="false" class="usage-day-popover" @update:open="setOpen(cell.day.id, $event)" @open-auto-focus.prevent @close-auto-focus.prevent>
               <template #trigger><button type="button" class="usage-calendar-cell" :data-cell="cell.index" :data-usage-date="cell.day.id" :data-selected="selectedDate === cell.day.id || undefined" :data-tokens="cell.day.tokens" :tabindex="focused === cell.day.id ? 0 : -1" :aria-label="`${heading(cell.day.id)}，${usageAmount(cell.day)} Token`" :style="{ background: color(cell.day) }" @click="!compact && select(cell.day.id)" @focus="focus($event, cell.day.id)" @keydown="navigate($event, cell.day)" /></template>
               <template v-if="active">
                 <h3 class="usage-day-heading">{{ heading(active.id) }}</h3>
-                <div class="usage-day-total"><strong>{{ usageAmount(active) }}</strong><span>{{ active.estimatedTokens ? 'Token（含估算）' : active.unknownRecords ? '已知 Token' : '总 Token' }}</span><span class="usage-day-cost" :title="`预估费用 · ${active.tokens ? Math.round(active.pricedTokens / active.tokens * 100) : 0}% Token 可计价`">{{ !active.records ? usageDollars(0) : usageMoney(active) }}</span></div>
+                <div class="usage-day-total"><strong>{{ usageAmount(active) }}</strong><span>{{ active.estimatedTokens ? t('Token（含估算）') : active.unknownRecords ? t('已知 Token') : t('总 Token') }}</span><span class="usage-day-cost" :title="t('预估费用 · {0}% Token 可计价', { 0: active.tokens ? Math.round(active.pricedTokens / active.tokens * 100) : 0 })">{{ !active.records ? usageDollars(0) : usageMoney(active) }}</span></div>
                 <div class="usage-day-metrics"><span>{{ usageRequests(active) }}</span><span>{{ usageCacheRate(active) }}</span></div>
                 <div v-if="active.tokens" class="usage-day-composition" aria-hidden="true"><i v-for="model in modelRows" :key="model.id" :style="{ width: `${model.tokens / active.tokens * 100}%`, background: model.color }" /></div>
-                <table v-if="modelRows.length" class="usage-day-table" aria-label="当日模型 Token 构成">
-                  <thead><tr><th scope="col">模型</th><th scope="col">Token</th><th scope="col">占比</th></tr></thead>
+                <table v-if="modelRows.length" class="usage-day-table" :aria-label="t('当日模型 Token 构成')">
+                  <thead><tr><th scope="col">{{ t('模型') }}</th><th scope="col">Token</th><th scope="col">{{ t('占比') }}</th></tr></thead>
                   <tbody><tr v-for="model in modelRows" :key="model.id"><th scope="row"><span><UsageModelIcon v-if="!model.other" :model="model.id" /><i v-else :style="{ background: model.color }" /><span :title="model.label">{{ model.label }}</span></span></th><td>{{ model.unknown ? '—' : usageNumber(model.tokens) }}</td><td>{{ active.tokens && !model.unknown ? `${(model.tokens / active.tokens * 100).toFixed(1)}%` : '—' }}</td></tr></tbody>
                 </table>
-                <p v-else class="usage-day-note">当日暂无用量记录</p>
-                <p v-if="active.unpricedTokens" class="usage-day-note">{{ usageNumber(active.unpricedTokens) }} Token 尚未计价</p>
-                <p v-if="active.unknownRecords" class="usage-day-note">{{ active.unknownRecords }} 条记录用量缺失</p>
-                <BButton size="sm" variant="ghost" @click="select(active.id)">查看当天</BButton>
+                <p v-else class="usage-day-note">{{ t('当日暂无用量记录') }}</p>
+                <p v-if="active.unpricedTokens" class="usage-day-note">{{ usageNumber(active.unpricedTokens) }} {{ t('Token 尚未计价') }}</p>
+                <p v-if="active.unknownRecords" class="usage-day-note">{{ active.unknownRecords }} {{ t('条记录用量缺失') }}</p>
+                <BButton size="sm" variant="ghost" @click="select(active.id)">{{ t('查看当天') }}</BButton>
               </template>
             </BPopover>
             <span v-else class="usage-calendar-padding" aria-hidden="true" />
@@ -116,7 +117,7 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
         </template>
       </div>
     </BScrollArea>
-    <div class="usage-calendar-intensity" aria-hidden="true"><span>少</span><i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" /><span>多</span></div>
+    <div class="usage-calendar-intensity" aria-hidden="true"><span>{{ t('少') }}</span><i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" /><span>{{ t('多') }}</span></div>
   </section>
 </template>
 

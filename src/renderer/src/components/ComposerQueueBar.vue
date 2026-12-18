@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { BButton } from '@buddy-ui/vue'
 import { CornerDownRight, ListOrdered, Paperclip, Pencil, X } from '@lucide/vue'
 import type { QueuedFollowUp } from '../use-workbench'
@@ -17,41 +18,41 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <section v-if="items.length" class="composer-queue-bar" aria-label="待发消息队列">
+  <section v-if="items.length" class="composer-queue-bar" :aria-label="t('待发消息队列')">
     <header class="composer-queue-head">
       <span class="composer-queue-title">
         <ListOrdered aria-hidden="true" />
-        待发队列 · {{ items.length }}
+        {{ t('待发队列 ·') }} {{ items.length }}
       </span>
     </header>
     <ul class="composer-queue-list">
       <li v-for="item in items" :key="item.id" class="composer-queue-row">
-        <span class="composer-queue-text" :title="item.text || `${item.attachments.length} 个附件`">
-          {{ item.text || `${item.attachments.length} 个附件` }}
+        <span class="composer-queue-text" :title="item.text || t('{0} 个附件', { 0: item.attachments.length })">
+          {{ item.text || t('{0} 个附件', { 0: item.attachments.length }) }}
         </span>
         <span v-if="item.attachments.length && item.text" class="composer-queue-badge">
           <Paperclip aria-hidden="true" />{{ item.attachments.length }}
         </span>
-        <span v-if="item.executionMode === 'plan'" class="composer-queue-badge" data-mode="plan">规划</span>
-        <span v-else-if="item.executionMode === 'auto'" class="composer-queue-badge" data-mode="auto">自动</span>
-        <span v-else-if="item.executionMode === 'full-access'" class="composer-queue-badge" data-mode="full-access">完全访问</span>
+        <span v-if="item.executionMode === 'plan'" class="composer-queue-badge" data-mode="plan">{{ t('规划') }}</span>
+        <span v-else-if="item.executionMode === 'auto'" class="composer-queue-badge" data-mode="auto">{{ t('自动') }}</span>
+        <span v-else-if="item.executionMode === 'full-access'" class="composer-queue-badge" data-mode="full-access">{{ t('完全访问') }}</span>
         <div class="composer-queue-actions">
           <BButton
             v-if="canSteer && item.text && !item.attachments.length"
             size="sm"
             variant="ghost"
             :disabled="steering"
-            aria-label="立即作为插话发送"
+            :aria-label="t('立即作为插话发送')"
             @click="emit('steer', item.id)"
           >
-            <CornerDownRight aria-hidden="true" />插话
+            <CornerDownRight aria-hidden="true" />{{ t('插话') }}
           </BButton>
           <BButton
             size="sm"
             variant="ghost"
             icon-only
-            aria-label="移回输入框编辑"
-            title="移回输入框编辑"
+            :aria-label="t('移回输入框编辑')"
+            :title="t('移回输入框编辑')"
             @click="emit('edit', item.id)"
           >
             <Pencil aria-hidden="true" />
@@ -60,8 +61,8 @@ const emit = defineEmits<{
             size="sm"
             variant="ghost"
             icon-only
-            aria-label="取消排队消息"
-            title="取消排队消息"
+            :aria-label="t('取消排队消息')"
+            :title="t('取消排队消息')"
             @click="emit('remove', item.id)"
           >
             <X aria-hidden="true" />

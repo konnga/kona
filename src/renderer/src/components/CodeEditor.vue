@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import { Quote } from '@lucide/vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
@@ -6,12 +7,12 @@ import { Compartment, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, GutterMarker, gutter, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, drawSelection } from '@codemirror/view'
 import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search'
+import { highlightSelectionMatches } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { codeLanguage } from '../code-language'
 import { workbenchPreferences } from '../workbench-preferences'
 const props = withDefaults(defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; showLineNumbers?: boolean; range?: readonly [number, number] | null }>(), { showLineNumbers: true })
-const emit = defineEmits<{ change: [text: string]; save: []; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
+const emit = defineEmits<{ change: [text: string]; save: []; find: [query?: string]; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
 const selectedQuote = ref<{ text: string; startLine: number; endLine: number } | null>(null)
 let editor: EditorView | undefined, pendingReveal: { line: number; column?: number; endColumn?: number } | undefined
@@ -25,9 +26,6 @@ const theme = EditorView.theme({
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--au-surface-muted)' },
   '&.cm-focused': { outline: 'none' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--au-selection-surface)' },
-  '.cm-panels': { color: 'var(--au-text)', backgroundColor: 'var(--au-surface-muted)' },
-  '.cm-search input': { color: 'var(--au-text)', background: 'var(--au-surface)', border: '1px solid var(--au-line)' },
-  '.cm-button': { color: 'var(--au-text)', background: 'var(--au-surface)', border: '1px solid var(--au-line)' },
 })
 const highlighting = HighlightStyle.define([
   { tag: [tags.keyword, tags.tagName, tags.attributeName, tags.heading], color: 'var(--kona-code-keyword)' },
@@ -41,7 +39,7 @@ const highlighting = HighlightStyle.define([
 class LineMarker extends GutterMarker {
   constructor(readonly number: number, readonly selected: boolean) { super() }
   eq(other: LineMarker) { return other.number === this.number && other.selected === this.selected }
-  toDOM() { const button = document.createElement('button'); button.type = 'button'; button.textContent = String(this.number); button.setAttribute('aria-label', `选择第 ${this.number} 行`); button.setAttribute('aria-pressed', String(this.selected)); button.className = 'code-line-button'; button.onclick = event => emit('selectLine', this.number, event.shiftKey); return button }
+  toDOM() { const button = document.createElement('button'); button.type = 'button'; button.textContent = String(this.number); button.setAttribute('aria-label', t('选择第 {0} 行', { 0: this.number })); button.setAttribute('aria-pressed', String(this.selected)); button.className = 'code-line-button'; button.onclick = event => emit('selectLine', this.number, event.shiftKey); return button }
 }
 function lineGutter() {
   if (!props.showLineNumbers && props.range === undefined) return []
@@ -66,11 +64,10 @@ function editorAccess() {
   const writable = props.editable && !props.disabled
   return [
     EditorState.readOnly.of(!writable), EditorView.editable.of(writable),
-    EditorView.contentAttributes.of({ 'aria-label': props.editable ? '代码编辑器' : '代码预览', 'aria-readonly': String(!writable) }),
+    EditorView.contentAttributes.of({ 'aria-label': props.editable ? t('代码编辑器') : t('代码预览'), 'aria-readonly': String(!writable) }),
     ...(props.editable ? [highlightActiveLine(), highlightActiveLineGutter()] : []),
   ]
 }
-function find() { if (editor) openSearchPanel(editor) }
 function revealLine(number: number, column?: number, endColumn?: number) {
   if (!editor) { pendingReveal = { line: number, column, endColumn }; return }
   const line = editor.state.doc.line(Math.max(1, Math.min(editor.state.doc.lines, number)))
@@ -81,14 +78,29 @@ function revealLine(number: number, column?: number, endColumn?: number) {
     effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
   })
 }
-defineExpose({ find, revealLine, focus: () => editor?.focus() })
+defineExpose({ revealLine, focus: () => editor?.focus() })
 onMounted(() => {
   if (!host.value) return
   editor = new EditorView({ parent: host.value, state: EditorState.create({ doc: props.text, extensions: [
     theme, wrapping.of(props.wrap ? EditorView.lineWrapping : []), tabSizeComp.of(EditorState.tabSize.of(workbenchPreferences.editorTabSize)), syntaxHighlighting(highlighting), language.of(codeLanguage(props.path, props.text) ?? []), separator.of(EditorState.lineSeparator.of(lineEnding())), access.of(editorAccess()), markers.of(lineGutter()),
     history(), drawSelection(), bracketMatching(), indentOnInput(), foldGutter(), highlightSelectionMatches(),
-    EditorState.phrases.of({ 'Find': '查找', 'Replace': '替换', 'next': '下一个', 'previous': '上一个', 'all': '全选', 'match case': '区分大小写', 'regexp': '正则', 'by word': '整词', 'replace': '替换', 'replace all': '全部替换', 'close': '关闭', 'Fold line': '折叠行', 'Unfold line': '展开行' }),
-    keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { if (props.editable && !props.disabled) emit('save'); return true } }, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+    EditorState.phrases.of({ 'Fold line': t('折叠行'), 'Unfold line': t('展开行') }),
+    keymap.of([
+      { key: 'Mod-s', preventDefault: true, run: () => { if (props.editable && !props.disabled) emit('save'); return true } },
+      {
+        key: 'Mod-f',
+        preventDefault: true,
+        run: view => {
+          const main = view.state.selection.main
+          const selected = !main.empty && main.to - main.from <= 200 ? view.state.sliceDoc(main.from, main.to) : ''
+          emit('find', selected.includes('\n') ? '' : selected.trim())
+          return true
+        },
+      },
+      ...defaultKeymap,
+      ...historyKeymap,
+      indentWithTab,
+    ]),
     EditorView.updateListener.of(update => {
       if (update.selectionSet || update.docChanged) updateSelectionQuote(update.state)
       if (props.editable && !props.disabled && update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) emit('change', update.state.sliceDoc())
@@ -115,9 +127,9 @@ onUnmounted(() => editor?.destroy())
 </script>
 <template>
   <div class="code-editor-shell">
-    <BScrollArea class="code-editor" :label="editable ? '编辑器内容' : '代码预览内容'" orientation="both" :viewport-attrs="{ tabindex: -1 }">
+    <BScrollArea class="code-editor" :label="editable ? t('编辑器内容') : t('代码预览内容')" orientation="both" :viewport-attrs="{ tabindex: -1 }">
       <div ref="host" class="code-editor-host" />
     </BScrollArea>
-    <BButton v-if="selectedQuote" size="sm" class="selection-quote-pill" @mousedown.prevent @click="sendQuote"><Quote aria-hidden="true" />引用到对话</BButton>
+    <BButton v-if="selectedQuote" size="sm" class="selection-quote-pill" @mousedown.prevent @click="sendQuote"><Quote aria-hidden="true" />{{ t('引用到对话') }}</BButton>
   </div>
 </template>

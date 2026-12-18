@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, ref, watch } from 'vue'
-import { Bot, FileCode2, MessageSquare, Sparkles, X } from '@lucide/vue'
+import { FileCode2, MessageSquare, Sparkles, X } from '@lucide/vue'
 import { BButton, BScrollArea, BSegmentedControl } from '@buddy-ui/vue'
 import type { AgentId, Snapshot } from '../../../shared/protocol'
 import { agentCanStart } from '../../../shared/agent-setup'
 import { platformSettingsState } from '../platform-governance'
+import AgentIcon from './AgentIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -147,26 +149,26 @@ defineExpose({ move, nextTab, selectActive, hasItems })
 </script>
 
 <template>
-  <div v-if="open" class="mention-popup settings-card" role="dialog" aria-label="快捷引用菜单">
+  <div v-if="open" class="mention-popup settings-card" role="dialog" :aria-label="t('快捷引用菜单')">
     <header class="mention-popup-head">
       <BSegmentedControl
         v-model="tab"
-        label="引用类型"
+        :label="t('引用类型')"
         :options="[
-          { value: 'files', label: '文件' },
-          { value: 'snippets', label: '提示词片段' },
-          { value: 'sessions', label: '历史会话' },
-          ...(canDelegate ? [{ value: 'agents', label: '委派子 Agent' }] : []),
+          { value: 'files', label: t('文件') },
+          { value: 'snippets', label: t('提示词片段') },
+          { value: 'sessions', label: t('历史会话') },
+          ...(canDelegate ? [{ value: 'agents', label: t('委派子 Agent') }] : []),
         ]"
       />
-      <BButton size="sm" variant="ghost" icon-only aria-label="关闭引用菜单" @click="emit('close')"><X aria-hidden="true" /></BButton>
+      <BButton size="sm" variant="ghost" icon-only :aria-label="t('关闭引用菜单')" @click="emit('close')"><X aria-hidden="true" /></BButton>
     </header>
     <div ref="listHost">
-    <BScrollArea label="引用候选项" class="mention-popup-list">
+    <BScrollArea :label="t('引用候选项')" class="mention-popup-list">
       <template v-if="tab === 'files'">
-        <p v-if="!workspaceId" class="muted mention-empty">请先选择项目或打开会话以搜索文件。</p>
-        <p v-else-if="loadingFiles" class="muted mention-empty">正在检索项目文件…</p>
-        <p v-else-if="!files.length" class="muted mention-empty">没有匹配的项目文件。</p>
+        <p v-if="!workspaceId" class="muted mention-empty">{{ t('请先选择项目或打开会话以搜索文件。') }}</p>
+        <p v-else-if="loadingFiles" class="muted mention-empty">{{ t('正在检索项目文件…') }}</p>
+        <p v-else-if="!files.length" class="muted mention-empty">{{ t('没有匹配的项目文件。') }}</p>
         <button v-for="(path, idx) in files" :key="path" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertFile', path)">
           <FileCode2 aria-hidden="true" />
           <code>{{ path }}</code>
@@ -174,7 +176,7 @@ defineExpose({ move, nextTab, selectActive, hasItems })
       </template>
 
       <template v-else-if="tab === 'snippets'">
-        <p v-if="!filteredSnippets.length" class="muted mention-empty">没有匹配的提示词片段（可在「设置 → 通用」添加）。</p>
+        <p v-if="!filteredSnippets.length" class="muted mention-empty">{{ t('没有匹配的提示词片段（可在「设置 → 通用」添加）。') }}</p>
         <button v-for="(item, idx) in filteredSnippets" :key="item.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertSnippet', item.content)">
           <Sparkles aria-hidden="true" />
           <div>
@@ -185,7 +187,7 @@ defineExpose({ move, nextTab, selectActive, hasItems })
       </template>
 
       <template v-else-if="tab === 'sessions'">
-        <p v-if="!filteredSessions.length" class="muted mention-empty">没有匹配的历史会话。</p>
+        <p v-if="!filteredSessions.length" class="muted mention-empty">{{ t('没有匹配的历史会话。') }}</p>
         <button v-for="(s, idx) in filteredSessions" :key="s.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('insertSession', { id: s.id, title: s.title, agentId: s.agentId })">
           <MessageSquare aria-hidden="true" />
           <div>
@@ -196,12 +198,12 @@ defineExpose({ move, nextTab, selectActive, hasItems })
       </template>
 
       <template v-else>
-        <p v-if="!filteredAgents.length" class="muted mention-empty">没有可用的已就绪子 Agent。</p>
+        <p v-if="!filteredAgents.length" class="muted mention-empty">{{ t('没有可用的已就绪子 Agent。') }}</p>
         <button v-for="(agent, idx) in filteredAgents" :key="agent.id" type="button" class="mention-row" :data-active="idx === activeIndex || undefined" @mouseenter="activeIndex = idx" @mousedown.prevent @click="emit('delegateAgent', agent.id)">
-          <Bot aria-hidden="true" />
+          <AgentIcon :agent="agent.id" class="mention-agent-icon" />
           <div>
             <strong>{{ agent.name }}</strong>
-            <span class="muted">派发只读分析或独立 Worktree 子任务</span>
+            <span class="muted">{{ t('派发只读分析或独立 Worktree 子任务') }}</span>
           </div>
         </button>
       </template>
@@ -226,6 +228,7 @@ defineExpose({ move, nextTab, selectActive, hasItems })
 .mention-row:hover,
 .mention-row[data-active] { background: var(--au-selection-surface); }
 .mention-row svg { width: 14px; height: 14px; flex: none; color: var(--au-text-secondary); }
+.mention-row .mention-agent-icon { --au-icon-size: 16px; width: 16px; height: 16px; flex: none; }
 .mention-row code { font: 12px var(--au-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-row > div { display: grid; gap: 2px; min-width: 0; }
 .mention-row > div > span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

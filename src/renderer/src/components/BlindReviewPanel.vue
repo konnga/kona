@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Check, CheckCircle2, FileText, GitCompare, MessageSquare, Play, RefreshCw, RotateCw, Trash2 } from '@lucide/vue'
 import { BButton, BCheckbox, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
@@ -61,7 +62,7 @@ async function load() {
   try {
     sessions.value = await window.desktop.blindReviews()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法加载盲审讨论记录。'
+    error.value = cause instanceof Error ? cause.message : t('无法加载盲审讨论记录。')
   } finally {
     loading.value = false
   }
@@ -90,12 +91,12 @@ async function start() {
     title.value = ''
     topic.value = ''
     toast.notify({
-      title: mode.value === 'review' ? '已启动只读起草与盲审' : '已启动多 Agent 盲答讨论',
+      title: mode.value === 'review' ? t('已启动只读起草与盲审') : t('已启动多 Agent 盲答讨论'),
       tone: 'success',
       duration: 3500,
     })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '启动讨论失败。'
+    error.value = cause instanceof Error ? cause.message : t('启动讨论失败。')
   } finally {
     creating.value = false
   }
@@ -108,9 +109,9 @@ async function continueRound(item: BlindReviewSession) {
     const updated = await window.desktop.blindReviewContinue(item.id, continueNotes[item.id] ?? '')
     continueNotes[item.id] = ''
     sessions.value = sessions.value.map(s => s.id === updated.id ? updated : s)
-    toast.notify({ title: item.mode === 'review' ? '已开始下一版修订与盲审' : '已开启新一轮讨论', duration: 3000 })
+    toast.notify({ title: item.mode === 'review' ? t('已开始下一版修订与盲审') : t('已开启新一轮讨论'), duration: 3000 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '继续讨论失败。'
+    error.value = cause instanceof Error ? cause.message : t('继续讨论失败。')
   } finally {
     busyId.value = ''
   }
@@ -136,10 +137,10 @@ async function createTaskFromConclusion(item: BlindReviewSession) {
       historyMode: 'local',
     })
     emit('changed')
-    toast.notify({ title: '已根据讨论结论创建任务', tone: 'success', duration: 3500 })
+    toast.notify({ title: t('已根据讨论结论创建任务'), tone: 'success', duration: 3500 })
     emit('openTask', task.id)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '创建任务失败。'
+    error.value = cause instanceof Error ? cause.message : t('创建任务失败。')
   }
 }
 
@@ -147,14 +148,14 @@ function projectName(id: string) {
   return props.snapshot.projects.find(p => p.id === id)?.name ?? id
 }
 
-const stageLabels: Record<string, string> = {
-  blind: '第 1 轮 · 独立盲答',
-  critique: '交叉互评',
-  summary: '主持人综合结论',
-  draft: '方案初稿',
-  review: '独立盲审',
-  revise: '修订版本',
-}
+const stageLabels: Record<string, string> = liveI18n(() => ({
+  blind: t('第 1 轮 · 独立盲答'),
+  critique: t('交叉互评'),
+  summary: t('主持人综合结论'),
+  draft: t('方案初稿'),
+  review: t('独立盲审'),
+  revise: t('修订版本'),
+}))
 
 onMounted(() => {
   void load()
@@ -169,36 +170,36 @@ onUnmounted(() => { clearInterval(pollTimer) })
   <div class="blind-review-panel">
     <section class="blind-composer settings-card">
       <div class="blind-composer-head">
-        <h3>盲答讨论与方案盲审</h3>
-        <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />刷新</BButton>
+        <h3>{{ t('盲答讨论与方案盲审') }}</h3>
+        <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
       </div>
 
       <BSegmentedControl
         v-model="mode"
-        label="讨论模式"
+        :label="t('讨论模式')"
         :options="[
-          { value: 'roundtable', label: '盲答方案讨论（盲答 → 互评 → 总结）' },
-          { value: 'review', label: '起草与盲审（作者起草 → 独立盲审 → 修订）' },
+          { value: 'roundtable', label: t('盲答方案讨论（盲答 → 互评 → 总结）') },
+          { value: 'review', label: t('起草与盲审（作者起草 → 独立盲审 → 修订）') },
         ]"
       />
 
       <div class="blind-form-grid">
         <div class="blind-field">
-          <span class="blind-field-label">关联项目</span>
+          <span class="blind-field-label">{{ t('关联项目') }}</span>
           <BSelectButton
             v-model="projectId"
-            label="关联项目"
+            :label="t('关联项目')"
             :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
             :disabled="!available || creating"
           />
         </div>
-        <BTextField v-model="title" label="议题标题（可选）" placeholder="如：多租户缓存失效方案选型" :disabled="!available || creating" />
+        <BTextField v-model="title" :label="t('议题标题（可选）')" :placeholder="t('如：多租户缓存失效方案选型')" :disabled="!available || creating" />
       </div>
 
       <BTextArea
         v-model="topic"
-        :label="mode === 'review' ? '方案起草需求' : '讨论议题'"
-        :placeholder="mode === 'review' ? '描述需要作者起草并由其他 Agent 盲审的设计或改动需求…' : '输入需要多个 Agent 独立分析与辩论的技术议题…'"
+        :label="mode === 'review' ? t('方案起草需求') : t('讨论议题')"
+        :placeholder="mode === 'review' ? t('描述需要作者起草并由其他 Agent 盲审的设计或改动需求…') : t('输入需要多个 Agent 独立分析与辩论的技术议题…')"
         :rows="3"
         :disabled="!available || creating"
       />
@@ -206,7 +207,7 @@ onUnmounted(() => { clearInterval(pollTimer) })
       <div class="blind-member-picker">
         <div class="blind-member-head">
           <span class="muted">
-            参与 Agent（2–5 个，首位为{{ mode === 'review' ? '作者' : '主持人' }}）
+            {{ t('参与 Agent（2–5 个，首位为') }}{{ mode === 'review' ? t('作者') : t('主持人') }}）
           </span>
           <button
             v-if="unavailableAgents.length"
@@ -215,7 +216,7 @@ onUnmounted(() => { clearInterval(pollTimer) })
             :aria-expanded="showUnavailable"
             @click="showUnavailable = !showUnavailable"
           >
-            {{ showUnavailable ? '收起未就绪' : `未就绪 (${unavailableAgents.length})` }}
+            {{ showUnavailable ? t('收起未就绪') : t('未就绪 ({0})', { 0: unavailableAgents.length }) }}
           </button>
         </div>
         <div v-if="readyAgents.length" class="blind-agent-chips">
@@ -230,12 +231,12 @@ onUnmounted(() => { clearInterval(pollTimer) })
           >
             <AgentIcon :agent="agent.id" />
             <span>{{ agent.name }}</span>
-            <small v-if="selectedAgents[0] === agent.id">{{ mode === 'review' ? '作者' : '主持人' }}</small>
-            <small v-else-if="selectedAgents.includes(agent.id)">{{ mode === 'review' ? '评审' : '成员' }}</small>
+            <small v-if="selectedAgents[0] === agent.id">{{ mode === 'review' ? t('作者') : t('主持人') }}</small>
+            <small v-else-if="selectedAgents.includes(agent.id)">{{ mode === 'review' ? t('评审') : t('成员') }}</small>
             <Check v-if="selectedAgents.includes(agent.id)" class="blind-chip-check" aria-hidden="true" />
           </button>
         </div>
-        <p v-else class="muted blind-no-ready">当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。</p>
+        <p v-else class="muted blind-no-ready">{{ t('当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。') }}</p>
         <div v-if="showUnavailable && unavailableAgents.length" class="blind-agent-chips blind-agent-chips-muted">
           <span v-for="agent in unavailableAgents" :key="agent.id" class="blind-agent-chip" data-disabled="true">
             <AgentIcon :agent="agent.id" />
@@ -245,22 +246,22 @@ onUnmounted(() => { clearInterval(pollTimer) })
       </div>
 
       <div class="blind-composer-actions">
-        <BCheckbox v-model="anonymous" label="匿名互评（成员间以「成员 A / B / C」称呼，避免模型偏见）" />
+        <BCheckbox v-model="anonymous" :label="t('匿名互评（成员间以「成员 A / B / C」称呼，避免模型偏见）')" />
         <BButton variant="primary" size="sm" :disabled="!available || creating || !projectId || !topic.trim() || selectedAgents.length < 2" @click="start">
-          <BSpinner v-if="creating" size="sm" label="启动中" />
+          <BSpinner v-if="creating" size="sm" :label="t('启动中')" />
           <Play v-else aria-hidden="true" />
-          {{ mode === 'review' ? '开始起草盲审' : '开始盲答讨论' }}
+          {{ mode === 'review' ? t('开始起草盲审') : t('开始盲答讨论') }}
         </BButton>
       </div>
     </section>
 
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
-    <BScrollArea label="盲审讨论列表" class="blind-list-scroll">
+    <BScrollArea :label="t('盲审讨论列表')" class="blind-list-scroll">
       <div v-if="!loading && !sessions.length" class="blind-empty settings-card">
         <MessageSquare aria-hidden="true" />
-        <strong>暂无盲审讨论记录</strong>
-        <p class="muted">在上方填写议题并选择至少 2 个 Agent 即可开始。</p>
+        <strong>{{ t('暂无盲审讨论记录') }}</strong>
+        <p class="muted">{{ t('在上方填写议题并选择至少 2 个 Agent 即可开始。') }}</p>
       </div>
       <div v-else class="blind-sessions">
         <article v-for="item in sessions" :key="item.id" class="blind-session-card settings-card">
@@ -268,14 +269,14 @@ onUnmounted(() => { clearInterval(pollTimer) })
             <div>
               <strong><MessageSquare aria-hidden="true" />{{ item.title }}</strong>
               <span class="muted">
-                {{ projectName(item.projectId) }} · {{ item.mode === 'review' ? '起草盲审' : '盲答讨论' }} · 第 {{ item.round }} 轮
-                <template v-if="item.anonymous"> · 匿名互评</template>
+                {{ projectName(item.projectId) }} · {{ item.mode === 'review' ? t('起草盲审') : t('盲答讨论') }} {{ t('· 第') }} {{ item.round }} {{ t('轮') }}
+                <template v-if="item.anonymous"> {{ t('· 匿名互评') }}</template>
               </span>
             </div>
             <div class="blind-session-status">
-              <BSpinner v-if="item.status === 'running'" size="sm" label="讨论进行中" />
+              <BSpinner v-if="item.status === 'running'" size="sm" :label="t('讨论进行中')" />
               <span class="blind-status-pill" :data-status="item.status">
-                {{ item.status === 'running' ? '进行中' : item.status === 'completed' ? '已定稿' : item.status === 'paused' ? '待修订 / 继续' : '失败' }}
+                {{ item.status === 'running' ? t('进行中') : item.status === 'completed' ? t('已定稿') : item.status === 'paused' ? t('待修订 / 继续') : t('失败') }}
               </span>
               <BButton size="sm" variant="ghost" @click="removeReview(item.id)"><Trash2 aria-hidden="true" /></BButton>
             </div>
@@ -291,7 +292,7 @@ onUnmounted(() => { clearInterval(pollTimer) })
                 <span v-if="item.anonymous" class="muted">({{ post.anonymousLabel }})</span>
                 <span v-if="post.verdict" class="blind-verdict" :data-verdict="post.verdict">
                   <CheckCircle2 v-if="post.verdict === 'approve'" aria-hidden="true" />
-                  {{ post.verdict === 'approve' ? '结论：通过' : '结论：需修改' }}
+                  {{ post.verdict === 'approve' ? t('结论：通过') : t('结论：需修改') }}
                 </span>
               </div>
               <pre class="blind-post-content">{{ post.content }}</pre>
@@ -302,21 +303,21 @@ onUnmounted(() => { clearInterval(pollTimer) })
             <form class="blind-continue-form" @submit.prevent="continueRound(item)">
               <BTextField
                 :model-value="continueNotes[item.id] ?? ''"
-                label="补充追问或修订要求"
+                :label="t('补充追问或修订要求')"
                 hidden-label
-                :placeholder="item.mode === 'review' ? '可选补充修改意见，然后点击修订下一版…' : '输入补充追问开启新一轮讨论…'"
+                :placeholder="item.mode === 'review' ? t('可选补充修改意见，然后点击修订下一版…') : t('输入补充追问开启新一轮讨论…')"
                 @update:model-value="continueNotes[item.id] = $event"
               />
               <BButton size="sm" variant="ghost" type="submit" :disabled="!available || busyId === item.id">
-                <RotateCw aria-hidden="true" />{{ item.mode === 'review' ? '修订下一版并盲审' : '追加一轮讨论' }}
+                <RotateCw aria-hidden="true" />{{ item.mode === 'review' ? t('修订下一版并盲审') : t('追加一轮讨论') }}
               </BButton>
             </form>
             <div v-if="item.conclusion" class="blind-conclusion-actions">
               <BButton size="sm" variant="primary" :disabled="!available" @click="createTaskFromConclusion(item)">
-                <FileText aria-hidden="true" />据此新建任务
+                <FileText aria-hidden="true" />{{ t('据此新建任务') }}
               </BButton>
-              <BButton size="sm" variant="ghost" :disabled="!available" @click="emit('sendToCompare', { projectId: item.projectId, title: item.title, prompt: `${item.topic}\n\n已评审确认方案：\n${item.conclusion}` })">
-                <GitCompare aria-hidden="true" />转入多 Agent 对比开发
+              <BButton size="sm" variant="ghost" :disabled="!available" @click="emit('sendToCompare', { projectId: item.projectId, title: item.title, prompt: t('{0}\n\n已评审确认方案：\n{1}', { 0: item.topic, 1: item.conclusion }) })">
+                <GitCompare aria-hidden="true" />{{ t('转入多 Agent 对比开发') }}
               </BButton>
             </div>
           </div>

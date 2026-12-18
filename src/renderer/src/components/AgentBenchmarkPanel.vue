@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { BarChart3, RefreshCw, Trophy } from '@lucide/vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
@@ -17,7 +18,7 @@ async function refresh() {
   try {
     rows.value = await window.desktop.platformBenchmarks()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法加载 Agent 效能基准。'
+    error.value = cause instanceof Error ? cause.message : t('无法加载 Agent 效能基准。')
   } finally {
     loading.value = false
   }
@@ -38,30 +39,30 @@ onMounted(() => { void refresh() })
 <template>
   <div class="benchmark-panel">
     <div class="benchmark-head">
-      <h3>Agent 效能基准</h3>
-      <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />刷新</BButton>
+      <h3>{{ t('Agent 效能基准') }}</h3>
+      <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
     </div>
 
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
-    <BScrollArea label="Agent 效能基准" class="benchmark-scroll">
+    <BScrollArea :label="t('Agent 效能基准')" class="benchmark-scroll">
       <div v-if="!loading && !rows.length" class="benchmark-empty settings-card">
         <BarChart3 aria-hidden="true" />
-        <strong>暂无效能基准数据</strong>
-        <p class="muted">完成会话任务、门禁校验或并行对比后将自动累计各 Agent 指标。</p>
+        <strong>{{ t('暂无效能基准数据') }}</strong>
+        <p class="muted">{{ t('完成会话任务、门禁校验或并行对比后将自动累计各 Agent 指标。') }}</p>
       </div>
       <div v-else class="benchmark-grid">
         <article v-for="row in rows" :key="row.agentId" class="benchmark-card settings-card">
           <header class="benchmark-card-head">
             <strong><BarChart3 aria-hidden="true" />{{ agentName(row.agentId) }}</strong>
-            <span class="muted">{{ row.sessions }} 个会话</span>
+            <span class="muted">{{ row.sessions }} {{ t('个会话') }}</span>
           </header>
           <dl class="benchmark-metrics">
-            <div><dt>运行完成 / 失败</dt><dd>{{ row.completedRuns }} / {{ row.failedRuns }}</dd></div>
-            <div><dt>平均单轮耗时</dt><dd>{{ row.avgDurationSec ? `${row.avgDurationSec}s` : '—' }}</dd></div>
-            <div><dt>质量门禁通过率</dt><dd>{{ ratio(row.gatesPassed, row.gatesTotal) }}</dd></div>
-            <div><dt><Trophy aria-hidden="true" class="bench-icon" />对比胜出率</dt><dd>{{ ratio(row.compareWins, row.compareParticipations) }}</dd></div>
-            <div><dt>近 30 日费用</dt><dd>${{ row.totalSpendUsd.toFixed(2) }}</dd></div>
+            <div><dt>{{ t('运行完成 / 失败') }}</dt><dd>{{ row.completedRuns }} / {{ row.failedRuns }}</dd></div>
+            <div><dt>{{ t('平均单轮耗时') }}</dt><dd>{{ row.avgDurationSec ? `${row.avgDurationSec}s` : '—' }}</dd></div>
+            <div><dt>{{ t('质量门禁通过率') }}</dt><dd>{{ ratio(row.gatesPassed, row.gatesTotal) }}</dd></div>
+            <div><dt><Trophy aria-hidden="true" class="bench-icon" />{{ t('对比胜出率') }}</dt><dd>{{ ratio(row.compareWins, row.compareParticipations) }}</dd></div>
+            <div><dt>{{ t('近 30 日费用') }}</dt><dd>${{ row.totalSpendUsd.toFixed(2) }}</dd></div>
           </dl>
         </article>
       </div>

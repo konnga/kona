@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
 import { BButton, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import { File, FileText, Film, Image, Music } from '@lucide/vue'
@@ -34,21 +35,21 @@ async function show() {
   if (!expanded.value || preview.value || loading.value) return
   const request = ++generation; loading.value = true; error.value = ''
   try {
-    if (!window.desktop) throw new Error('请在桌面应用中查看附件。')
+    if (!window.desktop) throw new Error(t('请在桌面应用中查看附件。'))
     const result = props.attachmentId ? await window.desktop.readAttachment(props.sessionId, props.attachmentId) : await window.desktop.readWorkspaceFile(props.sessionId, props.path!)
     if (request === generation) preview.value = result
-  } catch (cause) { if (request === generation) error.value = cause instanceof Error ? cause.message : '无法读取附件。' }
+  } catch (cause) { if (request === generation) error.value = cause instanceof Error ? cause.message : t('无法读取附件。') }
   finally { if (request === generation) loading.value = false }
 }
 </script>
 <template>
   <span class="conversation-resource">
-    <BButton size="sm" variant="ghost" :aria-expanded="expanded" :aria-label="`预览${attachmentId ? '附件' : '图片'} ${name}`" @click="show"><component :is="resourceIcon" aria-hidden="true" />{{ name }}</BButton>
+    <BButton size="sm" variant="ghost" :aria-expanded="expanded" :aria-label="t('预览{0} {1}', { 0: attachmentId ? t('附件') : t('图片'), 1: name })" @click="show"><component :is="resourceIcon" aria-hidden="true" />{{ name }}</BButton>
     <span v-if="expanded" class="conversation-resource-preview">
-      <BSpinner v-if="loading" label="正在读取附件" size="sm" />
+      <BSpinner v-if="loading" :label="t('正在读取附件')" size="sm" />
       <span v-else-if="error" role="alert">{{ error }}</span>
       <ImageViewer v-else-if="previewImage" :images="[previewImage]" v-slot="{ open }">
-        <button type="button" class="image-viewer-trigger" aria-haspopup="dialog" :aria-label="`查看图片 ${name}`" @click.stop="open(previewImage.id, $event)">
+        <button type="button" class="image-viewer-trigger" aria-haspopup="dialog" :aria-label="t('查看图片 {0}', { 0: name })" @click.stop="open(previewImage.id, $event)">
           <img :src="imageSource(previewImage.file)" :alt="name" draggable="false" />
         </button>
       </ImageViewer>

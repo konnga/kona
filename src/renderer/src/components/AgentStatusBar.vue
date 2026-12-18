@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { t, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { Blocks, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
+import { Blocks, PictureInPicture2, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
@@ -14,8 +15,8 @@ import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
 import { platformSettingsState } from '../platform-governance'
 
-const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ settings: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ settings: []; floating: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const disabled = new Set(platformSettingsState.value.disabledAgents)
   const agents = props.agents.filter(agent =>
@@ -34,7 +35,7 @@ function reorder(source: string, target: string, after: boolean) {
 }
 const states = reactive<Record<string, { context: string; usage?: AgentUsage; loading: boolean }>>({})
 const opened = reactive<Record<string, boolean>>({})
-const connectionLabel = computed(() => props.runtime.state === 'update-pending' ? '等待更新' : props.runtime.state === 'updating' ? '更新中' : props.runtime.state === 'legacy' ? '需重启' : '离线')
+const connectionLabel = computed(() => props.runtime.state === 'update-pending' ? t('等待更新') : props.runtime.state === 'updating' ? t('更新中') : props.runtime.state === 'legacy' ? t('需重启') : t('离线'))
 let disposed = false, subscriptionId = ''
 let subscriptionContexts = new Map<string, string>()
 function state(agent: AgentInfo) { const value = states[agent.id]; return value?.context === agentUsageContext(agent, props.session) ? value : undefined }
@@ -55,7 +56,7 @@ function quotaPercent(window: AgentUsageWindow) {
   }
   return usageRemaining(window)
 }
-const quotaModeLabel = computed(() => workbenchPreferences.usageDisplayMode === 'used' ? '已用' : '剩余')
+const quotaModeLabel = computed(() => workbenchPreferences.usageDisplayMode === 'used' ? t('已用') : t('剩余'))
 function primaryCredit(agent: AgentInfo) { return primaryCreditBucket(usage(agent)?.credits) }
 function creditUsedPercent(bucket: AgentCreditBucket) {
   if (!bucket.total || bucket.total <= 0) return 0
@@ -71,24 +72,24 @@ function creditSummaryValue(bucket: AgentCreditBucket) {
     : formatCredits(bucket.remaining)
 }
 function creditDetailText(bucket: AgentCreditBucket) {
-  if (bucket.total === null) return `${formatCredits(bucket.remaining)} 积分`
+  if (bucket.total === null) return t('{0} 积分', { 0: formatCredits(bucket.remaining) })
   const value = workbenchPreferences.usageDisplayMode === 'used' ? bucket.used : bucket.remaining
   return `${quotaModeLabel.value} ${formatCredits(value)} / ${formatCredits(bucket.total)}`
 }
 function expiryText(bucket: AgentCreditBucket) {
   if (!bucket.expiresAt) return ''
-  const date = new Date(bucket.expiresAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-  return bucket.expiringAmount ? `${formatCredits(bucket.expiringAmount)} 积分将于 ${date} 过期` : `${date} 过期`
+  const date = new Date(bucket.expiresAt).toLocaleDateString(intlLocale(), { month: 'numeric', day: 'numeric' })
+  return bucket.expiringAmount ? t('{0} 积分将于 {1} 过期', { 0: formatCredits(bucket.expiringAmount), 1: date }) : t('{0} 过期', { 0: date })
 }
 function buttonLabel(agent: AgentInfo) {
   const value = usage(agent), windows = headline(agent), credit = primaryCredit(agent)
-  if (value?.balance) return `${agent.name}，${value.state === 'stale' ? '上次' : ''}账号余额 ${value.balance.amounts.map(amount => nativeMoney(amount.total, amount.currency)).join('，')}，查看详情`
-  if (credit) return `${agent.name}，${value?.state === 'stale' ? '上次' : ''}${quotaModeLabel.value}积分 ${creditSummaryValue(credit)}，查看详情`
-  return `${agent.name}${accountName(agent) ? ` · ${accountName(agent)}` : ''}${running(agent) ? '，执行中' : ''}，${value?.state === 'stale' ? '上次' : ''}${quotaModeLabel.value}额度${windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${quotaPercent(window)}%`).join('，')}` : `，${label(agent)}`}，查看详情`
+  if (value?.balance) return t('{0}，{1}账号余额 {2}，查看详情', { 0: agent.name, 1: value.state === 'stale' ? t('上次') : '', 2: value.balance.amounts.map(amount => nativeMoney(amount.total, amount.currency)).join('，') })
+  if (credit) return t('{0}，{1}{2}积分 {3}，查看详情', { 0: agent.name, 1: value?.state === 'stale' ? t('上次') : '', 2: quotaModeLabel.value, 3: creditSummaryValue(credit) })
+  return t('{0}{1}{2}，{3}{4}额度{5}，查看详情', { 0: agent.name, 1: accountName(agent) ? ` · ${accountName(agent)}` : '', 2: running(agent) ? t('，执行中') : '', 3: value?.state === 'stale' ? t('上次') : '', 4: quotaModeLabel.value, 5: windows.length ? `，${windows.map(window => `${window.group} ${window.label} ${quotaPercent(window)}%`).join('，')}` : `，${label(agent)}` })
 }
 function time(value: number) { return new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }
-function compactReset(value: number | null) { return value === null ? '' : `${new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 重置` }
-function reset(value: number | null) { return value === null ? '未提供重置时间' : value <= Date.now() ? '已到重置时间，请刷新' : `${time(value)} 重置` }
+function compactReset(value: number | null) { return value === null ? '' : t('{0} 重置', { 0: new Date(value).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }) }
+function reset(value: number | null) { return value === null ? t('未提供重置时间') : value <= Date.now() ? t('已到重置时间，请刷新') : t('{0} 重置', { 0: time(value) }) }
 async function refresh(agent: AgentInfo, force = false) {
   if (!props.available || disposed || loading(agent)) return
   const context = agentUsageContext(agent, props.session)
@@ -137,13 +138,13 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 </script>
 
 <template>
-  <footer class="agent-status-bar" aria-label="Agent 状态栏">
+  <footer class="agent-status-bar" :aria-label="t('Agent 状态栏')">
     <div class="agent-status-leading">
-      <ActionButton variant="ghost" size="sm" icon-only class="agent-status-action agent-status-settings" label="设置" hint="设置" shortcut="settings" :aria-current="settingsOpen ? 'page' : undefined" @click="emit('settings')">
+      <ActionButton variant="ghost" size="sm" icon-only class="agent-status-action agent-status-settings" :label="t('设置')" :hint="t('设置')" shortcut="settings" :aria-current="settingsOpen ? 'page' : undefined" @click="emit('settings')">
         <Settings aria-hidden="true" />
       </ActionButton>
     </div>
-    <BScrollArea class="agent-status-scroll" orientation="horizontal" label="本机 Agent 额度">
+    <BScrollArea class="agent-status-scroll" orientation="horizontal" :label="t('本机 Agent 额度')">
       <SortableList class="agent-status-items" horizontal keyboard @reorder="reorder">
         <template #default="{ draggedId }">
         <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :label="agent.name" :show-close="false" side="top" align="start" :width="320" class="agent-usage-popover">
@@ -154,25 +155,25 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
               <AgentIcon :agent="agent.id" /><span class="agent-status-name">{{ agent.name }}</span><span v-if="accountName(agent)" class="agent-status-account">{{ accountName(agent) }}</span>
               <span v-if="running(agent)" class="agent-status-running" aria-hidden="true" />
               <template v-if="usage(agent)?.balance">
-                <span class="agent-status-quota"><span>余额</span><span>{{ nativeMoney(usage(agent)!.balance!.amounts[0]!.total, usage(agent)!.balance!.amounts[0]!.currency) }}</span></span>
-                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+                <span class="agent-status-quota"><span>{{ t('余额') }}</span><span>{{ nativeMoney(usage(agent)!.balance!.amounts[0]!.total, usage(agent)!.balance!.amounts[0]!.currency) }}</span></span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">{{ t('上次') }}</span>
               </template>
               <template v-else-if="primaryCredit(agent)">
-                <span class="agent-status-quota" :data-low="creditLow(primaryCredit(agent)!) || undefined"><span>积分</span><span>{{ creditSummaryValue(primaryCredit(agent)!) }}</span></span>
-                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+                <span class="agent-status-quota" :data-low="creditLow(primaryCredit(agent)!) || undefined"><span>{{ t('积分') }}</span><span>{{ creditSummaryValue(primaryCredit(agent)!) }}</span></span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">{{ t('上次') }}</span>
               </template>
               <template v-else-if="headline(agent).length">
                 <span v-for="window in headline(agent)" :key="window.id" class="agent-status-quota" :data-low="usageRemaining(window) <= 20 || undefined"><span>{{ window.label }}</span><span>{{ quotaPercent(window) }}%</span><template v-if="agent.id === 'antigravity' && window.resetsAt !== null"><span class="agent-status-reset-separator" aria-hidden="true">·</span><span class="agent-status-reset">{{ compactReset(window.resetsAt) }}</span></template></span>
-                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">上次</span>
+                <span v-if="usage(agent)?.state === 'stale'" class="agent-status-state">{{ t('上次') }}</span>
                 <span v-if="groups(agent).length > 1" class="agent-status-state">+{{ groups(agent).length - 1 }}</span>
               </template>
               <span v-else class="agent-status-state">{{ props.available ? label(agent) : connectionLabel }}</span>
             </BButton>
           </template>
           <div class="agent-usage-content">
-            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}<span v-if="usage(agent)?.credits?.plan" class="agent-usage-plan">{{ usage(agent)!.credits!.plan }}</span></h2><div><ActionButton variant="ghost" size="sm" icon-only :label="loading(agent) ? '正在读取额度' : '刷新额度'" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only label="关闭" @click="opened[agent.id] = false"><X aria-hidden="true" /></ActionButton></div></header>
-            <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || '后台离线，连接后可读取额度。' }}</p>
-            <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? '正在读取原生账号额度…' : usage(agent)?.detail ?? '尚未读取额度。' }}<span v-if="usage(agent)?.state === 'stale'"> 当前显示上次成功读取的额度。</span></p>
+            <header class="agent-usage-header"><h2><AgentIcon :agent="agent.id" />{{ agent.name }}<span v-if="usage(agent)?.credits?.plan" class="agent-usage-plan">{{ usage(agent)!.credits!.plan }}</span></h2><div><ActionButton variant="ghost" size="sm" icon-only :label="loading(agent) ? t('正在读取额度') : t('刷新额度')" :disabled="!props.available || loading(agent)" @click="refresh(agent, true)"><RefreshCw aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only :label="t('关闭')" @click="opened[agent.id] = false"><X aria-hidden="true" /></ActionButton></div></header>
+            <p v-if="!props.available" class="agent-usage-message" role="status">{{ props.runtime.detail || t('后台离线，连接后可读取额度。') }}</p>
+            <p v-else-if="usage(agent)?.state !== 'ready'" class="agent-usage-message" role="status">{{ loading(agent) && !usage(agent) ? t('正在读取原生账号额度…') : usage(agent)?.detail ?? t('尚未读取额度。') }}<span v-if="usage(agent)?.state === 'stale'"> {{ t('当前显示上次成功读取的额度。') }}</span></p>
             <div v-if="usage(agent)?.credits?.buckets.length" class="agent-usage-group">
               <div v-for="bucket in usage(agent)!.credits!.buckets" :key="bucket.id" class="agent-usage-window" :data-credit-kind="bucket.id">
                 <div class="agent-usage-window-heading">
@@ -208,20 +209,34 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
                 />
               </div>
             </div>
-            <dl v-for="amount in usage(agent)?.balance?.amounts ?? []" :key="amount.currency" class="agent-balance-amounts"><dt>赠送余额</dt><dd>{{ nativeMoney(amount.granted, amount.currency) }}</dd><dt>充值余额</dt><dd>{{ nativeMoney(amount.toppedUp, amount.currency) }}</dd></dl>
+            <dl v-for="amount in usage(agent)?.balance?.amounts ?? []" :key="amount.currency" class="agent-balance-amounts"><dt>{{ t('赠送余额') }}</dt><dd>{{ nativeMoney(amount.granted, amount.currency) }}</dd><dt>{{ t('充值余额') }}</dt><dd>{{ nativeMoney(amount.toppedUp, amount.currency) }}</dd></dl>
           </div>
         </BPopover>
-        <span v-if="!entries.length" class="agent-status-empty">{{ props.available ? '暂无本机 Agent' : '正在连接后台…' }}</span>
+        <span v-if="!entries.length" class="agent-status-empty">{{ props.available ? t('暂无本机 Agent') : t('正在连接后台…') }}</span>
         </template>
         <template #preview="{ id }">
           <AgentIcon :agent="id" /><span>{{ entries.find(agent => agent.id === id)?.name }}</span>
         </template>
       </SortableList>
     </BScrollArea>
-    <div class="agent-status-actions" role="group" aria-label="终端与扩展管理">
-      <span v-if="dirtyCount" class="agent-status-dirty">{{ dirtyCount }} 个文件未保存</span>
-      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" label="终端" :hint="terminalOpen ? '隐藏终端' : '打开终端'" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>终端</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
-      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" hint="管理 Skills、MCP 与 AI 指令" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
+    <div class="agent-status-actions" role="group" :aria-label="t('终端与扩展管理')">
+      <span v-if="dirtyCount" class="agent-status-dirty">{{ dirtyCount }} {{ t('个文件未保存') }}</span>
+      <ActionButton
+        v-if="floatingCount"
+        variant="ghost"
+        size="sm"
+        class="agent-status-action agent-status-floating"
+        :aria-pressed="floatingOpen || undefined"
+        :label="floatingTitle || t('悬浮窗')"
+        :hint="floatingOpen ? t('收起悬浮窗口') : t('展开悬浮窗口')"
+        @click="emit('floating')"
+      >
+        <PictureInPicture2 aria-hidden="true" />
+        <span class="agent-status-floating-title">{{ floatingTitle || t('悬浮窗') }}</span>
+        <span v-if="floatingCount > 1" class="agent-status-count">{{ floatingCount }}</span>
+      </ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" :label="t('终端')" :hint="terminalOpen ? t('隐藏终端') : t('打开终端')" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>{{ t('终端') }}</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" :hint="t('管理 Skills、MCP 与 AI 指令')" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
     </div>
   </footer>
 </template>
@@ -249,6 +264,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
 .agent-status-actions { display: flex; align-items: center; flex: none; gap: 2px; height: 100%; }
 .agent-status-action.au-button { height: 100%; min-height: 0; gap: 6px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-floating-title { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-status-count { padding: 0 5px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .agent-usage-popover.au-popover { animation: none; max-height: min(460px, 65dvh, var(--reka-popper-available-height, 100dvh)); }
 .agent-usage-content { display: grid; gap: 16px; }
@@ -274,6 +290,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
   .agent-status-bar { height: 44px; }
   .agent-status-settings.au-button { width: 38px; min-width: 38px; }
   .agent-status-dirty { display: none; }
+  .agent-status-floating-title { max-width: 72px; }
   .agent-status-item.au-button { height: 100%; min-height: 0; }
 }
 </style>

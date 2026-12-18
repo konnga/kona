@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import {
@@ -55,14 +56,14 @@ const targetId = ref(
 const target = computed(() => targets.value.find((t) => t.id === targetId.value))
 const title = computed(() =>
   props.kind === 'recovery'
-    ? '能力恢复记录'
+    ? t('能力恢复记录')
     : props.kind === 'skill'
       ? props.item
-        ? '管理 Skill'
-        : '导入 Skill'
+        ? t('管理 Skill')
+        : t('导入 Skill')
       : props.item
-        ? '管理 MCP'
-        : '新增 MCP',
+        ? t('管理 MCP')
+        : t('新增 MCP'),
 )
 const error = ref(''),
   detail = ref(''),
@@ -115,7 +116,7 @@ const state = () =>
 const dirty = computed(() => initialDraft.value !== state())
 const transports = computed(() =>
   [
-    { value: 'stdio', label: '本地命令' },
+    { value: 'stdio', label: t('本地命令') },
     { value: 'streamable-http', label: 'HTTP' },
     { value: 'sse', label: 'SSE' },
     { value: 'websocket', label: 'WebSocket' },
@@ -144,7 +145,7 @@ let request = '',
 const fail = (cause: unknown) =>
   cause instanceof Error
     ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    : '配置操作失败。'
+    : t('配置操作失败。')
 
 function fillMcp(value: McpDefinitionInput) {
   Object.assign(mcp, value)
@@ -168,11 +169,11 @@ function parseImport() {
         parsed.warnings.map(
           (warning) =>
             ({
-              'literal-discarded': '明文凭据已转为环境变量引用。',
-              'arg-secret-removed': '参数中的凭据已移除，请核对启动参数。',
-              'ignored-field': '导入格式不支持部分字段，请核对配置。',
-              'duplicate-entry': '已合并重复条目。',
-              'unrecognized-server': '部分服务无法识别。',
+              'literal-discarded': t('明文凭据已转为环境变量引用。'),
+              'arg-secret-removed': t('参数中的凭据已移除，请核对启动参数。'),
+              'ignored-field': t('导入格式不支持部分字段，请核对配置。'),
+              'duplicate-entry': t('已合并重复条目。'),
+              'unrecognized-server': t('部分服务无法识别。'),
             })[warning.code],
         ),
       ),
@@ -206,7 +207,7 @@ function useImport(candidate: McpImportCandidate) {
 }
 function definition() {
   if (props.item && mcp.transport === 'stdio' && !mcp.command.trim() && argsText.value)
-    throw new Error('替换参数时请同时填写启动命令。')
+    throw new Error(t('替换参数时请同时填写启动命令。'))
   const refs: Record<string, string> = Object.create(null)
   for (const line of referencesText.value
     .split('\n')
@@ -214,7 +215,7 @@ function definition() {
     .filter(Boolean)) {
     const [key, value, ...rest] = line.split('=').map((s) => s.trim())
     if (!key || !value || rest.length || Object.hasOwn(refs, key))
-      throw new Error('环境引用按 KEY=ENV_NAME 填写，每个键只能出现一次。')
+      throw new Error(t('环境引用按 KEY=ENV_NAME 填写，每个键只能出现一次。'))
     refs[key] = value
   }
   const args: unknown = argsJson.value
@@ -223,7 +224,7 @@ function definition() {
       ? argsText.value.split('\n')
       : []
   if (!Array.isArray(args) || !args.every((v) => typeof v === 'string'))
-    throw new Error('参数必须是字符串数组。')
+    throw new Error(t('参数必须是字符串数组。'))
   return { ...mcp, name: name.value, args, references: refs }
 }
 async function setFolders(keys: string[]) {
@@ -300,7 +301,7 @@ function prepare(action: 'create' | 'edit' | 'remove' | 'toggle', enabled?: bool
         (n, f) => n + f.body.size + f.resources.reduce((s, r) => s + r.file.size, 0),
         0,
       )
-      if (total > SKILL_IMPORT_LIMITS.bytes) throw new Error('一次最多导入 8 MiB，请分批选择。')
+      if (total > SKILL_IMPORT_LIMITS.bytes) throw new Error(t('一次最多导入 8 MiB，请分批选择。'))
       const drafts = []
       for (const folder of chosen) drafts.push(await readLocalSkill(folder))
       return window.desktop!.prepareSkillImport(
@@ -417,7 +418,7 @@ onBeforeUnmount(() => {
     @close-auto-focus="focus"
   >
     <div class="capability-manager-content">
-      <BSpinner v-if="loading || writing" :label="writing ? '正在应用' : '正在检查'" />
+      <BSpinner v-if="loading || writing" :label="writing ? t('正在应用') : t('正在检查')" />
       <p v-if="error" role="alert" class="capability-error">{{ error }}</p>
       <template v-if="plan"
         ><strong>{{ plan.name }}</strong>
@@ -426,20 +427,20 @@ onBeforeUnmount(() => {
         </div>
         <code v-for="path in plan.entries ? [] : plan.paths" :key="path">{{ path }}</code>
         <p v-for="line in plan.summary" :key="line">{{ line }}</p>
-        <p>{{ plan.scope === 'user' ? '用户配置会影响该 Agent 的其他项目。' : '配置保存在当前项目。' }}</p>
-        <p v-if="unsaved" role="alert" class="capability-error">请先处理此工作目录的未保存草稿。</p>
+        <p>{{ plan.scope === 'user' ? t('用户配置会影响该 Agent 的其他项目。') : t('配置保存在当前项目。') }}</p>
+        <p v-if="unsaved" role="alert" class="capability-error">{{ t('请先处理此工作目录的未保存草稿。') }}</p>
       </template>
       <template v-else-if="result"
         ><p role="status">{{ result.message }}</p>
-        <p>恢复编号：{{ result.recoveryId }}</p></template
+        <p>{{ t('恢复编号：') }}{{ result.recoveryId }}</p></template
       >
       <template v-else-if="kind === 'recovery'"
-        ><p v-if="!loading && !recoveries.length">暂无恢复记录。</p>
+        ><p v-if="!loading && !recoveries.length">{{ t('暂无恢复记录。') }}</p>
         <article v-for="entry in recoveries" :key="entry.id">
           <div class="capability-row">
             <strong>{{ entry.name }}</strong
-            ><BButton v-if="entry.status !== 'restored'" size="sm" @click="restore(entry)">检查恢复</BButton
-            ><span v-else>已恢复</span>
+            ><BButton v-if="entry.status !== 'restored'" size="sm" @click="restore(entry)">{{ t('检查恢复') }}</BButton
+            ><span v-else>{{ t('已恢复') }}</span>
           </div>
           <code v-for="path in entry.paths" :key="path">{{ path }}</code><time>{{
             new Date(entry.createdAt).toLocaleString()
@@ -450,24 +451,24 @@ onBeforeUnmount(() => {
         <BSelectButton
           v-if="!item"
           v-model="targetId"
-          label="保存位置"
+          :label="t('保存位置')"
           :options="targets.map((t) => ({ value: t.id, label: t.label + ' · ' + t.path }))"
         /><code v-else>{{ target?.path }}</code>
         <template v-if="kind === 'skill'">
-          <BDisclosureGroup v-if="!item" v-model:open="localOpen" label="从本地导入" variant="plain"
+          <BDisclosureGroup v-if="!item" v-model:open="localOpen" :label="t('从本地导入')" variant="plain"
             ><div class="cap-import">
               <label
-                >Skill 目录<input
+                >{{ t('Skill 目录') }}<input
                   type="file"
-                  aria-label="导入 Skill 目录"
+                  :aria-label="t('导入 Skill 目录')"
                   webkitdirectory
                   multiple
                   @change="importFiles"
               /></label>
               <label
-                >SKILL.md 文件<input
+                >{{ t('SKILL.md 文件') }}<input
                   type="file"
-                  aria-label="导入 SKILL.md"
+                  :aria-label="t('导入 SKILL.md')"
                   accept=".md"
                   @change="importFiles"
               /></label></div
@@ -488,7 +489,7 @@ onBeforeUnmount(() => {
             />
           </div>
           <template v-if="hasSkillSource && !multi"
-            ><BTextField v-model="name" label="目录名称" :disabled="!!item" :maxlength="80" /><BTextArea
+            ><BTextField v-model="name" :label="t('目录名称')" :disabled="!!item" :maxlength="80" /><BTextArea
               v-if="editable"
               v-model="text"
               label="SKILL.md"
@@ -496,16 +497,16 @@ onBeforeUnmount(() => {
               :max-rows="22"
               :maxlength="524288"
             />
-            <p v-if="resources.length">{{ resources.length }} 个附属文件，随 Skill 保存。</p></template
+            <p v-if="resources.length">{{ resources.length }} {{ t('个附属文件，随 Skill 保存。') }}</p></template
           >
         </template>
         <template v-else>
-          <BDisclosureGroup v-if="!item" v-model:open="pasteOpen" label="粘贴 MCP 配置" variant="plain"
+          <BDisclosureGroup v-if="!item" v-model:open="pasteOpen" :label="t('粘贴 MCP 配置')" variant="plain"
             ><div class="cap-stack">
-              <BTextArea v-model="pasted" label="MCP JSON 或 JSONC" :rows="5" :maxlength="524288" /><BButton
+              <BTextArea v-model="pasted" :label="t('MCP JSON 或 JSONC')" :rows="5" :maxlength="524288" /><BButton
                 size="sm"
                 @click="parseImport"
-                >解析配置</BButton
+                >{{ t('解析配置') }}</BButton
               >
               <p v-if="pasteError" class="capability-error" role="alert">{{ pasteError }}</p>
               <p v-for="warning in warnings" :key="warning">{{ warning }}</p>
@@ -514,44 +515,44 @@ onBeforeUnmount(() => {
               >
             </div>
           </BDisclosureGroup>
-          <BTextField v-model="name" label="MCP 名称" :disabled="!!item" :maxlength="128" />
-          <BSelectButton v-model="mcp.transport" label="连接方式" :options="transports" />
+          <BTextField v-model="name" :label="t('MCP 名称')" :disabled="!!item" :maxlength="128" />
+          <BSelectButton v-model="mcp.transport" :label="t('连接方式')" :options="transports" />
           <p v-if="!compatible" class="capability-error" role="alert">
-            所选目标不支持此连接方式，请更换目标或连接方式。
+            {{ t('所选目标不支持此连接方式，请更换目标或连接方式。') }}
           </p>
           <template v-if="mcp.transport === 'stdio'"
             ><BTextField
               v-model="mcp.command"
-              label="命令"
-              :placeholder="item ? '留空保留原命令和参数' : '例如 node 或 npx'"
+              :label="t('命令')"
+              :placeholder="item ? t('留空保留原命令和参数') : t('例如 node 或 npx')"
             />
             <BTextArea
               v-model="argsText"
-              :label="argsJson ? '参数（JSON 数组）' : '参数（每行一个）'"
+              :label="argsJson ? t('参数（JSON 数组）') : t('参数（每行一个）')"
               :rows="3"
             />
-            <BTextField v-if="mcp.cwd !== undefined" v-model="mcp.cwd" label="工作目录" /> </template
+            <BTextField v-if="mcp.cwd !== undefined" v-model="mcp.cwd" :label="t('工作目录')" /> </template
           ><BTextField
             v-else
             v-model="mcp.url"
-            label="服务地址"
-            :placeholder="item ? '留空保留原地址' : 'https://'"
+            :label="t('服务地址')"
+            :placeholder="item ? t('留空保留原地址') : 'https://'"
           />
-          <BTextArea v-model="referencesText" label="环境引用（KEY=ENV_NAME）" :rows="3" />
-          <BCheckbox v-if="item" v-model="mcp.preserveCredentials" label="保留后台已有凭据" />
-          <BCheckbox v-if="target?.toggle" v-model="mcp.enabled" label="启用配置" />
+          <BTextArea v-model="referencesText" :label="t('环境引用（KEY=ENV_NAME）')" :rows="3" />
+          <BCheckbox v-if="item" v-model="mcp.preserveCredentials" :label="t('保留后台已有凭据')" />
+          <BCheckbox v-if="target?.toggle" v-model="mcp.enabled" :label="t('启用配置')" />
           <p v-if="target?.schema === 'codex' && mcp.transport === 'stdio'">
-            Codex 的本地命令要求两侧变量名相同，如 TOKEN=TOKEN。
+            {{ t('Codex 的本地命令要求两侧变量名相同，如 TOKEN=TOKEN。') }}
           </p>
         </template>
         <p v-if="detail">{{ detail }}</p>
       </template>
     </div>
     <template #footer>
-      <BButton :disabled="writing" @click="close">{{ plan ? '取消' : '关闭' }}</BButton>
+      <BButton :disabled="writing" @click="close">{{ plan ? t('取消') : t('关闭') }}</BButton>
       <template v-if="plan"
         ><BButton variant="primary" :disabled="writing || loading || unsaved" @click="apply"
-          >应用此变更</BButton
+          >{{ t('应用此变更') }}</BButton
         ></template
       >
       <template v-else-if="!result && kind !== 'recovery'">
@@ -559,23 +560,23 @@ onBeforeUnmount(() => {
           v-if="item && target?.toggle"
           :disabled="loading || writing || session.archived"
           @click="prepare('toggle', item.enabled === false)"
-          >{{ item.enabled === false ? '启用…' : '停用…' }}</BButton
+          >{{ item.enabled === false ? t('启用…') : t('停用…') }}</BButton
         >
         <BButton v-if="item" :disabled="loading || writing || session.archived" @click="prepare('remove')"
-          >移除…</BButton
+          >{{ t('移除…') }}</BButton
         >
         <BButton variant="primary" :disabled="!canSave" @click="prepare(item ? 'edit' : 'create')"
-          >预览保存</BButton
+          >{{ t('预览保存') }}</BButton
         >
       </template>
     </template>
   </BSheet>
   <BAlertDialog
     v-model:open="confirmDiscard"
-    title="放弃能力配置草稿？"
-    description="未保存的内容将丢弃。"
-    confirm-label="放弃并关闭"
-    cancel-label="继续编辑"
+    :title="t('放弃能力配置草稿？')"
+    :description="t('未保存的内容将丢弃。')"
+    :confirm-label="t('放弃并关闭')"
+    :cancel-label="t('继续编辑')"
     @confirm="emit('update:open', false)"
   />
 </template>

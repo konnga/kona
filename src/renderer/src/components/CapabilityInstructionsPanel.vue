@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   BAlertDialog,
@@ -212,7 +213,7 @@ const projectCounts = computed(() => {
 })
 
 const scopeItems = computed(() => [
-  { key: 'global', label: '全局指令', path: '', count: globalCount.value, isGlobal: true },
+  { key: 'global', label: t('全局指令'), path: '', count: globalCount.value, isGlobal: true },
   ...scannedRoots.value.map(root => {
     const matched = props.projects.find(project => project.path === root)
     const fallbackName = root.replaceAll('\\', '/').split('/').filter(Boolean).at(-1) ?? root
@@ -375,16 +376,16 @@ const planDiffRows = computed(() =>
 
 const planTitle = computed(() => {
   if (!plan.value) return ''
-  if (plan.value.intent === 'delete') return '确认删除指令'
-  if (plan.value.intent === 'bridge') return '确认创建 CLAUDE.md 桥接'
-  return plan.value.created ? '确认新建指令' : '确认保存指令'
+  if (plan.value.intent === 'delete') return t('确认删除指令')
+  if (plan.value.intent === 'bridge') return t('确认创建 CLAUDE.md 桥接')
+  return plan.value.created ? t('确认新建指令') : t('确认保存指令')
 })
 
 const planActionLabel = computed(() => {
-  if (!plan.value) return '确认'
-  if (plan.value.intent === 'delete') return '删除'
-  if (plan.value.intent === 'bridge') return '创建桥接'
-  return plan.value.created ? '创建文件' : '保存修改'
+  if (!plan.value) return t('确认')
+  if (plan.value.intent === 'delete') return t('删除')
+  if (plan.value.intent === 'bridge') return t('创建桥接')
+  return plan.value.created ? t('创建文件') : t('保存修改')
 })
 
 const showTreePane = computed(() => !narrow.value || (!selectedDoc.value && !editorActive.value))
@@ -476,7 +477,7 @@ async function loadDocument(doc: InstructionDocument): Promise<void> {
     if (gen !== readGeneration) return
     content.value = ''
     contentTruncated.value = false
-    error.value = formatError(cause, '无法读取指令文件。')
+    error.value = formatError(cause, t('无法读取指令文件。'))
   } finally {
     if (gen === readGeneration) contentLoading.value = false
   }
@@ -552,7 +553,7 @@ async function reload(preferredPath?: string): Promise<void> {
     }
     await refreshChain()
   } catch (cause) {
-    error.value = formatError(cause, '扫描 AI 指令失败。')
+    error.value = formatError(cause, t('扫描 AI 指令失败。'))
   } finally {
     loading.value = false
   }
@@ -608,7 +609,7 @@ async function reviewWrite(): Promise<void> {
       editorExpectedHash.value,
     )
   } catch (cause) {
-    error.value = formatError(cause, '生成写入预览失败。')
+    error.value = formatError(cause, t('生成写入预览失败。'))
   }
 }
 
@@ -621,7 +622,7 @@ async function reviewDelete(): Promise<void> {
       selectedDoc.value.contentHash,
     )
   } catch (cause) {
-    error.value = formatError(cause, '生成删除预览失败。')
+    error.value = formatError(cause, t('生成删除预览失败。'))
   }
 }
 
@@ -634,7 +635,7 @@ async function reviewBridge(sourcePath?: string): Promise<void> {
   try {
     plan.value = await window.desktop.prepareInstructionBridge(source.path, source.contentHash)
   } catch (cause) {
-    error.value = formatError(cause, '生成桥接预览失败。')
+    error.value = formatError(cause, t('生成桥接预览失败。'))
   }
 }
 
@@ -654,22 +655,22 @@ async function applyPlan(): Promise<void> {
     const result = await window.desktop.applyInstructionPlan(current.planId)
     plan.value = null
     if (!result.ok) {
-      error.value = result.error ?? '执行变更失败。'
+      error.value = result.error ?? t('执行变更失败。')
       return
     }
     const name = result.path.split(/[\\/]/).at(-1) ?? result.path
     const actionText = current.intent === 'delete'
-      ? `已删除 ${name}`
+      ? t('已删除 {0}', { 0: name })
       : current.intent === 'bridge'
-        ? `已创建 ${name} 桥接`
-        : current.created ? `已创建 ${name}` : `已保存 ${name}`
+        ? t('已创建 {0} 桥接', { 0: name })
+        : current.created ? t('已创建 {0}', { 0: name }) : t('已保存 {0}', { 0: name })
     editorActive.value = false
     lastUndo.value = { operationId: result.operationId, label: actionText }
     toast.notify({ title: actionText, tone: 'success' })
     await reload(current.intent === 'delete' ? undefined : result.path)
   } catch (cause) {
     plan.value = null
-    error.value = formatError(cause, '执行变更失败。')
+    error.value = formatError(cause, t('执行变更失败。'))
   } finally {
     applying.value = false
   }
@@ -684,16 +685,16 @@ async function undoLast(): Promise<void> {
     const results = await window.desktop.restoreInstruction(target.operationId)
     const failed = results.find(item => !item.ok)
     if (failed) {
-      error.value = failed.error ?? '撤销失败。'
+      error.value = failed.error ?? t('撤销失败。')
     } else if (!results.length) {
-      toast.notify({ title: '撤销备份已过期', tone: 'info' })
+      toast.notify({ title: t('撤销备份已过期'), tone: 'info' })
     } else {
-      toast.notify({ title: '已撤销上次指令变更', tone: 'success' })
+      toast.notify({ title: t('已撤销上次指令变更'), tone: 'success' })
     }
     lastUndo.value = null
     await reload(results[0]?.path)
   } catch (cause) {
-    error.value = formatError(cause, '撤销变更失败。')
+    error.value = formatError(cause, t('撤销变更失败。'))
   } finally {
     restoring.value = false
   }
@@ -755,12 +756,12 @@ defineExpose({ reload, openCreate })
       v-show="showTreePane"
       class="inst-tree"
       :style="!narrow ? { width: `${clampedTreeWidth}px` } : undefined"
-      aria-label="指令范围列表"
+      :aria-label="t('指令范围列表')"
     >
-      <BScrollArea class="inst-tree-scroll" label="指令目录树">
+      <BScrollArea class="inst-tree-scroll" :label="t('指令目录树')">
         <div v-if="loading && !report" class="inst-tree-loading">
-          <BSpinner size="sm" label="扫描 AI 指令" />
-          <span>扫描中…</span>
+          <BSpinner size="sm" :label="t('扫描 AI 指令')" />
+          <span>{{ t('扫描中…') }}</span>
         </div>
         <div v-else class="inst-scope-list">
           <section v-for="scope in scopeItems" :key="scope.key" class="inst-scope-group">
@@ -769,7 +770,7 @@ defineExpose({ reload, openCreate })
                 type="button"
                 class="inst-scope-chevron"
                 :aria-expanded="expandedScopes.has(scope.key)"
-                :aria-label="'展开或收起 ' + scope.label"
+                :aria-label="t('展开或收起 ') + scope.label"
                 @click="toggleScopeExpand(scope.key)"
               >
                 <ChevronDown v-if="expandedScopes.has(scope.key)" aria-hidden="true" />
@@ -803,12 +804,12 @@ defineExpose({ reload, openCreate })
                   <span v-if="docSubLabel(doc)" class="inst-doc-sub">{{ docSubLabel(doc) }}</span>
                 </span>
                 <span class="inst-doc-flags">
-                  <AlertTriangle v-if="doc.linkBroken" class="inst-flag-warn" title="链接失效" aria-hidden="true" />
-                  <Link2 v-else-if="doc.linked" class="inst-flag-muted" :title="doc.linkTarget || '符号链接'" aria-hidden="true" />
-                  <Lock v-if="doc.readOnly" class="inst-flag-muted" title="只读" aria-hidden="true" />
+                  <AlertTriangle v-if="doc.linkBroken" class="inst-flag-warn" :title="t('链接失效')" aria-hidden="true" />
+                  <Link2 v-else-if="doc.linked" class="inst-flag-muted" :title="doc.linkTarget || t('符号链接')" aria-hidden="true" />
+                  <Lock v-if="doc.readOnly" class="inst-flag-muted" :title="t('只读')" aria-hidden="true" />
                 </span>
               </button>
-              <div v-if="!docsForScope(scope.key).length" class="inst-doc-empty">暂无指令文件</div>
+              <div v-if="!docsForScope(scope.key).length" class="inst-doc-empty">{{ t('暂无指令文件') }}</div>
             </div>
           </section>
         </div>
@@ -819,14 +820,14 @@ defineExpose({ reload, openCreate })
         class="inst-tree-resize"
         role="separator"
         tabindex="0"
-        aria-label="指令列表宽度"
+        :aria-label="t('指令列表宽度')"
         aria-orientation="vertical"
         :aria-valuemin="TREE_MIN_WIDTH"
         :aria-valuemax="treeMaxWidth"
         :aria-valuenow="clampedTreeWidth"
-        :aria-valuetext="`${clampedTreeWidth} 像素`"
+        :aria-valuetext="t('{0} 像素', { 0: clampedTreeWidth })"
         :data-dragging="treeDragging || undefined"
-        title="拖动调整指令列表宽度，双击恢复默认"
+        :title="t('拖动调整指令列表宽度，双击恢复默认')"
         @pointerdown="onTreeResizeDown"
         @pointermove="onTreeResizeMove"
         @pointerup="onTreeResizeUp"
@@ -837,14 +838,14 @@ defineExpose({ reload, openCreate })
       />
     </aside>
 
-    <section v-show="showMainPane" class="inst-main" aria-label="指令内容">
+    <section v-show="showMainPane" class="inst-main" :aria-label="t('指令内容')">
       <div v-if="lastUndo" class="inst-undo-bar" role="status">
         <span>{{ lastUndo.label }}</span>
         <div class="inst-undo-actions">
           <BButton size="sm" variant="ghost" :disabled="restoring" @click="undoLast">
-            <Undo2 aria-hidden="true" />撤销
+            <Undo2 aria-hidden="true" />{{ t('撤销') }}
           </BButton>
-          <ActionButton size="sm" variant="ghost" icon-only label="关闭提示" @click="lastUndo = null">
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭提示')" @click="lastUndo = null">
             <X aria-hidden="true" />
           </ActionButton>
         </div>
@@ -856,20 +857,20 @@ defineExpose({ reload, openCreate })
       <template v-if="editorActive">
         <header class="inst-doc-header">
           <div class="inst-doc-title-wrap">
-            <ActionButton size="sm" variant="ghost" icon-only label="返回预览" @click="cancelEdit">
+            <ActionButton size="sm" variant="ghost" icon-only :label="t('返回预览')" @click="cancelEdit">
               <ChevronLeft aria-hidden="true" />
             </ActionButton>
             <div class="inst-doc-title-copy">
               <strong :title="editorPath">{{ editorPath.split(/[\\/]/).at(-1) }}</strong>
               <small :title="editorPath">{{ editorPath }}</small>
             </div>
-            <span v-if="editorExpectedHash === null" class="inst-pill inst-pill-accent">新建</span>
-            <span v-else-if="editorDirty" class="inst-pill inst-pill-warn">未保存</span>
+            <span v-if="editorExpectedHash === null" class="inst-pill inst-pill-accent">{{ t('新建') }}</span>
+            <span v-else-if="editorDirty" class="inst-pill inst-pill-warn">{{ t('未保存') }}</span>
           </div>
           <div class="inst-doc-actions">
-            <BButton size="sm" variant="ghost" @click="cancelEdit">取消</BButton>
+            <BButton size="sm" variant="ghost" @click="cancelEdit">{{ t('取消') }}</BButton>
             <BButton size="sm" variant="primary" :disabled="editorExpectedHash !== null && !editorDirty" @click="reviewWrite">
-              预览变更
+              {{ t('预览变更') }}
             </BButton>
           </div>
         </header>
@@ -894,7 +895,7 @@ defineExpose({ reload, openCreate })
               size="sm"
               variant="ghost"
               icon-only
-              label="返回列表"
+              :label="t('返回列表')"
               @click="selectedDoc = null"
             >
               <ChevronLeft aria-hidden="true" />
@@ -908,15 +909,15 @@ defineExpose({ reload, openCreate })
           </div>
 
           <div class="inst-doc-actions">
-            <BPopover v-if="bindingSummary" v-model:open="bindingsOpen" side="bottom" align="end" :width="240" label="适用工具">
+            <BPopover v-if="bindingSummary" v-model:open="bindingsOpen" side="bottom" align="end" :width="240" :label="t('适用工具')">
               <template #trigger>
-                <button type="button" class="inst-pill inst-pill-interactive" title="查看适用工具与角色">
+                <button type="button" class="inst-pill inst-pill-interactive" :title="t('查看适用工具与角色')">
                   <AgentIcon v-if="bindingTools[0]" :agent="bindingTools[0].iconId" class="inst-pill-agent-icon" />
                   <span>{{ bindingSummary }}</span>
                 </button>
               </template>
               <div class="inst-bindings-popover">
-                <div class="inst-popover-heading">适用工具</div>
+                <div class="inst-popover-heading">{{ t('适用工具') }}</div>
                 <ul class="inst-bindings-list">
                   <li v-for="tool in bindingTools" :key="tool.key" class="inst-binding-item">
                     <AgentIcon :agent="tool.iconId" class="inst-pill-agent-icon" />
@@ -927,19 +928,19 @@ defineExpose({ reload, openCreate })
               </div>
             </BPopover>
 
-            <span v-if="docBridged" class="inst-pill inst-pill-success">已桥接</span>
+            <span v-if="docBridged" class="inst-pill inst-pill-success">{{ t('已桥接') }}</span>
             <span v-if="selectedDoc.linked" class="inst-pill" :title="selectedDoc.linkTarget">
-              <Link2 class="inst-pill-icon" aria-hidden="true" />链接
+              <Link2 class="inst-pill-icon" aria-hidden="true" />{{ t('链接') }}
             </span>
-            <span v-if="selectedDoc.readOnly" class="inst-pill">只读</span>
-            <span v-if="contentTruncated" class="inst-pill inst-pill-warn">已截断</span>
-            <span v-if="selectedDoc.encodingInvalid" class="inst-pill inst-pill-danger">编码异常</span>
+            <span v-if="selectedDoc.readOnly" class="inst-pill">{{ t('只读') }}</span>
+            <span v-if="contentTruncated" class="inst-pill inst-pill-warn">{{ t('已截断') }}</span>
+            <span v-if="selectedDoc.encodingInvalid" class="inst-pill inst-pill-danger">{{ t('编码异常') }}</span>
 
             <ActionButton
               size="sm"
               variant="ghost"
               icon-only
-              :label="rawMode ? 'Markdown 预览' : '查看源码'"
+              :label="rawMode ? t('Markdown 预览') : t('查看源码')"
               @click="rawMode = !rawMode"
             >
               <Eye v-if="rawMode" aria-hidden="true" />
@@ -950,7 +951,7 @@ defineExpose({ reload, openCreate })
               size="sm"
               variant="ghost"
               icon-only
-              label="桥接 CLAUDE.md"
+              :label="t('桥接 CLAUDE.md')"
               @click="reviewBridge()"
             >
               <Link2 aria-hidden="true" />
@@ -959,7 +960,7 @@ defineExpose({ reload, openCreate })
               size="sm"
               variant="ghost"
               icon-only
-              label="编辑指令"
+              :label="t('编辑指令')"
               :disabled="!canEditDoc"
               @click="startEdit"
             >
@@ -970,7 +971,7 @@ defineExpose({ reload, openCreate })
               variant="ghost"
               icon-only
               class="inst-delete-btn"
-              label="删除指令"
+              :label="t('删除指令')"
               :disabled="!canDeleteDoc"
               @click="reviewDelete"
             >
@@ -982,10 +983,10 @@ defineExpose({ reload, openCreate })
         <!-- Project Effective Chain & Diagnostics Bar -->
         <div v-if="projectScope" class="inst-analysis-bar">
           <div class="inst-analysis-field">
-            <span class="inst-analysis-label">工具</span>
+            <span class="inst-analysis-label">{{ t('工具') }}</span>
             <BSelectButton
               v-model="selectedSurfaceKey"
-              label="分析工具"
+              :label="t('分析工具')"
               size="sm"
               :options="profileOptions"
             />
@@ -993,23 +994,23 @@ defineExpose({ reload, openCreate })
           </div>
 
           <div class="inst-analysis-dir">
-            <span class="inst-analysis-label">目录</span>
+            <span class="inst-analysis-label">{{ t('目录') }}</span>
             <BComboBox
               v-model="targetDirectory"
-              label="目标目录"
+              :label="t('目标目录')"
               hidden-label
               :clearable="false"
-              placeholder="选择目录"
-              empty-label="无匹配目录"
+              :placeholder="t('选择目录')"
+              :empty-label="t('无匹配目录')"
               :options="targetDirectoryOptions"
             />
           </div>
 
-          <BPopover v-model:open="chainOpen" side="bottom" align="end" :width="380" label="生效链与诊断">
+          <BPopover v-model:open="chainOpen" side="bottom" align="end" :width="380" :label="t('生效链与诊断')">
             <template #trigger>
               <button type="button" class="inst-chain-trigger">
                 <ShieldCheck class="inst-chain-icon" aria-hidden="true" />
-                <span>{{ chain?.documents.length ?? 0 }} 个生效文件</span>
+                <span>{{ chain?.documents.length ?? 0 }} {{ t('个生效文件') }}</span>
                 <span v-if="scopeDiagnostics.length" class="inst-diag-badge">
                   <CircleAlert aria-hidden="true" />{{ scopeDiagnostics.length }}
                 </span>
@@ -1017,19 +1018,19 @@ defineExpose({ reload, openCreate })
             </template>
             <div class="inst-popover-body">
               <section class="inst-popover-section">
-                <div class="inst-popover-heading">生效顺序</div>
+                <div class="inst-popover-heading">{{ t('生效顺序') }}</div>
                 <ol v-if="chain?.documents.length" class="inst-chain-list">
                   <li v-for="(item, index) in chain.documents" :key="item.id">
                     <button type="button" class="inst-chain-item" @click="jumpToChainDoc(item)">
                       <span class="inst-chain-index">{{ index + 1 }}</span>
                       <span class="inst-chain-copy">
                         <strong>{{ item.fileName }}</strong>
-                        <small :title="item.path">{{ item.scope === 'user' ? '全局 · ' + globalPathHint(item.path) : (item.relativeDirectory || '.') }}</small>
+                        <small :title="item.path">{{ item.scope === 'user' ? t('全局 · ') + globalPathHint(item.path) : (item.relativeDirectory || '.') }}</small>
                       </span>
                     </button>
                   </li>
                 </ol>
-                <p v-else class="inst-popover-empty">该目录下没有命中此工具的生效指令。</p>
+                <p v-else class="inst-popover-empty">{{ t('该目录下没有命中此工具的生效指令。') }}</p>
                 <div v-if="chain?.warnings.length" class="inst-warning-list">
                   <div v-for="w in chain.warnings" :key="w.code" class="inst-warning-row">
                     <AlertTriangle class="inst-warn-icon" aria-hidden="true" />
@@ -1039,7 +1040,7 @@ defineExpose({ reload, openCreate })
               </section>
 
               <section v-if="scopeDiagnostics.length" class="inst-popover-section inst-popover-divider">
-                <div class="inst-popover-heading">诊断建议</div>
+                <div class="inst-popover-heading">{{ t('诊断建议') }}</div>
                 <div class="inst-diag-list">
                   <div v-for="diag in scopeDiagnostics" :key="`${diag.code}:${diag.paths[0]}`" class="inst-diag-row">
                     <CircleAlert
@@ -1056,7 +1057,7 @@ defineExpose({ reload, openCreate })
                       variant="secondary"
                       @click="chainOpen = false; reviewBridge(diag.paths[0])"
                     >
-                      桥接
+                      {{ t('桥接') }}
                     </BButton>
                   </div>
                 </div>
@@ -1068,16 +1069,16 @@ defineExpose({ reload, openCreate })
         <!-- Document Content -->
         <div class="inst-body">
           <div v-if="contentLoading" class="inst-empty-state">
-            <BSpinner size="sm" label="读取指令内容" />
+            <BSpinner size="sm" :label="t('读取指令内容')" />
           </div>
-          <BScrollArea v-else-if="selectedDoc" class="inst-content-scroll" label="指令正文">
+          <BScrollArea v-else-if="selectedDoc" class="inst-content-scroll" :label="t('指令正文')">
             <div v-if="selectedDoc.imports?.length" class="inst-imports-strip">
-              <span class="inst-imports-label">引用</span>
+              <span class="inst-imports-label">{{ t('引用') }}</span>
               <span
                 v-for="refItem in selectedDoc.imports"
                 :key="refItem.raw"
                 :class="['inst-pill', (!refItem.exists || refItem.escapesRoot) ? 'inst-pill-warn' : '']"
-                :title="refItem.escapesRoot ? '越出允许目录范围' : refItem.exists ? refItem.target : '目标文件不存在'"
+                :title="refItem.escapesRoot ? t('越出允许目录范围') : refItem.exists ? refItem.target : t('目标文件不存在')"
               >
                 @{{ refItem.raw }}
               </span>
@@ -1085,14 +1086,14 @@ defineExpose({ reload, openCreate })
             <pre v-if="rawMode" class="inst-raw-content"><code>{{ content }}</code></pre>
             <div v-else class="inst-markdown-wrap">
               <MarkdownMessage v-if="content.trim()" :text="content" />
-              <p v-else class="inst-empty-inline">文件为空</p>
+              <p v-else class="inst-empty-inline">{{ t('文件为空') }}</p>
             </div>
           </BScrollArea>
           <div v-else class="inst-empty-state illustrated-empty-state">
             <EmptyStateIllustration scene="capabilitiesEmpty" />
-            <span>{{ docsForScope(selectedScope).length ? '选择左侧指令文件查看或编辑' : '当前范围暂无 AI 指令文件' }}</span>
+            <span>{{ docsForScope(selectedScope).length ? t('选择左侧指令文件查看或编辑') : t('当前范围暂无 AI 指令文件') }}</span>
             <BButton size="sm" variant="secondary" @click="openCreate">
-              <Plus aria-hidden="true" />新建指令
+              <Plus aria-hidden="true" />{{ t('新建指令') }}
             </BButton>
           </div>
         </div>
@@ -1104,51 +1105,51 @@ defineExpose({ reload, openCreate })
       v-model:open="createOpen"
       side="auto"
       class="inst-modal inst-create-modal"
-      title="新建 AI 指令"
-      :description="projectScope ? selectedScope : '全局用户指令'"
+      :title="t('新建 AI 指令')"
+      :description="projectScope ? selectedScope : t('全局用户指令')"
     >
       <div v-if="projectScope" class="inst-modal-form">
         <div class="inst-field">
-          <span class="inst-field-label">目标目录</span>
+          <span class="inst-field-label">{{ t('目标目录') }}</span>
           <BComboBox
             v-model="createDirectory"
-            label="目标目录"
+            :label="t('目标目录')"
             hidden-label
             :clearable="false"
-            placeholder="选择项目目录"
-            empty-label="无匹配目录"
+            :placeholder="t('选择项目目录')"
+            :empty-label="t('无匹配目录')"
             :options="targetDirectoryOptions"
           />
         </div>
         <div class="inst-field">
-          <span class="inst-field-label">指令文件名</span>
+          <span class="inst-field-label">{{ t('指令文件名') }}</span>
           <BSelectButton
             v-model="createFileName"
-            label="指令文件名"
+            :label="t('指令文件名')"
             :options="projectFileNames.map(name => ({ value: name, label: name }))"
           />
         </div>
       </div>
       <div v-else class="inst-modal-form">
         <div v-if="availableGlobalOptions.length" class="inst-field">
-          <span class="inst-field-label">全局指令位置</span>
+          <span class="inst-field-label">{{ t('全局指令位置') }}</span>
           <BSelectButton
             v-model="createGlobalPath"
-            label="全局指令位置"
+            :label="t('全局指令位置')"
             :options="availableGlobalOptions"
           />
         </div>
-        <p v-else class="inst-popover-empty">所有已登记的全局指令文件均已存在。</p>
+        <p v-else class="inst-popover-empty">{{ t('所有已登记的全局指令文件均已存在。') }}</p>
       </div>
       <template #footer>
-        <BButton size="sm" variant="ghost" @click="createOpen = false">取消</BButton>
+        <BButton size="sm" variant="ghost" @click="createOpen = false">{{ t('取消') }}</BButton>
         <BButton
           size="sm"
           variant="primary"
           :disabled="projectScope ? (!createDirectory || !createFileName) : !createGlobalPath"
           @click="submitCreate"
         >
-          进入编辑
+          {{ t('进入编辑') }}
         </BButton>
       </template>
     </BSheet>
@@ -1163,7 +1164,7 @@ defineExpose({ reload, openCreate })
       @update:open="!$event && closePlan()"
     >
       <div v-if="plan" class="inst-plan-body">
-        <BScrollArea class="inst-diff-scroll" label="变更差异" orientation="both">
+        <BScrollArea class="inst-diff-scroll" :label="t('变更差异')" orientation="both">
           <div v-if="planDiffRows.length" class="inst-diff-table">
             <div v-for="(row, index) in planDiffRows" :key="index" class="inst-diff-row" :data-kind="row.kind">
               <span class="inst-diff-ln">{{ row.oldLine ?? '' }}</span>
@@ -1172,16 +1173,16 @@ defineExpose({ reload, openCreate })
               <span class="inst-diff-text">{{ row.text || ' ' }}</span>
             </div>
           </div>
-          <p v-else class="inst-empty-inline">内容无变化</p>
+          <p v-else class="inst-empty-inline">{{ t('内容无变化') }}</p>
         </BScrollArea>
 
         <section v-if="plan.impacts?.length" class="inst-plan-section">
-          <div class="inst-popover-heading">影响的工具生效链</div>
+          <div class="inst-popover-heading">{{ t('影响的工具生效链') }}</div>
           <div class="inst-impact-list">
             <div v-for="impact in plan.impacts" :key="impact.tool" class="inst-impact-item">
               <strong>{{ impact.tool }}</strong>
               <small v-if="impact.chainPaths.length">{{ impact.chainPaths.join(' → ') }}</small>
-              <small v-else>全局指令变更会影响所有项目</small>
+              <small v-else>{{ t('全局指令变更会影响所有项目') }}</small>
             </div>
           </div>
         </section>
@@ -1199,7 +1200,7 @@ defineExpose({ reload, openCreate })
         </div>
       </div>
       <template #footer>
-        <BButton size="sm" variant="ghost" :disabled="applying" @click="closePlan">取消</BButton>
+        <BButton size="sm" variant="ghost" :disabled="applying" @click="closePlan">{{ t('取消') }}</BButton>
         <BButton
           v-if="plan"
           size="sm"
@@ -1207,17 +1208,17 @@ defineExpose({ reload, openCreate })
           :disabled="!plan.canApply || applying"
           @click="applyPlan"
         >
-          {{ applying ? '应用中…' : planActionLabel }}
+          {{ applying ? t('应用中…') : planActionLabel }}
         </BButton>
       </template>
     </BSheet>
 
     <BAlertDialog
       v-model:open="discardDialogOpen"
-      title="放弃未保存的修改？"
-      description="当前指令内容有未保存的改动，切换后将丢失这些编辑。"
-      confirm-label="放弃修改"
-      cancel-label="继续编辑"
+      :title="t('放弃未保存的修改？')"
+      :description="t('当前指令内容有未保存的改动，切换后将丢失这些编辑。')"
+      :confirm-label="t('放弃修改')"
+      :cancel-label="t('继续编辑')"
       danger
       @confirm="confirmDiscard"
       @cancel="cancelDiscard"

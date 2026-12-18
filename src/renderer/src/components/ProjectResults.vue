@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, intlLocale } from '../i18n'
 import { computed } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
@@ -14,11 +15,11 @@ const results = computed(() => {
 })
 </script>
 <template>
-  <section class="session-results" aria-label="项目执行结果">
+  <section class="session-results" :aria-label="t('项目执行结果')">
     <div class="result-context">
-      <p v-if="!results.length" role="status">此项目尚无执行记录。</p>
+      <p v-if="!results.length" role="status">{{ t('此项目尚无执行记录。') }}</p>
       <BButton v-for="{ run, title } in results" :key="run.id" class="history-commit" variant="ghost" @click="emit('open', run.sessionId, run.id)">
-        <strong>{{ title }}</strong><span>{{ new Date(run.startedAt).toLocaleString('zh-CN') }}</span>
+        <strong>{{ title }}</strong><span>{{ new Date(run.startedAt).toLocaleString(intlLocale()) }}</span>
       </BButton>
     </div>
   </section>

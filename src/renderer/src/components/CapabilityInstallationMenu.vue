@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { BMenu } from '@buddy-ui/vue'
 import { Ellipsis } from '@lucide/vue'
@@ -13,11 +14,11 @@ function actions(inst: Installation) {
   const editable = !!target && !inst.inventory.context.archived
   const prefix = inst.key + '/'
   return [
-    { id: prefix + 'edit', label: props.kind === 'skill' ? '管理 Skill…' : '编辑／移除…', disabled: !editable },
-    { id: prefix + 'copy', label: '安装到其他位置…' },
-    { id: prefix + 'sync', label: '同步到其他位置…' },
-    { id: prefix + (inst.item.enabled === false ? 'enable' : 'disable'), label: inst.item.enabled === false ? '启用…' : '停用…', disabled: !editable || !target?.toggle },
-    { id: prefix + 'remove', label: '移除…', danger: true, separatorBefore: true, disabled: !editable },
+    { id: prefix + 'edit', label: props.kind === 'skill' ? t('管理 Skill…') : t('编辑／移除…'), disabled: !editable },
+    { id: prefix + 'copy', label: t('安装到其他位置…') },
+    { id: prefix + 'sync', label: t('同步到其他位置…') },
+    { id: prefix + (inst.item.enabled === false ? 'enable' : 'disable'), label: inst.item.enabled === false ? t('启用…') : t('停用…'), disabled: !editable || !target?.toggle },
+    { id: prefix + 'remove', label: t('移除…'), danger: true, separatorBefore: true, disabled: !editable },
   ]
 }
 const items = computed(() => props.installs.length === 1 ? actions(props.installs[0]!) : props.installs.map((inst) => ({

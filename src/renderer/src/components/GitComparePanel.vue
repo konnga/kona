@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { BButton, BSelectButton, BSpinner } from '@buddy-ui/vue'
 import type { GitComparison, GitRepository } from '../../../shared/git-history'
@@ -35,7 +36,7 @@ function openFile(file: string) {
   if (target) emit('openFile', target)
 }
 function errorMessage(value: unknown) {
-  return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法读取比较结果。'
+  return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法读取比较结果。')
 }
 async function select(file: string) {
   const base = comparison.value, id = props.session.id
@@ -106,24 +107,24 @@ onUnmounted(() => { generation++; fileGeneration++ })
     @scope="emit('scope', $event)" @select="select" @open-file="openFile" @refresh="refresh" @history="emit('history')">
     <template #status>
       <div v-if="options.length" class="change-compare-selector">
-        <BSelectButton :model-value="choice" :options="options" label="基准分支"
+        <BSelectButton :model-value="choice" :options="options" :label="t('基准分支')"
           size="sm" :disabled="loading" @update:model-value="changeChoice" />
       </div>
     </template>
     <p v-if="error" role="alert" class="change-empty inspection-error">{{ error }}</p>
-    <BSpinner v-else-if="loading" label="读取版本比较" />
-    <p v-else-if="!repo?.head" class="change-empty">当前仓库没有可比较的提交。</p>
-    <p v-else-if="!options.length" class="change-empty">没有其他可比较的分支。</p>
-    <p v-else-if="!path" class="change-empty">所选版本没有文件变更。</p>
+    <BSpinner v-else-if="loading" :label="t('读取版本比较')" />
+    <p v-else-if="!repo?.head" class="change-empty">{{ t('当前仓库没有可比较的提交。') }}</p>
+    <p v-else-if="!options.length" class="change-empty">{{ t('没有其他可比较的分支。') }}</p>
+    <p v-else-if="!path" class="change-empty">{{ t('所选版本没有文件变更。') }}</p>
     <template v-else>
       <header class="change-diff-heading">
-        <BButton size="sm" variant="ghost" class="change-diff-name" :title="path" :aria-label="`打开当前文件 ${path}`" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
+        <BButton size="sm" variant="ghost" class="change-diff-name" :title="path" :aria-label="t('打开当前文件 {0}', { 0: path })" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <template v-if="counts"><span class="git-additions">+{{ counts.additions }}</span><span class="git-deletions">−{{ counts.deletions }}</span></template>
       </header>
       <p v-if="fileError" role="alert" class="change-empty inspection-error">{{ fileError }}</p>
-      <BSpinner v-else-if="reading" label="读取版本差异" />
+      <BSpinner v-else-if="reading" :label="t('读取版本差异')" />
       <WorkspaceReviewDiff v-else :rows="rows" :file-path="path" :selection="null" :reference-rows="[]" :reviewable="false" :load-context="loadBranchContext" />
-      <p v-if="truncated" class="change-empty">差异过长，已截断。</p>
+      <p v-if="truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
     </template>
   </ChangeWorkspaceLayout>
 </template>

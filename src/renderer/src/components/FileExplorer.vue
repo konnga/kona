@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { BAlertDialog, BButton, BMenu, BSpinner, BTreeView, type MenuEntry, type TreeNode, BScrollArea } from '@buddy-ui/vue'
 import {
@@ -126,7 +127,7 @@ onMounted(() => {
   observer = new ResizeObserver(([item]) => { if (item && item.contentRect.height > 0) height.value = Math.floor(item.contentRect.height) })
   if (viewport.value) observer.observe(viewport.value)
 })
-function failure(cause: unknown) { return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法读取项目文件。' }
+function failure(cause: unknown) { return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法读取项目文件。') }
 
 function load(path: string, force = false) {
   const id = props.workspaceId, scope = revision.value
@@ -136,13 +137,13 @@ function load(path: string, force = false) {
   error.value = ''
   if (!loading.value.includes(path)) loading.value.push(path)
   const job = (async () => {
-    if (!window.desktop) throw new Error('请在桌面应用中查看文件。')
+    if (!window.desktop) throw new Error(t('请在桌面应用中查看文件。'))
     const result = await window.desktop.listFiles(id, path === root ? '' : path, props.hidden)
     if (scope !== revision.value) return
     const existingSize = listings.get(path)?.length ?? 0
-    if (entries.value.size - existingSize + result.entries.length > 6000) throw new Error('已加载目录较多，请刷新后展开所需目录。')
+    if (entries.value.size - existingSize + result.entries.length > 6000) throw new Error(t('已加载目录较多，请刷新后展开所需目录。'))
     listings.set(path, result.entries)
-    if (result.truncated) notice.value = `目录 ${path} 仅显示前 1000 项。`
+    if (result.truncated) notice.value = t('目录 {0} 仅显示前 1000 项。', { 0: path })
   })().catch(cause => { if (scope === revision.value) error.value = failure(cause) }).finally(() => {
     if (scope === revision.value) {
       if (requests.get(path) === job) requests.delete(path)
@@ -407,15 +408,15 @@ const collapsibleNodeIds = computed(() => {
 const allContentCollapsed = computed(() => collapsibleNodeIds.value.length > 0 && collapsibleNodeIds.value.every(id => collapsedNodes.has(id)))
 
 const searchSummary = computed(() => {
-  if (searching.value && !fileMatches.value.length && !contentFiles.value.length) return '搜索中…'
+  if (searching.value && !fileMatches.value.length && !contentFiles.value.length) return t('搜索中…')
   const fileCount = fileMatches.value.length
   const contentFilesCount = textResult.value?.totalFiles ?? 0
   const contentHits = textResult.value?.totalMatches ?? 0
   const filePlus = fileResult.value.truncated ? '+' : ''
   const hitPlus = textResult.value?.truncated ? '+' : ''
-  if (fileCount && contentHits) return `文件 ${fileCount}${filePlus} · 内容 ${contentHits}${hitPlus} 处`
-  if (contentHits) return `${contentFilesCount} 个文件 · ${contentHits}${hitPlus} 处`
-  if (fileCount) return `${fileCount}${filePlus} 个文件`
+  if (fileCount && contentHits) return t('文件 {0}{1} · 内容 {2}{3} 处', { 0: fileCount, 1: filePlus, 2: contentHits, 3: hitPlus })
+  if (contentHits) return t('{0} 个文件 · {1}{2} 处', { 0: contentFilesCount, 1: contentHits, 2: hitPlus })
+  if (fileCount) return t('{0}{1} 个文件', { 0: fileCount, 1: filePlus })
   return ''
 })
 
@@ -461,7 +462,8 @@ function submitSearch() {
   }
   rerunSearch()
 }
-function focusSearch() {
+function focusSearch(initialQuery?: string) {
+  if (initialQuery) query.value = initialQuery
   void nextTick(() => {
     searchInput.value?.focus()
     searchInput.value?.select()
@@ -604,8 +606,8 @@ function closeContextMenu(event: Event) {
 }
 
 const isMac = computed(() => !!window.desktop?.isMac)
-const revealLabel = computed(() => isMac.value ? '在 Finder 中显示' : '在文件管理器中显示')
-const revealRootLabel = computed(() => isMac.value ? '在 Finder 中打开' : '在文件管理器中打开')
+const revealLabel = computed(() => isMac.value ? t('在 Finder 中显示') : t('在文件管理器中显示'))
+const revealRootLabel = computed(() => isMac.value ? t('在 Finder 中打开') : t('在文件管理器中打开'))
 
 const menuIcons: Record<string, typeof Copy> = {
   open: FileText,
@@ -632,11 +634,11 @@ const contextItems = computed<MenuEntry[]>(() => {
 
   if (target.kind === 'root') {
     items.push(
-      { id: 'new-file', label: '新建文件…', disabled: !props.canMutate },
-      { id: 'new-folder', label: '新建文件夹…', disabled: !props.canMutate },
-      { id: 'refresh-all', label: '刷新目录', separatorBefore: true },
-      { id: 'collapse-all', label: '全部折叠', disabled: expanded.value.length <= 1 },
-      { id: 'copy-abs-path', label: '复制绝对路径', separatorBefore: true, disabled: !props.cwd },
+      { id: 'new-file', label: t('新建文件…'), disabled: !props.canMutate },
+      { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
+      { id: 'refresh-all', label: t('刷新目录'), separatorBefore: true },
+      { id: 'collapse-all', label: t('全部折叠'), disabled: expanded.value.length <= 1 },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), separatorBefore: true, disabled: !props.cwd },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealRootLabel.value })
     return items
@@ -644,8 +646,8 @@ const contextItems = computed<MenuEntry[]>(() => {
 
   if (target.kind === 'symlink' || target.kind === 'other') {
     items.push(
-      { id: 'copy-path', label: '复制相对路径' },
-      { id: 'copy-abs-path', label: '复制绝对路径', disabled: !props.cwd },
+      { id: 'copy-path', label: t('复制相对路径') },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
     return items
@@ -654,32 +656,32 @@ const contextItems = computed<MenuEntry[]>(() => {
   if (target.kind === 'directory') {
     const isExpanded = expanded.value.includes(target.path)
     items.push(
-      { id: 'toggle-expand', label: isExpanded ? '折叠' : '展开' },
-      { id: 'new-file', label: '新建文件…', separatorBefore: true, disabled: !props.canMutate },
-      { id: 'new-folder', label: '新建文件夹…', disabled: !props.canMutate },
-      { id: 'refresh-dir', label: '刷新' },
-      { id: 'rename', label: '重命名', separatorBefore: true, disabled: !props.canMutate },
-      { id: 'copy-path', label: '复制相对路径', separatorBefore: true },
-      { id: 'copy-abs-path', label: '复制绝对路径', disabled: !props.cwd },
+      { id: 'toggle-expand', label: isExpanded ? t('折叠') : t('展开') },
+      { id: 'new-file', label: t('新建文件…'), separatorBefore: true, disabled: !props.canMutate },
+      { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
+      { id: 'refresh-dir', label: t('刷新') },
+      { id: 'rename', label: t('重命名'), separatorBefore: true, disabled: !props.canMutate },
+      { id: 'copy-path', label: t('复制相对路径'), separatorBefore: true },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
-    if (props.canReference) items.push({ id: 'reference', label: '引用路径到会话', separatorBefore: true })
-    items.push({ id: 'delete', label: '移至废纸篓', separatorBefore: true, danger: true, disabled: !canTrash })
+    if (props.canReference) items.push({ id: 'reference', label: t('引用路径到会话'), separatorBefore: true })
+    items.push({ id: 'delete', label: t('移至废纸篓'), separatorBefore: true, danger: true, disabled: !canTrash })
     return items
   }
 
   // Regular file
   items.push(
-    { id: 'open', label: '打开' },
-    { id: 'new-file', label: '新建文件…', separatorBefore: true, disabled: !props.canMutate },
-    { id: 'new-folder', label: '新建文件夹…', disabled: !props.canMutate },
-    { id: 'rename', label: '重命名', separatorBefore: true, disabled: !props.canMutate },
-    { id: 'copy-path', label: '复制相对路径', separatorBefore: true },
-    { id: 'copy-abs-path', label: '复制绝对路径', disabled: !props.cwd },
+    { id: 'open', label: t('打开') },
+    { id: 'new-file', label: t('新建文件…'), separatorBefore: true, disabled: !props.canMutate },
+    { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
+    { id: 'rename', label: t('重命名'), separatorBefore: true, disabled: !props.canMutate },
+    { id: 'copy-path', label: t('复制相对路径'), separatorBefore: true },
+    { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
   )
   if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
-  if (props.canReference) items.push({ id: 'reference', label: '引用文件路径到会话', separatorBefore: true })
-  items.push({ id: 'delete', label: '移至废纸篓', separatorBefore: true, danger: true, disabled: !canTrash })
+  if (props.canReference) items.push({ id: 'reference', label: t('引用文件路径到会话'), separatorBefore: true })
+  items.push({ id: 'delete', label: t('移至废纸篓'), separatorBefore: true, danger: true, disabled: !canTrash })
   return items
 })
 
@@ -726,7 +728,7 @@ async function finishCreate(name?: string) {
 async function beginRename(path: string, kind: EntryKind) {
   if (!props.workspaceId || !props.canMutate || path === root || kind === 'symlink' || kind === 'other') return
   if (props.hasDirtyPath?.(path, kind === 'directory')) {
-    toast.notify({ title: '请先保存或放弃该文件或目录中未保存的修改，再重命名。', tone: 'error' })
+    toast.notify({ title: t('请先保存或放弃该文件或目录中未保存的修改，再重命名。'), tone: 'error' })
     return
   }
   creating.value = null
@@ -771,7 +773,7 @@ async function finishRename(path: string, newName?: string) {
 function askDelete(path: string, kind: FileEntry['kind']) {
   if (!props.workspaceId || !props.canMutate || path === root) return
   if (props.hasSavingPath?.(path, kind === 'directory')) {
-    toast.notify({ title: '文件正在保存，请稍后再试。', tone: 'error' })
+    toast.notify({ title: t('文件正在保存，请稍后再试。'), tone: 'error' })
     return
   }
   deleteTarget.value = { path, name: entryNameOf(path), kind }
@@ -782,8 +784,8 @@ const deleteDescription = computed(() => {
   const target = deleteTarget.value
   if (!target) return ''
   const parts = [target.path]
-  if (target.kind === 'directory') parts.push('该文件夹及其中的所有内容将被移至废纸篓。')
-  if (props.hasDirtyPath?.(target.path, target.kind === 'directory')) parts.push('未保存的草稿将一并丢弃。')
+  if (target.kind === 'directory') parts.push(t('该文件夹及其中的所有内容将被移至废纸篓。'))
+  if (props.hasDirtyPath?.(target.path, target.kind === 'directory')) parts.push(t('未保存的草稿将一并丢弃。'))
   return parts.join('\n')
 })
 
@@ -804,7 +806,7 @@ async function confirmDelete() {
     selected.value = selected.value.filter(item => item !== target.path && !item.startsWith(`${target.path}/`))
     await reloadDirectory(parent)
     emit('deleted', target.path, target.kind)
-    toast.notify({ title: '已移至废纸篓', duration: 1800 })
+    toast.notify({ title: t('已移至废纸篓'), duration: 1800 })
   } catch (cause) {
     toast.notify({ title: failure(cause), tone: 'error' })
   }
@@ -815,7 +817,7 @@ async function copyText(text: string, label: string) {
     await navigator.clipboard.writeText(text)
     toast.notify({ title: label, duration: 1800 })
   } catch {
-    toast.notify({ title: '无法写入剪贴板', tone: 'error' })
+    toast.notify({ title: t('无法写入剪贴板'), tone: 'error' })
   }
 }
 
@@ -858,11 +860,11 @@ async function runContextAction(action: string) {
     return
   }
   if (action === 'copy-path') {
-    void copyText(target.path, '已复制相对路径')
+    void copyText(target.path, t('已复制相对路径'))
     return
   }
   if (action === 'copy-abs-path' && props.cwd) {
-    void copyText(joinWorkspacePath(props.cwd, target.path), '已复制绝对路径')
+    void copyText(joinWorkspacePath(props.cwd, target.path), t('已复制绝对路径'))
     return
   }
   if (action === 'reveal-os' && props.workspaceId && window.desktop?.revealWorkspacePath) {
@@ -925,8 +927,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           v-model="query"
           type="text"
           class="file-search-input"
-          placeholder="搜索文件名或内容"
-          aria-label="搜索文件名或文件内容"
+          :placeholder="t('搜索文件名或内容')"
+          :aria-label="t('搜索文件名或文件内容')"
           spellcheck="false"
           autocomplete="off"
           :maxlength="512"
@@ -936,22 +938,22 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           v-if="query"
           type="button"
           class="file-search-clear"
-          aria-label="清除搜索"
-          title="清除搜索"
+          :aria-label="t('清除搜索')"
+          :title="t('清除搜索')"
           @click="clearSearch"
         >
           <X aria-hidden="true" />
         </button>
       </div>
       <div v-if="showSearchBar" class="file-search-controls">
-        <div class="file-search-toggles" role="group" aria-label="搜索选项">
+        <div class="file-search-toggles" role="group" :aria-label="t('搜索选项')">
           <button
             type="button"
             class="workspace-search-flag"
             :data-active="caseSensitive || undefined"
             :aria-pressed="caseSensitive"
-            title="区分大小写"
-            aria-label="区分大小写"
+            :title="t('区分大小写')"
+            :aria-label="t('区分大小写')"
             @click="caseSensitive = !caseSensitive"
           >
             <CaseSensitive aria-hidden="true" />
@@ -961,8 +963,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="wholeWord || undefined"
             :aria-pressed="wholeWord"
-            title="全字匹配"
-            aria-label="全字匹配"
+            :title="t('全字匹配')"
+            :aria-label="t('全字匹配')"
             @click="wholeWord = !wholeWord"
           >
             <WholeWord aria-hidden="true" />
@@ -972,8 +974,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="regex || undefined"
             :aria-pressed="regex"
-            title="使用正则表达式"
-            aria-label="使用正则表达式"
+            :title="t('使用正则表达式')"
+            :aria-label="t('使用正则表达式')"
             @click="regex = !regex"
           >
             <Regex aria-hidden="true" />
@@ -984,8 +986,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="term"
             type="button"
             class="workspace-search-flag"
-            title="刷新搜索结果"
-            aria-label="刷新搜索结果"
+            :title="t('刷新搜索结果')"
+            :aria-label="t('刷新搜索结果')"
             :disabled="searching"
             @click="rerunSearch"
           >
@@ -995,8 +997,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="contentFiles.length"
             type="button"
             class="workspace-search-flag"
-            :title="searchTreeMode ? '以列表形式查看' : '以树形形式查看'"
-            :aria-label="searchTreeMode ? '以列表形式查看' : '以树形形式查看'"
+            :title="searchTreeMode ? t('以列表形式查看') : t('以树形形式查看')"
+            :aria-label="searchTreeMode ? t('以列表形式查看') : t('以树形形式查看')"
             @click="searchTreeMode = !searchTreeMode"
           >
             <List v-if="searchTreeMode" aria-hidden="true" />
@@ -1006,8 +1008,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="contentFiles.length"
             type="button"
             class="workspace-search-flag"
-            :title="allContentCollapsed ? '全部展开' : '全部折叠'"
-            :aria-label="allContentCollapsed ? '全部展开' : '全部折叠'"
+            :title="allContentCollapsed ? t('全部展开') : t('全部折叠')"
+            :aria-label="allContentCollapsed ? t('全部展开') : t('全部折叠')"
             @click="toggleAllContentCollapsed"
           >
             <ChevronsUpDown v-if="allContentCollapsed" aria-hidden="true" />
@@ -1018,8 +1020,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="showFilters || Boolean(include.trim() || exclude.trim()) || undefined"
             :aria-expanded="showFilters"
-            title="包含/排除文件"
-            aria-label="切换包含与排除文件"
+            :title="t('包含/排除文件')"
+            :aria-label="t('切换包含与排除文件')"
             @click="showFilters = !showFilters"
           >
             <Ellipsis aria-hidden="true" />
@@ -1027,20 +1029,20 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
         </div>
       </div>
       <div v-if="showFilters" class="file-search-filters">
-        <input v-model="include" type="text" placeholder="包含文件，如 src/**, *.ts" aria-label="包含的文件" spellcheck="false" autocomplete="off" />
-        <input v-model="exclude" type="text" placeholder="排除文件，如 dist, *.test.ts" aria-label="排除的文件" spellcheck="false" autocomplete="off" />
+        <input v-model="include" type="text" :placeholder="t('包含文件，如 src/**, *.ts')" :aria-label="t('包含的文件')" spellcheck="false" autocomplete="off" />
+        <input v-model="exclude" type="text" :placeholder="t('排除文件，如 dist, *.test.ts')" :aria-label="t('排除的文件')" spellcheck="false" autocomplete="off" />
       </div>
       <div v-if="term && (searching || searchSummary)" class="file-search-summary">
-        <BSpinner v-if="searching" size="sm" label="正在搜索" />
+        <BSpinner v-if="searching" size="sm" :label="t('正在搜索')" />
         <span>{{ searchSummary }}</span>
       </div>
     </div>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
     <p v-if="notice" role="status" class="muted">{{ notice }}</p>
-    <BScrollArea v-if="term" ref="resultList" orientation="vertical" class="file-search-list" label="项目搜索结果" @contextmenu="openContextMenu">
+    <BScrollArea v-if="term" ref="resultList" orientation="vertical" class="file-search-list" :label="t('项目搜索结果')" @contextmenu="openContextMenu">
       <p v-if="searchError" role="alert" class="file-search-error">{{ searchError }}</p>
       <template v-if="fileMatches.length">
-        <div v-if="contentFiles.length" class="file-search-section-label">文件</div>
+        <div v-if="contentFiles.length" class="file-search-section-label">{{ t('文件') }}</div>
         <BButton
           v-for="path in displayedFileMatches"
           :key="`file:${path}`"
@@ -1062,13 +1064,13 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           class="file-search-more"
           @click="showAllFileMatches = true"
         >
-          展开其余 {{ fileMatches.length - 6 }} 个文件
+          {{ t('展开其余') }} {{ fileMatches.length - 6 }} {{ t('个文件') }}
         </button>
       </template>
 
       <template v-if="contentFiles.length">
-        <div v-if="fileMatches.length" class="file-search-section-label">文件内容</div>
-        <div class="file-content-results" role="tree" aria-label="文件内容搜索结果">
+        <div v-if="fileMatches.length" class="file-search-section-label">{{ t('文件内容') }}</div>
+        <div class="file-content-results" role="tree" :aria-label="t('文件内容搜索结果')">
           <template v-for="row in contentRows" :key="row.key">
             <button
               v-if="row.kind === 'folder' && row.folder"
@@ -1124,14 +1126,14 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
       </template>
 
       <p v-if="!searching && !searchError && !fileMatches.length && !contentFiles.length" role="status" class="file-search-empty">
-        未找到匹配的文件或内容
+        {{ t('未找到匹配的文件或内容') }}
       </p>
       <p v-if="textResult?.truncated || fileResult.truncated" role="status" class="file-search-truncated">
-        仅显示部分结果，请缩小搜索范围。
+        {{ t('仅显示部分结果，请缩小搜索范围。') }}
       </p>
     </BScrollArea>
     <div v-show="!term" ref="viewport" class="file-tree-viewport" @contextmenu="openContextMenu" @keydown.capture="treeKey">
-      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" label="工作目录文件" show-lines virtual sticky-scroll :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0])">
+      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" :label="t('工作目录文件')" show-lines virtual sticky-scroll :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0])">
         <template #icon="{ item, expanded: open }">
           <FileEntryIcon
             v-if="item.id === creatingId && creating"
@@ -1149,15 +1151,15 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
         <template #label="{ item }">
           <FileNameEditor
             v-if="item.id === creatingId && creating"
-            :label="creating.kind === 'directory' ? '新建文件夹名称' : '新建文件名称'"
-            :placeholder="creating.kind === 'directory' ? '文件夹名称' : '文件名称'"
+            :label="creating.kind === 'directory' ? t('新建文件夹名称') : t('新建文件名称')"
+            :placeholder="creating.kind === 'directory' ? t('文件夹名称') : t('文件名称')"
             @draft="creatingDraft = $event"
             @finish="finishCreate"
           />
           <FileNameEditor
             v-else-if="renaming === item.id"
             :initial-value="item.label"
-            label="重命名"
+            :label="t('重命名')"
             :select-stem="entryKind(item.id) === 'file'"
             @finish="finishRename(item.id, $event)"
           />
@@ -1178,7 +1180,7 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           type="button"
           class="file-context-anchor"
           tabindex="-1"
-          :aria-label="context ? entryNameOf(context.path) : '文件菜单'"
+          :aria-label="context ? entryNameOf(context.path) : t('文件菜单')"
           :style="context && { left: `${context.x}px`, top: `${context.y}px` }"
         />
         <template #item="{ item }">
@@ -1196,10 +1198,10 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
     </Teleport>
     <BAlertDialog
       v-model:open="deleteOpen"
-      :title="`将「${deleteTarget?.name ?? ''}」移至废纸篓？`"
+      :title="t('将「{0}」移至废纸篓？', { 0: deleteTarget?.name ?? '' })"
       :description="deleteDescription"
-      confirm-label="移至废纸篓"
-      cancel-label="取消"
+      :confirm-label="t('移至废纸篓')"
+      :cancel-label="t('取消')"
       danger
       @confirm="confirmDelete"
       @cancel="deleteTarget = null"

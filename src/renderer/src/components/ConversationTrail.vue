@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, intlLocale } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { BButton, BSpinner } from '@buddy-ui/vue'
 import { Bookmark } from '@lucide/vue'
@@ -10,11 +11,11 @@ const emit = defineEmits<{ jump: [id: string, scrubbing?: boolean] }>()
 const host = ref<HTMLElement>(), list = ref<HTMLElement>(), card = ref<HTMLElement>()
 const anchor = shallowRef<HTMLButtonElement>()
 const previewId = ref(''), previewY = ref(0)
-const clockFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-const dateTimeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' })
+const clockFormat = computed(() => new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))
+const dateTimeFormat = computed(() => new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' }))
 const timedStops = computed(() => props.stops.map(stop => {
   const date = new Date(stop.createdAt ?? 0)
-  const time = date.getTime() > 0 ? { clock: clockFormat.format(date), full: dateTimeFormat.format(date), iso: date.toISOString() } : null
+  const time = date.getTime() > 0 ? { clock: clockFormat.value.format(date), full: dateTimeFormat.value.format(date), iso: date.toISOString() } : null
   return { ...stop, time }
 }))
 const previewIndex = computed(() => timedStops.value.findIndex(stop => stop.id === previewId.value))
@@ -152,7 +153,7 @@ function key(event: KeyboardEvent) {
 </script>
 
 <template>
-  <nav ref="host" class="conversation-trail" :data-preview="!!preview || undefined" aria-label="会话轨迹" @keydown="key"
+  <nav ref="host" class="conversation-trail" :data-preview="!!preview || undefined" :aria-label="t('会话轨迹')" @keydown="key"
     @pointerleave="leave" @focusout="!host?.contains($event.relatedTarget as Node | null) && closePreview()">
     <div ref="list" class="trail-stops" :style="{ '--trail-stop-count': timedStops.length }"
       @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish">
@@ -160,7 +161,7 @@ function key(event: KeyboardEvent) {
         :data-distance="previewIndex >= 0 && Math.abs(index - previewIndex) <= 3 ? Math.abs(index - previewIndex) : undefined"
         :data-bookmarked="bookmarks.has(stop.id) || undefined"
         :aria-current="current === stop.id ? 'location' : undefined"
-        :aria-label="`跳至第 ${index + 1} 条用户消息：${stop.prompt}${bookmarks.has(stop.id) ? '（已加书签）' : ''}`"
+        :aria-label="t('跳至第 {0} 条用户消息：{1}{2}', { 0: index + 1, 1: stop.prompt, 2: bookmarks.has(stop.id) ? t('（已加书签）') : '' })"
         :aria-description="stop.time?.full"
         aria-haspopup="dialog" :aria-expanded="previewId === stop.id" :aria-controls="previewId === stop.id ? cardId : undefined"
         :tabindex="stop.id === (previewId || current || stops.at(-1)?.id) ? 0 : -1"
@@ -169,11 +170,11 @@ function key(event: KeyboardEvent) {
         <span class="trail-tick" aria-hidden="true" />
       </button>
     </div>
-    <div v-if="preview" :id="cardId" ref="card" role="dialog" aria-label="轮次预览" class="trail-preview"
+    <div v-if="preview" :id="cardId" ref="card" role="dialog" :aria-label="t('轮次预览')" class="trail-preview"
       :style="{ '--preview-y': previewY + 'px' }" @pointerenter="keepPreview" @click="jumpFromPreview">
       <div class="trail-preview-heading"><strong>{{ preview.prompt }}</strong>
-        <BSpinner v-if="locating === preview.id" size="sm" label="正在定位消息" />
-        <BButton variant="ghost" size="sm" icon-only :aria-label="bookmarks.has(preview.id) ? '移除轮次书签' : '添加轮次书签'"
+        <BSpinner v-if="locating === preview.id" size="sm" :label="t('正在定位消息')" />
+        <BButton variant="ghost" size="sm" icon-only :aria-label="bookmarks.has(preview.id) ? t('移除轮次书签') : t('添加轮次书签')"
           :aria-pressed="bookmarks.has(preview.id)" @click.stop="toggleBookmark"><Bookmark aria-hidden="true" /></BButton>
       </div>
       <time v-if="preview.time" class="trail-preview-time" :datetime="preview.time.iso">{{ preview.time.full }}</time>

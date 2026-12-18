@@ -15,6 +15,7 @@ function rememberCatalog(key: string, items: AgentModel[]) {
 </script>
 
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BPopover, BScrollArea, BSearchField, BSlider, BSpinner } from '@buddy-ui/vue'
 import { Check, CircleAlert, RefreshCw } from '@lucide/vue'
@@ -80,7 +81,7 @@ const modelName = computed(() =>
   || modelId.value
   || activeProviderDefaultName.value
   || defaultOption.value?.name
-  || (loading.value ? '读取模型…' : '选择模型'),
+  || (loading.value ? t('读取模型…') : t('选择模型')),
 )
 
 const activeCatalogModels = computed<Array<AgentModel & { external?: boolean }>>(() => {
@@ -144,7 +145,7 @@ const models = computed(() => {
   return catalogModels.value.filter(option => !term || `${option.name} ${option.id}`.toLocaleLowerCase().includes(term))
 })
 
-const pickerLabel = computed(() => props.agentId === 'codex' || levels.value.length > 1 ? '模型和思考等级' : '选择模型')
+const pickerLabel = computed(() => props.agentId === 'codex' || levels.value.length > 1 ? t('模型和思考等级') : t('选择模型'))
 
 function effortLabel(level: string): string {
   if (level === 'xhigh') return 'Extra High'
@@ -183,7 +184,7 @@ async function loadModels(force = false) {
   loading.value = true
   error.value = ''
   try {
-    if (!window.desktop) throw new Error('请在桌面应用中读取模型。')
+    if (!window.desktop) throw new Error(t('请在桌面应用中读取模型。'))
     const result = props.sessionId
       ? await window.desktop.sessionModels(props.sessionId)
       : await window.desktop.agentModels(props.projectId, props.agentId)
@@ -192,7 +193,7 @@ async function loadModels(force = false) {
       rememberCatalog(key, result)
     }
   } catch (cause) {
-    if (revision === generation) error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '模型列表读取失败。'
+    if (revision === generation) error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('模型列表读取失败。')
   } finally {
     if (revision === generation) loading.value = false
   }
@@ -228,7 +229,7 @@ async function loadPreviewModels(targetProfileId: string, force = false) {
   previewError.value = ''
   previewCatalog.value = null
   try {
-    if (!window.desktop) throw new Error('请在桌面应用中读取模型。')
+    if (!window.desktop) throw new Error(t('请在桌面应用中读取模型。'))
     const result = await window.desktop.agentModels(props.projectId, props.agentId, targetProfileId)
     if (revision === previewGeneration && browsingProfileId.value === targetProfileId) {
       previewCatalog.value = result
@@ -236,7 +237,7 @@ async function loadPreviewModels(targetProfileId: string, force = false) {
     }
   } catch (cause) {
     if (revision === previewGeneration && browsingProfileId.value === targetProfileId) {
-      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '模型列表读取失败。'
+      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('模型列表读取失败。')
     }
   } finally {
     if (revision === previewGeneration) previewLoading.value = false
@@ -287,7 +288,7 @@ async function applyBrowsingSourceDefault() {
     emit('profileChanged')
     open.value = false
   } catch (cause) {
-    previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '切换来源失败。'
+    previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('切换来源失败。')
   } finally {
     switchingProvider.value = false
   }
@@ -337,7 +338,7 @@ async function chooseModel(option: AgentModel) {
       rememberCatalog(cacheKeyFor(targetProfileId), nextCatalog)
       emit('profileChanged')
     } catch (cause) {
-      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '切换模型供应商失败。'
+      previewError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('切换模型供应商失败。')
       return
     } finally {
       switchingProvider.value = false
@@ -385,10 +386,10 @@ function chooseEffort(index: number) {
       <div class="composer-model-shell">
       <div v-if="supportsProviders && compatibleProviders.length" class="composer-model-section composer-provider-section">
         <div class="composer-section-head">
-          <span>来源</span>
-          <button type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">管理供应商</button>
+          <span>{{ t('来源') }}</span>
+          <button type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">{{ t('管理供应商') }}</button>
         </div>
-        <div class="composer-provider-tabs" role="tablist" aria-label="筛选模型来源">
+        <div class="composer-provider-tabs" role="tablist" :aria-label="t('筛选模型来源')">
           <button
             type="button"
             role="tab"
@@ -398,8 +399,8 @@ function chooseEffort(index: number) {
             :disabled="switchingProvider"
             @click="browseSource(activeProviderId ? '' : activeProfileId)"
           >
-            <span>本机配置</span>
-            <span v-if="!activeProviderId" class="composer-provider-tab-dot" title="当前使用中" aria-hidden="true" />
+            <span>{{ t('本机配置') }}</span>
+            <span v-if="!activeProviderId" class="composer-provider-tab-dot" :title="t('当前使用中')" aria-hidden="true" />
           </button>
           <button
             v-for="provider in compatibleProviders"
@@ -413,30 +414,30 @@ function chooseEffort(index: number) {
             @click="browseSource(providerProfileId(provider.id, agentId))"
           >
             <span class="composer-provider-tab-label">{{ provider.name }}</span>
-            <span v-if="activeProviderId === provider.id" class="composer-provider-tab-dot" title="当前使用中" aria-hidden="true" />
+            <span v-if="activeProviderId === provider.id" class="composer-provider-tab-dot" :title="t('当前使用中')" aria-hidden="true" />
           </button>
         </div>
       </div>
       <div v-if="displayedLoading" class="composer-model-empty" role="status">
-        <BSpinner size="sm" label="正在读取模型" />
-        <span class="composer-model-empty-title">正在读取模型…</span>
+        <BSpinner size="sm" :label="t('正在读取模型')" />
+        <span class="composer-model-empty-title">{{ t('正在读取模型…') }}</span>
       </div>
       <div v-else-if="displayedError" class="composer-model-empty" role="alert">
         <span class="composer-model-empty-icon is-error" aria-hidden="true"><CircleAlert /></span>
         <p class="composer-model-empty-text">{{ displayedError }}</p>
         <div class="composer-model-empty-actions">
-          <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />重试</BButton>
-          <BButton v-if="!isBrowsingActiveSource && !browsingProvider" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">切回本机配置</BButton>
+          <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />{{ t('重试') }}</BButton>
+          <BButton v-if="!isBrowsingActiveSource && !browsingProvider" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">{{ t('切回本机配置') }}</BButton>
         </div>
       </div>
       <div v-else-if="catalogModels.length" class="composer-model-popover">
         <div class="composer-model-section">
           <div class="composer-section-head">
-            <span>模型</span>
-            <button v-if="supportsProviders && !compatibleProviders.length" type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">自定义供应商</button>
+            <span>{{ t('模型') }}</span>
+            <button v-if="supportsProviders && !compatibleProviders.length" type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">{{ t('自定义供应商') }}</button>
           </div>
-          <BSearchField v-if="catalogModels.length > 8" v-model="query" label="搜索模型" hidden-label placeholder="搜索模型" />
-          <BScrollArea v-if="models.length || !query.trim()" label="可选模型" class="composer-model-choices" :viewport-attrs="{ tabindex: -1 }">
+          <BSearchField v-if="catalogModels.length > 8" v-model="query" :label="t('搜索模型')" hidden-label :placeholder="t('搜索模型')" />
+          <BScrollArea v-if="models.length || !query.trim()" :label="t('可选模型')" class="composer-model-choices" :viewport-attrs="{ tabindex: -1 }">
             <div class="composer-model-rows">
               <button
                 v-for="option in models"
@@ -448,26 +449,26 @@ function chooseEffort(index: number) {
                 @click="chooseModel(option)"
               >
                 <span class="composer-model-option-label">{{ option.name }}</span>
-                <span v-if="option.external" class="composer-model-tag">当前</span>
-                <span v-else-if="(option.isDefault || option.id === displayedDefaultOption?.id) && option.name !== '默认模型'" class="composer-model-tag">默认</span>
+                <span v-if="option.external" class="composer-model-tag">{{ t('当前') }}</span>
+                <span v-else-if="(option.isDefault || option.id === displayedDefaultOption?.id) && option.name !== '默认模型'" class="composer-model-tag">{{ t('默认') }}</span>
                 <Check v-if="isOptionSelected(option)" class="composer-model-check" aria-hidden="true" />
               </button>
             </div>
           </BScrollArea>
           <div v-else class="composer-model-empty composer-model-empty-compact" role="status">
             <EmptyStateIllustration scene="searchEmpty" class="composer-model-empty-illustration" />
-            <span class="composer-model-empty-title">没有匹配的模型</span>
-            <BButton size="sm" variant="ghost" @click="query = ''">清除搜索</BButton>
+            <span class="composer-model-empty-title">{{ t('没有匹配的模型') }}</span>
+            <BButton size="sm" variant="ghost" @click="query = ''">{{ t('清除搜索') }}</BButton>
           </div>
         </div>
 
         <div v-if="isBrowsingActiveSource && levels.length > 1" class="composer-model-section">
           <div class="composer-section-head">
-            <span>思考强度</span>
+            <span>{{ t('思考强度') }}</span>
             <strong v-if="effort" class="composer-effort-value">{{ effortLabel(effort) }}</strong>
           </div>
           <div class="composer-effort-scale">
-            <BSlider :model-value="effortIndex" label="思考等级" aria-label="思考等级" :value-text="effortLabel(effort)" :max="levels.length - 1" @update:model-value="chooseEffort" />
+            <BSlider :model-value="effortIndex" :label="t('思考等级')" :aria-label="t('思考等级')" :value-text="effortLabel(effort)" :max="levels.length - 1" @update:model-value="chooseEffort" />
             <div class="composer-effort-ticks" aria-hidden="true">
               <span
                 v-for="(level, index) in levels"
@@ -482,14 +483,14 @@ function chooseEffort(index: number) {
       <div v-else class="composer-model-empty" role="status">
         <EmptyStateIllustration scene="capabilitiesEmpty" class="composer-model-empty-illustration" />
         <span class="composer-model-empty-title">
-          {{ browsingProvider ? `${browsingProvider.name} 暂无已启用模型` : `${agentName || '当前 Agent'} 暂无可用模型` }}
+          {{ browsingProvider ? t('{0} 暂无已启用模型', { 0: browsingProvider.name }) : t('{0} 暂无可用模型', { 0: agentName || t('当前 Agent') }) }}
         </span>
         <div class="composer-model-empty-actions">
-          <BButton v-if="browsingProvider" size="sm" @click="open = false; emit('openProviders')">管理供应商</BButton>
+          <BButton v-if="browsingProvider" size="sm" @click="open = false; emit('openProviders')">{{ t('管理供应商') }}</BButton>
           <template v-else>
-            <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />重新读取</BButton>
-            <BButton v-if="!isBrowsingActiveSource" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">切回本机配置</BButton>
-            <BButton v-else-if="supportsProviders && !compatibleProviders.length" size="sm" variant="ghost" @click="open = false; emit('openProviders')">添加供应商</BButton>
+            <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />{{ t('重新读取') }}</BButton>
+            <BButton v-if="!isBrowsingActiveSource" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">{{ t('切回本机配置') }}</BButton>
+            <BButton v-else-if="supportsProviders && !compatibleProviders.length" size="sm" variant="ghost" @click="open = false; emit('openProviders')">{{ t('添加供应商') }}</BButton>
           </template>
         </div>
       </div>

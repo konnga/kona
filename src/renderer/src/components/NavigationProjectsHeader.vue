@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Ellipsis, FolderPlus, Search } from '@lucide/vue'
@@ -24,11 +25,11 @@ function showSearch() {
 }
 defineExpose({ showSearch })
 const options = computed(() => [
-  { id: 'agent', label: '按 Agent 分组', checked: grouping.value === 'agent' },
-  { id: 'project', label: '按项目混排', checked: grouping.value === 'project' },
-  { id: 'recent', label: '最近活动', checked: props.sort === 'recent', separatorBefore: true },
-  { id: 'manual', label: '手动排序', checked: props.sort === 'manual' },
-  { id: 'archived', label: '显示已归档', checked: props.archived, separatorBefore: true },
+  { id: 'agent', label: t('按 Agent 分组'), checked: grouping.value === 'agent' },
+  { id: 'project', label: t('按项目混排'), checked: grouping.value === 'project' },
+  { id: 'recent', label: t('最近活动'), checked: props.sort === 'recent', separatorBefore: true },
+  { id: 'manual', label: t('手动排序'), checked: props.sort === 'manual' },
+  { id: 'archived', label: t('显示已归档'), checked: props.archived, separatorBefore: true },
 ])
 function selectOption(id: string) {
   if (id === 'recent' || id === 'manual') emit('sort', id)
@@ -42,23 +43,23 @@ function selectOption(id: string) {
     <h2>
       <BButton class="projects-disclosure" variant="ghost" size="sm" :aria-expanded="!collapsed || !!query.trim()"
         :disabled="!!query.trim()" @click="collapsed = !collapsed">
-        <ChevronRight v-if="collapsed && !query.trim()" aria-hidden="true" /><ChevronDown v-else aria-hidden="true" />项目
+        <ChevronRight v-if="collapsed && !query.trim()" aria-hidden="true" /><ChevronDown v-else aria-hidden="true" />{{ t('项目') }}
       </BButton>
     </h2>
     <div class="projects-actions">
-      <ActionButton variant="ghost" size="sm" icon-only label="添加项目" :disabled="!canAdd" @click="emit('add')">
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('添加项目')" :disabled="!canAdd" @click="emit('add')">
         <FolderPlus aria-hidden="true" />
       </ActionButton>
       <BMenu :items="options" @check="selectOption">
-        <ActionButton variant="ghost" size="sm" icon-only label="会话排序"><Ellipsis aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('会话排序')"><Ellipsis aria-hidden="true" /></ActionButton>
       </BMenu>
-    <BPopover v-model:open="open" label="搜索项目与会话" side="bottom" align="end" :width="280" @open-auto-focus="focusSearch">
+    <BPopover v-model:open="open" :label="t('搜索项目与会话')" side="bottom" align="end" :width="280" @open-auto-focus="focusSearch">
       <template #trigger>
-        <ActionButton variant="ghost" size="sm" icon-only label="搜索项目与会话" shortcut="searchSessions" :hint="query.trim() ? `搜索：${query}` : '搜索项目与会话'" :data-active="open || !!query.trim() || undefined">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('搜索项目与会话')" shortcut="searchSessions" :hint="query.trim() ? t('搜索：{0}', { 0: query }) : t('搜索项目与会话')" :data-active="open || !!query.trim() || undefined">
           <Search aria-hidden="true" />
         </ActionButton>
       </template>
-      <BSearchField ref="search" v-model="query" label="搜索会话" hidden-label placeholder="搜索项目或会话" @search="open = false" />
+      <BSearchField ref="search" v-model="query" :label="t('搜索会话')" hidden-label :placeholder="t('搜索项目或会话')" @search="open = false" />
     </BPopover>
     </div>
   </div>

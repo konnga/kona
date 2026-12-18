@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSheet } from '@buddy-ui/vue'
 import { Check, Copy, File, FileText, Film, Image, Music, X } from '@lucide/vue'
@@ -37,7 +38,7 @@ const items = computed(() =>
       pastedText,
       previewUrl: preview?.previewUrl,
       imageFile: preview?.imageFile,
-      meta: pastedText ? `${pastedText.lines} 行 · ${sizeLabel}` : ext ? `${ext} · ${sizeLabel}` : sizeLabel,
+      meta: pastedText ? t('{0} 行 · {1}', { 0: pastedText.lines, 1: sizeLabel }) : ext ? `${ext} · ${sizeLabel}` : sizeLabel,
       firstLine: pastedText ? pastedText.text.trim().split(/\r?\n/, 1)[0]?.slice(0, 80) ?? '' : '',
     }
   }),
@@ -111,7 +112,7 @@ function iconFor(kind: AttachmentMediaKind) {
             type="button"
             class="composer-attachment-thumb-trigger image-viewer-trigger"
             aria-haspopup="dialog"
-            :aria-label="`查看图片 ${item.file.name}`"
+            :aria-label="t('查看图片 {0}', { 0: item.file.name })"
             @click.stop="open(item.file.id, $event)"
           >
             <img :src="item.previewUrl" :alt="item.file.name" draggable="false" />
@@ -122,7 +123,7 @@ function iconFor(kind: AttachmentMediaKind) {
           <button
             type="button"
             class="composer-attachment-remove composer-attachment-remove-overlay"
-            :aria-label="`移除 ${item.file.name}`"
+            :aria-label="t('移除 {0}', { 0: item.file.name })"
             :disabled="disabled"
             @click="emit('remove', item.file.id)"
           >
@@ -135,7 +136,7 @@ function iconFor(kind: AttachmentMediaKind) {
             type="button"
             class="composer-attachment-pasted-trigger"
             aria-haspopup="dialog"
-            :aria-label="`查看粘贴的文本（${item.meta}）`"
+            :aria-label="t('查看粘贴的文本（{0}）', { 0: item.meta })"
             :title="[item.firstLine, item.meta].filter(Boolean).join('\n')"
             @click="previewId = item.file.id"
           >
@@ -143,14 +144,14 @@ function iconFor(kind: AttachmentMediaKind) {
               <FileText />
             </span>
             <span class="composer-attachment-info">
-              <span class="composer-attachment-name">粘贴的文本</span>
+              <span class="composer-attachment-name">{{ t('粘贴的文本') }}</span>
               <span class="composer-attachment-meta">{{ item.meta }}</span>
             </span>
           </button>
           <button
             type="button"
             class="composer-attachment-remove"
-            :aria-label="`移除粘贴的文本 ${item.file.name}`"
+            :aria-label="t('移除粘贴的文本 {0}', { 0: item.file.name })"
             :disabled="disabled"
             @click="emit('remove', item.file.id)"
           >
@@ -169,7 +170,7 @@ function iconFor(kind: AttachmentMediaKind) {
           <button
             type="button"
             class="composer-attachment-remove"
-            :aria-label="`移除 ${item.file.name}`"
+            :aria-label="t('移除 {0}', { 0: item.file.name })"
             :disabled="disabled"
             @click="emit('remove', item.file.id)"
           >
@@ -181,7 +182,7 @@ function iconFor(kind: AttachmentMediaKind) {
   </ImageViewer>
   <BSheet
     :open="!!activePasted"
-    title="粘贴的文本"
+    :title="t('粘贴的文本')"
     description=""
     class="pasted-text-sheet"
     @update:open="!$event && (previewId = '')"
@@ -191,7 +192,7 @@ function iconFor(kind: AttachmentMediaKind) {
         <span>{{ activePasted.meta }}</span>
         <span class="pasted-text-sheet-file">{{ activePasted.file.name }}</span>
       </div>
-      <BScrollArea label="粘贴的文本内容" class="pasted-text-sheet-scroll">
+      <BScrollArea :label="t('粘贴的文本内容')" class="pasted-text-sheet-scroll">
         <pre class="pasted-text-sheet-body">{{ activePasted.pastedText.text }}</pre>
       </BScrollArea>
     </template>
@@ -199,9 +200,9 @@ function iconFor(kind: AttachmentMediaKind) {
       <BButton variant="ghost" size="sm" @click="copyPasted">
         <Check v-if="copied" aria-hidden="true" />
         <Copy v-else aria-hidden="true" />
-        {{ copied ? '已复制' : '复制' }}
+        {{ copied ? t('已复制') : t('复制') }}
       </BButton>
-      <BButton variant="primary" size="sm" :disabled="disabled" @click="insertAsText">转为正文</BButton>
+      <BButton variant="primary" size="sm" :disabled="disabled" @click="insertAsText">{{ t('转为正文') }}</BButton>
     </template>
   </BSheet>
 </template>

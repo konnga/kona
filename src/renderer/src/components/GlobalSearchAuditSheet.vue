@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n, intlLocale } from '../i18n'
 import { ref, watch } from 'vue'
 import { RefreshCw, Search, Shield } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSheet } from '@buddy-ui/vue'
@@ -67,60 +68,60 @@ function jumpTo(sessionId: string) {
   emit('openSession', sessionId)
 }
 
-const kindLabels: Record<string, string> = {
-  approval: '审批',
-  tool: '运行',
-  gate: '门禁',
+const kindLabels: Record<string, string> = liveI18n(() => ({
+  approval: t('审批'),
+  tool: t('运行'),
+  gate: t('门禁'),
   worktree: 'Worktree',
-  handoff: '移交',
-  compare: '对比',
-  schedule: '定时',
-  rules: '规则',
-}
+  handoff: t('移交'),
+  compare: t('对比'),
+  schedule: t('定时'),
+  rules: t('规则'),
+}))
 
-const outcomeLabels: Record<string, string> = {
-  allowed: '已允许',
-  denied: '已拒绝',
-  'auto-allowed': '策略放行',
-  passed: '通过',
-  failed: '失败',
-  info: '记录',
-}
+const outcomeLabels: Record<string, string> = liveI18n(() => ({
+  allowed: t('已允许'),
+  denied: t('已拒绝'),
+  'auto-allowed': t('策略放行'),
+  passed: t('通过'),
+  failed: t('失败'),
+  info: t('记录'),
+}))
 </script>
 
 <template>
-  <BSheet v-model:open="open" title="全局检索与操作审计" description="" side="right">
+  <BSheet v-model:open="open" :title="t('全局检索与操作审计')" description="" side="right">
     <div class="global-sheet">
       <BSegmentedControl
         v-model="tab"
-        label="检索或审计"
-        :options="[{ value: 'search', label: '全局全文搜索' }, { value: 'audit', label: '操作审计日志' }]"
+        :label="t('检索或审计')"
+        :options="[{ value: 'search', label: t('全局全文搜索') }, { value: 'audit', label: t('操作审计日志') }]"
       />
 
       <template v-if="tab === 'search'">
         <div class="global-filters">
-          <BSearchField v-model="query" label="全局搜索" hidden-label placeholder="输入报错信息、文件名、关键词或命令…" />
+          <BSearchField v-model="query" :label="t('全局搜索')" hidden-label :placeholder="t('输入报错信息、文件名、关键词或命令…')" />
           <div class="global-filter-row">
             <BSelectButton
               v-model="projectId"
-              label="项目筛选"
-              :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
+              :label="t('项目筛选')"
+              :options="[{ value: 'all', label: t('所有项目') }, ...snapshot.projects.map(p => ({ value: p.id, label: p.name }))]"
             />
             <BSelectButton
               v-model="agentId"
-              label="Agent 筛选"
-              :options="[{ value: 'all', label: '所有 Agent' }, ...snapshot.agents.filter(a => a.supported).map(a => ({ value: a.id, label: a.name }))]"
+              :label="t('Agent 筛选')"
+              :options="[{ value: 'all', label: t('所有 Agent') }, ...snapshot.agents.filter(a => a.supported).map(a => ({ value: a.id, label: a.name }))]"
             />
           </div>
         </div>
-        <BScrollArea label="搜索结果" class="global-scroll">
-          <p v-if="!query.trim()" class="muted"><Search aria-hidden="true" class="inline-icon" />输入关键词开始跨会话全文检索。</p>
-          <p v-else-if="!searching && !hits.length" class="muted">没有找到匹配的会话记录。</p>
+        <BScrollArea :label="t('搜索结果')" class="global-scroll">
+          <p v-if="!query.trim()" class="muted"><Search aria-hidden="true" class="inline-icon" />{{ t('输入关键词开始跨会话全文检索。') }}</p>
+          <p v-else-if="!searching && !hits.length" class="muted">{{ t('没有找到匹配的会话记录。') }}</p>
           <div v-else class="settings-card">
             <button v-for="hit in hits" :key="hit.itemId" type="button" class="global-hit-row" @click="jumpTo(hit.sessionId)">
               <div class="global-hit-head">
                 <strong>{{ hit.sessionTitle }}</strong>
-                <span class="muted">{{ hit.projectName }} · {{ hit.agentId }} · {{ new Date(hit.createdAt).toLocaleString('zh-CN') }}</span>
+                <span class="muted">{{ hit.projectName }} · {{ hit.agentId }} · {{ new Date(hit.createdAt).toLocaleString(intlLocale()) }}</span>
               </div>
               <p class="global-hit-excerpt">{{ hit.excerpt }}</p>
             </button>
@@ -132,34 +133,34 @@ const outcomeLabels: Record<string, string> = {
         <div class="global-audit-bar">
           <BSelectButton
             v-model="auditKind"
-            label="事件类型"
+            :label="t('事件类型')"
             :options="[
-              { value: 'all', label: '全部类型' },
-              { value: 'approval', label: '审批决策' },
-              { value: 'gate', label: '质量门禁' },
-              { value: 'worktree', label: 'Worktree / 集成' },
-              { value: 'handoff', label: '跨 Agent 移交' },
-              { value: 'compare', label: '并行对比' },
-              { value: 'schedule', label: '定时任务' },
-              { value: 'rules', label: '规则同步' },
-              { value: 'tool', label: '会话运行' },
+              { value: 'all', label: t('全部类型') },
+              { value: 'approval', label: t('审批决策') },
+              { value: 'gate', label: t('质量门禁') },
+              { value: 'worktree', label: t('Worktree / 集成') },
+              { value: 'handoff', label: t('跨 Agent 移交') },
+              { value: 'compare', label: t('并行对比') },
+              { value: 'schedule', label: t('定时任务') },
+              { value: 'rules', label: t('规则同步') },
+              { value: 'tool', label: t('会话运行') },
             ]"
           />
-          <BButton size="sm" variant="ghost" :disabled="loadingAudit" @click="loadAudit"><RefreshCw aria-hidden="true" />刷新</BButton>
+          <BButton size="sm" variant="ghost" :disabled="loadingAudit" @click="loadAudit"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
         </div>
-        <BScrollArea label="审计日志" class="global-scroll">
-          <p v-if="!loadingAudit && !auditEntries.length" class="muted"><Shield aria-hidden="true" class="inline-icon" />暂无审计记录。</p>
+        <BScrollArea :label="t('审计日志')" class="global-scroll">
+          <p v-if="!loadingAudit && !auditEntries.length" class="muted"><Shield aria-hidden="true" class="inline-icon" />{{ t('暂无审计记录。') }}</p>
           <div v-else class="settings-card">
             <div v-for="entry in auditEntries" :key="entry.id" class="audit-row">
               <div class="audit-row-top">
                 <span class="audit-kind">{{ kindLabels[entry.kind] ?? entry.kind }}</span>
                 <strong>{{ entry.action }}</strong>
                 <span class="audit-outcome" :data-outcome="entry.outcome">{{ outcomeLabels[entry.outcome] ?? entry.outcome }}</span>
-                <span class="muted audit-time">{{ new Date(entry.timestamp).toLocaleString('zh-CN') }}</span>
+                <span class="muted audit-time">{{ new Date(entry.timestamp).toLocaleString(intlLocale()) }}</span>
               </div>
               <p v-if="entry.target" class="audit-target">{{ entry.target }}</p>
               <p v-if="entry.detail" class="muted audit-detail">{{ entry.detail }}</p>
-              <BButton v-if="entry.sessionId" size="sm" variant="ghost" class="audit-jump" @click="jumpTo(entry.sessionId)">打开关联会话</BButton>
+              <BButton v-if="entry.sessionId" size="sm" variant="ghost" class="audit-jump" @click="jumpTo(entry.sessionId)">{{ t('打开关联会话') }}</BButton>
             </div>
           </div>
         </BScrollArea>

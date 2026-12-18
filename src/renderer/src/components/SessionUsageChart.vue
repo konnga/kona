@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, intlLocale } from '../i18n'
 import { computed, ref } from 'vue'
 import { BGauge } from '@buddy-ui/vue'
 import type { SessionContext, SessionTokens } from '../../../shared/session-metrics'
@@ -22,12 +23,12 @@ interface Segment {
 
 const activeKey = ref<Segment['key'] | null>(null)
 
-const exact = (value: number | null | undefined) => (value == null ? '未提供' : value.toLocaleString('zh-CN'))
+const exact = (value: number | null | undefined) => (value == null ? t('未提供') : value.toLocaleString(intlLocale()))
 const compact = (value: number | null | undefined) => {
   if (value == null) return '—'
   if (value >= 1e6) return `${(value / 1e6).toFixed(2).replace(/\.?0+$/, '')}M`
   if (value >= 1e3) return `${(value / 1e3).toFixed(1).replace(/\.0$/, '')}k`
-  return value.toLocaleString('zh-CN')
+  return value.toLocaleString(intlLocale())
 }
 
 const contextPercent = computed(() => {
@@ -53,18 +54,18 @@ const contextRemaining = computed(() => {
 const hasContextSection = computed(() => props.showContext && (props.context != null || props.tokens == null))
 
 const segments = computed<Segment[]>(() => {
-  const t = props.tokens
-  if (!t) return []
-  const total = Math.max(0, t.total)
-  const read = t.cacheRead ?? 0
-  const write = t.cacheWrite ?? 0
-  const freshInput = Math.max(0, t.input - read - write)
-  const inputLabel = t.cacheRead === null && t.cacheWrite === null ? '输入' : '未缓存输入'
+  const tok = props.tokens
+  if (!tok) return []
+  const total = Math.max(0, tok.total)
+  const read = tok.cacheRead ?? 0
+  const write = tok.cacheWrite ?? 0
+  const freshInput = Math.max(0, tok.input - read - write)
+  const inputLabel = tok.cacheRead === null && tok.cacheWrite === null ? t('输入') : t('未缓存输入')
   const items: Array<{ key: Segment['key']; label: string; value: number; missing?: boolean }> = [
     { key: 'input', label: inputLabel, value: freshInput },
-    { key: 'cacheWrite', label: '缓存写入', value: write, missing: t.cacheWrite === null },
-    { key: 'cacheRead', label: '缓存读取', value: read, missing: t.cacheRead === null },
-    { key: 'output', label: '输出', value: t.output },
+    { key: 'cacheWrite', label: t('缓存写入'), value: write, missing: tok.cacheWrite === null },
+    { key: 'cacheRead', label: t('缓存读取'), value: read, missing: tok.cacheRead === null },
+    { key: 'output', label: t('输出'), value: tok.output },
   ]
   return items.map((item) => {
     const ratio = total > 0 && !item.missing ? Math.min(1, Math.max(0, item.value / total)) : 0
@@ -88,22 +89,22 @@ const cacheHitRate = computed(() => {
 const activeSegment = computed(() => segments.value.find((item) => item.key === activeKey.value) ?? null)
 
 const barAccessibleLabel = computed(() => {
-  if (!props.tokens) return '暂无 Token 用量数据'
+  if (!props.tokens) return t('暂无 Token 用量数据')
   const parts = barSegments.value.map((s) => `${s.label} ${exact(s.value)}（${s.percent}）`)
-  return `${props.totalLabel ?? '累计 Token'} ${exact(props.tokens.total)}：${parts.join('，') || '无拆分数据'}`
+  return `${props.totalLabel ?? t('累计 Token')} ${exact(props.tokens.total)}：${parts.join('，') || t('无拆分数据')}`
 })
 </script>
 
 <template>
   <div class="usage-visual">
-    <section v-if="hasContextSection" class="usage-context-card" aria-label="上下文窗口">
+    <section v-if="hasContextSection" class="usage-context-card" :aria-label="t('上下文窗口')">
       <BGauge
         class="usage-context-gauge"
         :data-tone="contextTone"
         :data-empty="contextPercent === null || undefined"
         :value="contextPercent ?? 0"
         :size="68"
-        label="上下文窗口占用"
+        :label="t('上下文窗口占用')"
       >
         <span class="usage-gauge-figure">
           <template v-if="contextPercent !== null">{{ Math.round(contextPercent) }}<small>%</small></template>
@@ -112,15 +113,15 @@ const barAccessibleLabel = computed(() => {
       </BGauge>
       <div class="usage-context-meta">
         <div class="usage-context-meta-head">
-          <span class="usage-visual-title">上下文窗口</span>
-          <span v-if="contextRemaining !== null" class="usage-context-remain" :title="`剩余 ${exact(contextRemaining)} token`">
-            剩余 {{ compact(contextRemaining) }}
+          <span class="usage-visual-title">{{ t('上下文窗口') }}</span>
+          <span v-if="contextRemaining !== null" class="usage-context-remain" :title="t('剩余 {0} token', { 0: exact(contextRemaining) })">
+            {{ t('剩余') }} {{ compact(contextRemaining) }}
           </span>
         </div>
         <div class="usage-context-ratio" :title="context ? `${exact(context.used)} / ${exact(context.limit)}` : undefined">
           <strong>{{ context ? compact(context.used) : '—' }}</strong>
           <span v-if="context?.limit">/ {{ compact(context.limit) }}</span>
-          <span v-else-if="context">上限未提供</span>
+          <span v-else-if="context">{{ t('上限未提供') }}</span>
         </div>
         <div v-if="context" class="usage-context-exact">
           {{ exact(context.used) }}<template v-if="context.limit"> / {{ exact(context.limit) }}</template> tok
@@ -128,10 +129,10 @@ const barAccessibleLabel = computed(() => {
       </div>
     </section>
 
-    <section class="usage-visual-section" :aria-label="totalLabel ?? 'Token 构成'">
+    <section class="usage-visual-section" :aria-label="totalLabel ?? t('Token 构成')">
       <div class="usage-visual-head">
-        <span class="usage-visual-title">{{ totalLabel ?? '累计 Token' }}</span>
-        <span v-if="cacheHitRate" class="usage-cache-pill">缓存命中 {{ cacheHitRate }}</span>
+        <span class="usage-visual-title">{{ totalLabel ?? t('累计 Token') }}</span>
+        <span v-if="cacheHitRate" class="usage-cache-pill">{{ t('缓存命中') }} {{ cacheHitRate }}</span>
       </div>
       <div class="usage-total-figure" :title="tokens ? `${exact(tokens.total)} token` : undefined">
         <strong>{{ tokens ? compact(tokens.total) : '—' }}</strong>
@@ -154,7 +155,7 @@ const barAccessibleLabel = computed(() => {
             :data-active="activeKey === seg.key || undefined"
             :data-dimmed="activeKey !== null && activeKey !== seg.key || undefined"
             :style="{ flexGrow: seg.value }"
-            :aria-label="`${seg.label} ${exact(seg.value)} token，占 ${seg.percent}`"
+            :aria-label="t('{0} {1} token，占 {2}', { 0: seg.label, 1: exact(seg.value), 2: seg.percent })"
             @pointerenter="activeKey = seg.key"
             @focus="activeKey = seg.key"
             @blur="activeKey = null"
@@ -170,11 +171,11 @@ const barAccessibleLabel = computed(() => {
             <span class="usage-seg-readout-share">{{ activeSegment.percent }}</span>
           </template>
           <span v-else class="usage-seg-readout-idle">
-            总输入 {{ exact(tokens.input) }} · 输出 {{ exact(tokens.output) }}
+            {{ t('总输入') }} {{ exact(tokens.input) }} {{ t('· 输出') }} {{ exact(tokens.output) }}
           </span>
         </div>
 
-        <ul class="usage-breakdown-list" aria-label="Token 分类明细">
+        <ul class="usage-breakdown-list" :aria-label="t('Token 分类明细')">
           <li
             v-for="seg in segments"
             :key="seg.key"
@@ -197,14 +198,14 @@ const barAccessibleLabel = computed(() => {
                 :style="{ width: `${Math.max(2, seg.ratio * 100)}%` }"
               />
             </span>
-            <span class="usage-breakdown-val" :title="seg.missing ? '未提供' : `${exact(seg.value)} token`">
-              {{ seg.missing ? '未提供' : compact(seg.value) }}
+            <span class="usage-breakdown-val" :title="seg.missing ? t('未提供') : `${exact(seg.value)} token`">
+              {{ seg.missing ? t('未提供') : compact(seg.value) }}
             </span>
             <span class="usage-breakdown-pct">{{ seg.percent }}</span>
           </li>
         </ul>
       </template>
-      <p v-else class="usage-visual-empty">尚未读取到 Token 用量。</p>
+      <p v-else class="usage-visual-empty">{{ t('尚未读取到 Token 用量。') }}</p>
     </section>
 
     <p v-if="note" class="usage-visual-note">{{ note }}</p>

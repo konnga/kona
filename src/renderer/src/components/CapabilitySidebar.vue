@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount, ref, type Component } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea } from '@buddy-ui/vue'
 import { ChevronDown, ChevronRight, Folder, MessageSquare } from '@lucide/vue'
@@ -109,10 +110,10 @@ onBeforeUnmount(finishResize)
     class="cap-sidebar"
     :data-collapsed="collapsed || undefined"
     :style="!collapsed && width ? { width: `${width}px` } : undefined"
-    aria-label="管理侧栏"
+    :aria-label="t('管理侧栏')"
   >
-    <BScrollArea class="cap-sidebar-scroll" label="管理侧栏内容">
-      <nav class="cap-nav-list" aria-label="管理视图">
+    <BScrollArea class="cap-sidebar-scroll" :label="t('管理侧栏内容')">
+      <nav class="cap-nav-list" :aria-label="t('管理视图')">
         <BButton v-for="item in views" :key="item.value" variant="ghost" size="sm"
           :aria-current="page === item.value ? 'page' : undefined" :aria-label="item.label"
           :title="collapsed ? item.label : undefined" @click="emit('navigate', item.value)">
@@ -122,19 +123,19 @@ onBeforeUnmount(finishResize)
       </nav>
       <div v-show="!collapsed" class="cap-context-nav">
         <BDisclosureGroup v-if="agents.length" v-model:open="agentsOpen" label="Agent" variant="plain">
-          <div class="cap-nav-list" role="group" aria-label="管理 Agent">
+          <div class="cap-nav-list" role="group" :aria-label="t('管理 Agent')">
             <BButton v-for="item in agents" :key="item.value" variant="ghost" size="sm" :aria-label="item.label"
               :aria-pressed="!page && scope === 'all' && agent === item.value" :title="item.label" @click="emit('agent', item.value)">
               <AgentIcon :agent="item.value" /><span class="cap-nav-label">{{ item.label }}</span><span class="cap-nav-count">{{ item.count }}</span>
             </BButton>
           </div>
         </BDisclosureGroup>
-        <BDisclosureGroup v-if="projects.length || session" v-model:open="projectsOpen" label="项目" variant="plain">
-          <div class="cap-nav-list" role="group" aria-label="管理范围">
+        <BDisclosureGroup v-if="projects.length || session" v-model:open="projectsOpen" :label="t('项目')" variant="plain">
+          <div class="cap-nav-list" role="group" :aria-label="t('管理范围')">
             <div v-for="project in projects" :key="project.value" class="cap-project-group">
               <div class="cap-project-row">
                 <BButton v-if="project.agents.length" variant="ghost" size="sm" icon-only class="cap-project-toggle"
-                  :aria-expanded="expandedProjects.has(project.value)" :aria-label="'展开或收起 ' + project.label + ' 的 Agent'" @click="toggleProject(project.value)">
+                  :aria-expanded="expandedProjects.has(project.value)" :aria-label="t('展开或收起 ') + project.label + t(' 的 Agent')" @click="toggleProject(project.value)">
                   <ChevronDown v-if="expandedProjects.has(project.value)" aria-hidden="true" /><ChevronRight v-else aria-hidden="true" />
                 </BButton>
                 <BButton variant="ghost" size="sm" :aria-label="project.label" :title="project.path"
@@ -142,7 +143,7 @@ onBeforeUnmount(finishResize)
                   <Folder aria-hidden="true" /><span class="cap-nav-label">{{ project.label }}</span><span class="cap-nav-count">{{ project.count }}</span>
                 </BButton>
               </div>
-              <div v-if="expandedProjects.has(project.value)" class="cap-project-agents" role="group" :aria-label="project.label + ' 的 Agent'">
+              <div v-if="expandedProjects.has(project.value)" class="cap-project-agents" role="group" :aria-label="project.label + t(' 的 Agent')">
                 <BButton v-for="item in project.agents" :key="item.value" variant="ghost" size="sm" :aria-label="item.label"
                   :aria-pressed="!page && scope === project.value && agent === item.value" @click="emit('scope', project.value, item.value)">
                   <AgentIcon :agent="item.value" /><span class="cap-nav-label">{{ item.label }}</span><span class="cap-nav-count">{{ item.count }}</span>
@@ -150,7 +151,7 @@ onBeforeUnmount(finishResize)
               </div>
             </div>
             <BButton v-if="session" variant="ghost" size="sm" :aria-pressed="!page && scope === 'current'" @click="emit('scope', 'current')">
-              <MessageSquare aria-hidden="true" /><span class="cap-nav-label">当前会话</span>
+              <MessageSquare aria-hidden="true" /><span class="cap-nav-label">{{ t('当前会话') }}</span>
             </BButton>
           </div>
         </BDisclosureGroup>
@@ -162,14 +163,14 @@ onBeforeUnmount(finishResize)
       class="cap-sidebar-resize"
       role="separator"
       tabindex="0"
-      aria-label="管理侧栏宽度"
+      :aria-label="t('管理侧栏宽度')"
       aria-orientation="vertical"
       :aria-valuemin="minWidth ?? 148"
       :aria-valuemax="maxWidth ?? 360"
       :aria-valuenow="width ?? 200"
-      :aria-valuetext="`${width ?? 200} 像素`"
+      :aria-valuetext="t('{0} 像素', { 0: width ?? 200 })"
       :data-dragging="dragging || undefined"
-      title="拖动调整侧栏宽度，双击恢复默认"
+      :title="t('拖动调整侧栏宽度，双击恢复默认')"
       @pointerdown="onResizeDown"
       @pointermove="onResizeMove"
       @pointerup="onResizeUp"

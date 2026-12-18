@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 
 const props = defineProps<{ modelValue: number; min: number; max: number }>()
@@ -35,16 +36,16 @@ onBeforeUnmount(() => {
   finish()
   if (focused) void nextTick(() => {
     if (document.activeElement !== document.body) return
-    const reopen = [...document.querySelectorAll<HTMLElement>('[aria-label="打开会话导航"]')].find(element => element.getClientRects().length)
+    const reopen = [...document.querySelectorAll<HTMLElement>(`[aria-label="${t('打开会话导航')}"]`)].find(element => element.getClientRects().length)
     reopen?.focus()
   })
 })
 </script>
 
 <template>
-  <div ref="handle" class="navigation-resize" role="separator" tabindex="0" aria-label="侧边栏宽度" aria-orientation="vertical" aria-controls="session-navigation"
-    :aria-valuemin="min" :aria-valuemax="max" :aria-valuenow="modelValue" :aria-valuetext="`${modelValue} 像素`" :data-dragging="dragging || undefined"
-    title="拖动调整侧边栏宽度，双击恢复默认" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="finish" @keydown="key" @dblclick="emit('reset')" />
+  <div ref="handle" class="navigation-resize" role="separator" tabindex="0" :aria-label="t('侧边栏宽度')" aria-orientation="vertical" aria-controls="session-navigation"
+    :aria-valuemin="min" :aria-valuemax="max" :aria-valuenow="modelValue" :aria-valuetext="t('{0} 像素', { 0: modelValue })" :data-dragging="dragging || undefined"
+    :title="t('拖动调整侧边栏宽度，双击恢复默认')" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="finish" @keydown="key" @dblclick="emit('reset')" />
 </template>
 
 <style>

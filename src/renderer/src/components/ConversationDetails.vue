@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed } from 'vue'
 import { BDisclosureGroup, BScrollArea } from '@buddy-ui/vue'
 import { Users, ListTodo, Info } from '@lucide/vue'
@@ -11,8 +12,8 @@ import { conversationIdentity } from '../conversation-presentation'
 const props = defineProps<{ item: ChatItem }>()
 const expanded = useConversationDisclosure(() => `details:${conversationIdentity(props.item)}`)
 const icon = computed(() => props.item.details?.type === 'collaboration' ? Users : props.item.details?.type === 'plan' ? ListTodo : Info)
-const stepLabels: Record<string, string> = { pending: '待开始', in_progress: '进行中', completed: '已完成' }
-const stateLabels: Record<string, string> = { pendingInit: '初始化中', running: '执行中', completed: '已结束', errored: '失败', shutdown: '已关闭', notFound: '未找到', started: '开始', interacted: '交互', interrupted: '已中断', unconfirmed: '待确认', unknown: '状态未提供' }
+const stepLabels: Record<string, string> = liveI18n(() => ({ pending: t('待开始'), in_progress: t('进行中'), completed: t('已完成') }))
+const stateLabels: Record<string, string> = liveI18n(() => ({ pendingInit: t('初始化中'), running: t('执行中'), completed: t('已结束'), errored: t('失败'), shutdown: t('已关闭'), notFound: t('未找到'), started: t('开始'), interacted: t('交互'), interrupted: t('已中断'), unconfirmed: t('待确认'), unknown: t('状态未提供') }))
 const richSubagents = computed(() =>
   props.item.details?.type === 'collaboration'
   && !!props.item.details.agents?.length
@@ -38,7 +39,7 @@ const richSubagents = computed(() =>
       <div v-for="agent in item.details?.agents" :key="agent.id" class="conversation-agent-record">
         <strong>{{ agent.path || agent.id }}</strong><span>{{ stateLabels[agent.status] ?? agent.status }}</span><small v-if="agent.model">{{ agent.model }}</small><MarkdownMessage v-if="agent.message" :text="agent.message" />
       </div>
-      <BScrollArea v-if="item.details?.type === 'unknown'" class="conversation-raw-event" label="原始事件"><pre>{{ item.details.raw }}</pre></BScrollArea>
+      <BScrollArea v-if="item.details?.type === 'unknown'" class="conversation-raw-event" :label="t('原始事件')"><pre>{{ item.details.raw }}</pre></BScrollArea>
     </BDisclosureGroup></div>
     <ConversationImages v-if="item.images?.length" :item="item" />
   </section>

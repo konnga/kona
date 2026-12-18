@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { BButton } from '@buddy-ui/vue'
 import { ChevronDown, FileDiff } from '@lucide/vue'
 import { computed, inject, useId } from 'vue'
@@ -16,8 +17,8 @@ const visibleFiles = computed(() => (expanded.value ? props.summary.files : prop
   return { ...file, directory: file.path.slice(0, nameAt), name: file.path.slice(nameAt) }
 }))
 const remaining = computed(() => Math.max(0, props.summary.files.length - previewCount))
-const heading = computed(() => `${props.summary.observed ? '改动' : props.summary.partial ? '已记录' : '已编辑'} ${props.summary.total} 个文件`)
-const changes = { added: '新增', modified: '修改', deleted: '删除', reported: '文件记录' }
+const heading = computed(() => t('{0} {1} 个文件', { 0: props.summary.observed ? t('改动') : props.summary.partial ? t('已记录') : t('已编辑'), 1: props.summary.total }))
+const changes = liveI18n(() => ({ added: t('新增'), modified: t('修改'), deleted: t('删除'), reported: t('文件记录') }))
 function openFile(path: string, deleted: boolean) {
   if (deleted) workspace?.value?.openChanges(path)
   else workspace?.value?.openFile({ path })
@@ -25,27 +26,27 @@ function openFile(path: string, deleted: boolean) {
 </script>
 
 <template>
-  <section class="turn-file-changes" aria-label="本轮文件修改概要">
+  <section class="turn-file-changes" :aria-label="t('本轮文件修改概要')">
     <header class="turn-change-header">
       <span class="turn-change-icon"><FileDiff aria-hidden="true" /></span>
       <div class="turn-change-summary">
-        <strong :title="summary.observed ? '执行期间观察到的目录变化，可能包含外部修改。' : undefined">{{ heading }}</strong>
-        <span v-if="summary.counts" class="turn-change-counts" title="按本轮已记录的补丁统计">
+        <strong :title="summary.observed ? t('执行期间观察到的目录变化，可能包含外部修改。') : undefined">{{ heading }}</strong>
+        <span v-if="summary.counts" class="turn-change-counts" :title="t('按本轮已记录的补丁统计')">
           <span v-if="summary.counts.additions" class="git-additions">+{{ summary.counts.additions }}</span>
           <span v-if="summary.counts.deletions" class="git-deletions">−{{ summary.counts.deletions }}</span>
         </span>
       </div>
-      <BButton v-if="workspace" size="sm" class="turn-change-review" title="查看当前工作区的改动" @click="workspace.openChanges()">查看变更</BButton>
+      <BButton v-if="workspace" size="sm" class="turn-change-review" :title="t('查看当前工作区的改动')" @click="workspace.openChanges()">{{ t('查看变更') }}</BButton>
     </header>
     <ul :id="listId" class="turn-change-list">
       <li v-for="file in visibleFiles" :key="file.path" class="turn-change-row">
         <BButton v-if="workspace && file.target" variant="ghost" size="sm" class="turn-change-file"
-          :title="file.path" :aria-label="`${file.change === 'deleted' ? '查看当前差异' : '打开文件'} ${file.path}`"
+          :title="file.path" :aria-label="`${file.change === 'deleted' ? t('查看当前差异') : t('打开文件')} ${file.path}`"
           @click="openFile(file.target, file.change === 'deleted')">
           <span class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
         </BButton>
         <span v-else class="turn-change-path" :title="file.path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
-        <span v-if="file.counts" class="turn-change-counts" title="按本轮已记录的补丁统计">
+        <span v-if="file.counts" class="turn-change-counts" :title="t('按本轮已记录的补丁统计')">
           <span v-if="file.counts.additions" class="git-additions">+{{ file.counts.additions }}</span>
           <span v-if="file.counts.deletions" class="git-deletions">−{{ file.counts.deletions }}</span>
         </span>
@@ -54,9 +55,9 @@ function openFile(path: string, deleted: boolean) {
     </ul>
     <div v-if="remaining || summary.total > summary.files.length" class="turn-change-footer">
       <BButton v-if="remaining" variant="ghost" size="sm" :aria-expanded="expanded" :aria-controls="listId" @click="expanded = !expanded">
-        {{ expanded ? '收起文件' : `再显示 ${remaining} 个文件` }}<ChevronDown aria-hidden="true" />
+        {{ expanded ? t('收起文件') : t('再显示 {0} 个文件', { 0: remaining }) }}<ChevronDown aria-hidden="true" />
       </BButton>
-      <small v-if="summary.total > summary.files.length && (expanded || !remaining)">完整文件记录见工作区的「结果」</small>
+      <small v-if="summary.total > summary.files.length && (expanded || !remaining)">{{ t('完整文件记录见工作区的「结果」') }}</small>
     </div>
   </section>
 </template>

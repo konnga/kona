@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref, watch } from 'vue'
 import { BButton, BTextArea, BTextField } from '@buddy-ui/vue'
 import type { SkillGroup, SkillGroups } from '../../../shared/agent-capabilities'
@@ -28,7 +29,7 @@ async function load() {
   try {
     snapshot.value = await window.desktop!.skillGroups()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取失败。'
+    error.value = cause instanceof Error ? cause.message : t('读取失败。')
   } finally {
     busy.value = false
   }
@@ -61,7 +62,7 @@ async function save(groups: SkillGroup[]) {
     editing.value = false
     removal.value = ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存失败。'
+    error.value = cause instanceof Error ? cause.message : t('保存失败。')
   } finally {
     busy.value = false
   }
@@ -78,7 +79,7 @@ function submit() {
       ),
     ]
   if (!key || snapshot.value.groups.some((g) => g.name === key && g.name !== original.value)) {
-    error.value = '请填写唯一的技能包名称。'
+    error.value = t('请填写唯一的技能包名称。')
     return
   }
   void save([
@@ -90,7 +91,7 @@ function submit() {
 async function syncSkillBuddy() {
   if (busy.value) return
   if (!window.desktop?.syncSkillBuddyGroups) {
-    error.value = '当前后台版本暂不支持自动同步 SkillBuddy，请重启或更新后台后重试。'
+    error.value = t('当前后台版本暂不支持自动同步 SkillBuddy，请重启或更新后台后重试。')
     return
   }
   busy.value = true
@@ -100,18 +101,18 @@ async function syncSkillBuddy() {
     snapshot.value = { revision: result.revision, groups: result.groups }
     editing.value = false
     if (!result.found) {
-      toast.notify({ title: '未检测到本机 SkillBuddy 技能包', tone: 'info', duration: 3000 })
+      toast.notify({ title: t('未检测到本机 SkillBuddy 技能包'), tone: 'info', duration: 3000 })
     } else if (result.added || result.updated) {
       const parts = [
-        result.added ? `新增 ${result.added} 个` : '',
-        result.updated ? `更新 ${result.updated} 个` : '',
+        result.added ? t('新增 {0} 个', { 0: result.added }) : '',
+        result.updated ? t('更新 {0} 个', { 0: result.updated }) : '',
       ].filter(Boolean)
-      toast.notify({ title: `已从 SkillBuddy 同步技能包（${parts.join('，')}）`, tone: 'success', duration: 3200 })
+      toast.notify({ title: t('已从 SkillBuddy 同步技能包（{0}）', { 0: parts.join('，') }), tone: 'success', duration: 3200 })
     } else {
-      toast.notify({ title: '已是最新，无需更新', tone: 'info', duration: 2400 })
+      toast.notify({ title: t('已是最新，无需更新'), tone: 'info', duration: 2400 })
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '同步 SkillBuddy 技能包失败。'
+    error.value = cause instanceof Error ? cause.message : t('同步 SkillBuddy 技能包失败。')
   } finally {
     busy.value = false
   }
@@ -128,19 +129,19 @@ async function importGroup(event: Event) {
   input.value = ''
   if (!file) return
   try {
-    if (file.size > 256 * 1024) throw new Error('技能包超过 256 KiB。')
+    if (file.size > 256 * 1024) throw new Error(t('技能包超过 256 KiB。'))
     let group
     try {
       group = parsePresetDocument(await file.text())
     } catch {
-      throw new Error('请选择有效的 SkillBuddy v1 技能包 JSON。')
+      throw new Error(t('请选择有效的 SkillBuddy v1 技能包 JSON。'))
     }
     const existing = snapshot.value.groups.find((g) => g.name === group.name)
     const merged = mergePreset(existing ? [portable(existing)] : [], group)
     edit(merged.groups[0]!)
     original.value = existing?.name ?? ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取文件失败。'
+    error.value = cause instanceof Error ? cause.message : t('读取文件失败。')
   }
 }
 
@@ -170,21 +171,21 @@ defineExpose({
       ref="fileInput"
       type="file"
       accept="application/json,.json"
-      aria-label="导入技能包 JSON"
+      :aria-label="t('导入技能包 JSON')"
       hidden
       :disabled="busy"
       @change="importGroup"
     />
     <p v-if="error" class="capability-error" role="alert">
-      {{ error }} <BButton size="sm" variant="ghost" @click="load">重新读取</BButton>
+      {{ error }} <BButton size="sm" variant="ghost" @click="load">{{ t('重新读取') }}</BButton>
     </p>
     <section v-if="editing" class="sheet-card cap-group-editor">
-      <BTextField v-model="name" label="技能包名称" :maxlength="120" />
-      <BTextField v-model="description" label="说明（可选）" :maxlength="200" />
-      <BTextArea v-model="members" label="Skill 名称（每行一个）" :rows="7" />
+      <BTextField v-model="name" :label="t('技能包名称')" :maxlength="120" />
+      <BTextField v-model="description" :label="t('说明（可选）')" :maxlength="200" />
+      <BTextArea v-model="members" :label="t('Skill 名称（每行一个）')" :rows="7" />
       <div class="cap-group-editor-actions">
-        <BButton size="sm" :disabled="busy" @click="editing = false">取消</BButton>
-        <BButton size="sm" variant="primary" :disabled="busy || !name.trim()" @click="submit">保存技能包</BButton>
+        <BButton size="sm" :disabled="busy" @click="editing = false">{{ t('取消') }}</BButton>
+        <BButton size="sm" variant="primary" :disabled="busy || !name.trim()" @click="submit">{{ t('保存技能包') }}</BButton>
       </div>
     </section>
     <template v-else>
@@ -193,30 +194,30 @@ defineExpose({
           <div class="cap-group-row-main">
             <div class="cap-group-row-head">
               <strong>{{ group.name }}</strong>
-              <BButton size="sm" variant="secondary" @click="emit('use', group)">查看成员（{{ group.skills.length }}）</BButton>
+              <BButton size="sm" variant="secondary" @click="emit('use', group)">{{ t('查看成员（') }}{{ group.skills.length }}）</BButton>
             </div>
             <p v-if="group.description" class="cap-group-desc">{{ group.description }}</p>
             <div class="cap-action-line">
-              <BButton variant="ghost" size="sm" @click="edit(group)">编辑</BButton>
-              <BButton variant="ghost" size="sm" @click="exportGroup(group)">导出 JSON</BButton>
-              <BButton variant="ghost" size="sm" class="cap-group-danger" @click="removal = group.name">删除技能包</BButton>
+              <BButton variant="ghost" size="sm" @click="edit(group)">{{ t('编辑') }}</BButton>
+              <BButton variant="ghost" size="sm" @click="exportGroup(group)">{{ t('导出 JSON') }}</BButton>
+              <BButton variant="ghost" size="sm" class="cap-group-danger" @click="removal = group.name">{{ t('删除技能包') }}</BButton>
             </div>
           </div>
           <div v-if="removal === group.name" class="cap-group-confirm">
-            <span>移除这个分组？安装的 Skill 会保留。</span>
+            <span>{{ t('移除这个分组？安装的 Skill 会保留。') }}</span>
             <div class="cap-group-confirm-actions">
-              <BButton size="sm" variant="ghost" @click="removal = ''">取消</BButton>
+              <BButton size="sm" variant="ghost" @click="removal = ''">{{ t('取消') }}</BButton>
               <BButton
                 size="sm"
                 variant="danger"
                 :disabled="busy"
                 @click="save(snapshot.groups.filter((g) => g.name !== group.name))"
-              >确认删除</BButton>
+              >{{ t('确认删除') }}</BButton>
             </div>
           </div>
         </article>
       </div>
-      <p v-if="!busy && !snapshot.groups.length" class="cap-group-empty">还没有技能包</p>
+      <p v-if="!busy && !snapshot.groups.length" class="cap-group-empty">{{ t('还没有技能包') }}</p>
     </template>
   </div>
 </template>

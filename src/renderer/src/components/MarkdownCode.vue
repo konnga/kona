@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import { Check, Copy } from '@lucide/vue'
@@ -33,7 +34,7 @@ async function copy() {
     copied.value = true
     reset = setTimeout(() => { copied.value = false }, 2000)
   } catch {
-    if (seq === generation) error.value = '复制失败，请手动选择代码。'
+    if (seq === generation) error.value = t('复制失败，请手动选择代码。')
   } finally {
     if (seq === generation) copying.value = false
   }
@@ -43,14 +44,14 @@ async function copy() {
   <div class="markdown-code">
     <div class="markdown-code-heading">
       <span class="markdown-code-lang">{{ languageLabel }}</span>
-      <BButton size="sm" variant="ghost" class="markdown-code-copy" aria-label="复制代码" :disabled="copying" @click="copy">
+      <BButton size="sm" variant="ghost" class="markdown-code-copy" :aria-label="t('复制代码')" :disabled="copying" @click="copy">
         <Check v-if="copied" aria-hidden="true" /><Copy v-else aria-hidden="true" />
-        <span>{{ copied ? '已复制' : '复制' }}</span>
+        <span>{{ copied ? t('已复制') : t('复制') }}</span>
       </BButton>
     </div>
-    <BScrollArea label="代码块" orientation="horizontal"><pre><code><template v-for="(part, index) in parts" :key="index"><span v-if="part.class" :class="part.class">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></code></pre></BScrollArea>
-    <BButton v-if="folded" size="sm" variant="ghost" class="markdown-code-expand" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起代码' : `展开完整代码（${lineCount} 行）` }}</BButton>
-    <span v-if="copied" class="markdown-copy-status" role="status">代码已复制。</span>
+    <BScrollArea :label="t('代码块')" orientation="horizontal"><pre><code><template v-for="(part, index) in parts" :key="index"><span v-if="part.class" :class="part.class">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></code></pre></BScrollArea>
+    <BButton v-if="folded" size="sm" variant="ghost" class="markdown-code-expand" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? t('收起代码') : t('展开完整代码（{0} 行）', { 0: lineCount }) }}</BButton>
+    <span v-if="copied" class="markdown-copy-status" role="status">{{ t('代码已复制。') }}</span>
     <span v-if="error" class="markdown-copy-error" role="alert">{{ error }}</span>
   </div>
 </template>

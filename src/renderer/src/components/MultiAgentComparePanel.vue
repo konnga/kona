@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n, intlLocale } from '../i18n'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Check, GitCompare, Play, RefreshCw, ShieldCheck, Trophy } from '@lucide/vue'
 import { BButton, BCheckbox, BScrollArea, BSelectButton, BSpinner, BTextArea, BTextField } from '@buddy-ui/vue'
@@ -63,7 +64,7 @@ async function load() {
     compares.value = await window.desktop.platformCompares()
     void hydrateCandidates(compares.value)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法加载对比列表。'
+    error.value = cause instanceof Error ? cause.message : t('无法加载对比列表。')
   } finally {
     loading.value = false
   }
@@ -94,10 +95,10 @@ async function startCompare() {
     title.value = ''
     prompt.value = ''
     emit('changed')
-    toast.notify({ title: `已启动 ${created.candidates.length} 个 Agent 并行对比`, tone: 'success', duration: 4000 })
+    toast.notify({ title: t('已启动 {0} 个 Agent 并行对比', { 0: created.candidates.length }), tone: 'success', duration: 4000 })
     void hydrateCandidates([created])
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法启动并行对比。'
+    error.value = cause instanceof Error ? cause.message : t('无法启动并行对比。')
   } finally {
     creating.value = false
   }
@@ -109,9 +110,9 @@ async function runGatesFor(sessionId: string) {
   try {
     const runs = await window.desktop.platformRunGates(sessionId)
     candidateGates[sessionId] = runs
-    if (!runs.length) toast.notify({ title: '该项目尚未配置质量门禁命令（可在设置 → 项目中添加）', duration: 4000 })
+    if (!runs.length) toast.notify({ title: t('该项目尚未配置质量门禁命令（可在设置 → 项目中添加）'), duration: 4000 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '门禁执行失败。'
+    error.value = cause instanceof Error ? cause.message : t('门禁执行失败。')
   } finally {
     runningGates[sessionId] = false
   }
@@ -124,9 +125,9 @@ async function pickWinner(compareId: string, sessionId: string) {
     const updated = await window.desktop.platformPickCompareWinner(compareId, sessionId, archiveOthers.value)
     compares.value = compares.value.map(item => item.id === updated.id ? updated : item)
     emit('changed')
-    toast.notify({ title: '已采纳胜出方案', tone: 'success', duration: 3500 })
+    toast.notify({ title: t('已采纳胜出方案'), tone: 'success', duration: 3500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '采纳失败。'
+    error.value = cause instanceof Error ? cause.message : t('采纳失败。')
   }
 }
 
@@ -138,14 +139,14 @@ function projectName(id: string) {
   return props.snapshot.projects.find(p => p.id === id)?.name ?? id
 }
 
-const stateLabels: Record<string, string> = {
-  idle: '已完成 / 就绪',
-  starting: '启动中',
-  running: '运行中',
-  awaiting: '等待确认',
-  stopping: '停止中',
-  error: '失败',
-}
+const stateLabels: Record<string, string> = liveI18n(() => ({
+  idle: t('已完成 / 就绪'),
+  starting: t('启动中'),
+  running: t('运行中'),
+  awaiting: t('等待确认'),
+  stopping: t('停止中'),
+  error: t('失败'),
+}))
 
 onMounted(() => { void load() })
 </script>
@@ -154,26 +155,26 @@ onMounted(() => { void load() })
   <div class="compare-panel">
     <section class="compare-composer settings-card">
       <div class="compare-composer-head">
-        <h3>多 Agent 并行对比</h3>
-        <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />刷新</BButton>
+        <h3>{{ t('多 Agent 并行对比') }}</h3>
+        <BButton size="sm" variant="ghost" :disabled="loading" @click="load"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
       </div>
       <div class="compare-form-grid">
         <div class="compare-field">
-          <span class="compare-field-label">目标项目</span>
+          <span class="compare-field-label">{{ t('目标项目') }}</span>
           <BSelectButton
             v-model="projectId"
-            label="目标项目"
-            placeholder="选择项目"
+            :label="t('目标项目')"
+            :placeholder="t('选择项目')"
             :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
             :disabled="!available || creating"
           />
         </div>
-        <BTextField v-model="title" label="对比名称（可选）" placeholder="如：优化设置页布局" :disabled="!available || creating" />
+        <BTextField v-model="title" :label="t('对比名称（可选）')" :placeholder="t('如：优化设置页布局')" :disabled="!available || creating" />
       </div>
-      <BTextArea v-model="prompt" label="共同任务目标" placeholder="描述需要多个 Agent 并行求解的同一任务…" :rows="3" :disabled="!available || creating" />
+      <BTextArea v-model="prompt" :label="t('共同任务目标')" :placeholder="t('描述需要多个 Agent 并行求解的同一任务…')" :rows="3" :disabled="!available || creating" />
       <div class="compare-agent-picker">
         <div class="compare-agent-head">
-          <span class="compare-agent-picker-label">选择 2–4 个 Agent（已选 {{ selectedAgents.length }}）</span>
+          <span class="compare-agent-picker-label">{{ t('选择 2–4 个 Agent（已选') }} {{ selectedAgents.length }}）</span>
           <button
             v-if="unavailableAgents.length"
             type="button"
@@ -181,7 +182,7 @@ onMounted(() => { void load() })
             :aria-expanded="showUnavailable"
             @click="showUnavailable = !showUnavailable"
           >
-            {{ showUnavailable ? '收起未就绪' : `未就绪 (${unavailableAgents.length})` }}
+            {{ showUnavailable ? t('收起未就绪') : t('未就绪 ({0})', { 0: unavailableAgents.length }) }}
           </button>
         </div>
         <div v-if="readyAgents.length" class="compare-agent-chips">
@@ -199,7 +200,7 @@ onMounted(() => { void load() })
             <Check v-if="selectedAgents.includes(agent.id)" class="compare-chip-check" aria-hidden="true" />
           </button>
         </div>
-        <p v-else class="muted compare-no-ready">当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。</p>
+        <p v-else class="muted compare-no-ready">{{ t('当前没有可用的 CLI Agent，请先在「设置 → Agent」中安装并配置。') }}</p>
         <div v-if="showUnavailable && unavailableAgents.length" class="compare-agent-chips compare-agent-chips-muted">
           <span v-for="agent in unavailableAgents" :key="agent.id" class="compare-agent-chip" data-disabled="true">
             <AgentIcon :agent="agent.id" />
@@ -208,31 +209,31 @@ onMounted(() => { void load() })
         </div>
       </div>
       <div class="compare-composer-actions">
-        <BCheckbox v-model="archiveOthers" label="采纳胜出方案时自动归档其余候选会话" />
+        <BCheckbox v-model="archiveOthers" :label="t('采纳胜出方案时自动归档其余候选会话')" />
         <BButton variant="primary" size="sm" :disabled="!available || creating || !projectId || !prompt.trim() || selectedAgents.length < 2" @click="startCompare">
-          <BSpinner v-if="creating" size="sm" label="正在启动" />
+          <BSpinner v-if="creating" size="sm" :label="t('正在启动')" />
           <Play v-else aria-hidden="true" />
-          启动并行对比
+          {{ t('启动并行对比') }}
         </BButton>
       </div>
     </section>
 
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
-    <BScrollArea label="对比记录" class="compare-list-scroll">
+    <BScrollArea :label="t('对比记录')" class="compare-list-scroll">
       <div v-if="!loading && !compares.length" class="compare-empty settings-card">
         <GitCompare aria-hidden="true" />
-        <strong>暂无并行对比记录</strong>
-        <p class="muted">在上方填写任务目标并选择至少 2 个 Agent 即可在独立副本中并行执行。</p>
+        <strong>{{ t('暂无并行对比记录') }}</strong>
+        <p class="muted">{{ t('在上方填写任务目标并选择至少 2 个 Agent 即可在独立副本中并行执行。') }}</p>
       </div>
       <div v-else class="compare-runs">
         <article v-for="run in compares" :key="run.id" class="compare-run-card settings-card">
           <header class="compare-run-header">
             <div>
               <strong><GitCompare aria-hidden="true" />{{ run.title }}</strong>
-              <span class="muted">{{ projectName(run.projectId) }} · {{ new Date(run.createdAt).toLocaleString('zh-CN') }}</span>
+              <span class="muted">{{ projectName(run.projectId) }} · {{ new Date(run.createdAt).toLocaleString(intlLocale()) }}</span>
             </div>
-            <span v-if="run.winnerSessionId" class="compare-winner-pill"><Trophy aria-hidden="true" />已采纳胜出方案</span>
+            <span v-if="run.winnerSessionId" class="compare-winner-pill"><Trophy aria-hidden="true" />{{ t('已采纳胜出方案') }}</span>
           </header>
           <p class="compare-prompt">{{ run.prompt }}</p>
           <div class="compare-candidates">
@@ -244,16 +245,16 @@ onMounted(() => { void load() })
             >
               <div class="compare-candidate-top">
                 <strong>{{ candidate.label }}</strong>
-                <span class="compare-candidate-state">{{ stateLabels[sessionOf(candidate.sessionId)?.state ?? 'idle'] ?? '未知' }}</span>
+                <span class="compare-candidate-state">{{ stateLabels[sessionOf(candidate.sessionId)?.state ?? 'idle'] ?? t('未知') }}</span>
               </div>
               <div class="compare-candidate-meta">
                 <span v-if="candidateChanges[candidate.sessionId]">
-                  改动 {{ candidateChanges[candidate.sessionId]!.files.length }} 个文件
+                  {{ t('改动') }} {{ candidateChanges[candidate.sessionId]!.files.length }} {{ t('个文件') }}
                   <template v-if="candidateChanges[candidate.sessionId]!.totals">
                     (+{{ candidateChanges[candidate.sessionId]!.totals!.additions }} / -{{ candidateChanges[candidate.sessionId]!.totals!.deletions }})
                   </template>
                 </span>
-                <span v-else class="muted">正在读取改动…</span>
+                <span v-else class="muted">{{ t('正在读取改动…') }}</span>
               </div>
               <div v-if="candidateGates[candidate.sessionId]?.length" class="compare-candidate-gates">
                 <span
@@ -262,13 +263,13 @@ onMounted(() => { void load() })
                   class="gate-badge"
                   :data-passed="gate.passed || undefined"
                 >
-                  {{ gate.name }}：{{ gate.passed ? '通过' : `失败(${gate.exitCode})` }}
+                  {{ gate.name }}：{{ gate.passed ? t('通过') : t('失败({0})', { 0: gate.exitCode }) }}
                 </span>
               </div>
               <div class="compare-candidate-actions">
-                <BButton size="sm" variant="ghost" @click="emit('openSession', candidate.sessionId)">查看会话 / Diff</BButton>
+                <BButton size="sm" variant="ghost" @click="emit('openSession', candidate.sessionId)">{{ t('查看会话 / Diff') }}</BButton>
                 <BButton size="sm" variant="ghost" :disabled="Boolean(runningGates[candidate.sessionId])" @click="runGatesFor(candidate.sessionId)">
-                  <ShieldCheck aria-hidden="true" />{{ runningGates[candidate.sessionId] ? '检查中…' : '运行门禁' }}
+                  <ShieldCheck aria-hidden="true" />{{ runningGates[candidate.sessionId] ? t('检查中…') : t('运行门禁') }}
                 </BButton>
                 <BButton
                   size="sm"
@@ -276,7 +277,7 @@ onMounted(() => { void load() })
                   :disabled="!available || run.winnerSessionId === candidate.sessionId"
                   @click="pickWinner(run.id, candidate.sessionId)"
                 >
-                  <Trophy aria-hidden="true" />{{ run.winnerSessionId === candidate.sessionId ? '已采纳' : '采纳此方案' }}
+                  <Trophy aria-hidden="true" />{{ run.winnerSessionId === candidate.sessionId ? t('已采纳') : t('采纳此方案') }}
                 </BButton>
               </div>
             </div>

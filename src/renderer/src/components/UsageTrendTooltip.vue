@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import type { UsageDay } from '../../../shared/usage-dashboard'
 import { usageBreakdown, usageChartColors, usageMoney, usageNumber } from '../usage-presentation'
@@ -6,11 +7,11 @@ import { usageBreakdown, usageChartColors, usageMoney, usageNumber } from '../us
 const props = defineProps<{ day: UsageDay; label: string; metric: 'tokens' | 'cost' }>()
 const breakdown = computed(() => usageBreakdown(props.day))
 const rows = computed(() => [
-  { id: 'input', label: '输入', value: breakdown.value.input, color: usageChartColors.input },
-  { id: 'output', label: '输出', value: breakdown.value.output, color: usageChartColors.output },
-  { id: 'cache', label: '缓存读取', value: breakdown.value.cacheRead, color: usageChartColors.cacheRead },
-  { id: 'write', label: '缓存写入', value: breakdown.value.cacheWrite, color: usageChartColors.cacheWrite },
-  ...(breakdown.value.unclassified ? [{ id: 'other', label: '未分类', value: breakdown.value.unclassified, color: usageChartColors.other }] : []),
+  { id: 'input', label: t('输入'), value: breakdown.value.input, color: usageChartColors.input },
+  { id: 'output', label: t('输出'), value: breakdown.value.output, color: usageChartColors.output },
+  { id: 'cache', label: t('缓存读取'), value: breakdown.value.cacheRead, color: usageChartColors.cacheRead },
+  { id: 'write', label: t('缓存写入'), value: breakdown.value.cacheWrite, color: usageChartColors.cacheWrite },
+  ...(breakdown.value.unclassified ? [{ id: 'other', label: t('未分类'), value: breakdown.value.unclassified, color: usageChartColors.other }] : []),
 ])
 const breakdownTotal = computed(() => rows.value.reduce((total, row) => total + row.value, 0))
 const hasShares = computed(() => breakdownTotal.value === props.day.tokens && props.day.tokens > 0)
@@ -19,26 +20,26 @@ const total = computed(() => props.metric === 'cost' ? cost.value : usageNumber(
 </script>
 
 <template>
-  <div class="usage-trend-tooltip" role="tooltip" :aria-label="`${label} 用量明细`">
+  <div class="usage-trend-tooltip" role="tooltip" :aria-label="t('{0} 用量明细', { 0: label })">
     <strong class="usage-trend-tooltip-date">{{ label }}</strong>
     <div class="usage-trend-tooltip-total">
       <strong :title="metric === 'tokens' ? day.tokens.toLocaleString('en') : undefined">{{ total }}</strong>
-      <span>{{ metric === 'cost' ? '预估费用' : day.estimatedTokens ? 'Token（含估算）' : day.unknownRecords ? '已知 Token' : '总 Token' }}</span>
+      <span>{{ metric === 'cost' ? t('预估费用') : day.estimatedTokens ? t('Token（含估算）') : day.unknownRecords ? t('已知 Token') : t('总 Token') }}</span>
       <span class="usage-trend-tooltip-secondary">{{ metric === 'cost' ? `${usageNumber(day.tokens)} Token` : cost }}</span>
     </div>
     <div v-if="hasShares" class="usage-trend-tooltip-bar" aria-hidden="true">
       <i v-for="row in rows" :key="row.id" :style="{ width: `${row.value / day.tokens * 100}%`, background: row.color }" />
     </div>
-    <table v-if="day.tokens" class="usage-trend-tooltip-table" aria-label="图表 Token 构成明细">
-      <thead><tr><th scope="col">Token 类别</th><th scope="col">数量</th><th scope="col">占比</th></tr></thead>
+    <table v-if="day.tokens" class="usage-trend-tooltip-table" :aria-label="t('图表 Token 构成明细')">
+      <thead><tr><th scope="col">{{ t('Token 类别') }}</th><th scope="col">{{ t('数量') }}</th><th scope="col">{{ t('占比') }}</th></tr></thead>
       <tbody><tr v-for="row in rows" :key="row.id">
         <th scope="row"><span><i :style="{ background: row.color }" />{{ row.label }}</span></th>
         <td>{{ usageNumber(row.value) }}</td>
         <td>{{ hasShares ? `${(row.value / day.tokens * 100).toFixed(1)}%` : '—' }}</td>
       </tr></tbody>
     </table>
-    <p v-if="day.unpricedTokens" class="usage-trend-tooltip-note">{{ usageNumber(day.unpricedTokens) }} Token 尚未计价</p>
-    <p v-if="day.unknownRecords" class="usage-trend-tooltip-note">{{ day.unknownRecords }} 条记录用量缺失</p>
+    <p v-if="day.unpricedTokens" class="usage-trend-tooltip-note">{{ usageNumber(day.unpricedTokens) }} {{ t('Token 尚未计价') }}</p>
+    <p v-if="day.unknownRecords" class="usage-trend-tooltip-note">{{ day.unknownRecords }} {{ t('条记录用量缺失') }}</p>
   </div>
 </template>
 

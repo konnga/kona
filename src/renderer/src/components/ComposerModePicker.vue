@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import { computed, ref } from 'vue'
 import { BButton, BPopover } from '@buddy-ui/vue'
 import { Check, ChevronDown, Compass, Shield, ShieldAlert, Zap } from '@lucide/vue'
@@ -17,12 +18,12 @@ const OPTIONS: ReadonlyArray<{
   label: string
   description: string
   danger?: boolean
-}> = [
-  { value: 'default', shortLabel: '审批', label: '默认审批', description: '写入和执行命令前逐项确认' },
-  { value: 'plan', shortLabel: '规划', label: '只读规划', description: '仅分析与规划，拦截写入和命令' },
-  { value: 'auto', shortLabel: '自动', label: '自动批准', description: '沙箱内自动放行，保留只读目录保护' },
-  { value: 'full-access', shortLabel: '完全访问', label: '完全访问', description: '解除沙箱限制，免审批直接执行', danger: true },
-]
+}> = liveI18n(() => ([
+  { value: 'default', shortLabel: t('审批'), label: t('默认审批'), description: t('写入和执行命令前逐项确认') },
+  { value: 'plan', shortLabel: t('规划'), label: t('只读规划'), description: t('仅分析与规划，拦截写入和命令') },
+  { value: 'auto', shortLabel: t('自动'), label: t('自动批准'), description: t('沙箱内自动放行，保留只读目录保护') },
+  { value: 'full-access', shortLabel: t('完全访问'), label: t('完全访问'), description: t('解除沙箱限制，免审批直接执行'), danger: true },
+]))
 
 const current = computed(() => OPTIONS.find(o => o.value === mode.value) ?? OPTIONS[0]!)
 
@@ -40,7 +41,7 @@ function choose(value: ExecutionMode) {
 </script>
 
 <template>
-  <BPopover v-model:open="open" label="权限控制" side="top" align="start" :width="292">
+  <BPopover v-model:open="open" :label="t('权限控制')" side="top" align="start" :width="292">
     <template #trigger>
       <BButton
         variant="ghost"
@@ -49,8 +50,8 @@ function choose(value: ExecutionMode) {
         :data-mode="mode"
         :data-open="open || undefined"
         :disabled="props.disabled"
-        :aria-label="`权限控制：${current.label}`"
-        :data-composer-hint="`权限：${current.label} · Shift+Tab 切换`"
+        :aria-label="t('权限控制：{0}', { 0: current.label })"
+        :data-composer-hint="t('权限：{0} · Shift+Tab 切换', { 0: current.label })"
       >
         <component :is="iconFor(mode)" class="composer-mode-trigger-icon" aria-hidden="true" />
         <span>{{ current.shortLabel }}</span>
@@ -59,10 +60,10 @@ function choose(value: ExecutionMode) {
     </template>
     <div class="composer-mode-popover">
       <div class="composer-mode-head">
-        <span>权限控制</span>
+        <span>{{ t('权限控制') }}</span>
         <kbd class="composer-mode-kbd">⇧Tab</kbd>
       </div>
-      <div class="composer-mode-menu" role="listbox" aria-label="选择权限模式">
+      <div class="composer-mode-menu" role="listbox" :aria-label="t('选择权限模式')">
         <template v-for="opt in OPTIONS" :key="opt.value">
           <div v-if="opt.danger" class="composer-mode-divider" role="separator" />
           <button

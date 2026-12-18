@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref, useSlots, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import { ChevronsUpDown, Plus } from '@lucide/vue'
@@ -16,7 +17,7 @@ const props = withDefaults(defineProps<{
   referenceSide?: DiffSide | undefined
   reviewable?: boolean
   loadContext?: (() => Promise<string[] | null>) | undefined
-}>(), { label: '文件差异', reviewable: true, referenceRows: () => [] })
+}>(), { label: t('文件差异'), reviewable: true, referenceRows: () => [] })
 const emit = defineEmits<{ pick: [row: DiffRow, side: DiffSide, event: MouseEvent]; openLine: [line: number] }>()
 defineSlots<{
   range?(props: {
@@ -112,8 +113,8 @@ function hunkState(rowIndex: number) {
   const canExpand = remaining > 0 && !!props.loadContext && !contextUnavailable.value
   const label = gap
     ? remaining > 0
-      ? `${remaining} 行未改动`
-      : info?.context || (gap.isStart ? '文件开头' : '已展开')
+      ? t('{0} 行未改动', { 0: remaining })
+      : info?.context || (gap.isStart ? t('文件开头') : t('已展开'))
     : info?.label ?? ''
   return {
     label,
@@ -222,10 +223,10 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
         <div v-else-if="section.row.kind === 'range'" class="diff-hunk-bar"
           :data-expandable="hunkState(section.row.index).canExpand || undefined" data-change="range">
           <button v-if="hunkState(section.row.index).canExpand" type="button" class="diff-hunk-trigger"
-            :disabled="hunkState(section.row.index).loading" :aria-label="`展开 ${hunkState(section.row.index).label}`"
+            :disabled="hunkState(section.row.index).loading" :aria-label="t('展开 {0}', { 0: hunkState(section.row.index).label })"
             @click="expandGap(section.row.index, false)">
             <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
-            <span class="diff-hunk-label">{{ hunkState(section.row.index).loading ? '正在加载…' : hunkState(section.row.index).label }}</span>
+            <span class="diff-hunk-label">{{ hunkState(section.row.index).loading ? t('正在加载…') : hunkState(section.row.index).label }}</span>
             <code v-if="hunkState(section.row.index).context" class="diff-hunk-context">{{ hunkState(section.row.index).context }}</code>
           </button>
           <template v-else>
@@ -234,13 +235,13 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           </template>
           <button v-if="hunkState(section.row.index).canExpand && hunkState(section.row.index).remaining > 40" type="button"
             class="diff-hunk-all" :disabled="hunkState(section.row.index).loading"
-            @click="expandGap(section.row.index, true)">展开全部</button>
+            @click="expandGap(section.row.index, true)">{{ t('展开全部') }}</button>
         </div>
         <div v-else class="diff-meta-bar" data-change="meta">{{ section.row.text }}</div>
       </template>
 
       <div v-else-if="section.type === 'split'" class="diff-split-block">
-        <BScrollArea orientation="horizontal" class="diff-split-pane diff-split-old" label="修改前内容">
+        <BScrollArea orientation="horizontal" class="diff-split-pane diff-split-old" :label="t('修改前内容')">
           <div class="diff-split-rows">
             <template v-for="pair in section.pairs" :key="`old-${pair.key}`">
               <div v-if="pair.old" class="diff-line diff-split-line" data-diff-side="old" :data-change="pair.old.kind"
@@ -249,7 +250,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
                 <div class="diff-gutter" :data-change="pair.old.kind">
                   <BButton v-if="reviewable && pair.old.oldLine !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
                     :data-review-destination="referenceSide === 'old' && referenceRows[0]?.index === pair.old.index ? '' : undefined"
-                    :aria-label="`选择原文件第 ${pair.old.oldLine} 行`" :aria-pressed="selection?.side === 'old' && selected.has(pair.old.index)"
+                    :aria-label="t('选择原文件第 {0} 行', { 0: pair.old.oldLine })" :aria-pressed="selection?.side === 'old' && selected.has(pair.old.index)"
                     @click="emit('pick', pair.old, 'old', $event)">
                     <span>{{ pair.old.oldLine }}</span><Plus aria-hidden="true" />
                   </BButton>
@@ -262,7 +263,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           </div>
         </BScrollArea>
 
-        <BScrollArea orientation="horizontal" class="diff-split-pane diff-split-new" label="修改后内容">
+        <BScrollArea orientation="horizontal" class="diff-split-pane diff-split-new" :label="t('修改后内容')">
           <div class="diff-split-rows">
             <template v-for="pair in section.pairs" :key="`new-${pair.key}`">
               <div v-if="pair.new" class="diff-line diff-split-line" data-diff-side="new" :data-change="pair.new.kind"
@@ -271,7 +272,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
                 <div class="diff-gutter" :data-change="pair.new.kind">
                   <BButton v-if="reviewable && pair.new.newLine !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
                     :data-review-destination="referenceSide === 'new' && referenceRows[0]?.index === pair.new.index ? '' : undefined"
-                    :aria-label="`选择当前文件第 ${pair.new.newLine} 行`" :aria-pressed="selection?.side === 'new' && selected.has(pair.new.index)"
+                    :aria-label="t('选择当前文件第 {0} 行', { 0: pair.new.newLine })" :aria-pressed="selection?.side === 'new' && selected.has(pair.new.index)"
                     @click="emit('pick', pair.new, 'new', $event)">
                     <span>{{ pair.new.newLine }}</span><Plus aria-hidden="true" />
                   </BButton>
@@ -301,10 +302,10 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           <div v-else-if="row?.kind === 'range'" class="diff-hunk-bar"
             :data-expandable="hunkState(row.index).canExpand || undefined" data-change="range">
             <button v-if="hunkState(row.index).canExpand" type="button" class="diff-hunk-trigger"
-              :disabled="hunkState(row.index).loading" :aria-label="`展开 ${hunkState(row.index).label}`"
+              :disabled="hunkState(row.index).loading" :aria-label="t('展开 {0}', { 0: hunkState(row.index).label })"
               @click="expandGap(row.index, false)">
               <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
-              <span class="diff-hunk-label">{{ hunkState(row.index).loading ? '正在加载…' : hunkState(row.index).label }}</span>
+              <span class="diff-hunk-label">{{ hunkState(row.index).loading ? t('正在加载…') : hunkState(row.index).label }}</span>
               <code v-if="hunkState(row.index).context" class="diff-hunk-context">{{ hunkState(row.index).context }}</code>
             </button>
             <template v-else>
@@ -313,7 +314,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
             </template>
             <button v-if="hunkState(row.index).canExpand && hunkState(row.index).remaining > 40" type="button"
               class="diff-hunk-all" :disabled="hunkState(row.index).loading"
-              @click="expandGap(row.index, true)">展开全部</button>
+              @click="expandGap(row.index, true)">{{ t('展开全部') }}</button>
           </div>
           <div v-else-if="row?.kind === 'meta'" class="diff-meta-bar" data-change="meta">{{ row.text }}</div>
           <div v-else-if="row" class="diff-line" :data-diff-side="side ?? undefined" :data-change="row.kind"
@@ -322,7 +323,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
             <div class="diff-gutter" :data-change="row.kind">
               <BButton v-if="reviewable && gutterNumber(row, side) !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
                 :data-review-destination="referenceRows[0]?.index === row.index && (!side || referenceSide === side) ? '' : undefined"
-                :aria-label="`选择${gutterSide(row, side) === 'old' ? '原文件' : '当前文件'}第 ${gutterNumber(row, side)} 行`"
+                :aria-label="t('选择{0}第 {1} 行', { 0: gutterSide(row, side) === 'old' ? t('原文件') : t('当前文件'), 1: gutterNumber(row, side) })"
                 :aria-pressed="selection?.side === gutterSide(row, side) && selected.has(row.index)"
                 @click="emit('pick', row, gutterSide(row, side), $event)">
                 <span>{{ gutterNumber(row, side) }}</span><Plus aria-hidden="true" />
@@ -338,7 +339,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
     </div>
   </BScrollArea>
 
-  <p v-else class="review-empty-diff">没有可显示的文本差异。</p>
+  <p v-else class="review-empty-diff">{{ t('没有可显示的文本差异。') }}</p>
 </template>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { formatRelativeTime } from '../relative-time'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
@@ -48,8 +49,8 @@ defineExpose({ restore })
 const entries = computed(() => workEntries(props.snapshot).filter(entry => (project.value === 'all' || entry.session.projectId === project.value)
   && (agent.value === 'all' || entry.session.agentId === agent.value) && searchWork(entry, query.value)))
 const groups = computed(() => [
-  { key: 'attention', title: '需要处理' }, { key: 'running', title: '正在执行' },
-  { key: 'queued', title: '等待执行' }, { key: 'recent', title: '最近工作' },
+  { key: 'attention', title: t('需要处理') }, { key: 'running', title: t('正在执行') },
+  { key: 'queued', title: t('等待执行') }, { key: 'recent', title: t('最近工作') },
 ].map(group => ({ ...group, entries: entries.value.filter(entry => entry.group === group.key) })).filter(group => group.entries.length))
 const hasFilters = computed(() => !!query.value.trim() || project.value !== 'all' || agent.value !== 'all')
 const showEmptyIllustration = computed(() => props.available && !props.connectionError && !hasFilters.value && !groups.value.length)
@@ -61,7 +62,7 @@ async function stop(id: string) {
   if (!props.available || busy.has(id) || !window.desktop) return
   busy.add(id); error.value = ''
   try { await window.desktop.stop(id); emit('changed') }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : '暂时无法停止任务。' }
+  catch (cause) { error.value = cause instanceof Error ? cause.message : t('暂时无法停止任务。') }
   finally { busy.delete(id) }
 }
 
@@ -75,18 +76,18 @@ async function answerInline(sessionId: string, requestId: string, allowed: boole
   busy.add(requestId); error.value = ''
   try {
     await window.desktop.answer({ sessionId, requestId, allowed })
-    toast.notify({ title: allowed ? '已允许审批请求' : '已拒绝审批请求', tone: allowed ? 'success' : 'info', duration: 2500 })
+    toast.notify({ title: allowed ? t('已允许审批请求') : t('已拒绝审批请求'), tone: allowed ? 'success' : 'info', duration: 2500 })
     emit('changed')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '审批操作失败，请进入会话处理。'
+    error.value = cause instanceof Error ? cause.message : t('审批操作失败，请进入会话处理。')
   } finally {
     busy.delete(requestId)
   }
 }
 
 function pendingLabel(item: PendingWork) {
-  return item.kind === 'code-review' ? '复审批注' : item.kind === 'review' ? '验收结果'
-    : item.kind === 'approval' && item.request?.kind === 'question' ? '回答问题' : item.kind === 'approval' ? '处理确认' : '查看失败'
+  return item.kind === 'code-review' ? t('复审批注') : item.kind === 'review' ? t('验收结果')
+    : item.kind === 'approval' && item.request?.kind === 'question' ? t('回答问题') : item.kind === 'approval' ? t('处理确认') : t('查看失败')
 }
 function openPending(item: PendingWork) {
   if (item.kind === 'review') emit('openResult', item.sessionId, props.snapshot.latestRuns?.find(run => run.sessionId === item.sessionId)?.id)
@@ -123,35 +124,35 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
 }
 </script>
 <template>
-  <section ref="root" class="work-overview" aria-label="工作总览" tabindex="-1" @click.capture="remember">
+  <section ref="root" class="work-overview" :aria-label="t('工作总览')" tabindex="-1" @click.capture="remember">
     <header class="overview-heading">
-      <ActionButton class="mobile-only" variant="ghost" label="打开会话导航" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
-      <h1>总览</h1>
-      <BButton @click="emit('create', project === 'all' ? '' : project)">新会话</BButton>
+      <ActionButton class="mobile-only" variant="ghost" :label="t('打开会话导航')" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
+      <h1>{{ t('总览') }}</h1>
+      <BButton @click="emit('create', project === 'all' ? '' : project)">{{ t('新会话') }}</BButton>
     </header>
 
     <div v-if="platformBudgetState && (platformBudgetState.dailyExceeded || platformBudgetState.monthlyExceeded)" class="overview-budget-alert" role="status">
       <AlertTriangle aria-hidden="true" />
       <span>
-        已触发费用预算预警：今日 ${{ platformBudgetState.dailySpendUsd.toFixed(2) }}
-        <template v-if="platformBudgetState.dailyLimitUsd !== null"> / 上限 ${{ platformBudgetState.dailyLimitUsd }}</template>
-        · 近30日 ${{ platformBudgetState.monthlySpendUsd.toFixed(2) }}
-        <template v-if="platformBudgetState.monthlyLimitUsd !== null"> / 上限 ${{ platformBudgetState.monthlyLimitUsd }}</template>
+        {{ t('已触发费用预算预警：今日 $') }}{{ platformBudgetState.dailySpendUsd.toFixed(2) }}
+        <template v-if="platformBudgetState.dailyLimitUsd !== null"> {{ t('/ 上限 $') }}{{ platformBudgetState.dailyLimitUsd }}</template>
+        {{ t('· 近30日 $') }}{{ platformBudgetState.monthlySpendUsd.toFixed(2) }}
+        <template v-if="platformBudgetState.monthlyLimitUsd !== null"> {{ t('/ 上限 $') }}{{ platformBudgetState.monthlyLimitUsd }}</template>
       </span>
     </div>
 
     <p v-if="connectionError || error" role="alert" class="inspection-error">{{ connectionError || error }}</p>
 
     <div class="overview-filters">
-      <BSelectButton v-model="project" label="总览项目" :options="[{ value: 'all', label: '所有项目' }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
-      <BSelectButton v-model="agent" label="总览 Agent" :options="[{ value: 'all', label: '所有 Agent' }, ...agents.map(agent => ({ value: agent.id, label: agent.name }))]" />
-      <BSearchField v-model="query" label="搜索工作" hidden-label placeholder="搜索任务、会话或项目" />
+      <BSelectButton v-model="project" :label="t('总览项目')" :options="[{ value: 'all', label: t('所有项目') }, ...snapshot.projects.map(project => ({ value: project.id, label: project.name }))]" />
+      <BSelectButton v-model="agent" :label="t('总览 Agent')" :options="[{ value: 'all', label: t('所有 Agent') }, ...agents.map(agent => ({ value: agent.id, label: agent.name }))]" />
+      <BSearchField v-model="query" :label="t('搜索工作')" hidden-label :placeholder="t('搜索任务、会话或项目')" />
     </div>
 
-    <BScrollArea ref="scroll" label="各 Agent 的工作" class="overview-scroll" :class="{ 'overview-scroll-illustrated': showEmptyIllustration }">
+    <BScrollArea ref="scroll" :label="t('各 Agent 的工作')" class="overview-scroll" :class="{ 'overview-scroll-illustrated': showEmptyIllustration }">
       <div v-if="!groups.length" :class="showEmptyIllustration ? 'illustrated-empty-state' : 'muted overview-empty'">
         <EmptyStateIllustration v-if="showEmptyIllustration" scene="workOverview" />
-        <p>{{ hasFilters ? '没有匹配的工作。' : '选择项目和 Agent，开始第一项工作。' }}</p>
+        <p>{{ hasFilters ? t('没有匹配的工作。') : t('选择项目和 Agent，开始第一项工作。') }}</p>
       </div>
       <section v-for="group in groups" :key="group.key" class="overview-group" :data-group="group.key" :aria-label="group.title">
         <h2 class="overview-group-title">
@@ -178,15 +179,15 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
               <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
                 <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
-                <span v-if="entry.session.worktree" class="overview-tag">独立副本</span>
+                <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
                 <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
               </div>
-              <BDisclosureGroup v-if="entry.pending.length > 1" :open="expanded[entry.session.id] ?? false" variant="plain" :label="`其他待处理（${entry.pending.length - 1}）`" @update:open="expanded[entry.session.id] = $event">
+              <BDisclosureGroup v-if="entry.pending.length > 1" :open="expanded[entry.session.id] ?? false" variant="plain" :label="t('其他待处理（{0}）', { 0: entry.pending.length - 1 })" @update:open="expanded[entry.session.id] = $event">
                 <div v-for="item in entry.pending.slice(1)" :key="item.key" class="overview-request">
                   <span>{{ requestLabel(item) }}</span>
                   <template v-if="inlineApproval(item)">
-                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, true)">允许</BButton>
-                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, false)">拒绝</BButton>
+                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, true)">{{ t('允许') }}</BButton>
+                    <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(item)!.requestId)" @click="answerInline(entry.session.id, inlineApproval(item)!.requestId, false)">{{ t('拒绝') }}</BButton>
                   </template>
                   <BButton size="sm" variant="ghost" :data-overview-action="item.key" @click="openPending(item)">{{ pendingLabel(item) }}</BButton>
                 </div>
@@ -194,16 +195,16 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
             </div>
             <div class="overview-attention-actions">
               <template v-if="inlineApproval(entry.pending[0])">
-                <BButton size="sm" variant="primary" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, true)"><Check aria-hidden="true" />允许</BButton>
-                <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, false)"><X aria-hidden="true" />拒绝</BButton>
+                <BButton size="sm" variant="primary" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, true)"><Check aria-hidden="true" />{{ t('允许') }}</BButton>
+                <BButton size="sm" variant="ghost" :disabled="!available || busy.has(inlineApproval(entry.pending[0])!.requestId)" @click="answerInline(entry.session.id, inlineApproval(entry.pending[0])!.requestId, false)"><X aria-hidden="true" />{{ t('拒绝') }}</BButton>
               </template>
               <BButton v-if="entry.pending[0]" size="sm" :variant="inlineApproval(entry.pending[0]) ? 'ghost' : 'secondary'" data-overview-action="pending" @click="openPending(entry.pending[0])">{{ pendingLabel(entry.pending[0]) }}</BButton>
-              <BButton v-else-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="secondary" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">检查结果</BButton>
-              <BButton v-else size="sm" variant="secondary" data-overview-action="session" @click="emit('openSession', entry.session.id)">查看会话</BButton>
-              <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">查看队列</BButton>
-              <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">任务详情</BButton>
-              <BButton v-if="canHandoff(snapshot, entry.session)" size="sm" variant="ghost" data-overview-action="handoff" :disabled="!available" @click="emit('handoff', entry.session.id)">移交</BButton>
-              <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">停止</BButton>
+              <BButton v-else-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="secondary" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">{{ t('检查结果') }}</BButton>
+              <BButton v-else size="sm" variant="secondary" data-overview-action="session" @click="emit('openSession', entry.session.id)">{{ t('查看会话') }}</BButton>
+              <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">{{ t('查看队列') }}</BButton>
+              <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">{{ t('任务详情') }}</BButton>
+              <BButton v-if="canHandoff(snapshot, entry.session)" size="sm" variant="ghost" data-overview-action="handoff" :disabled="!available" @click="emit('handoff', entry.session.id)">{{ t('移交') }}</BButton>
+              <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">{{ t('停止') }}</BButton>
             </div>
           </article>
         </div>
@@ -226,14 +227,14 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
               <p v-if="summary(entry)" class="overview-activity overview-activity-clamp" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
                 <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
-                <span v-if="entry.session.worktree" class="overview-tag">独立副本</span>
+                <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
                 <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
               </div>
             </div>
             <div class="overview-attention-actions">
-              <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">查看队列</BButton>
-              <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">任务详情</BButton>
-              <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">停止</BButton>
+              <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">{{ t('查看队列') }}</BButton>
+              <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">{{ t('任务详情') }}</BButton>
+              <BButton v-if="sessionActive(entry.session.state)" size="sm" variant="ghost" :disabled="!available || entry.session.state === 'stopping' || busy.has(entry.session.id)" @click="stop(entry.session.id)">{{ t('停止') }}</BButton>
             </div>
           </article>
         </div>
@@ -250,14 +251,14 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
             <div class="overview-recent-main">
               <AgentIcon :agent="entry.session.agentId" />
               <button type="button" class="overview-row-title overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
-              <span v-if="entry.task?.status === 'accepted'" class="overview-badge" data-tone="success">已接受</span>
-              <span v-if="entry.session.worktree" class="overview-tag">独立副本</span>
+              <span v-if="entry.task?.status === 'accepted'" class="overview-badge" data-tone="success">{{ t('已接受') }}</span>
+              <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
             </div>
             <div class="overview-recent-side">
               <div v-if="hasSecondaryRecentActions(entry)" class="overview-recent-actions">
-                <BButton v-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="ghost" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">检查结果</BButton>
-                <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">查看队列</BButton>
-                <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">任务详情</BButton>
+                <BButton v-if="entry.run && !sessionActive(entry.session.state)" size="sm" variant="ghost" data-overview-action="result" @click="emit('openResult', entry.session.id, entry.run.id)">{{ t('检查结果') }}</BButton>
+                <BButton v-if="entry.queue" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.queue.parentId)">{{ t('查看队列') }}</BButton>
+                <BButton v-else-if="entry.task" size="sm" variant="ghost" data-overview-action="task" @click="emit('openTask', entry.task.id)">{{ t('任务详情') }}</BButton>
               </div>
               <span class="overview-row-meta">{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span>
               <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
@@ -273,7 +274,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
           >
             <ChevronUp v-if="recentExpanded" aria-hidden="true" />
             <ChevronDown v-else aria-hidden="true" />
-            <span>{{ recentExpanded ? '收起' : `显示其余 ${group.entries.length - RECENT_LIMIT} 条` }}</span>
+            <span>{{ recentExpanded ? t('收起') : t('显示其余 {0} 条', { 0: group.entries.length - RECENT_LIMIT }) }}</span>
           </button>
         </div>
       </section>

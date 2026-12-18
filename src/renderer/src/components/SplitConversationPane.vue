@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, liveI18n } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import ComposerAgentPicker from './ComposerAgentPicker.vue'
@@ -53,13 +54,13 @@ const emit = defineEmits<{
   changed: []
 }>()
 
-const states = { idle: '', starting: '启动中', running: '正在执行', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
+const states = liveI18n(() => ({ idle: '', starting: t('启动中'), running: t('正在执行'), awaiting: t('等待确认'), stopping: t('正在停止'), error: t('运行失败') }))
 
 const detail = ref<SessionDetail | null>(null)
 const transcript = reactive(emptyNativeTranscript())
 const native = new NativeTranscript(transcript, {
   nativeHistory: input => {
-    if (!window.desktop) throw new Error('后台未连接。')
+    if (!window.desktop) throw new Error(t('后台未连接。'))
     return window.desktop.nativeHistory(input)
   },
 })
@@ -72,7 +73,7 @@ const localProjectModel = computed({
   set: (value: string) => { localProjectId.value = isScratchProject(value) ? '' : value },
 })
 const localProjectOptions = computed(() => [
-  { value: SCRATCH_PROJECT_ID, label: '不在项目中工作' },
+  { value: SCRATCH_PROJECT_ID, label: t('不在项目中工作') },
   ...props.snapshot.projects.map(project => ({ value: project.id, label: project.name })),
 ])
 const localAgentId = ref<AgentId>(props.selectableAgents[0]?.id ?? 'claude')
@@ -221,7 +222,7 @@ async function loadSession(id: string, selectFresh = false): Promise<void> {
     if (detached) native.catchUp()
   } catch (cause) {
     if (!disposed && current === revision && props.sessionId === id) {
-      error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '暂时无法读取会话。'
+      error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('暂时无法读取会话。')
     }
   } finally {
     if (!disposed && current === revision) loading.value = false
@@ -293,7 +294,7 @@ async function send(text: string): Promise<void> {
     emit('changed')
     await loadSession(id, false)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '发送失败。'
+    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('发送失败。')
   } finally {
     sending.value = false
   }
@@ -306,7 +307,7 @@ async function stop(): Promise<void> {
     else await window.desktop.stop(props.sessionId)
     emit('changed')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '暂时无法停止任务。'
+    error.value = cause instanceof Error ? cause.message : t('暂时无法停止任务。')
   }
 }
 
@@ -317,7 +318,7 @@ async function answer(input: PermissionAnswer): Promise<void> {
     emit('changed')
     if (props.sessionId) await loadSession(props.sessionId, false)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '操作失败。'
+    error.value = cause instanceof Error ? cause.message : t('操作失败。')
   }
 }
 
@@ -329,7 +330,7 @@ async function takeOverNativeTurn(turnId: string): Promise<void> {
     emit('changed')
     await loadSession(props.sessionId, false)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '接手失败。'
+    error.value = cause instanceof Error ? cause.message : t('接手失败。')
   } finally {
     takingOver.value = false
   }
@@ -348,7 +349,7 @@ async function attach(files: File[]): Promise<boolean> {
     )
     return true
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '添加附件失败。'
+    error.value = cause instanceof Error ? cause.message : t('添加附件失败。')
     return false
   } finally {
     attaching.value = false
@@ -419,47 +420,47 @@ defineExpose({
     <header class="conversation-header split-pane-header">
       <div class="conversation-heading">
         <AgentIcon v-if="session" :agent="session.agentId" class="split-pane-agent-icon" />
-        <h1>{{ session?.title ?? '新会话' }}</h1>
+        <h1>{{ session?.title ?? t('新会话') }}</h1>
         <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
       </div>
-      <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusPending">等待确认</BButton>
+      <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusPending">{{ t('等待确认') }}</BButton>
       <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status">
-        <BSpinner v-if="running" label="正在运行" size="sm" />{{ states[session.state] }}
+        <BSpinner v-if="running" :label="t('正在运行')" size="sm" />{{ states[session.state] }}
       </span>
       <div class="conversation-header-actions">
-        <ActionButton variant="ghost" size="sm" icon-only label="浏览器" hint="打开浏览器" side="bottom" @click="emit('focus'); emit('openWorkspace', 'browser')"><Globe aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('浏览器')" :hint="t('打开浏览器')" side="bottom" @click="emit('focus'); emit('openWorkspace', 'browser')"><Globe aria-hidden="true" /></ActionButton>
         <WorkspaceToggle :open="focused && workspaceOpen" @toggle="emit('openWorkspace')" />
-        <ActionButton v-if="canSplit" variant="ghost" size="sm" icon-only label="拆分对话面板" hint="拆分对话面板" side="bottom" @click="emit('split')"><Columns2 aria-hidden="true" /></ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only :label="zoomed ? '还原分屏' : '最大化分屏'" :hint="zoomed ? '还原分屏' : '最大化分屏'" side="bottom" @click="emit('toggleZoom')">
+        <ActionButton v-if="canSplit" variant="ghost" size="sm" icon-only :label="t('拆分对话面板')" :hint="t('拆分对话面板')" side="bottom" @click="emit('split')"><Columns2 aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="zoomed ? t('还原分屏') : t('最大化分屏')" :hint="zoomed ? t('还原分屏') : t('最大化分屏')" side="bottom" @click="emit('toggleZoom')">
           <Minimize2 v-if="zoomed" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
         </ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only label="关闭分屏" hint="关闭分屏" side="bottom" @click="emit('close')"><X aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('关闭分屏')" :hint="t('关闭分屏')" side="bottom" @click="emit('close')"><X aria-hidden="true" /></ActionButton>
       </div>
     </header>
 
     <div v-if="error" class="error-banner" role="alert">
       <span>{{ error }}</span>
-      <ActionButton variant="ghost" size="sm" label="关闭错误提示" @click="error = ''"><X aria-hidden="true" /></ActionButton>
+      <ActionButton variant="ghost" size="sm" :label="t('关闭错误提示')" @click="error = ''"><X aria-hidden="true" /></ActionButton>
     </div>
 
     <div class="conversation-body">
-      <BScrollArea ref="scroll" label="分屏会话内容" class="conversation-scroll" @scroll="onScroll">
+      <BScrollArea ref="scroll" :label="t('分屏会话内容')" class="conversation-scroll" @scroll="onScroll">
         <div v-if="(loading && !displayedItems.length) || (transcript.source === 'native' && transcript.loading)" class="native-transcript-actions">
-          <BSpinner label="正在读取会话" size="sm" />
+          <BSpinner :label="t('正在读取会话')" size="sm" />
         </div>
         <div v-if="transcript.source === 'runtime' && !running && session?.nativeId && nativeHistoryAvailable" class="native-transcript-actions">
-          <BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="native.showNative()">查看原生历史</BButton>
-          <BSpinner v-if="transcript.loading" label="正在读取原生历史" size="sm" />
+          <BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="native.showNative()">{{ t('查看原生历史') }}</BButton>
+          <BSpinner v-if="transcript.loading" :label="t('正在读取原生历史')" size="sm" />
         </div>
         <div v-if="transcript.error" class="native-transcript-error" role="alert">
           <p>{{ transcript.error }}</p>
-          <BButton v-if="transcript.source === 'native'" size="sm" @click="native.showRuntime()">查看运行记录</BButton>
-          <BButton v-else size="sm" @click="native.showNative()">重试读取历史</BButton>
+          <BButton v-if="transcript.source === 'native'" size="sm" @click="native.showRuntime()">{{ t('查看运行记录') }}</BButton>
+          <BButton v-else size="sm" @click="native.showNative()">{{ t('重试读取历史') }}</BButton>
         </div>
         <div v-if="!displayedItems.length && !loading && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome split-pane-welcome">
           <EmptyStateIllustration v-if="!sessionId" scene="newConversation" />
-          <h2>{{ session ? '继续当前对话' : '在此分屏开始新会话' }}</h2>
-          <p v-if="!session" class="muted">直接输入任务，或在左侧点击任意会话加载到此分屏</p>
+          <h2>{{ session ? t('继续当前对话') : t('在此分屏开始新会话') }}</h2>
+          <p v-if="!session" class="muted">{{ t('直接输入任务，或在左侧点击任意会话加载到此分屏') }}</p>
         </div>
         <div v-if="displayedItems.length" class="transcript">
           <ConversationTimeline
@@ -485,7 +486,7 @@ defineExpose({
           />
         </div>
         <div v-if="runtimeRequests.length" class="transcript">
-          <section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" aria-label="待处理请求" tabindex="-1">
+          <section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" :aria-label="t('待处理请求')" tabindex="-1">
             <ConversationItem :item="item" @answer="answer" />
           </section>
         </div>
@@ -505,10 +506,10 @@ defineExpose({
           :latest-run="latestRun"
           @changes="emit('focus'); emit('openWorkspace', 'commit')"
         />
-        <div v-if="session?.archived" class="archived-message">已归档</div>
+        <div v-if="session?.archived" class="archived-message">{{ t('已归档') }}</div>
         <ComposerActionHints v-else>
           <div class="composer-drop-shell" :data-dragging="composerMedia.dragging.value || undefined">
-            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">松开以添加附件</div>
+            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">{{ t('松开以添加附件') }}</div>
           <AgentComposer
             ref="composer"
             v-model="draft"
@@ -518,8 +519,8 @@ defineExpose({
             clearable
             :busy="running || sending || !!nativeTurnControl"
             :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
-            v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
-            :placeholder="attaching ? '正在添加附件…' : '描述你的任务…'"
+            v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? t('正在停止本轮') : t('停止本轮') } : {}"
+            :placeholder="attaching ? t('正在添加附件…') : t('描述你的任务…')"
             @paste="composerMedia.onPaste"
             @link-click="href => openBrowser?.(href)"
             @send="send"
@@ -543,8 +544,8 @@ defineExpose({
                     v-if="localProjectId"
                     type="button"
                     class="composer-project-clear"
-                    aria-label="不在项目中工作"
-                    data-composer-hint="不在项目中工作"
+                    :aria-label="t('不在项目中工作')"
+                    :data-composer-hint="t('不在项目中工作')"
                     :disabled="sending"
                     @click="localProjectId = ''"
                   >
@@ -552,8 +553,8 @@ defineExpose({
                   </button>
                   <BSelectButton
                     v-model="localProjectModel"
-                    label="项目"
-                    placeholder="选择项目"
+                    :label="t('项目')"
+                    :placeholder="t('选择项目')"
                     variant="ghost"
                     size="sm"
                     :class="{ 'composer-project-scratch': !localProjectId }"
@@ -562,7 +563,7 @@ defineExpose({
                   >
                     <template #value="{ option }">
                       <Folder v-if="!localProjectId" class="composer-project-icon" aria-hidden="true" />
-                      <span>{{ localProjectId ? option?.label : '选择项目' }}</span>
+                      <span>{{ localProjectId ? option?.label : t('选择项目') }}</span>
                     </template>
                   </BSelectButton>
                 </span>
@@ -573,7 +574,7 @@ defineExpose({
                 :disabled="takingOver"
                 @click="takeOverNativeTurn(nativeTakeoverTurnId)"
               >
-                {{ takingOver ? '正在接手…' : '接手当前轮次' }}
+                {{ takingOver ? t('正在接手…') : t('接手当前轮次') }}
               </BButton>
               <div v-else-if="session" class="composer-agent">
                 <span class="composer-agent-pill" :title="[activeAgent?.name, session.profileName, session.model].filter(Boolean).join(' · ')">

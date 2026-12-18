@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSelectButton, BTextField } from '@buddy-ui/vue'
 import type { AgentInfo } from '../../../shared/protocol'
@@ -29,9 +30,9 @@ const compatibleProviders = computed(() =>
 )
 const isProviderSelected = computed(() => Boolean(parseProviderProfileId(data.value.selectedId)))
 const options = computed(() => {
-  const list: Array<{ value: string; label: string }> = [{ value: 'default', label: '本机配置' }]
+  const list: Array<{ value: string; label: string }> = [{ value: 'default', label: t('本机配置') }]
   for (const provider of compatibleProviders.value) {
-    list.push({ value: providerProfileId(provider.id, props.agent.id), label: `供应商 · ${provider.name}` })
+    list.push({ value: providerProfileId(provider.id, props.agent.id), label: t('供应商 · {0}', { 0: provider.name }) })
   }
   for (const profile of data.value.profiles) {
     list.push({ value: profile.id, label: profile.name })
@@ -39,7 +40,7 @@ const options = computed(() => {
   if (data.value.selectedId && !list.some(item => item.value === data.value.selectedId)) {
     const parsed = parseProviderProfileId(data.value.selectedId)
     const inactive = parsed ? providers.value.find(p => p.id === parsed.providerId) : null
-    if (inactive) list.push({ value: data.value.selectedId, label: `供应商 · ${inactive.name}（已停用）` })
+    if (inactive) list.push({ value: data.value.selectedId, label: t('供应商 · {0}（已停用）', { 0: inactive.name }) })
   }
   return list
 })
@@ -56,7 +57,7 @@ async function load() {
       providers.value = providerList
     }
   } catch {
-    if (seq === generation) error.value = '账号配置读取失败。'
+    if (seq === generation) error.value = t('账号配置读取失败。')
   }
 }
 
@@ -72,7 +73,7 @@ async function mutate(kind: 'select' | 'create' | 'remove', action: () => Promis
     emit('changed')
     message.success(successText, { duration: 2600 })
   } catch (cause) {
-    const detail = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '操作失败。'
+    const detail = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('操作失败。')
     error.value = detail
     message.error(detail, { duration: 4500, closable: true })
   } finally {
@@ -82,12 +83,12 @@ async function mutate(kind: 'select' | 'create' | 'remove', action: () => Promis
 
 function remove() {
   if (isProviderSelected.value) return
-  return mutate('remove', () => window.desktop!.removeAgentProfile(props.agent.id, data.value.selectedId), '已移除该账号配置')
+  return mutate('remove', () => window.desktop!.removeAgentProfile(props.agent.id, data.value.selectedId), t('已移除该账号配置'))
 }
 
 function select(id: string) {
-  const label = options.value.find(item => item.value === id)?.label ?? '所选配置'
-  return mutate('select', () => window.desktop!.selectAgentProfile(props.agent.id, id === 'default' ? '' : id), `已切换至「${label}」`)
+  const label = options.value.find(item => item.value === id)?.label ?? t('所选配置')
+  return mutate('select', () => window.desktop!.selectAgentProfile(props.agent.id, id === 'default' ? '' : id), t('已切换至「{0}」', { 0: label }))
 }
 
 function createNativeAccount() {
@@ -103,31 +104,31 @@ function createNativeAccount() {
     await window.desktop!.selectAgentProfile(props.agent.id, profile.id)
     expanded.value = false
     name.value = ''
-  }, `已添加并切换至「${accountName}」`)
+  }, t('已添加并切换至「{0}」', { 0: accountName }))
 }
 </script>
 
 <template>
-  <section class="agent-profiles" aria-label="账号与模型来源">
+  <section class="agent-profiles" :aria-label="t('账号与模型来源')">
     <div class="agent-profiles-header">
       <div class="agent-setup-copy">
-        <h4>账号与模型来源</h4>
-        <p v-if="data.selectedId" class="agent-setup-hint">新会话使用此配置，已有会话继续使用原配置。</p>
+        <h4>{{ t('账号与模型来源') }}</h4>
+        <p v-if="data.selectedId" class="agent-setup-hint">{{ t('新会话使用此配置，已有会话继续使用原配置。') }}</p>
       </div>
       <div class="agent-profiles-controls">
-        <BSelectButton size="sm" :model-value="data.selectedId || 'default'" label="账号与模型来源" :options="options" :disabled="busy || !available" @update:model-value="select" />
-        <BButton v-if="data.selectedId && !isProviderSelected" variant="ghost" size="sm" :loading="pendingAction === 'remove'" :disabled="busy || !available" @click="remove">移除此账号</BButton>
-        <BButton v-if="supportsModelProvider" size="sm" :disabled="!available" @click="emit('openProviders')">管理供应商</BButton>
+        <BSelectButton size="sm" :model-value="data.selectedId || 'default'" :label="t('账号与模型来源')" :options="options" :disabled="busy || !available" @update:model-value="select" />
+        <BButton v-if="data.selectedId && !isProviderSelected" variant="ghost" size="sm" :loading="pendingAction === 'remove'" :disabled="busy || !available" @click="remove">{{ t('移除此账号') }}</BButton>
+        <BButton v-if="supportsModelProvider" size="sm" :disabled="!available" @click="emit('openProviders')">{{ t('管理供应商') }}</BButton>
       </div>
     </div>
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-    <BDisclosureGroup v-if="supportsNativeAccount" v-model:open="expanded" label="添加独立登录账号" variant="plain">
+    <BDisclosureGroup v-if="supportsNativeAccount" v-model:open="expanded" :label="t('添加独立登录账号')" variant="plain">
       <div class="profile-form">
         <div class="profile-form-grid">
-          <BTextField v-model="name" label="账号名称" placeholder="例如 个人账号 / 公司账号" :maxlength="80" :disabled="busy" />
+          <BTextField v-model="name" :label="t('账号名称')" :placeholder="t('例如 个人账号 / 公司账号')" :maxlength="80" :disabled="busy" />
         </div>
         <div class="profile-form-actions">
-          <BButton variant="primary" size="sm" :loading="pendingAction === 'create'" :disabled="busy || !available || !name.trim()" @click="createNativeAccount">保存并切换</BButton>
+          <BButton variant="primary" size="sm" :loading="pendingAction === 'create'" :disabled="busy || !available || !name.trim()" @click="createNativeAccount">{{ t('保存并切换') }}</BButton>
         </div>
       </div>
     </BDisclosureGroup>

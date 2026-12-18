@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, inject, onUnmounted, ref, watch, type VNodeChild } from 'vue'
 import { BButton, BContextMenu, BMenu, BScrollArea, BSheet } from '@buddy-ui/vue'
 import { ChevronLeft, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderOpen, Maximize2, MessageSquarePlus, RotateCw, Scan, X, ZoomIn, ZoomOut } from '@lucide/vue'
@@ -33,13 +34,13 @@ const canCopy = computed(() => typeof navigator !== 'undefined' && !!navigator.c
 const canReveal = computed(() => !!current.value?.location && !!window.desktop?.revealImage)
 const canSave = computed(() => !!window.desktop?.saveImageCopy)
 const canAttach = computed(() => !!actions?.canAddToChat.value && !!current.value && isChatAttachableImage(current.value.file.mime))
-const revealLabel = computed(() => window.desktop?.isMac ? '在 Finder 中显示' : '在文件管理器中显示')
+const revealLabel = computed(() => window.desktop?.isMac ? t('在 Finder 中显示') : t('在文件管理器中显示'))
 const imageMenu = computed(() => [
-  { id: 'tab', label: '在新标签页中打开图像', disabled: !actions },
-  { id: 'attach', label: '添加到聊天', disabled: !canAttach.value },
-  { id: 'copy', label: '复制图像', disabled: !canCopy.value },
+  { id: 'tab', label: t('在新标签页中打开图像'), disabled: !actions },
+  { id: 'attach', label: t('添加到聊天'), disabled: !canAttach.value },
+  { id: 'copy', label: t('复制图像'), disabled: !canCopy.value },
   { id: 'reveal', label: revealLabel.value, disabled: !canReveal.value },
-  { id: 'save', label: '下载副本', disabled: !canSave.value },
+  { id: 'save', label: t('下载副本'), disabled: !canSave.value },
 ])
 const imageMenuIcons: Record<string, unknown> = {
   tab: ExternalLink,
@@ -147,14 +148,14 @@ async function runImageAction(id: string) {
       case 'attach': focus = await actions?.addToChat(image); break
       case 'copy':
         await copyImage(image.file)
-        message = '已复制图像'
+        message = t('已复制图像')
         break
       case 'reveal':
         if (image.location) await window.desktop?.revealImage({ ...image.location })
         break
       case 'save':
         if (await window.desktop?.saveImageCopy({ name: imageName(image.file), mime: image.file.mime, data: image.file.data })) {
-          message = '已保存图片副本'
+          message = t('已保存图片副本')
         }
         break
     }
@@ -163,7 +164,7 @@ async function runImageAction(id: string) {
     if (focus) { destinationFocus = focus; close() }
   } catch (cause) {
     if (revision === imageRevision) showStatus(
-      cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '暂时无法完成图片操作。',
+      cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('暂时无法完成图片操作。'),
       true,
     )
   } finally { acting.value = false }
@@ -233,13 +234,13 @@ function onKeydown(event: KeyboardEvent) {
 
 <template>
   <slot :open="open" />
-  <BSheet :open="!!current" title="图片预览" description="" class="image-viewer"
+  <BSheet :open="!!current" :title="t('图片预览')" description="" class="image-viewer"
     @update:open="!$event && close()" @close-auto-focus="restoreFocus" @keydown="onKeydown">
     <div class="image-viewer-background" aria-hidden="true" @click="close" />
     <div ref="frame" class="image-viewer-frame" @wheel="onWheel">
-      <BScrollArea ref="scroll" class="image-viewer-scroll" label="图片内容" orientation="both">
+      <BScrollArea ref="scroll" class="image-viewer-scroll" :label="t('图片内容')" orientation="both">
         <div class="image-viewer-stage" @click.self="close">
-          <BContextMenu v-if="current && !failed" :key="current.id" :items="imageMenu" label="图像操作"
+          <BContextMenu v-if="current && !failed" :key="current.id" :items="imageMenu" :label="t('图像操作')"
             :disabled="!size || acting" class="image-viewer-picture" aria-haspopup="menu" @select="runImageAction">
             <div
               class="image-viewer-rotator"
@@ -256,34 +257,34 @@ function onKeydown(event: KeyboardEvent) {
               </span>
             </template>
           </BContextMenu>
-          <p v-else-if="failed" role="status">图片无法显示</p>
+          <p v-else-if="failed" role="status">{{ t('图片无法显示') }}</p>
         </div>
       </BScrollArea>
     </div>
     <p v-if="actionStatus" class="image-viewer-status" :role="actionStatus.error ? 'alert' : 'status'">{{ actionStatus.text }}</p>
-    <div v-if="current" class="image-viewer-dock" role="toolbar" aria-label="图片快捷操作">
+    <div v-if="current" class="image-viewer-dock" role="toolbar" :aria-label="t('图片快捷操作')">
       <template v-if="!failed">
         <template v-if="images.length > 1">
-          <ActionButton size="sm" variant="ghost" icon-only label="上一张" side="top" :disabled="index <= 0" @click="move(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('上一张')" side="top" :disabled="index <= 0" @click="move(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
           <span class="image-viewer-counter" role="status">{{ index + 1 }} / {{ images.length }}</span>
-          <ActionButton size="sm" variant="ghost" icon-only label="下一张" side="top" :disabled="index >= images.length - 1" @click="move(1)"><ChevronRight aria-hidden="true" /></ActionButton>
+          <ActionButton size="sm" variant="ghost" icon-only :label="t('下一张')" side="top" :disabled="index >= images.length - 1" @click="move(1)"><ChevronRight aria-hidden="true" /></ActionButton>
           <span class="image-viewer-divider" aria-hidden="true" />
         </template>
-        <ActionButton size="sm" variant="ghost" icon-only label="缩小 (-)" side="top" :disabled="!canZoomOut" @click="stepZoom(-1)"><ZoomOut aria-hidden="true" /></ActionButton>
+        <ActionButton size="sm" variant="ghost" icon-only :label="t('缩小 (-)')" side="top" :disabled="!canZoomOut" @click="stepZoom(-1)"><ZoomOut aria-hidden="true" /></ActionButton>
         <span class="image-viewer-zoom-readout" aria-live="polite">{{ zoomLabel }}</span>
-        <ActionButton size="sm" variant="ghost" icon-only label="放大 (+)" side="top" :disabled="!canZoomIn" @click="stepZoom(1)"><ZoomIn aria-hidden="true" /></ActionButton>
-        <ActionButton size="sm" variant="ghost" icon-only :label="isFitted ? '实际大小 (1)' : '适合窗口 (0)'" side="top" :disabled="!size" @click="toggleFitOrActual">
+        <ActionButton size="sm" variant="ghost" icon-only :label="t('放大 (+)')" side="top" :disabled="!canZoomIn" @click="stepZoom(1)"><ZoomIn aria-hidden="true" /></ActionButton>
+        <ActionButton size="sm" variant="ghost" icon-only :label="isFitted ? t('实际大小 (1)') : t('适合窗口 (0)')" side="top" :disabled="!size" @click="toggleFitOrActual">
           <Scan v-if="isFitted" aria-hidden="true" />
           <Maximize2 v-else aria-hidden="true" />
         </ActionButton>
-        <ActionButton size="sm" variant="ghost" icon-only label="旋转 90° (R)" side="top" :disabled="!size" @click="rotateClockwise"><RotateCw aria-hidden="true" /></ActionButton>
+        <ActionButton size="sm" variant="ghost" icon-only :label="t('旋转 90° (R)')" side="top" :disabled="!size" @click="rotateClockwise"><RotateCw aria-hidden="true" /></ActionButton>
         <span class="image-viewer-divider" aria-hidden="true" />
-        <ActionButton size="sm" variant="ghost" icon-only label="复制图像" side="top" :disabled="!size || acting || !canCopy" @click="runImageAction('copy')"><Copy aria-hidden="true" /></ActionButton>
-        <ActionButton v-if="canSave" size="sm" variant="ghost" icon-only label="下载副本" side="top" :disabled="!size || acting" @click="runImageAction('save')"><Download aria-hidden="true" /></ActionButton>
+        <ActionButton size="sm" variant="ghost" icon-only :label="t('复制图像')" side="top" :disabled="!size || acting || !canCopy" @click="runImageAction('copy')"><Copy aria-hidden="true" /></ActionButton>
+        <ActionButton v-if="canSave" size="sm" variant="ghost" icon-only :label="t('下载副本')" side="top" :disabled="!size || acting" @click="runImageAction('save')"><Download aria-hidden="true" /></ActionButton>
         <ActionButton v-if="canReveal" size="sm" variant="ghost" icon-only :label="revealLabel" side="top" :disabled="!size || acting" @click="runImageAction('reveal')"><FolderOpen aria-hidden="true" /></ActionButton>
-        <ActionButton v-if="canAttach" size="sm" variant="ghost" icon-only label="添加到聊天" side="top" :disabled="!size || acting" @click="runImageAction('attach')"><MessageSquarePlus aria-hidden="true" /></ActionButton>
+        <ActionButton v-if="canAttach" size="sm" variant="ghost" icon-only :label="t('添加到聊天')" side="top" :disabled="!size || acting" @click="runImageAction('attach')"><MessageSquarePlus aria-hidden="true" /></ActionButton>
         <BMenu :items="imageMenu" @select="runImageAction">
-          <BButton size="sm" variant="ghost" icon-only aria-label="更多图片操作" :disabled="!size || acting">
+          <BButton size="sm" variant="ghost" icon-only :aria-label="t('更多图片操作')" :disabled="!size || acting">
             <Ellipsis aria-hidden="true" />
           </BButton>
           <template #item="{ item }">
@@ -295,7 +296,7 @@ function onKeydown(event: KeyboardEvent) {
         </BMenu>
         <span class="image-viewer-divider" aria-hidden="true" />
       </template>
-      <ActionButton size="sm" variant="ghost" icon-only label="关闭 (Esc)" side="top" @click="close"><X aria-hidden="true" /></ActionButton>
+      <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭 (Esc)')" side="top" @click="close"><X aria-hidden="true" /></ActionButton>
     </div>
   </BSheet>
 </template>

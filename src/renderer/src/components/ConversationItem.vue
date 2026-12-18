@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSelectButton, BTextField } from '@buddy-ui/vue'
 import { AgentApproval, AgentMessage } from '@buddy-ui/agent'
@@ -44,11 +45,11 @@ function answer(allowed: boolean): void {
 }
 </script>
 <template>
-  <BDisclosureGroup v-if="item.presentation === 'context'" variant="plain" v-model:open="expanded" :label="item.title || '原生上下文'" class="conversation-context"><div class="thinking-text">{{ item.text }}</div></BDisclosureGroup>
+  <BDisclosureGroup v-if="item.presentation === 'context'" variant="plain" v-model:open="expanded" :label="item.title || t('原生上下文')" class="conversation-context"><div class="thinking-text">{{ item.text }}</div></BDisclosureGroup>
   <ConversationQuestionSet v-else-if="item.questionSet && !fullRecord" :item="item" @answer="emit('answer', $event)" />
   <pre v-else-if="item.questionSet && fullRecord" class="thinking-text">{{ item.text }}</pre>
   <div v-else-if="item.questionReplies?.length && !fullRecord" class="conversation-message" data-role="user">
-    <AgentMessage :message="{ id: item.id, role: 'user', content: messageText }"><div v-for="reply in item.questionReplies" :key="reply.questionId" class="conversation-question-reply"><p>{{ reply.question }}</p><span>{{ reply.answer || '未提供回答' }}</span></div></AgentMessage>
+    <AgentMessage :message="{ id: item.id, role: 'user', content: messageText }"><div v-for="reply in item.questionReplies" :key="reply.questionId" class="conversation-question-reply"><p>{{ reply.question }}</p><span>{{ reply.answer || t('未提供回答') }}</span></div></AgentMessage>
     <MessageActions :text="messageText" @reference="emit('reference', $event)" />
   </div>
   <div v-else-if="item.kind === 'user' || item.kind === 'assistant'" class="conversation-message" :data-role="item.kind" :data-agent-mark="assistantAgent || undefined">
@@ -57,25 +58,25 @@ function answer(allowed: boolean): void {
     <ConversationAttachments v-if="item.kind === 'user' && imageAttachments.length" :session-id="item.sessionId" :attachments="imageAttachments" align="end" />
     <AgentMessage v-if="messageText || item.kind === 'assistant' || fileAttachments.length || (item.kind !== 'user' && imageAttachments.length)" :message="{ id: item.id, role: item.kind, content: messageText }" :streaming="item.state === 'running'"><MarkdownMessage v-if="item.kind === 'assistant'" :text="item.text" :streaming="item.state === 'running'" /><span v-else-if="messageText">{{ messageText }}</span><ConversationImages v-if="item.kind !== 'user' && item.images?.length" :item="item" /><ConversationAttachments v-if="item.kind !== 'user' && imageAttachments.length" :session-id="item.sessionId" :attachments="imageAttachments" /><ul v-if="fileAttachments.length" class="message-attachments"><li v-for="file in fileAttachments" :key="file.id"><ConversationResource :session-id="item.sessionId" :attachment-id="file.id" :name="file.name" /> <span class="muted">{{ formatAttachmentSize(file.size) }}</span></li></ul></AgentMessage>
     <section v-for="(question, index) in item.historicalQuestions" :key="index" class="conversation-historical-question"><strong>{{ question.title }}</strong><ul><li v-for="option in question.options" :key="option">{{ option }}</li></ul></section>
-    <BDisclosureGroup v-if="item.memoryCitations?.length" v-model:open="citationsOpen" variant="plain" label="引用的记忆"><ul class="conversation-memory-citations"><li v-for="(citation, index) in item.memoryCitations" :key="index"><code>{{ citation.path }}:{{ citation.lineStart }}–{{ citation.lineEnd }}</code><span v-if="citation.note">{{ citation.note }}</span></li></ul></BDisclosureGroup>
+    <BDisclosureGroup v-if="item.memoryCitations?.length" v-model:open="citationsOpen" variant="plain" :label="t('引用的记忆')"><ul class="conversation-memory-citations"><li v-for="(citation, index) in item.memoryCitations" :key="index"><code>{{ citation.path }}:{{ citation.lineStart }}–{{ citation.lineEnd }}</code><span v-if="citation.note">{{ citation.note }}</span></li></ul></BDisclosureGroup>
     <slot name="after-message" />
     <MessageActions v-if="item.state !== 'running' && messageText" :text="messageText" :editable="item.kind === 'user'" @reference="emit('reference', $event)" @edit="emit('fork', { itemId: item.id, text: $event })" />
   </div>
-  <div v-else-if="item.kind === 'thinking' && item.state === 'running'" class="conversation-thinking-live" aria-label="当前思考摘要"><MarkdownMessage :text="item.text" :streaming="true" /></div>
-  <BDisclosureGroup variant="plain" v-else-if="item.kind === 'thinking'" v-model:open="expanded" :label="item.title || '思考过程'"><MarkdownMessage :text="item.text" /></BDisclosureGroup>
+  <div v-else-if="item.kind === 'thinking' && item.state === 'running'" class="conversation-thinking-live" :aria-label="t('当前思考摘要')"><MarkdownMessage :text="item.text" :streaming="true" /></div>
+  <BDisclosureGroup variant="plain" v-else-if="item.kind === 'thinking'" v-model:open="expanded" :label="item.title || t('思考过程')"><MarkdownMessage :text="item.text" /></BDisclosureGroup>
   <ConversationTool v-else-if="item.kind === 'tool'" :row="{ id: item.id, item, records: [item] }" />
-  <BDisclosureGroup variant="plain" v-else-if="item.kind === 'approval' && item.state !== 'pending'" v-model:open="expanded" :label="`${approvalState === 'approved' ? '已允许' : approvalState === 'denied' ? '已拒绝' : '已过期'} · ${item.title}`" class="approval-record"><AgentApproval :request="{ id: item.requestId ?? item.id, version: item.runId, title: item.title, target: item.text, scope: item.approval ? [...item.approval.permissions, '有效期：当前轮次结束前'] : [] }" :state="approvalState" /></BDisclosureGroup>
-  <AgentApproval v-else-if="item.kind === 'approval'" :request="{ id: item.requestId ?? item.id, version: item.runId, title: item.title, target: item.text, scope: item.approval ? [...item.approval.permissions, '有效期：当前轮次结束前'] : [] }" :allow-label="item.approval?.duration === 'turn' ? '允许本轮权限' : '允许此次操作'" :state="approvalState" @decide="answer($event.allowed)" />
+  <BDisclosureGroup variant="plain" v-else-if="item.kind === 'approval' && item.state !== 'pending'" v-model:open="expanded" :label="`${approvalState === 'approved' ? t('已允许') : approvalState === 'denied' ? t('已拒绝') : t('已过期')} · ${item.title}`" class="approval-record"><AgentApproval :request="{ id: item.requestId ?? item.id, version: item.runId, title: item.title, target: item.text, scope: item.approval ? [...item.approval.permissions, t('有效期：当前轮次结束前')] : [] }" :state="approvalState" /></BDisclosureGroup>
+  <AgentApproval v-else-if="item.kind === 'approval'" :request="{ id: item.requestId ?? item.id, version: item.runId, title: item.title, target: item.text, scope: item.approval ? [...item.approval.permissions, t('有效期：当前轮次结束前')] : [] }" :allow-label="item.approval?.duration === 'turn' ? t('允许本轮权限') : t('允许此次操作')" :state="approvalState" @decide="answer($event.allowed)" />
   <InputFormCard v-else-if="item.kind === 'question' && item.form" :item="item" @answer="emit('answer', $event)" />
   <section v-else-if="item.kind === 'question'" class="question-card" :aria-label="item.title">
     <h3>{{ item.title }}</h3>
     <div v-for="question in item.questions" :key="question.id" class="question-field">
       <BSelectButton v-if="question.options.length && !question.secret" :model-value="answers[question.id] ?? ''" :label="question.text" :placeholder="question.text" :options="question.options.map(value => ({ value, label: value }))" :disabled="item.state !== 'pending'" @update:model-value="answers[question.id] = $event" />
-      <BTextField :model-value="answers[question.id] ?? ''" :type="question.secret ? 'password' : 'text'" :label="question.text" :placeholder="question.secret ? '输入私密回答' : question.options.length ? '也可以输入自己的回答' : '输入回答'" :autocomplete="question.secret ? 'off' : undefined" :spellcheck="question.secret ? false : undefined" :maxlength="20000" :disabled="item.state !== 'pending'" @update:model-value="answers[question.id] = $event" />
+      <BTextField :model-value="answers[question.id] ?? ''" :type="question.secret ? 'password' : 'text'" :label="question.text" :placeholder="question.secret ? t('输入私密回答') : question.options.length ? t('也可以输入自己的回答') : t('输入回答')" :autocomplete="question.secret ? 'off' : undefined" :spellcheck="question.secret ? false : undefined" :maxlength="20000" :disabled="item.state !== 'pending'" @update:model-value="answers[question.id] = $event" />
     </div>
-    <p v-if="hasSecret && item.state === 'pending'" class="muted">答案会交给 Codex。Kona 不保存输入值；Codex 及其工具可能使用或保留它。</p>
-    <div v-if="item.state === 'pending'" class="inline-actions"><BButton @click="answer(false)">跳过</BButton><BButton variant="primary" :disabled="missingSecret" @click="answer(true)">提交回答</BButton></div>
-    <p v-else class="muted">{{ approvalState === 'approved' ? '已回答' : approvalState === 'denied' ? '已跳过' : '请求已过期' }}</p>
+    <p v-if="hasSecret && item.state === 'pending'" class="muted">{{ t('答案会交给 Codex。Kona 不保存输入值；Codex 及其工具可能使用或保留它。') }}</p>
+    <div v-if="item.state === 'pending'" class="inline-actions"><BButton @click="answer(false)">{{ t('跳过') }}</BButton><BButton variant="primary" :disabled="missingSecret" @click="answer(true)">{{ t('提交回答') }}</BButton></div>
+    <p v-else class="muted">{{ approvalState === 'approved' ? t('已回答') : approvalState === 'denied' ? t('已跳过') : t('请求已过期') }}</p>
   </section>
   <ConversationDetails v-else-if="item.details" :item="item" />
   <ConversationImages v-else-if="item.presentation === 'image'" :item="item" />

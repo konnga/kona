@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, provide, toRef } from 'vue'
 import type { ChatItem } from '../../../shared/protocol'
 import type { NativeCurrentWork, NativeReadInput, NativeTurnActivity } from '../../../shared/native-history'
@@ -28,9 +29,9 @@ const recent = computed(() => props.work?.latestActivity?.text === '执行命令
 </script>
 <template>
   <div class="native-current-work">
-    <section v-if="active && missingOutput" class="native-output-preview" aria-label="最近回复"><ConversationItem :item="missingOutput" /></section>
+    <section v-if="active && missingOutput" class="native-output-preview" :aria-label="t('最近回复')"><ConversationItem :item="missingOutput" /></section>
     <ConversationQuestionSet v-for="item in questions" :key="item.id" :item="item" />
-    <div v-if="subagents.length" class="native-active-subagents" aria-label="运行中的子代理">
+    <div v-if="subagents.length" class="native-active-subagents" :aria-label="t('运行中的子代理')">
       <ConversationSubagent
         v-for="agent in subagents"
         :key="agent.id"
@@ -39,7 +40,7 @@ const recent = computed(() => props.work?.latestActivity?.text === '执行命令
         compact
       />
     </div>
-    <p v-if="active && work && work.coverage !== 'complete'" class="native-work-coverage" role="status">{{ work.coverage === 'partial' ? '正在补齐本轮问题记录…' : '本轮问题记录暂未读全' }}</p>
+    <p v-if="active && work && work.coverage !== 'complete'" class="native-work-coverage" role="status">{{ work.coverage === 'partial' ? t('正在补齐本轮问题记录…') : t('本轮问题记录暂未读全') }}</p>
     <NativeTurnStatus v-if="active && activity" :activity="activity" :progress="recent" :agent-name="agentName" :output-tokens="work?.outputTokens" />
   </div>
 </template>
