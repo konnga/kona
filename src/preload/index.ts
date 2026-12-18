@@ -19,7 +19,6 @@ window.addEventListener('DOMContentLoaded', () => {
 const desktop: DesktopBridge = {
   isMac: process.platform === 'darwin',
   setWorkspaceTabsVisible: visible => ipcRenderer.send('window:workspace-tabs-visible', visible),
-  setWindowVibrancy: enabled => ipcRenderer.send('window:vibrancy', enabled),
   setKeepAwake: enabled => ipcRenderer.send('window:keep-awake', enabled),
   setZoomFactor: factor => ipcRenderer.send('window:zoom', factor),
   openDataDirectory: () => ipcRenderer.invoke('app:open-data-dir'),
@@ -36,6 +35,13 @@ const desktop: DesktopBridge = {
     const handler = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
     ipcRenderer.on('currency:changed', handler)
     return () => ipcRenderer.removeListener('currency:changed', handler)
+  },
+  localeState: () => ipcRenderer.invoke('locale:read'),
+  setLocale: preference => ipcRenderer.invoke('locale:set', preference),
+  onLocaleChange: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
+    ipcRenderer.on('locale:changed', handler)
+    return () => ipcRenderer.removeListener('locale:changed', handler)
   },
   windowVisible: () => ipcRenderer.invoke('window:visible'),
   onWindowVisibility: listener => {
@@ -325,6 +331,7 @@ const desktop: DesktopBridge = {
   agentModels: (projectId, agentId, profileId) => runtimeCall({ method: 'agents.models', projectId, agentId, ...(profileId !== undefined ? { profileId } : {}) }),
   sessionModels: id => runtimeCall({ method: 'sessions.models', id }),
   addProject: path => runtimeCall({ method: 'projects.add', path }),
+  removeProject: id => runtimeCall({ method: 'projects.remove', id }),
   createSession: input => runtimeCall({ method: 'sessions.create', ...input }),
   session: id => runtimeCall({ method: 'sessions.get', id }),
   send: (id, text, attachmentIds, reviews, codexSelection, executionMode) => runtimeCall({ method: 'sessions.send', id, text, attachmentIds, reviews, codexSelection, executionMode }),

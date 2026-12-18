@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
@@ -24,7 +25,7 @@ export function registerImageIPC(service: Pick<ServiceClient, 'call'>) {
     callerWindow(event)
     const input = imageLocationSchema.parse(value)
     const path = await service.call({ method: 'internal.image-path', input })
-    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('无法定位图片文件。')
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(t('无法定位图片文件。'))
     shell.showItemInFolder(path)
   })
   ipcMain.handle('image:save-copy', async (event, value: unknown): Promise<boolean> => {
@@ -35,17 +36,17 @@ export function registerImageIPC(service: Pick<ServiceClient, 'call'>) {
       ? !bytes.includes(0) && Buffer.from(bytes.toString('utf8')).equals(bytes) && isSvgText(bytes.toString('utf8'))
       : previewImageMime(bytes) === mime
     if (bytes.length > MAX_PREVIEW_IMAGE_BYTES || bytes.toString('base64') !== data || !valid) {
-      throw new Error('图片数据无效。')
+      throw new Error(t('图片数据无效。'))
     }
     const choice = await dialog.showSaveDialog(window, {
-      title: '下载图片副本', defaultPath: join(app.getPath('downloads'), name), properties: ['showOverwriteConfirmation'],
+      title: t('下载图片副本'), defaultPath: join(app.getPath('downloads'), name), properties: ['showOverwriteConfirmation'],
     })
     if (choice.canceled || !choice.filePath) return false
     const parent = await realpath(dirname(choice.filePath))
     const target = join(parent, basename(choice.filePath))
     const rel = relative(await realpath(app.getPath('userData')), target)
     if (!rel || !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) {
-      throw new Error('请选择 Kona 数据目录之外的保存位置。')
+      throw new Error(t('请选择 Kona 数据目录之外的保存位置。'))
     }
     await writeFileCopy(parent, target, bytes)
     return true

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { readFile, mkdir } from 'node:fs/promises'
 import { openSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
@@ -22,7 +23,7 @@ export class ServiceClient {
   private retryTimer: NodeJS.Timeout | undefined
   private closed = false
   private healthInfo: ServiceHealth | null = null
-  private statusValue: RuntimeStatus = { state: 'disconnected', detail: '后台未连接', canRestart: false }
+  private statusValue: RuntimeStatus = { state: 'disconnected', detail: t('后台未连接'), canRestart: false }
   private readonly buildId: string
   constructor(private home: string, private changed: (notice: ServiceNotice) => void, private options: ServiceClientOptions = {}) { this.buildId = options.buildId ?? RUNTIME_BUILD }
   status(): RuntimeStatus { return { ...this.statusValue } }
@@ -36,7 +37,7 @@ export class ServiceClient {
     try { raw = await readFile(join(this.home, 'service.json'), 'utf8') }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
     const value = JSON.parse(raw) as ServiceDescriptor
-    if (value.version !== 1 || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535 || !/^[a-f0-9]{64}$/.test(value.token) || !Number.isInteger(value.pid) || value.pid <= 0) throw new Error('后台连接文件不兼容或损坏，请检查 Kona 数据目录。')
+    if (value.version !== 1 || !Number.isInteger(value.port) || value.port < 1 || value.port > 65535 || !/^[a-f0-9]{64}$/.test(value.token) || !Number.isInteger(value.pid) || value.pid <= 0) throw new Error(t('后台连接文件不兼容或损坏，请检查 Kona 数据目录。'))
     return value
   }
   private async health(descriptor: ServiceDescriptor): Promise<ServiceHealth | null> {
@@ -48,15 +49,15 @@ export class ServiceClient {
   private versionStatus(health: ServiceHealth): void {
     this.healthInfo = health
     if (health.buildId === this.buildId) this.setStatus({ state: 'connected', detail: '', canRestart: false })
-    else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: '旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。', canRestart: false, canForceRestart: true })
+    else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: t('旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。'), canRestart: false, canForceRestart: true })
     else {
       const activeRuns = health.activeRuns ?? 0
       const activeOperations = health.activeOperations ?? 0
       const activeTerminals = health.activeTerminals ?? 0
       const onlyTerminals = activeRuns > 0 && activeTerminals > 0 && activeRuns === activeTerminals && activeOperations === 0
       const detail = onlyTerminals
-        ? `正在使用上一版本的后台，当前有 ${activeTerminals} 个终端保持旧后台运行。关闭终端后将自动更新，或立即切换新版后台。`
-        : '正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。'
+        ? t('正在使用上一版本的后台，当前有 {0} 个终端保持旧后台运行。关闭终端后将自动更新，或立即切换新版后台。', { 0: activeTerminals })
+        : t('正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。')
       this.setStatus({
         state: 'update-pending',
         detail,
@@ -71,20 +72,20 @@ export class ServiceClient {
     if (!health.buildId || !health.shutdownIfIdle) return false
     const response = await fetch(`http://127.0.0.1:${descriptor.port}/shutdown-if-idle`, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.token}`, 'X-Kona-Build': health.buildId }, signal: AbortSignal.timeout(5000) })
     if (response.status === 409) return false
-    if (!response.ok || (await response.json() as { accepted?: boolean }).accepted !== true) throw new Error('后台没有确认安全退出')
+    if (!response.ok || (await response.json() as { accepted?: boolean }).accepted !== true) throw new Error(t('后台没有确认安全退出'))
     return this.awaitRetired(descriptor)
   }
   private async awaitRetired(descriptor: ServiceDescriptor): Promise<boolean> {
-    this.setStatus({ state: 'updating', detail: '正在切换后台，历史会话已保留。', canRestart: false })
+    this.setStatus({ state: 'updating', detail: t('正在切换后台，历史会话已保留。'), canRestart: false })
     this.detachSocket()
     this.descriptor = null
     for (let i = 0; i < 150; i++) {
-      if (this.closed) throw new Error('应用正在退出')
+      if (this.closed) throw new Error(t('应用正在退出'))
       const next = await this.read()
       if (!next || next.token !== descriptor.token) return true
       await sleep(100)
     }
-    throw new Error('后台退出尚未完成，已保留原进程与数据，请稍后重新连接。')
+    throw new Error(t('后台退出尚未完成，已保留原进程与数据，请稍后重新连接。'))
   }
   async forceRestart(): Promise<void> {
     if (this.checking) return this.checking
@@ -118,7 +119,7 @@ export class ServiceClient {
     await this.connectOnce()
   }
   private async connect(): Promise<ServiceDescriptor> {
-    if (this.closed) throw new Error('应用正在退出')
+    if (this.closed) throw new Error(t('应用正在退出'))
     const old = await this.read()
     if (old) {
       const health = await this.health(old)
@@ -129,7 +130,7 @@ export class ServiceClient {
         if (health.buildId !== this.buildId) this.schedule()
         return old
       }
-      try { process.kill(old.pid, 0); throw new Error('后台进程仍存在但无法连接，请稍后重试。') }
+      try { process.kill(old.pid, 0); throw new Error(t('后台进程仍存在但无法连接，请稍后重试。')) }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     }
     await mkdir(this.home, { recursive: true, mode: 0o700 })
@@ -141,20 +142,20 @@ export class ServiceClient {
     let failure: Error | undefined
     child.once('error', error => { failure = error }); child.unref(); closeSync(log)
     for (let attempt = 0; attempt < 200; attempt++) {
-      if (this.closed) throw new Error('应用正在退出')
+      if (this.closed) throw new Error(t('应用正在退出'))
       if (failure) throw failure
       const descriptor = await this.read()
       if (descriptor) {
         const health = await this.health(descriptor)
         if (health) {
-          if (health.buildId !== this.buildId) throw new Error('启动的后台与应用构建不一致，请重新构建或安装。')
+          if (health.buildId !== this.buildId) throw new Error(t('启动的后台与应用构建不一致，请重新构建或安装。'))
           this.versionStatus(health); this.attach(descriptor); return descriptor
         }
       }
-      if (child.exitCode !== null || child.signalCode !== null) throw new Error('后台启动失败，请查看 Kona 数据目录中的 service.log')
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(t('后台启动失败，请查看 Kona 数据目录中的 service.log'))
       await sleep(100)
     }
-    throw new Error('后台启动超时，请检查 Agent 安装环境。')
+    throw new Error(t('后台启动超时，请检查 Agent 安装环境。'))
   }
   private detachSocket(): void {
     if (!this.socket) return
@@ -178,7 +179,7 @@ export class ServiceClient {
     socket.on('error', () => {})
     socket.on('close', () => {
       if (this.closed || this.socket !== socket) return
-      this.descriptor = null; this.setStatus({ state: 'disconnected', detail: '后台连接中断，正在重连。', canRestart: false }); this.changed({ reason: 'disconnected' }); this.schedule()
+      this.descriptor = null; this.setStatus({ state: 'disconnected', detail: t('后台连接中断，正在重连。'), canRestart: false }); this.changed({ reason: 'disconnected' }); this.schedule()
     })
   }
   private schedule(): void {
@@ -186,7 +187,7 @@ export class ServiceClient {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined
       void this.reconnect().catch(error => {
-        if (!this.closed) { this.setStatus({ state: 'disconnected', detail: error instanceof Error ? error.message : '后台重连失败', canRestart: false }); this.schedule() }
+        if (!this.closed) { this.setStatus({ state: 'disconnected', detail: error instanceof Error ? error.message : t('后台重连失败'), canRestart: false }); this.schedule() }
       })
     }, 2000)
     this.retryTimer.unref()
@@ -214,7 +215,7 @@ export class ServiceClient {
     return this.connectOnce()
   }
   private async connectOnce(): Promise<ServiceDescriptor> {
-    if (this.closed) throw new Error('应用正在退出')
+    if (this.closed) throw new Error(t('应用正在退出'))
     if (this.descriptor) return this.descriptor
     this.connecting ??= this.connect().finally(() => { this.connecting = null })
     return this.connecting
@@ -229,12 +230,12 @@ export class ServiceClient {
       response = await fetch(`http://127.0.0.1:${descriptor.port}/rpc`, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.token}`, 'Content-Type': 'application/json', 'X-Kona-Client-Capabilities': 'private-input-v1' }, body: JSON.stringify(body), signal: AbortSignal.timeout(['pr.prepare', 'pr.apply'].includes(method) ? 600000 : ['git.push-prepare', 'git.push-apply'].includes(method) ? 180000 : 60000) })
     } catch {
       this.descriptor = null; this.detachSocket(); this.schedule()
-      this.setStatus({ state: 'disconnected', detail: '与后台连接中断，正在重新连接。', canRestart: false }); this.changed({ reason: 'disconnected' })
-      throw new Error('与后台连接中断。请求结果可能尚未确认，请先查看会话状态，避免重复发送。')
+      this.setStatus({ state: 'disconnected', detail: t('与后台连接中断，正在重新连接。'), canRestart: false }); this.changed({ reason: 'disconnected' })
+      throw new Error(t('与后台连接中断。请求结果可能尚未确认，请先查看会话状态，避免重复发送。'))
     }
     const payload = await response.json() as { error?: string; result?: unknown }
-    if (older && OLD_SERVICE_READS.has(method) && payload.error && /^(请求参数无效|未知方法|Unknown method|Method not found)$/i.test(payload.error)) throw new RuntimeUpdateRequiredError(method.startsWith('native.') ? '旧后台暂不支持此历史接口，更新后会自动读取。' : '旧后台暂不支持此状态接口，更新后会自动读取。')
-    if (!response.ok || payload.error) throw new Error(payload.error ?? '后台请求失败')
+    if (older && OLD_SERVICE_READS.has(method) && payload.error && /^(请求参数无效|未知方法|Unknown method|Method not found)$/i.test(payload.error)) throw new RuntimeUpdateRequiredError(method.startsWith('native.') ? t('旧后台暂不支持此历史接口，更新后会自动读取。') : t('旧后台暂不支持此状态接口，更新后会自动读取。'))
+    if (!response.ok || payload.error) throw new Error(payload.error ?? t('后台请求失败'))
     return payload.result
   }
   disconnect(): void {

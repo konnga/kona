@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -449,10 +450,10 @@ function finalizeParsed(input: {
   const isLocal = !urlError && isLocalProviderEndpoint(normalizedUrl)
 
   let skipReason: string | undefined
-  if (!input.rawBaseUrl) skipReason = '未配置服务地址（官方默认账号）'
+  if (!input.rawBaseUrl) skipReason = t('未配置服务地址（官方默认账号）')
   else if (urlError) skipReason = urlError
-  else if (!isLocal && !input.apiKey) skipReason = '缺少 API Key'
-  else if (!input.models.some(m => m.enabled)) skipReason = '未配置可用模型'
+  else if (!isLocal && !input.apiKey) skipReason = t('缺少 API Key')
+  else if (!input.models.some(m => m.enabled)) skipReason = t('未配置可用模型')
 
   return {
     sourceKey: input.sourceKey,
@@ -478,7 +479,7 @@ function finalizeParsed(input: {
 export function parseCcSwitchRow(row: RawCcSwitchRow): ParsedCcSwitchProvider {
   const appType = row.appType.trim().toLowerCase()
   const sourceKey = `${appType}:${row.id}`
-  const name = cleanString(row.name, 80) || 'cc-switch 供应商'
+  const name = cleanString(row.name, 80) || t('cc-switch 供应商')
 
   if (appType === 'claude') return parseClaudeRow(row, sourceKey, name)
   if (appType === 'codex') return parseCodexRow(row, sourceKey, name)
@@ -499,7 +500,7 @@ export function parseCcSwitchRow(row: RawCcSwitchRow): ParsedCcSwitchProvider {
     models: [],
     isCurrent: row.isCurrent,
     importable: false,
-    skipReason: `暂不支持导入 ${row.appType} 类型供应商`,
+    skipReason: t('暂不支持导入 {0} 类型供应商', { 0: row.appType }),
   }
 }
 
@@ -507,12 +508,12 @@ function readSqliteRows(filePath: string): RawCcSwitchRow[] {
   const db = new DatabaseSync(filePath, { readOnly: true })
   try {
     const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='providers'").get()
-    if (!table) throw new Error('所选数据库不包含 cc-switch 的 providers 表。')
+    if (!table) throw new Error(t('所选数据库不包含 cc-switch 的 providers 表。'))
     const columns = new Set(
       (db.prepare('PRAGMA table_info(providers)').all() as Array<{ name: string }>).map(col => col.name),
     )
     if (!columns.has('id') || !columns.has('app_type') || !columns.has('name') || !columns.has('settings_config')) {
-      throw new Error('所选数据库结构与 cc-switch 不兼容。')
+      throw new Error(t('所选数据库结构与 cc-switch 不兼容。'))
     }
     const selectCols = [
       'id',
@@ -555,7 +556,7 @@ function readSqliteRows(filePath: string): RawCcSwitchRow[] {
 
 async function readJsonRows(filePath: string): Promise<RawCcSwitchRow[]> {
   const info = await stat(filePath)
-  if (info.size > MAX_JSON_BYTES) throw new Error('所选 JSON 配置文件超过 32 MB 限制。')
+  if (info.size > MAX_JSON_BYTES) throw new Error(t('所选 JSON 配置文件超过 32 MB 限制。'))
   const parsed = JSON.parse(await readFile(filePath, 'utf8')) as unknown
   const root = asRecord(parsed)
   const rows: RawCcSwitchRow[] = []
@@ -601,13 +602,13 @@ async function readJsonRows(filePath: string): Promise<RawCcSwitchRow[]> {
     }
   }
 
-  if (!rows.length) throw new Error('JSON 文件中未找到可识别的 cc-switch 供应商配置。')
+  if (!rows.length) throw new Error(t('JSON 文件中未找到可识别的 cc-switch 供应商配置。'))
   return rows
 }
 
 export async function readCcSwitchProviders(filePath: string): Promise<{ sourceKind: 'sqlite' | 'json'; providers: ParsedCcSwitchProvider[] }> {
   if (!existsSync(filePath)) {
-    throw new Error(`未找到配置文件：${displayCcSwitchPath(filePath)}`)
+    throw new Error(t('未找到配置文件：{0}', { 0: displayCcSwitchPath(filePath) }))
   }
   const ext = extname(filePath).toLowerCase()
   const sourceKind: 'sqlite' | 'json' = ext === '.json' ? 'json' : 'sqlite'

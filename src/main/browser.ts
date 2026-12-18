@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -128,7 +129,7 @@ class BrowserController {
     this.revision++
     if (!this.window.webContents.isDestroyed()) this.window.webContents.send('browser:changed', this.state())
   }
-  private tab(id: string) { const tab = this.tabs.get(id); if (!tab) throw new Error('浏览器标签已关闭。'); return tab }
+  private tab(id: string) { const tab = this.tabs.get(id); if (!tab) throw new Error(t('浏览器标签已关闭。')); return tab }
   private update(tab: Tab) {
     if (this.disposed || !this.tabs.has(tab.state.id) || tab.view.webContents.isDestroyed()) return
     const contents = tab.view.webContents
@@ -141,21 +142,21 @@ class BrowserController {
   }
   open(input?: string) {
     const url = input ? browserURL(input) : ''
-    if (this.tabs.size >= 12) throw new Error('最多打开 12 个网页，请先关闭不需要的标签。')
+    if (this.tabs.size >= 12) throw new Error(t('最多打开 12 个网页，请先关闭不需要的标签。'))
     const view = new WebContentsView({ webPreferences: {
       partition, contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInSubFrames: false,
       webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, navigateOnDragDrop: false,
       // Remote pages never receive Kona's preload or a native bridge.
     } })
     view.setVisible(false)
-    const tab: Tab = { view, state: { id: randomUUID(), title: '新标签页', url: '', loading: false, canGoBack: false, canGoForward: false, error: null, issueCount: 0, designMode: false }, console: [], network: [] }
+    const tab: Tab = { view, state: { id: randomUUID(), title: t('新标签页'), url: '', loading: false, canGoBack: false, canGoForward: false, error: null, issueCount: 0, designMode: false }, console: [], network: [] }
     attachBrowserShortcuts(this.window, view, tab.state.id)
     this.tabs.set(tab.state.id, tab)
     this.window.contentView.addChildView(view)
     const contents = view.webContents
     const guard = (event: { preventDefault(): void }, destination: string, fromUrl = tab.state.url) => {
       if (navigationAllowed(destination, fromUrl)) return
-      event.preventDefault(); tab.state.error = '此链接不能在内置浏览器中打开。'; this.publish()
+      event.preventDefault(); tab.state.error = t('此链接不能在内置浏览器中打开。'); this.publish()
     }
     contents.on('will-navigate', event => guard(event, event.url))
     contents.on('will-redirect', event => guard(event, event.url))
@@ -173,7 +174,7 @@ class BrowserController {
         if (!navigationAllowed(normalized, tab.state.url)) throw new Error('blocked')
         this.open(normalized)
       } catch {
-        tab.state.error = '无法打开新标签，请检查网址或关闭多余标签。'; this.publish()
+        tab.state.error = t('无法打开新标签，请检查网址或关闭多余标签。'); this.publish()
       }
       return { action: 'deny' }
     })
@@ -237,10 +238,10 @@ class BrowserController {
     contents.on('page-title-updated', update)
     contents.on('did-fail-load', (_event, code, _description, destination, isMainFrame) => {
       if (isMainFrame && code !== -3 && (!destination || destination === tab.state.url)) {
-        tab.state.error = `网页加载失败（${code}），请检查地址或重新加载。`; tab.state.loading = false; this.publish()
+        tab.state.error = t('网页加载失败（{0}），请检查地址或重新加载。', { 0: code }); tab.state.loading = false; this.publish()
       }
     })
-    contents.on('render-process-gone', () => { tab.state.loading = false; tab.state.error = '网页进程已停止，请重新加载。'; view.setVisible(false); this.publish() })
+    contents.on('render-process-gone', () => { tab.state.loading = false; tab.state.error = t('网页进程已停止，请重新加载。'); view.setVisible(false); this.publish() })
     this.select(tab.state.id)
     if (url) this.navigate(tab.state.id, url)
     return this.state()
@@ -298,7 +299,7 @@ class BrowserController {
   hide() { for (const tab of this.tabs.values()) if (!tab.view.webContents.isDestroyed()) tab.view.setVisible(false) }
   blockedDownload(contentsId: number) {
     const tab = [...this.tabs.values()].find(tab => tab.view.webContents.id === contentsId)
-    if (tab) { tab.state.error = '请使用“在系统浏览器打开”下载此文件。'; this.publish() }
+    if (tab) { tab.state.error = t('请使用“在系统浏览器打开”下载此文件。'); this.publish() }
   }
   recordNetworkFailure(contentsId: number | undefined, entry: BrowserNetworkFailure) {
     if (typeof contentsId !== 'number') return
@@ -320,10 +321,10 @@ class BrowserController {
   }
   async capture(id: string): Promise<BrowserCapture> {
     const tab = this.tab(id)
-    if (!tab.state.url || tab.view.webContents.isDestroyed()) throw new Error('当前标签没有可截图的网页。')
+    if (!tab.state.url || tab.view.webContents.isDestroyed()) throw new Error(t('当前标签没有可截图的网页。'))
     const image = await tab.view.webContents.capturePage()
     const buffer = image.toPNG()
-    if (!buffer.length) throw new Error('截图失败，请确保网页已加载完成。')
+    if (!buffer.length) throw new Error(t('截图失败，请确保网页已加载完成。'))
     const host = browserURLTitle(tab.state.url).replace(/[^a-z0-9.-]/gi, '_') || 'page'
     return { name: `browser-${host}-${Date.now()}.png`, data: buffer.toString('base64') }
   }

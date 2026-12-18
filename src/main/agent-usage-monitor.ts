@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { USAGE_POLL_MS, visibleAgentUsage, usageRequestFailure, type AgentUsage, type AgentUsageReadMode, type AgentUsageSubscription, type AgentUsageTarget, type AgentUsageUpdate } from '../shared/agent-usage'
 
 export interface UsageWindow {
@@ -17,7 +18,7 @@ export class AgentUsageMonitor {
   attach(id: number, window: UsageWindow) { this.detach(id); this.viewers.set(id, { window, subscription: null, generation: 0, samples: new Map(), pending: new Map() }) }
   watch(id: number, subscription: AgentUsageSubscription) {
     const viewer = this.viewers.get(id)
-    if (!viewer) throw new Error('窗口已关闭。')
+    if (!viewer) throw new Error(t('窗口已关闭。'))
     viewer.generation++; viewer.subscription = subscription; viewer.samples.clear(); viewer.pending.clear()
     if (viewer.startup) clearTimeout(viewer.startup)
     this.run(viewer, 'cached')

@@ -2,6 +2,9 @@ import { attachWindowVisibility, registerWindowVisibilityIPC } from './window-vi
 import { attachWindowShortcuts } from './window-shortcuts'
 import { registerCurrencyIPC } from './currency-ipc'
 import type { CurrencyPreferences } from './currency'
+import { registerLocaleIPC } from './locale-ipc'
+import { readStoredLocaleSync, type LocalePreferences } from './locale'
+import { setLocale as setSharedLocale, t } from '../shared/i18n'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
@@ -39,7 +42,12 @@ const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
 let usageMonitor: AgentUsageMonitor | undefined
 let currencyPreferences: CurrencyPreferences | undefined
+let localePreferences: LocalePreferences | undefined
 let keepAwakeBlockerId: number | null = null
+async function syncServiceLocale(locale: string): Promise<void> {
+  if (service.status().state !== 'connected') return
+  await service.call({ method: 'internal.locale-set', locale }).catch(() => {})
+}
 function applyKeepAwake(enabled: boolean) {
   if (process.env.KONA_TEST_MODE === '1') return
   if (enabled) {
@@ -54,6 +62,7 @@ function applyKeepAwake(enabled: boolean) {
 const service = new ServiceClient(app.getPath('userData'), notice => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('runtime:changed', notice)
   if (notice.reason === 'connected' || notice.reason === 'disconnected' || notice.reason === 'runtime-status') usageMonitor?.reconnect()
+  if (notice.reason === 'connected' && localePreferences) void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
 }, {
   onTerminalData: event => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -74,13 +83,13 @@ usageMonitor = createAgentUsageMonitor(service, async target => {
 })
 let workbuddy: WorkBuddyConnection | undefined
 let doubao: DoubaoConnection | undefined
-const profileCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'agent-profiles.credentials'), '模型服务'))
-const providerCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'model-providers.credentials'), '模型供应商'))
+const profileCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'agent-profiles.credentials'), t('模型服务')))
+const providerCredentials = new AgentProfileCredentials(new EncryptedCredentialStore(join(app.getPath('userData'), 'model-providers.credentials'), t('模型供应商')))
 const workbuddyAccounts = new Map<string, WorkbuddyAccount>()
 async function workbuddyProfile(id: WorkbuddyAgent, profileId?: string) {
   const listing = await service.call({ method: 'agents.profiles', id }) as import('../shared/agent-profiles').AgentProfileView
   const selected = profileId ?? listing.selectedId
-  if (selected && !listing.profiles.some(profile => profile.id === selected && profile.kind === 'native')) throw new Error('WorkBuddy 账号配置无效。')
+  if (selected && !listing.profiles.some(profile => profile.id === selected && profile.kind === 'native')) throw new Error(t('WorkBuddy 账号配置无效。'))
   const key = selected ? `${id}:${selected}` : id
   let account = workbuddyAccounts.get(key)
   if (!account) {
@@ -106,7 +115,7 @@ async function withAccountStatus(agents: AgentInfo[]): Promise<AgentInfo[]> {
     if (!isWorkbuddyAgent(agent.id)) return agent
     if (agent.selectedProfile?.kind === 'api') return { ...agent, accountConnected: true }
     try { const status = await (await workbuddyProfile(agent.id, agent.selectedProfile?.id ?? '')).account.status(); return { ...agent, accountConnected: status.signedIn && !status.signingIn } }
-    catch { return { ...agent, accountConnected: false, detail: '账号文件无法读取，请在账号入口检查或移除本机登录。' } }
+    catch { return { ...agent, accountConnected: false, detail: t('账号文件无法读取，请在账号入口检查或移除本机登录。') } }
   }))
 }
 
@@ -138,11 +147,6 @@ function createWindow(): void {
     },
   })
   window.setMenuBarVisibility(false)
-  window.webContents.ipc.on('window:vibrancy', (event, enabled: unknown) => {
-    if (event.senderFrame !== window.webContents.mainFrame) return
-    if (process.platform !== 'darwin' || process.env.KONA_TEST_MODE === '1') return
-    window.setVibrancy(enabled === true ? 'sidebar' : null)
-  })
   window.webContents.ipc.on('window:keep-awake', (event, enabled: unknown) => {
     if (event.senderFrame !== window.webContents.mainFrame) return
     applyKeepAwake(enabled === true)
@@ -163,7 +167,7 @@ function createWindow(): void {
     if (event.url !== devRendererUrl) event.preventDefault()
   })
   window.webContents.on('will-prevent-unload', event => {
-    const choice = dialog.showMessageBoxSync(window, { type: 'warning', title: '有未保存的文件', message: '文件修改尚未保存，仍要关闭窗口吗？', detail: '关闭后将丢弃当前窗口中的文件草稿。', buttons: ['继续编辑', '丢弃并关闭'], defaultId: 0, cancelId: 0 })
+    const choice = dialog.showMessageBoxSync(window, { type: 'warning', title: t('有未保存的文件'), message: t('文件修改尚未保存，仍要关闭窗口吗？'), detail: t('关闭后将丢弃当前窗口中的文件草稿。'), buttons: [t('继续编辑'), t('丢弃并关闭')], defaultId: 0, cancelId: 0 })
     if (choice === 1) event.preventDefault()
   })
   window.once('ready-to-show', () => {
@@ -182,6 +186,10 @@ void app.whenReady().then(() => {
   }
   registerBrowserIPC()
   registerWindowVisibilityIPC()
+  const initialSystemLocale = process.env.KONA_LOCALE || app.getSystemLocale() || app.getLocale() || ''
+  setSharedLocale(readStoredLocaleSync(app.getPath('userData'), initialSystemLocale))
+  localePreferences = registerLocaleIPC(state => { void syncServiceLocale(state.locale) })
+  void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
   currencyPreferences = registerCurrencyIPC()
   registerAgentUsageIPC(usageMonitor!)
   registerImageIPC(service)
@@ -200,7 +208,7 @@ void app.whenReady().then(() => {
     await service.call({ method: 'internal.workbuddy-auth', id, ...(profileId ? { profileId } : {}), credential: null })
     await account.forget()
   })
-  doubao = new DoubaoConnection(new EncryptedCredentialStore(join(app.getPath('userData'), 'doubao.credentials'), '豆包'), url => shell.openExternal(url), () => {
+  doubao = new DoubaoConnection(new EncryptedCredentialStore(join(app.getPath('userData'), 'doubao.credentials'), t('豆包')), url => shell.openExternal(url), () => {
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send('doubao:changed')
   })
   const doubaoHandlers: Record<string, (input: unknown) => unknown> = {
@@ -214,7 +222,7 @@ void app.whenReady().then(() => {
   }
   for (const [name, handle] of Object.entries(doubaoHandlers)) ipcMain.handle(`doubao:${name}`, (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    try { return handle(input) } catch (error) { if (error instanceof z.ZodError) throw new Error('豆包请求参数无效。'); throw error }
+    try { return handle(input) } catch (error) { if (error instanceof z.ZodError) throw new Error(t('豆包请求参数无效。')); throw error }
   })
   workbuddy = new WorkBuddyConnection(new EncryptedCredentialStore(join(app.getPath('userData'), 'workbuddy.credentials')), url => shell.openExternal(url), () => {
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send('workbuddy:changed')
@@ -245,7 +253,7 @@ void app.whenReady().then(() => {
     const value = z.object({ agentId: z.enum(['codex','claude','pi','dsh','workbuddy','workbuddy-ai']), name: z.string().min(1).max(80), kind: z.enum(['native','api']), endpoint: z.string().max(2000), model: z.string().max(200), apiKey: z.string().max(32768).optional() }).strict().parse(input)
     const { apiKey, ...metadata } = value
     const profile = validateProfile({ ...metadata, id: randomUUID(), createdAt: Date.now() })
-    if (profile.kind === 'api') { if (!apiKey) throw new Error('请填写 API Key。'); await profileCredentials.update(profile.id, apiKey) }
+    if (profile.kind === 'api') { if (!apiKey) throw new Error(t('请填写 API Key。')); await profileCredentials.update(profile.id, apiKey) }
     try {
       const result = await service.call({ method: 'internal.profile-add', profile })
       await service.call({ method: 'internal.profile-secrets', secrets: await profileCredentials.all() })
@@ -308,7 +316,7 @@ void app.whenReady().then(() => {
     const trimmedKey = value.apiKey?.trim() ?? ''
     const hasKeyAfterSave = Boolean(trimmedKey) || (Boolean(existingSecrets[id]) && !value.clearApiKey)
     if (!hasKeyAfterSave && !isLocalProviderEndpoint(provider.baseUrl)) {
-      throw new Error('请填写 API Key。')
+      throw new Error(t('请填写 API Key。'))
     }
     if (trimmedKey) {
       await providerCredentials.update(id, trimmedKey)
@@ -366,12 +374,12 @@ void app.whenReady().then(() => {
     let sourceToken = 'default'
     if (pickFile) {
       const picked = await dialog.showOpenDialog(window, {
-        title: '选择 cc-switch 配置文件',
+        title: t('选择 cc-switch 配置文件'),
         ...(existsSync(dirname(filePath)) ? { defaultPath: dirname(filePath) } : {}),
         properties: ['openFile'],
         filters: [
-          { name: 'cc-switch 配置', extensions: ['db', 'sqlite', 'json'] },
-          { name: '所有文件', extensions: ['*'] },
+          { name: t('cc-switch 配置'), extensions: ['db', 'sqlite', 'json'] },
+          { name: t('所有文件'), extensions: ['*'] },
         ],
       })
       if (picked.canceled || !picked.filePaths[0]) {
@@ -399,7 +407,7 @@ void app.whenReady().then(() => {
       conflictStrategy: z.enum(['skip', 'overwrite', 'copy']),
     }).strict().parse(input)
     const filePath = value.sourceToken === 'default' ? defaultCcSwitchDbPath() : ccSwitchSources.get(value.sourceToken)
-    if (!filePath || !existsSync(filePath)) throw new Error('导入来源已失效，请重新扫描或选择文件。')
+    if (!filePath || !existsSync(filePath)) throw new Error(t('导入来源已失效，请重新扫描或选择文件。'))
     const { providers: parsed } = await readCcSwitchProviders(filePath)
     const byKey = new Map(parsed.map(item => [item.sourceKey, item]))
     const existing = await service.call({ method: 'providers.list' }) as ModelProvider[]
@@ -414,7 +422,7 @@ void app.whenReady().then(() => {
       const item = byKey.get(key)
       if (!item) { skipped++; continue }
       if (!item.importable || !item.protocol) {
-        failed.push({ name: item.name, reason: item.skipReason || '配置不完整，无法导入。' })
+        failed.push({ name: item.name, reason: item.skipReason || t('配置不完整，无法导入。') })
         continue
       }
       const match = findMatchingExistingProvider(item, existing)
@@ -452,7 +460,7 @@ void app.whenReady().then(() => {
           updatedAt: now,
         }, { strict: true })
         if (!item.apiKey && !existingSecrets[targetId] && !isLocalProviderEndpoint(provider.baseUrl)) {
-          throw new Error('缺少 API Key。')
+          throw new Error(t('缺少 API Key。'))
         }
         if (item.apiKey) {
           await providerCredentials.update(targetId, item.apiKey)
@@ -468,7 +476,7 @@ void app.whenReady().then(() => {
       } catch (cause) {
         failed.push({
           name: item.name,
-          reason: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '导入失败。',
+          reason: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('导入失败。'),
         })
       }
     }
@@ -494,7 +502,7 @@ void app.whenReady().then(() => {
   ipcMain.handle('link:open', async (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     const url = new URL(z.string().max(8192).parse(input))
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持普通 HTTP／HTTPS 链接。')
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error(t('仅支持普通 HTTP／HTTPS 链接。'))
     await shell.openExternal(url.href)
   })
   ipcMain.handle('app:open-data-dir', async event => {
@@ -522,19 +530,19 @@ void app.whenReady().then(() => {
   })
   ipcMain.handle('app:install-git-clt', async event => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    if (process.platform !== 'darwin') return { ok: false, message: '仅 macOS 支持系统命令行工具一键安装，请通过官网下载 Git。' }
+    if (process.platform !== 'darwin') return { ok: false, message: t('仅 macOS 支持系统命令行工具一键安装，请通过官网下载 Git。') }
     return await new Promise<{ ok: boolean; message: string }>(resolve => {
       execFile('/usr/bin/xcode-select', ['--install'], { timeout: 5000 }, (error, _stdout, stderr) => {
         const text = `${error?.message ?? ''} ${stderr ?? ''}`
         if (!error) {
-          resolve({ ok: true, message: '已唤起系统命令行工具安装向导，安装完成后点击「重新检测」即可。' })
+          resolve({ ok: true, message: t('已唤起系统命令行工具安装向导，安装完成后点击「重新检测」即可。') })
           return
         }
         if (/already installed/i.test(text)) {
-          resolve({ ok: true, message: '命令行工具已安装，请点击「重新检测」刷新状态。' })
+          resolve({ ok: true, message: t('命令行工具已安装，请点击「重新检测」刷新状态。') })
           return
         }
-        resolve({ ok: false, message: '无法唤起系统安装向导，请通过「下载 Git」前往官网安装。' })
+        resolve({ ok: false, message: t('无法唤起系统安装向导，请通过「下载 Git」前往官网安装。') })
       })
     })
   })
@@ -542,14 +550,14 @@ void app.whenReady().then(() => {
   ipcMain.handle('agent:choose-executable', async (event): Promise<string | null> => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window || window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    const result = await dialog.showOpenDialog(window, { title: '选择 Agent 可执行程序', properties: ['openFile', 'showHiddenFiles'] })
+    const result = await dialog.showOpenDialog(window, { title: t('选择 Agent 可执行程序'), properties: ['openFile', 'showHiddenFiles'] })
     return result.canceled ? null : result.filePaths[0] ?? null
   })
   ipcMain.handle('project:choose', async (event): Promise<string | null> => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window || window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     const result = await dialog.showOpenDialog(window, {
-      title: '选择项目',
+      title: t('选择项目'),
       properties: ['openDirectory'],
     })
     return result.canceled ? null : result.filePaths[0] ?? null
@@ -560,8 +568,8 @@ void app.whenReady().then(() => {
     const request = z.discriminatedUnion('kind', [z.object({kind:z.literal('run'),id:z.string().min(1).max(500),runId:z.string().uuid(),path:z.string().min(1).max(4096)}),z.object({kind:z.literal('task'),id:z.string().min(1).max(500),receiptId:z.string().uuid(),path:z.string().min(1).max(4096)})]).parse(input)
     const result = z.object({ path: z.string().min(1).max(4096), data: z.string().max(45 * 1024 * 1024) }).parse(await service.call({ ...request, method: request.kind === 'run' ? 'runs.artifact-data' : 'tasks.artifact-data' }))
     const bytes = Buffer.from(result.data, 'base64')
-    if (bytes.length > 32 * 1024 * 1024 || bytes.toString('base64') !== result.data) throw new Error('文件快照数据无效。')
-    const choice = await dialog.showSaveDialog(window, { title: '保存运行产物副本', defaultPath: basename(result.path), properties: ['showOverwriteConfirmation'] })
+    if (bytes.length > 32 * 1024 * 1024 || bytes.toString('base64') !== result.data) throw new Error(t('文件快照数据无效。'))
+    const choice = await dialog.showSaveDialog(window, { title: t('保存运行产物副本'), defaultPath: basename(result.path), properties: ['showOverwriteConfirmation'] })
     if (choice.canceled || !choice.filePath) return false
     const parent = await realpath(dirname(choice.filePath)), target = join(parent, basename(choice.filePath))
     const snapshot = await service.call({method:'snapshot'}) as Snapshot
@@ -570,7 +578,7 @@ void app.whenReady().then(() => {
       let canonical: string
       try { canonical = await realpath(root) } catch { continue }
       const rel = relative(canonical,target)
-      if (!rel || rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel)) throw new Error('副本请保存到工作目录和 Kona 数据目录之外。')
+      if (!rel || rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel)) throw new Error(t('副本请保存到工作目录和 Kona 数据目录之外。'))
     }
     await writeFileCopy(parent, target, bytes)
     return true
