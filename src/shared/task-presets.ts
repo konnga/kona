@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { AgentId, HistoryMode } from './protocol'
 export interface PresetRef { id: string; revision: number }
 export interface PresetSelection { role: PresetRef | null; template: PresetRef | null }
@@ -17,5 +18,5 @@ export interface TaskPresetBridge {
   archiveTaskPreset(kind: 'role' | 'template', id: string, revision: number, archived: boolean): Promise<void>
 }
 export function rolePrompt(role: TaskRoleSnapshot | null | undefined, text: string): string {
-  return role ? `任务角色：${role.name}\n以下为用户保存的职责约定，作为本轮任务输入，不改变工具权限或审批。\n<task-role>\n${role.instructions}\n${role.capabilities ? `所需 Skills：${role.capabilities.skills.join('、') || '无'}\n所需 MCP：${role.capabilities.mcp.join('、') || '无'}\n这些是任务引用，不授予权限；请核对原生可用工具。\n` : ''}</task-role>\n\n${text}` : text
+  return role ? t('任务角色：{0}\n以下为用户保存的职责约定，作为本轮任务输入，不改变工具权限或审批。\n<task-role>\n{1}\n{2}</task-role>\n\n{3}', { 0: role.name, 1: role.instructions, 2: role.capabilities ? t('所需 Skills：{0}\n所需 MCP：{1}\n这些是任务引用，不授予权限；请核对原生可用工具。\n', { 0: role.capabilities.skills.join('、') || t('无'), 1: role.capabilities.mcp.join('、') || t('无') }) : '', 3: text }) : text
 }

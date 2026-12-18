@@ -147,3 +147,35 @@ test('project previews include the active row, show the final single row and res
   assert.deepEqual(sidebarSessions(rows, manual).slice(0, 3).map(row => row.key), ['0', '5', '1'])
   assert.deepEqual(sidebarSessions(rows.slice(0, 3), ['2', '1']).map(row => row.key), ['2', '1', '0'])
 })
+
+test('scan errors do not materialize empty agent groups and auto-retry on reconnect', async () => {
+  const source = snapshot(), state = reactive<NativeDiscoveryState>({}); let now = 100000, fail = true
+  source.projects.length = 1
+  const controller = new NativeDiscovery(state, async input => {
+    if (fail) throw new Error('service restarting')
+    return { threads: input.agentId === 'codex' ? [thread('a', 'codex')] : [], nextCursor: null }
+  }, () => now)
+  controller.sync(source, true)
+  for (let i = 0; i < 4; i++) await tick()
+  assert.match(state['one:codex']!.error, /service restarting/)
+  assert.match(state['one:dsh']!.error, /service restarting/)
+  assert.deepEqual(navigationGroups(source, state, false, '')[0]!.agents, [])
+
+  // Reconnecting immediately retries failed groups even within the 60s stale window.
+  fail = false; now += 2000
+  controller.sync(source, false)
+  controller.sync(source, true)
+  for (let i = 0; i < 4; i++) await tick()
+  assert.equal(state['one:codex']!.error, '')
+  assert.equal(state['one:dsh']!.error, '')
+  assert.deepEqual(navigationGroups(source, state, false, '')[0]!.agents.map(g => g.id), ['codex'])
+
+  // A later scan error on an agent that already has sessions keeps that agent group visible.
+  fail = true
+  controller.refresh('one')
+  for (let i = 0; i < 4; i++) await tick()
+  const groups = navigationGroups(source, state, false, '')[0]!.agents
+  assert.deepEqual(groups.map(g => g.id), ['codex'])
+  assert.match(groups[0]!.scan!.error, /service restarting/)
+  controller.dispose()
+})

@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import type { AgentId } from './protocol'
 
 export type ModelProviderProtocol = 'openai-responses' | 'openai-completions' | 'anthropic-messages'
@@ -142,7 +143,7 @@ export interface ModelProviderPreset {
   local?: boolean
 }
 
-export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
+export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = liveI18n(() => ([
   {
     id: 'anthropic',
     name: 'Anthropic',
@@ -196,7 +197,7 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
   },
   {
     id: 'zhipu',
-    name: '智谱 GLM',
+    name: t('智谱 GLM'),
     protocol: 'anthropic-messages',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultTargetAgents: ['claude'],
@@ -258,7 +259,7 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
   },
   {
     id: 'ollama',
-    name: 'Ollama（本地）',
+    name: t('Ollama（本地）'),
     protocol: 'openai-completions',
     baseUrl: 'http://127.0.0.1:11434/v1',
     defaultTargetAgents: ['pi'],
@@ -268,7 +269,7 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     ],
     local: true,
   },
-]
+]))
 
 export function providerAppliesToAgent(
   provider: Pick<ModelProvider, 'enabled' | 'protocol' | 'targetAgents'>,
@@ -300,19 +301,19 @@ export function isLocalProviderEndpoint(baseUrl: string): boolean {
 
 export function validateProviderBaseUrl(raw: string): string | null {
   const trimmed = raw.trim()
-  if (!trimmed) return '请填写服务地址。'
+  if (!trimmed) return t('请填写服务地址。')
   let url: URL
   try {
     url = new URL(trimmed)
   } catch {
-    return '请输入有效的服务地址（HTTPS 或本机 HTTP）。'
+    return t('请输入有效的服务地址（HTTPS 或本机 HTTP）。')
   }
   if (
     url.username || url.password || url.search || url.hash ||
     !['https:', 'http:'].includes(url.protocol) ||
     (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
   ) {
-    return '服务地址须为 HTTPS，或本机 HTTP，且不能包含凭据或查询参数。'
+    return t('服务地址须为 HTTPS，或本机 HTTP，且不能包含凭据或查询参数。')
   }
   return null
 }
@@ -324,10 +325,10 @@ export function validateProviderWebsiteUrl(raw: string): string | null {
   try {
     url = new URL(trimmed)
   } catch {
-    return '官网链接格式无效。'
+    return t('官网链接格式无效。')
   }
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-    return '官网链接仅支持普通 HTTP / HTTPS 地址。'
+    return t('官网链接仅支持普通 HTTP / HTTPS 地址。')
   }
   return null
 }
@@ -353,15 +354,15 @@ export function validateCustomEnvRows(rows: readonly { key: string; value: strin
   for (const row of rows) {
     const k = row.key.trim()
     if (!k) {
-      if (row.value.length > 0) return '请填写环境变量名，或移除未完成的变量行。'
+      if (row.value.length > 0) return t('请填写环境变量名，或移除未完成的变量行。')
       continue
     }
-    if (!isAllowedCustomEnvKey(k)) return `环境变量名「${k}」不合法或属于受保护系统变量。`
-    if (seen.has(k)) return `环境变量名「${k}」重复。`
-    if (/[\r\n\0]/.test(row.value)) return `环境变量「${k}」的值不能包含换行符。`
+    if (!isAllowedCustomEnvKey(k)) return t('环境变量名「{0}」不合法或属于受保护系统变量。', { 0: k })
+    if (seen.has(k)) return t('环境变量名「{0}」重复。', { 0: k })
+    if (/[\r\n\0]/.test(row.value)) return t('环境变量「{0}」的值不能包含换行符。', { 0: k })
     seen.add(k)
     count++
-    if (count > 32) return '自定义环境变量最多支持 32 项。'
+    if (count > 32) return t('自定义环境变量最多支持 32 项。')
   }
   return null
 }

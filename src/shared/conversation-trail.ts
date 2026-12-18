@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { conversationUserText } from './conversation-user-text'
 import type { ChatItem } from './protocol'
 
@@ -28,7 +29,7 @@ export function conversationTrail(items: readonly ChatItem[]): ConversationStop[
   let hasFinal = false
   for (const item of items) {
     if (isConversationPrompt(item)) {
-      const prompt = conversationUserText(item).trim() || item.attachments?.[0]?.name || item.images?.[0]?.name || '用户消息'
+      const prompt = conversationUserText(item).trim() || item.attachments?.[0]?.name || item.images?.[0]?.name || t('用户消息')
       const startedAt = item.timing?.startedAt ?? 0
       const createdAt = Number.isFinite(startedAt) && startedAt > 0 ? startedAt : item.createdAt
       stop = { id: conversationIdentity(item), prompt: prompt.slice(0, 240), reply: '',

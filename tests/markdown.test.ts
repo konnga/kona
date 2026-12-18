@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { markdownNodes, markdownBlocks, markdownBlockNodes, externalLink } from '../src/renderer/src/markdown.ts'
+import { markdownNodes, markdownBlocks, markdownBlockNodes, externalLink, headingSlug } from '../src/renderer/src/markdown.ts'
+import { resolveMarkdownFile } from '../src/renderer/src/conversation-workspace.ts'
 import { formatCodeLanguage } from '../src/renderer/src/code-language.ts'
 
 const render = (text: string) => renderToString(h('div', markdownNodes(text, () => {}, () => h('button', { 'aria-label': '复制代码' }, '复制'))))
@@ -41,4 +42,83 @@ test('markdownBlocks splits independent blocks for streaming stability while kee
   assert.equal(formatCodeLanguage('bash'), 'Bash')
   assert.equal(formatCodeLanguage('custom-lang'), 'custom-lang')
   assert.equal(formatCodeLanguage('   '), '')
+})
+
+test('Markdown renders safe GFM HTML containers, inline tags, anchors and strips dangerous attributes', async () => {
+  const source = [
+    '<!-- hidden comment -->',
+    '<div align="center" onclick="evil()">',
+    '',
+    '<img src="resources/icon.png" alt="Kona" width="76" onerror="evil()" />',
+    '',
+    '# Kona',
+    '',
+    'Line 1<br>Line 2',
+    '',
+    '[跳到表格](#核心体验)',
+    '',
+    '</div>',
+    '',
+    '## 核心体验',
+    '',
+    '<table>',
+    '<tr>',
+    '<td width="50%" valign="top">',
+    '',
+    '### 左侧卡片',
+    '',
+    '内容含 <kbd>Codex</kbd> 与 <b>加粗</b>。',
+    '',
+    '</td>',
+    '<td width="50%" valign="top">',
+    '',
+    '### 右侧卡片',
+    '',
+    '</td>',
+    '</tr>',
+    '</table>',
+    '',
+    '<details>',
+    '<summary><b>展开说明</b></summary>',
+    '',
+    '| A | B |',
+    '|---|---|',
+    '| 1 | 2 |',
+    '',
+    '</details>',
+    '',
+    '<iframe src="https://evil.invalid"></iframe>',
+  ].join('\n')
+
+  const images: Array<{ url: string; alt: string; width?: string }> = []
+  const blocks = markdownBlocks(source)
+  const html = (await Promise.all(blocks.map(block => renderToString(h('div', markdownBlockNodes(block, () => {}, () => null, {
+    image: (url, alt, attrs) => {
+      images.push({ url, alt, ...(attrs?.width ? { width: attrs.width } : {}) })
+      return h('span', { class: 'local-img', 'data-src': url, 'data-width': attrs?.width }, alt)
+    },
+  })))))).join('')
+
+  assert(!html.includes('hidden comment'))
+  assert(!html.includes('onclick'))
+  assert(!html.includes('onerror'))
+  assert(!html.includes('<iframe'))
+  assert(html.includes('&lt;iframe'))
+  assert(html.includes('class="markdown-align-center"'))
+  assert(html.includes('text-align:center'))
+  assert(html.includes('<h1>Kona</h1>'))
+  assert(html.includes('Line 1<br>Line 2'))
+  assert(html.includes('href="#核心体验"'))
+  assert(html.includes('<h2>核心体验</h2>'))
+  assert(html.includes('<td style="vertical-align:top;width:50%;">'))
+  assert(html.includes('<kbd>Codex</kbd>'))
+  assert(html.includes('<b>加粗</b>'))
+  assert(html.includes('<details><summary><b>展开说明</b></summary>'))
+  assert.deepEqual(images, [{ url: 'resources/icon.png', alt: 'Kona', width: '76px' }])
+  assert.equal(headingSlug('支持的 Agent'), '支持的-agent')
+  assert.deepEqual(resolveMarkdownFile('resources/icon.png', '/repo', 'README.md'), { path: 'resources/icon.png' })
+  assert.deepEqual(resolveMarkdownFile('../resources/icon.png', '/repo', 'docs/guide.md'), { path: 'resources/icon.png' })
+  assert.deepEqual(resolveMarkdownFile('git-workspace.md#section', '/repo', 'docs/guide.md'), { path: 'docs/git-workspace.md' })
+  assert.equal(resolveMarkdownFile('../../etc/passwd', '/repo', 'docs/guide.md'), null)
+  assert.equal(resolveMarkdownFile('https://example.invalid/a.png', '/repo', 'README.md'), null)
 })

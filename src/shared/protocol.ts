@@ -109,6 +109,7 @@ export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, Platfo
   agentModels(projectId: string, agentId: AgentId, profileId?: string): Promise<import('./agent-models').AgentModel[]>
   sessionModels(id: string): Promise<import('./agent-models').AgentModel[]>
   addProject(path: string): Promise<Project>
+  removeProject(id: string): Promise<void>
   createSession(input: CreateSession): Promise<Session>
   session(id: string): Promise<SessionDetail>
   send(id: string, text: string, attachmentIds?: string[], reviews?: CodeReviewInput[], codexSelection?: import('./agent-models').CodexModelSelection, executionMode?: ExecutionMode): Promise<string | void>

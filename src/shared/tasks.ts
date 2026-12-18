@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import type { CreateSession, Session, SessionState } from './protocol'
 import type { PendingCodeReview } from './code-reviews'
 
@@ -22,11 +23,11 @@ export interface TaskBridge {
   linkTaskSession(id: string, revision: number, sessionId: string): Promise<Task>
   transitionTask(id: string, revision: number, action: TaskAction, note?: string): Promise<Task>
 }
-export const TASK_LABELS: Record<TaskStatus, string> = { todo: '待开始', in_progress: '进行中', review: '待验收', accepted: '已接受' }
+export const TASK_LABELS: Record<TaskStatus, string> = liveI18n(() => ({ todo: t('待开始'), in_progress: t('进行中'), review: t('待验收'), accepted: t('已接受') }))
 export const TASK_STATUSES: TaskStatus[] = ['todo', 'in_progress', 'review', 'accepted']
 export function sessionActive(state: SessionState): boolean { return ['starting', 'running', 'awaiting', 'stopping'].includes(state) }
 export function taskPrompt(task: Pick<Task, 'title' | 'goal' | 'plan'>): string {
-  return `任务：${task.title}\n\n目标与验收要求：\n${task.goal}${task.plan.trim() ? `\n\n计划：\n${task.plan}` : ''}`
+  return t('任务：{0}\n\n目标与验收要求：\n{1}{2}', { 0: task.title, 1: task.goal, 2: task.plan.trim() ? t('\n\n计划：\n{0}', { 0: task.plan }) : '' })
 }
 export interface PendingRequest {
   itemId: string

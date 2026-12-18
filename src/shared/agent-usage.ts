@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { AgentId } from './protocol'
 
 export interface AgentUsageWindow {
@@ -63,22 +64,22 @@ export interface AgentUsageBridge {
 export function visibleAgentUsage(value: AgentUsage, now = Date.now()): AgentUsage {
   if (!value.windows.length && !value.balance && !value.credits) return value
   const expired = value.expiresAt !== undefined && value.expiresAt <= now
-  if (expired && value.balance) { const { balance: _balance, ...rest } = value; return { ...rest, windows: [], state: 'expired', detail: '上次余额已过期，请刷新。' } }
-  if (expired && value.credits) { const { credits: _credits, ...rest } = value; return { ...rest, windows: [], state: 'expired', detail: '上次积分已过期，请刷新。' } }
+  if (expired && value.balance) { const { balance: _balance, ...rest } = value; return { ...rest, windows: [], state: 'expired', detail: t('上次余额已过期，请刷新。') } }
+  if (expired && value.credits) { const { credits: _credits, ...rest } = value; return { ...rest, windows: [], state: 'expired', detail: t('上次积分已过期，请刷新。') } }
   const windows = expired ? [] : value.windows.filter(window => window.resetsAt === null || window.resetsAt > now)
   if (windows.length === value.windows.length) return value
-  return { ...value, windows, ...(windows.length ? {} : { state: 'expired' as const, detail: '上次额度已过期，请刷新。' }) }
+  return { ...value, windows, ...(windows.length ? {} : { state: 'expired' as const, detail: t('上次额度已过期，请刷新。') }) }
 }
 
 export function usageRequestFailure(agentId: AgentId, profileId: string, error: unknown, hasBridge = true): AgentUsage {
   const message = error instanceof Error ? error.message : String(error)
-  const outdated = !hasBridge || /请求参数无效|上一版本的后台|旧版后台|(?:unknown|unsupported|not found).*agents\.usage/i.test(message)
-  return { agentId, profileId, state: outdated ? 'update-required' : 'unavailable', checkedAt: Date.now(), updatedAt: null, windows: [], detail: outdated ? '桌面程序尚未加载额度接口，请重新启动 Kona。' : '暂时无法读取额度，请稍后刷新。' }
+  const outdated = !hasBridge || /请求参数无效|上一版本的后台|旧版后台|invalid request|previous version|legacy backend|舊版後台|旧バージョン|이전 버전|(?:unknown|unsupported|not found).*agents\.usage/i.test(message)
+  return { agentId, profileId, state: outdated ? 'update-required' : 'unavailable', checkedAt: Date.now(), updatedAt: null, windows: [], detail: outdated ? t('桌面程序尚未加载额度接口，请重新启动 Kona。') : t('暂时无法读取额度，请稍后刷新。') }
 }
 export function usageRemaining(window: AgentUsageWindow) { return Math.round(100 - window.usedPercent) }
 export function usageWindowLabel(minutes: number | null) {
   if (minutes === 300) return '5h'
   if (minutes === 10080) return '1w'
-  if (minutes === null) return '额度'
+  if (minutes === null) return t('额度')
   return minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`
 }

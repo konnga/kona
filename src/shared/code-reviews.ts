@@ -1,3 +1,4 @@
+import { t } from './i18n'
 export interface CodeReviewInput {
   id: string
   path: string
@@ -17,17 +18,17 @@ export interface CodeReviewPage { reviews: CodeReview[]; nextCursor: number | nu
 export type PendingCodeReview = Pick<CodeReview, 'id' | 'path' | 'side' | 'start' | 'end'> & { sessionId: string }
 
 export function reviewLocation(value: Pick<CodeReview, 'side' | 'start' | 'end'>): string {
-  return `${value.side === 'old' ? '原文件' : '当前文件'}第 ${value.start}${value.start === value.end ? '' : `–${value.end}`} 行`
+  return t('{0}第 {1}{2} 行', { 0: value.side === 'old' ? t('原文件') : t('当前文件'), 1: value.start, 2: value.start === value.end ? '' : `–${value.end}` })
 }
 
 export function reviewExcerpt(code: string): string {
   return code.replace(/\r\n|\r/g, '\n').split('\n').map(line => `> ${line}`).join('\n')
 }
 
-export const REVIEW_COMMENT_PREFIX = '\n修改建议：'
+export const REVIEW_COMMENT_PREFIX = t('\n修改建议：')
 
 export function reviewAnchor(review: Pick<CodeReviewInput, 'path' | 'side' | 'start' | 'end'>): string {
-  return `文件 ${JSON.stringify(review.path)}，${reviewLocation(review)}`
+  return t('文件 {0}，{1}', { 0: JSON.stringify(review.path), 1: reviewLocation(review) })
 }
 
 export function formatReviewComment(comment: string): string {
@@ -40,8 +41,8 @@ export function submittedReviewComment(text: string, review: CodeReviewInput): s
   const index = /^\d{1,2}\. /.exec(text.slice(at, at + 4))
   if (!index) return null
   const heading = reviewAnchor(review)
-  const excerpt = `\n审阅片段：\n${reviewExcerpt(review.code)}${REVIEW_COMMENT_PREFIX}`
-  const stale = '（差异已变化，保留原审阅片段）'
+  const excerpt = t('\n审阅片段：\n{0}{1}', { 0: reviewExcerpt(review.code), 1: REVIEW_COMMENT_PREFIX })
+  const stale = t('（差异已变化，保留原审阅片段）')
   for (const prefix of [heading + excerpt, heading + stale + excerpt]) {
     const start = at + index[0].length
     if (!text.startsWith(prefix, start)) continue

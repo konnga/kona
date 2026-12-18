@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { AgentId, AgentInfo, SessionState } from './protocol'
 import { MODEL_CATALOG_AGENTS } from './agent-models'
 import { NATIVE_HISTORY_AGENTS } from './native-history'
@@ -277,14 +278,14 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   promptSnippets: [
     {
       id: 'snippet-review',
-      name: '深度代码审阅',
-      content: '请聚焦边界条件、并发竞态、错误处理和回归风险，逐条给出文件路径与行号及最小修复建议。',
+      name: t('深度代码审阅'),
+      content: t('请聚焦边界条件、并发竞态、错误处理和回归风险，逐条给出文件路径与行号及最小修复建议。'),
       tags: ['review'],
     },
     {
       id: 'snippet-minimal-fix',
-      name: '最小侵入修复',
-      content: '请定位根因后做最小范围修改，避免顺带重构无关代码，并在完成后说明验证方式。',
+      name: t('最小侵入修复'),
+      content: t('请定位根因后做最小范围修改，避免顺带重构无关代码，并在完成后说明验证方式。'),
       tags: ['fix'],
     },
   ],
@@ -379,31 +380,31 @@ export function agentCapabilitySummary(agent: AgentInfo): AgentCapabilitySummary
   const worktreeParallel = agent.transport !== 'application'
   const mcpSupport = MCP_SUPPORT_SET.has(agent.id)
   const badges: string[] = []
-  if (nativeHistory) badges.push('原生历史')
-  if (granularApproval) badges.push('细粒度审批')
-  if (modelCatalog) badges.push('模型目录')
-  if (worktreeParallel) badges.push('Worktree 并行')
+  if (nativeHistory) badges.push(t('原生历史'))
+  if (granularApproval) badges.push(t('细粒度审批'))
+  if (modelCatalog) badges.push(t('模型目录'))
+  if (worktreeParallel) badges.push(t('Worktree 并行'))
   if (mcpSupport) badges.push('MCP')
   return { nativeHistory, modelCatalog, granularApproval, worktreeParallel, mcpSupport, badges }
 }
 
 export function diagnoseAgentHealth(agent: AgentInfo): AgentHealthDiagnosis {
   if (!agent.supported) {
-    return { status: 'unsupported', label: '开发中', hint: agent.detail || '此 Agent 仍在适配中' }
+    return { status: 'unsupported', label: t('开发中'), hint: agent.detail || t('此 Agent 仍在适配中') }
   }
   if (!agent.installed) {
-    return { status: 'missing', label: '未安装', hint: '请先安装 CLI 或在设置中指定可执行路径' }
+    return { status: 'missing', label: t('未安装'), hint: t('请先安装 CLI 或在设置中指定可执行路径') }
   }
   if (agent.accountConnected === false || agent.nativeAccount && agent.selectedProfile?.kind !== 'api' && ['signed-out', 'signing-in'].includes(agent.nativeAccount.state)) {
-    return { status: 'login-required', label: '需登录', hint: agent.nativeAccount?.detail || '请先完成账号登录' }
+    return { status: 'login-required', label: t('需登录'), hint: agent.nativeAccount?.detail || t('请先完成账号登录') }
   }
   if (agent.probe?.status === 'failed') {
-    return { status: 'probe-failed', label: '连接异常', hint: agent.probe.detail || '协议握手失败，请检查程序路径或版本' }
+    return { status: 'probe-failed', label: t('连接异常'), hint: agent.probe.detail || t('协议握手失败，请检查程序路径或版本') }
   }
   if (agent.modelCheck?.status === 'failed') {
-    return { status: 'model-failed', label: '模型异常', hint: agent.modelCheck.detail || '默认模型验证失败，请核对账号额度或网络' }
+    return { status: 'model-failed', label: t('模型异常'), hint: agent.modelCheck.detail || t('默认模型验证失败，请核对账号额度或网络') }
   }
-  return { status: 'ready', label: '就绪', hint: agent.version ? `版本 ${agent.version}` : '已检测到可执行程序' }
+  return { status: 'ready', label: t('就绪'), hint: agent.version ? t('版本 {0}', { 0: agent.version }) : t('已检测到可执行程序') }
 }
 
 export interface PlatformBridge {

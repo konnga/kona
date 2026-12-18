@@ -1,7 +1,8 @@
+import { t, liveI18n } from './i18n'
 // Usage sources are independent of the set of Agents that Kona can execute.
 export const USAGE_SOURCES = ["claude", "codex", "cursor", "qoder", "trae", "gemini", "opencode", "deveco", "copilot", "antigravity", "openclaw", "autoclaw", "hermes", "zcode", "dsh", "kinetaios", "pi", "pi-desktop", "kimi", "roocode", "droid", "kiro", "cline", "amp", "qwen", "codebuddy", "workbuddy", "grok", "mimo", "every-code", "omp", "kilo-cli", "kilocode", "goose", "zed", "warp", "qwenwork", "command-code", "minimax-code", "wps-comate", "teleagent", "codearts-agent"] as const
 export type UsageSourceId = typeof USAGE_SOURCES[number] | 'workbuddy-ai'
-export const USAGE_SOURCE_LABELS: Record<string, string> = {
+export const USAGE_SOURCE_LABELS: Record<string, string> = liveI18n(() => ({
   "cursor": "Cursor",
   "qoder": "Qoder",
   "trae": "Trae",
@@ -42,7 +43,7 @@ export const USAGE_SOURCE_LABELS: Record<string, string> = {
   "pi": "Pi",
   "dsh": "DeepSeek Harness",
   "workbuddy": "WorkBuddy",
-  "workbuddy-ai": "WorkBuddy 国际版",
+  "workbuddy-ai": t('WorkBuddy 国际版'),
   "zcode": "ZCode",
   "antigravity": "Antigravity"
-}
+}))

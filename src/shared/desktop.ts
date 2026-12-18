@@ -1,5 +1,6 @@
 import type { UsageDashboardBridge } from './usage-dashboard'
 import type { CurrencyBridge } from './currency'
+import type { LocaleBridge } from './i18n'
 import type { AgentInstallBridge } from './agent-install'
 import type { AgentUsageBridge } from './agent-usage'
 import type { BrowserBridge } from './browser'
@@ -23,11 +24,10 @@ export interface GitInstallResult {
   ok: boolean
   message: string
 }
-export interface DesktopBridge extends CurrencyBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, ModelProviderBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
+export interface DesktopBridge extends CurrencyBridge, LocaleBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, ModelProviderBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
   windowVisible(): Promise<boolean>
   readonly isMac: boolean
   setWorkspaceTabsVisible(visible: boolean): void
-  setWindowVibrancy?(enabled: boolean): void
   setKeepAwake?(enabled: boolean): void
   setZoomFactor?(factor: number): void
   openDataDirectory?(): Promise<void>

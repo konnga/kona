@@ -1,34 +1,35 @@
+import { t, liveI18n } from './i18n'
 // Mod is Command on macOS and Control on Windows and Linux.
-export const workbenchShortcuts = {
-  newConversation: { group: '会话与任务', label: '新建会话', keys: 'Mod+N' },
-  splitPane: { group: '会话与任务', label: '拆分对话面板', keys: 'Mod+\\' },
-  newTask: { group: '会话与任务', label: '新建任务', keys: 'Mod+Shift+N' },
-  searchSessions: { group: '会话与任务', label: '搜索项目与会话', keys: 'Mod+K' },
-  findMessages: { group: '会话与任务', label: '搜索当前会话的消息', keys: 'Mod+F' },
-  toggleNavigation: { group: '导航与设置', label: '展开或收起会话导航', keys: 'Mod+B' },
-  commandPalette: { group: '导航与设置', label: '打开命令面板', keys: 'Mod+Shift+P' },
-  cycleTheme: { group: '导航与设置', label: '切换外观主题', keys: 'Mod+Shift+L' },
-  settings: { group: '导航与设置', label: '打开设置', keys: 'Mod+,' },
-  shortcuts: { group: '导航与设置', label: '查看键盘快捷键', keys: 'Mod+/' },
-  toggleWorkspace: { group: '工作区', label: '打开或关闭工作区', keys: 'Mod+Shift+B' },
-  searchFiles: { group: '工作区', label: '搜索工作区文件', keys: 'Mod+P' },
-  searchText: { group: '工作区', label: '在项目中搜索文件内容', keys: 'Mod+Shift+F' },
-  toggleTerminal: { group: '工作区', label: '显示或隐藏终端', keys: 'Control+`' },
-  newTab: { group: '工作区', label: '新建标签页', keys: 'Mod+T' },
-  closeTab: { group: '工作区', label: '关闭当前标签页', keys: 'Mod+W' },
-  nextTab: { group: '工作区', label: '下一个标签页', keys: 'Control+Tab' },
-  previousTab: { group: '工作区', label: '上一个标签页', keys: 'Control+Shift+Tab' },
-} as const
+export const workbenchShortcuts = liveI18n(() => ({
+  newConversation: { group: t('会话与任务'), label: t('新建会话'), keys: 'Mod+N' },
+  splitPane: { group: t('会话与任务'), label: t('拆分对话面板'), keys: 'Mod+\\' },
+  newTask: { group: t('会话与任务'), label: t('新建任务'), keys: 'Mod+Shift+N' },
+  searchSessions: { group: t('会话与任务'), label: t('搜索项目与会话'), keys: 'Mod+K' },
+  findMessages: { group: t('会话与任务'), label: t('搜索当前会话的消息'), keys: 'Mod+F' },
+  toggleNavigation: { group: t('导航与设置'), label: t('展开或收起会话导航'), keys: 'Mod+B' },
+  commandPalette: { group: t('导航与设置'), label: t('打开命令面板'), keys: 'Mod+Shift+P' },
+  cycleTheme: { group: t('导航与设置'), label: t('切换外观主题'), keys: 'Mod+Shift+L' },
+  settings: { group: t('导航与设置'), label: t('打开设置'), keys: 'Mod+,' },
+  shortcuts: { group: t('导航与设置'), label: t('查看键盘快捷键'), keys: 'Mod+/' },
+  toggleWorkspace: { group: t('工作区'), label: t('打开或关闭工作区'), keys: 'Mod+Shift+B' },
+  searchFiles: { group: t('工作区'), label: t('搜索工作区文件'), keys: 'Mod+P' },
+  searchText: { group: t('工作区'), label: t('在项目中搜索文件内容'), keys: 'Mod+Shift+F' },
+  toggleTerminal: { group: t('工作区'), label: t('显示或隐藏终端'), keys: 'Control+`' },
+  newTab: { group: t('工作区'), label: t('新建标签页'), keys: 'Mod+T' },
+  closeTab: { group: t('工作区'), label: t('关闭当前标签页'), keys: 'Mod+W' },
+  nextTab: { group: t('工作区'), label: t('下一个标签页'), keys: 'Control+Tab' },
+  previousTab: { group: t('工作区'), label: t('上一个标签页'), keys: 'Control+Shift+Tab' },
+} as const))
 
 // These bindings are handled locally by the composer, task dialog and editor.
-export const keyboardShortcuts = {
+export const keyboardShortcuts = liveI18n(() => ({
   ...workbenchShortcuts,
-  sendMessage: { group: '消息输入框', label: '发送消息', keys: 'Enter' },
-  lineBreak: { group: '消息输入框', label: '换行', keys: 'Shift+Enter' },
-  createTask: { group: '新建任务弹窗', label: '创建任务', keys: 'Mod+Enter' },
-  findInFile: { group: '代码编辑器', label: '查找文件内容', keys: 'Mod+F' },
-  saveFile: { group: '代码编辑器', label: '保存文件', keys: 'Mod+S' },
-} as const
+  sendMessage: { group: t('消息输入框'), label: t('发送消息'), keys: 'Enter' },
+  lineBreak: { group: t('消息输入框'), label: t('换行'), keys: 'Shift+Enter' },
+  createTask: { group: t('新建任务弹窗'), label: t('创建任务'), keys: 'Mod+Enter' },
+  findInFile: { group: t('代码编辑器'), label: t('查找文件内容'), keys: 'Mod+F' },
+  saveFile: { group: t('代码编辑器'), label: t('保存文件'), keys: 'Mod+S' },
+} as const))
 
 export type WorkbenchShortcut = keyof typeof workbenchShortcuts
 export type Shortcut = keyof typeof keyboardShortcuts
