@@ -1,0 +1,149 @@
+---
+import type { SiteContent } from '../i18n/content'
+
+interface Props {
+  t: SiteContent['faq']
+}
+
+const { t } = Astro.props
+---
+
+<section id="faq" class="chapter">
+  <div class="container faq-wrap reveal">
+    <h2 class="chapter-title faq-heading">{t.title}</h2>
+
+    <div class="faq-list" data-faq-list>
+      {t.items.map((item, idx) => (
+        <div class="faq-item" data-faq-item data-open={idx === 0 ? 'true' : 'false'}>
+          <button
+            type="button"
+            class="faq-trigger"
+            aria-expanded={idx === 0 ? 'true' : 'false'}
+            aria-controls={`faq-panel-${idx}`}
+            data-faq-trigger
+          >
+            <span>{item.q}</span>
+            <span class="faq-plus" aria-hidden="true"></span>
+          </button>
+          <div class="faq-panel" id={`faq-panel-${idx}`}>
+            <div class="faq-panel-inner">
+              <p class="faq-answer">{item.a}</p>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-faq-list]').forEach((list) => {
+    const items = Array.from(list.querySelectorAll<HTMLElement>('[data-faq-item]'))
+    items.forEach((item) => {
+      const btn = item.querySelector<HTMLButtonElement>('[data-faq-trigger]')
+      btn?.addEventListener('click', () => {
+        const next = item.dataset.open !== 'true'
+        item.dataset.open = String(next)
+        btn.setAttribute('aria-expanded', String(next))
+      })
+    })
+  })
+</script>
+
+<style>
+  .faq-wrap {
+    max-width: 780px;
+  }
+
+  .faq-heading {
+    text-align: center;
+    margin-bottom: 44px;
+  }
+
+  .faq-list {
+    border-top: 1px solid var(--line);
+  }
+
+  .faq-item {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .faq-trigger {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 22px;
+    text-align: left;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink);
+    transition: color 140ms ease;
+  }
+
+  .faq-trigger:hover {
+    color: var(--accent);
+  }
+
+  .faq-plus {
+    position: relative;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--ink-muted);
+    transition: transform 260ms var(--ease-spring), color 160ms ease;
+  }
+
+  .faq-plus::before,
+  .faq-plus::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 14px;
+    height: 1.6px;
+    border-radius: 2px;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+    transition: transform 260ms var(--ease-spring), opacity 180ms ease;
+  }
+
+  .faq-plus::after {
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+
+  .faq-item[data-open='true'] .faq-plus {
+    color: var(--accent);
+  }
+
+  .faq-item[data-open='true'] .faq-plus::after {
+    transform: translate(-50%, -50%) rotate(0deg);
+    opacity: 0;
+  }
+
+  .faq-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 300ms var(--ease-spring);
+  }
+
+  .faq-item[data-open='true'] .faq-panel {
+    grid-template-rows: 1fr;
+  }
+
+  .faq-panel-inner {
+    overflow: hidden;
+  }
+
+  .faq-answer {
+    margin: 0;
+    padding-bottom: 22px;
+    font-size: 14.5px;
+    line-height: 1.72;
+    color: var(--ink-secondary);
+    max-width: 68ch;
+  }
+</style>

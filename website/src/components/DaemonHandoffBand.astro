@@ -1,0 +1,567 @@
+---
+import type { SiteContent } from '../i18n/content'
+import BrandMark from './BrandMark.astro'
+import Icon from './Icon.astro'
+
+interface Props {
+  t: SiteContent['daemonBand']
+}
+
+const { t } = Astro.props
+---
+
+<section id="daemon" class="daemon-band" data-daemon-band>
+  <div class="container daemon-grid reveal">
+    <!-- Left Editorial Copy -->
+    <div class="daemon-copy-col">
+      <h2 class="chapter-title espresso-h2">{t.title}</h2>
+      <p class="chapter-copy espresso-p">{t.copy}</p>
+
+      <div class="daemon-controls">
+        <button
+          type="button"
+          class="ctrl-btn primary"
+          data-sim-close
+          data-close-text={t.closeBtn}
+          data-reopen-text={t.reopenBtn}
+        >
+          <span data-sim-close-label>{t.closeBtn}</span>
+        </button>
+
+        <button
+          type="button"
+          class="ctrl-btn ghost"
+          data-sim-handoff
+          data-default-text={t.handoffBtn}
+          data-done-text={t.handoffDone}
+        >
+          <span data-sim-handoff-label>{t.handoffBtn}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Right Interactive Daemon & Handoff Stage -->
+    <div class="daemon-stage-col" data-stage-state="open">
+      <!-- Live Window State -->
+      <div class="mini-win" data-sim-window>
+        <div class="mw-bar">
+          <button type="button" class="mw-dot red" data-sim-dot-close aria-label={t.closeBtn} title={t.closeBtn}></button>
+          <span class="mw-dot amber"></span>
+          <span class="mw-dot green"></span>
+          <span class="mw-clean">
+            <Icon name="shield" size={11} />
+            <span>{t.mainUntouched}</span>
+          </span>
+        </div>
+
+        <div class="mw-body">
+          <div class="handoff-card" data-card-claude>
+            <div class="hc-top">
+              <BrandMark brand="claude" size={16} />
+              <strong>Claude Code</strong>
+              <code>main</code>
+            </div>
+            <div class="hc-files">
+              <code>src/service/worktree.ts</code>
+              <code>tests/auth-refresh.test.ts</code>
+            </div>
+          </div>
+
+          <div class="handoff-rail" data-handoff-rail aria-hidden="true">
+            <span class="rail-track"></span>
+            <span class="rail-packet"></span>
+            <span class="rail-icon"><Icon name="arrow-right" size={13} /></span>
+            <span class="rail-track"></span>
+          </div>
+
+          <div class="handoff-card target" data-card-codex>
+            <div class="hc-top">
+              <BrandMark brand="codex" size={16} />
+              <strong>Codex</strong>
+              <code class="amber">worktree/auth-race</code>
+            </div>
+            <div class="hc-received-chips" data-received-chips>
+              <code>+ worktree.ts</code>
+              <code>+ auth-refresh.test.ts</code>
+            </div>
+            <div class="hc-status" data-codex-status>
+              <span class="live-dot"></span>
+              <span>pnpm test · 2/2 passing</span>
+              <span class="uptime-badge tabular" data-live-clock>{t.uptimePrefix} 00:14</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Closed Window -> Live Background Daemon Capsule -->
+      <div class="daemon-dock" data-sim-dock>
+        <div class="dock-top">
+          <div class="dock-icon-wrap">
+            <img src="/kona-icon.png" alt="" width="36" height="36" />
+            <span class="dock-pulse"></span>
+          </div>
+          <div class="dock-copy">
+            <div class="dock-title-row">
+              <strong>{t.closedHeadline}</strong>
+              <span class="waveform" aria-hidden="true">
+                <i></i><i></i><i></i><i></i>
+              </span>
+            </div>
+            <code>{t.closedMeta}</code>
+          </div>
+        </div>
+
+        <div class="dock-foot">
+          <span class="dock-timer tabular" data-dock-clock>{t.uptimePrefix} 00:14</span>
+          <button type="button" class="ctrl-btn primary dock-reopen" data-sim-reopen>
+            <span>{t.reopenBtn}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-daemon-band]').forEach((root) => {
+    const stage = root.querySelector<HTMLElement>('[data-stage-state]')
+    const closeBtn = root.querySelector<HTMLButtonElement>('[data-sim-close]')
+    const closeLabel = root.querySelector<HTMLElement>('[data-sim-close-label]')
+    const dotClose = root.querySelector<HTMLButtonElement>('[data-sim-dot-close]')
+    const reopenBtn = root.querySelector<HTMLButtonElement>('[data-sim-reopen]')
+    const handoffBtn = root.querySelector<HTMLButtonElement>('[data-sim-handoff]')
+    const handoffLabel = root.querySelector<HTMLElement>('[data-sim-handoff-label]')
+    const codexCard = root.querySelector<HTMLElement>('[data-card-codex]')
+    const rail = root.querySelector<HTMLElement>('[data-handoff-rail]')
+    const liveClock = root.querySelector<HTMLElement>('[data-live-clock]')
+    const dockClock = root.querySelector<HTMLElement>('[data-dock-clock]')
+
+    let closed = false
+    let seconds = 14
+    const clockPrefix = (liveClock?.textContent || '').replace(/\d{2}:\d{2}$/, '').trim()
+
+    function formatTime(total: number) {
+      const m = String(Math.floor(total / 60)).padStart(2, '0')
+      const s = String(total % 60).padStart(2, '0')
+      return `${clockPrefix} ${m}:${s}`
+    }
+
+    setInterval(() => {
+      seconds += 1
+      const txt = formatTime(seconds)
+      if (liveClock) liveClock.textContent = txt
+      if (dockClock) dockClock.textContent = txt
+    }, 1000)
+
+    function setClosed(next: boolean) {
+      closed = next
+      if (stage) stage.dataset.stageState = closed ? 'closed' : 'open'
+      if (closeLabel && closeBtn) {
+        closeLabel.textContent = closed
+          ? closeBtn.dataset.reopenText || 'Reopen'
+          : closeBtn.dataset.closeText || 'Close'
+      }
+    }
+
+    closeBtn?.addEventListener('click', () => setClosed(!closed))
+    dotClose?.addEventListener('click', () => setClosed(true))
+    reopenBtn?.addEventListener('click', () => setClosed(false))
+
+    document.addEventListener('kona:sim-close-window', () => setClosed(true))
+
+    let handed = false
+    handoffBtn?.addEventListener('click', () => {
+      if (closed) setClosed(false)
+      handed = !handed
+      if (handoffLabel) {
+        handoffLabel.textContent = handed
+          ? handoffBtn.dataset.doneText || ''
+          : handoffBtn.dataset.defaultText || ''
+      }
+      if (codexCard) codexCard.dataset.received = handed ? 'true' : ''
+      if (rail) rail.dataset.active = handed ? 'true' : ''
+    })
+  })
+</script>
+
+<style>
+  .daemon-band {
+    position: relative;
+    overflow: hidden;
+    padding-block: 108px;
+    background: #161310;
+    background-image:
+      radial-gradient(ellipse 52% 360px at 80% 15%, rgba(245, 166, 35, 0.16), transparent 72%),
+      radial-gradient(ellipse 40% 240px at 14% 92%, rgba(245, 166, 35, 0.08), transparent 70%);
+    color: #f5f0e6;
+    border-block: 1px solid rgba(245, 240, 230, 0.09);
+  }
+
+  :global(:root[data-theme='dark']) .daemon-band {
+    background-color: #0e0c0a;
+  }
+
+  .daemon-grid {
+    display: grid;
+    grid-template-columns: 0.92fr 1.08fr;
+    gap: 56px;
+    align-items: center;
+  }
+
+  .espresso-h2 { color: #f5f0e6; }
+  .espresso-p { color: #b7aea2; }
+
+  .daemon-controls {
+    margin-top: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ctrl-btn {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 43px;
+    padding: 0 18px;
+    border-radius: 11px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 140ms var(--ease-spring), box-shadow 180ms ease;
+  }
+  .ctrl-btn:hover { transform: translateY(-1px); }
+  .ctrl-btn:active { transform: translateY(0.5px) scale(0.985); }
+  .ctrl-btn.primary {
+    background: #f5a623;
+    color: #161310;
+    box-shadow: 0 6px 20px -6px rgba(245, 166, 35, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .ctrl-btn.primary:hover { background: #fbbf49; }
+  .ctrl-btn.ghost {
+    background: rgba(245, 240, 230, 0.06);
+    border-color: rgba(245, 240, 230, 0.16);
+    color: #f5f0e6;
+  }
+  .ctrl-btn.ghost:hover { background: rgba(245, 240, 230, 0.12); border-color: rgba(245, 240, 230, 0.25); }
+
+  /* Stacked Spring Morph Stage */
+  .daemon-stage-col {
+    display: grid;
+    align-items: center;
+    min-height: 298px;
+  }
+  .daemon-stage-col > * {
+    grid-area: 1 / 1;
+  }
+
+  .mini-win {
+    border-radius: var(--radius-lg);
+    background: rgba(255, 250, 242, 0.045);
+    border: 1px solid rgba(245, 240, 230, 0.12);
+    box-shadow: 0 32px 68px -18px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 250, 242, 0.08);
+    overflow: hidden;
+    transform-origin: center bottom;
+    transition: opacity 320ms var(--ease-spring), transform 420ms var(--ease-spring), filter 320ms ease;
+  }
+
+  .daemon-stage-col[data-stage-state='closed'] .mini-win {
+    opacity: 0;
+    transform: translateY(34px) scale(0.84);
+    filter: blur(4px);
+    pointer-events: none;
+  }
+
+  .mw-bar {
+    height: 38px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: rgba(255, 250, 242, 0.03);
+    border-bottom: 1px solid rgba(245, 240, 230, 0.08);
+  }
+  .mw-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 0;
+    padding: 0;
+    transition: transform 140ms ease;
+  }
+  .mw-dot.red { background: #ef6b5e; box-shadow: 0 0 0 2.5px rgba(239, 107, 94, 0.28); }
+  .mw-dot.red:hover { transform: scale(1.25); }
+  .mw-dot.amber { background: #f4be4f; }
+  .mw-dot.green { background: #62c554; }
+  .mw-clean {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: #4ade80;
+    font-weight: 550;
+  }
+
+  .mw-body {
+    padding: 20px 22px;
+    display: grid;
+    gap: 11px;
+  }
+
+  .handoff-card {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: rgba(255, 250, 242, 0.04);
+    border: 1px solid rgba(245, 240, 230, 0.1);
+    display: grid;
+    gap: 9px;
+    transition: border-color 240ms ease, background-color 240ms ease, box-shadow 260ms ease;
+  }
+  .handoff-card[data-received='true'] {
+    border-color: rgba(245, 166, 35, 0.62);
+    background: rgba(245, 166, 35, 0.09);
+    box-shadow: 0 0 0 4px rgba(245, 166, 35, 0.12);
+  }
+
+  .hc-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: #f5f0e6;
+  }
+  .hc-top code {
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(245, 240, 230, 0.08);
+    color: #ccc3b7;
+    font-size: 11.5px;
+  }
+  .hc-top code.amber {
+    background: rgba(245, 166, 35, 0.18);
+    color: #fbbf24;
+  }
+
+  .hc-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hc-files code {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #b5aca0;
+    font-size: 11.5px;
+  }
+
+  .hc-received-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transform: translateY(-4px);
+    transition: max-height 260ms var(--ease-spring), opacity 220ms ease, transform 260ms var(--ease-spring);
+  }
+  .handoff-card[data-received='true'] .hc-received-chips {
+    max-height: 36px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .hc-received-chips code {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(245, 166, 35, 0.16);
+    border: 1px solid rgba(245, 166, 35, 0.3);
+    color: #fcd34d;
+    font-size: 11px;
+  }
+
+  .handoff-rail {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: rgba(245, 240, 230, 0.35);
+    transition: color 220ms ease;
+  }
+  .rail-track {
+    height: 1px;
+    flex: 1;
+    background: rgba(245, 240, 230, 0.11);
+    transition: background-color 220ms ease;
+  }
+  .rail-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(245, 240, 230, 0.05);
+    border: 1px solid rgba(245, 240, 230, 0.1);
+    transition: background-color 220ms ease, border-color 220ms ease, transform 240ms var(--ease-spring);
+  }
+  .rail-packet {
+    position: absolute;
+    left: 12%;
+    width: 28px;
+    height: 2px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent, #f5a623, #fef08a);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .handoff-rail[data-active='true'] { color: #f5a623; }
+  .handoff-rail[data-active='true'] .rail-track { background: rgba(245, 166, 35, 0.45); }
+  .handoff-rail[data-active='true'] .rail-icon {
+    background: rgba(245, 166, 35, 0.18);
+    border-color: rgba(245, 166, 35, 0.5);
+    transform: rotate(90deg);
+  }
+  .handoff-rail[data-active='true'] .rail-packet {
+    opacity: 1;
+    animation: packetGlide 1.1s var(--ease-spring) infinite;
+  }
+  @keyframes packetGlide {
+    0% { left: 6%; opacity: 0; }
+    25% { opacity: 1; }
+    85% { opacity: 1; }
+    100% { left: 86%; opacity: 0; }
+  }
+
+  .hc-status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #4ade80;
+  }
+  .uptime-badge {
+    margin-left: auto;
+    font-size: 11px;
+    color: #b5aca0;
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55);
+    animation: livePulse 2s ease-out infinite;
+  }
+  @keyframes livePulse {
+    0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
+    70% { box-shadow: 0 0 0 6px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  /* Live Background Daemon Capsule */
+  .daemon-dock {
+    padding: 24px;
+    border-radius: var(--radius-lg);
+    background: rgba(255, 250, 242, 0.05);
+    border: 1px dashed rgba(245, 166, 35, 0.46);
+    box-shadow: 0 28px 60px -18px rgba(0, 0, 0, 0.65);
+    display: grid;
+    gap: 20px;
+    opacity: 0;
+    transform: translateY(-14px) scale(0.94);
+    pointer-events: none;
+    transition: opacity 320ms var(--ease-spring), transform 420ms var(--ease-spring);
+  }
+  .daemon-stage-col[data-stage-state='closed'] .daemon-dock {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  .dock-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .dock-icon-wrap {
+    position: relative;
+    flex: none;
+  }
+  .dock-icon-wrap img { border-radius: 10px; }
+  .dock-pulse {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #4ade80;
+    border: 2px solid #161310;
+    animation: livePulse 1.8s ease-out infinite;
+  }
+
+  .dock-copy { flex: 1; min-width: 0; }
+  .dock-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+  .dock-copy strong {
+    font-size: 15px;
+    color: #f5f0e6;
+  }
+  .dock-copy code {
+    font-size: 12px;
+    color: #4ade80;
+  }
+
+  .waveform {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 14px;
+  }
+  .waveform i {
+    display: block;
+    width: 2.5px;
+    border-radius: 2px;
+    background: #f5a623;
+    animation: eqBar 1.1s ease-in-out infinite;
+  }
+  .waveform i:nth-child(1) { height: 6px; animation-delay: 0s; }
+  .waveform i:nth-child(2) { height: 13px; animation-delay: 0.18s; }
+  .waveform i:nth-child(3) { height: 9px; animation-delay: 0.34s; }
+  .waveform i:nth-child(4) { height: 12px; animation-delay: 0.52s; }
+  @keyframes eqBar {
+    0%, 100% { transform: scaleY(0.45); }
+    50% { transform: scaleY(1); }
+  }
+
+  .dock-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 14px;
+    border-top: 1px solid rgba(245, 240, 230, 0.09);
+  }
+  .dock-timer {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: #fbbf24;
+  }
+
+  @media (max-width: 920px) {
+    .daemon-band { padding-block: 68px; }
+    .daemon-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    .daemon-stage-col { min-height: 260px; }
+  }
+</style>

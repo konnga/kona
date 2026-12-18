@@ -1,0 +1,218 @@
+---
+import { GITHUB_RELEASES_URL, GITHUB_REPO_URL, type SiteContent } from '../i18n/content'
+import Icon from './Icon.astro'
+
+interface Props {
+  t: SiteContent['download']
+}
+
+const { t } = Astro.props
+
+const SOURCE_CMD = 'git clone https://github.com/konnga/kona.git'
+---
+
+<section id="download" class="download-bookend">
+  <div class="container bookend-inner reveal">
+    <div class="bookend-emblem-wrap">
+      <img src="/kona-icon.png" alt="Kona" width="60" height="60" class="bookend-emblem" />
+    </div>
+
+    <h2 class="bookend-title">{t.title}</h2>
+    <p class="bookend-sub">{t.subtitle}</p>
+
+    <div class="bookend-actions">
+      <a
+        href={GITHUB_RELEASES_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-primary"
+      >
+        <Icon name="download" size={16} />
+        <span>{t.macosBtn}</span>
+      </a>
+
+      <a
+        href={GITHUB_REPO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-secondary"
+      >
+        <Icon name="github" size={15} />
+        <span>{t.githubBtn}</span>
+        <Icon name="arrow-up-right" size={14} />
+      </a>
+    </div>
+
+    <span class="bookend-meta">{t.platformNote}</span>
+
+    <div class="source-pill">
+      <span class="source-lbl">{t.sourceLabel}</span>
+      <code>{SOURCE_CMD}</code>
+      <button
+        type="button"
+        class="copy-btn"
+        data-copy-cmd={SOURCE_CMD}
+        data-label-default={t.copyLabel}
+        data-label-copied={t.copiedLabel}
+      >
+        <span class="copy-ic-default"><Icon name="copy" size={12} /></span>
+        <span class="copy-ic-done"><Icon name="check" size={12} /></span>
+        <span data-copy-text>{t.copyLabel}</span>
+      </button>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-cmd]').forEach((btn) => {
+    const label = btn.querySelector<HTMLElement>('[data-copy-text]')
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    btn.addEventListener('click', async () => {
+      const cmd = btn.dataset.copyCmd || ''
+      try {
+        await navigator.clipboard.writeText(cmd)
+        if (label) label.textContent = btn.dataset.labelCopied || 'Copied'
+        btn.dataset.copied = 'true'
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          if (label) label.textContent = btn.dataset.labelDefault || 'Copy'
+          delete btn.dataset.copied
+        }, 1800)
+      } catch {}
+    })
+  })
+</script>
+
+<style>
+  .download-bookend {
+    padding-block: 112px 120px;
+    background: radial-gradient(ellipse 68% 360px at 50% 100%, var(--accent-soft), transparent 72%);
+  }
+
+  .bookend-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .bookend-emblem-wrap {
+    position: relative;
+    margin-bottom: 26px;
+  }
+
+  .bookend-emblem-wrap::before {
+    content: '';
+    position: absolute;
+    inset: -14px;
+    border-radius: 26px;
+    background: radial-gradient(circle, var(--accent-soft-strong), transparent 70%);
+    filter: blur(8px);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  .bookend-emblem {
+    position: relative;
+    z-index: 1;
+    width: 60px;
+    height: 60px;
+    border-radius: 15px;
+    box-shadow: var(--shadow-md);
+    transition: transform 280ms var(--ease-spring);
+  }
+
+  .bookend-emblem-wrap:hover .bookend-emblem {
+    transform: translateY(-2px) rotate(-3deg) scale(1.04);
+  }
+
+  .bookend-title {
+    margin: 0;
+    font-size: clamp(2rem, 4.2vw, 3.1rem);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.036em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .bookend-sub {
+    margin: 14px 0 0;
+    font-size: 17px;
+    color: var(--ink-secondary);
+    max-width: 48ch;
+  }
+
+  .bookend-actions {
+    margin-top: 30px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .bookend-meta {
+    margin-top: 14px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .source-pill {
+    margin-top: 34px;
+    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px 7px 14px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-xs);
+  }
+
+  .source-lbl {
+    font-size: 12px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .source-pill code {
+    font-size: 12px;
+    color: var(--ink);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .copy-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .copy-ic-done { display: none; }
+  .copy-btn[data-copied='true'] .copy-ic-default { display: none; }
+  .copy-btn[data-copied='true'] .copy-ic-done { display: inline-flex; }
+  .copy-btn:hover { color: var(--ink); }
+  .copy-btn[data-copied='true'] {
+    border-color: var(--green);
+    background: var(--green-soft);
+    color: var(--green);
+  }
+
+  @media (max-width: 640px) {
+    .download-bookend { padding-block: 72px 80px; }
+    .source-pill { width: 100%; }
+    .source-lbl { display: none; }
+  }
+</style>
