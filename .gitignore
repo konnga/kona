@@ -4,6 +4,7 @@ dist/
 release/
 .package/
 .verification/
+website/.astro/
 *.tsbuildinfo
 .DS_Store
 .env.local
