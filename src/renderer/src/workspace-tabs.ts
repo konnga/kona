@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import type { Session } from '../../shared/protocol'
 import type { ViewerImage } from './image-viewer'
 import type { ChangeScope } from './change-workspace'
@@ -15,10 +16,10 @@ export type WorkspaceTab = WorkspaceTabBase & (
   | { kind: 'results' | 'task' }
 )
 export type WorkspaceTabKind = WorkspaceTab['kind']
-export const workspaceTabLabels: Record<WorkspaceTabKind, string> = {
-  new: '新标签页', files: '文件', changes: '变更',
-  results: '结果', task: '任务', terminal: '终端', browser: '浏览器', image: '图片', skills: 'Skills', mcp: 'MCP',
-}
+export const workspaceTabLabels: Record<WorkspaceTabKind, string> = liveI18n(() => ({
+  new: t('新标签页'), files: t('文件'), changes: t('变更'),
+  results: t('结果'), task: t('任务'), terminal: t('终端'), browser: t('浏览器'), image: t('图片'), skills: 'Skills', mcp: 'MCP',
+}))
 export function workspaceTabKind(value: string): value is WorkspaceTabKind { return Object.hasOwn(workspaceTabLabels, value) }
 
 export function workspaceFolderName(cwd: string): string {

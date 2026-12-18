@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { SkillMarketBundle } from '../../shared/capability-market'
 import { SKILL_IMPORT_LIMITS } from '../../shared/capability-management'
 
@@ -9,14 +10,14 @@ export interface LocalSkillFolder {
 
 export function skillFolders(files: File[]) {
   const pathOf = (file: File) => file.webkitRelativePath || file.name
-  if (files.length > 4000) throw new Error('请选择较小的 Skill 目录。')
+  if (files.length > 4000) throw new Error(t('请选择较小的 Skill 目录。'))
   const folders: LocalSkillFolder[] = files
     .filter((f) => f.name === 'SKILL.md')
     .map((body) => ({ root: pathOf(body).slice(0, -'SKILL.md'.length), body, resources: [] }))
     .filter((group) => !group.root.split('/').some((part) => part.toLowerCase() === '.git'))
     .sort((a, b) => b.root.length - a.root.length)
-  if (!folders.length) throw new Error('所选文件中没有 SKILL.md。')
-  if (folders.length > 32) throw new Error('一次最多导入 32 个 Skill。')
+  if (!folders.length) throw new Error(t('所选文件中没有 SKILL.md。'))
+  if (folders.length > 32) throw new Error(t('一次最多导入 32 个 Skill。'))
   const bodies = new Set(folders.map((f) => f.body))
   for (const file of files) {
     if (bodies.has(file)) continue
@@ -36,7 +37,7 @@ export async function readLocalSkill(folder: LocalSkillFolder): Promise<SkillMar
     folder.resources.length + 1 > SKILL_IMPORT_LIMITS.filesPerSkill ||
     folder.resources.reduce((n, r) => n + r.file.size, folder.body.size) > SKILL_IMPORT_LIMITS.bytes
   ) {
-    throw new Error('单个 Skill 最多 128 个文件、8 MiB，SKILL.md 最多 512 KiB。')
+    throw new Error(t('单个 Skill 最多 128 个文件、8 MiB，SKILL.md 最多 512 KiB。'))
   }
   const text = new TextDecoder('utf-8', { fatal: true }).decode(await folder.body.arrayBuffer())
   const yamlName = /^---\r?\n([\s\S]*?)\r?\n---/

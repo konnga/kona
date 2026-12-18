@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { InstructionBinding, InstructionRuleProfile } from '../../shared/agent-instructions'
 
 export interface DiffRow {
@@ -28,19 +29,19 @@ export function instructionAgentIconId(platformId: string | null | undefined, pr
 }
 
 export function evidenceLabel(evidence: InstructionRuleProfile['evidence'] | undefined): string {
-  if (evidence === 'official') return '官方规则'
-  if (evidence === 'verified') return '已验证'
-  if (evidence === 'community') return '社区规则'
-  return '未知规则'
+  if (evidence === 'official') return t('官方规则')
+  if (evidence === 'verified') return t('已验证')
+  if (evidence === 'community') return t('社区规则')
+  return t('未知规则')
 }
 
 export function bindingRoleLabel(role: InstructionBinding['role']): string {
   switch (role) {
-    case 'primary': return '主规则'
-    case 'fallback': return '回退规则'
-    case 'shadowed': return '已被遮蔽'
-    case 'requires-config': return '需配置启用'
-    case 'unsupported': return '未支持'
+    case 'primary': return t('主规则')
+    case 'fallback': return t('回退规则')
+    case 'shadowed': return t('已被遮蔽')
+    case 'requires-config': return t('需配置启用')
+    case 'unsupported': return t('未支持')
   }
 }
 
@@ -92,7 +93,7 @@ function collapseContext(rows: DiffRow[], radius = 3): DiffRow[] {
   for (let i = 0; i < rows.length; i++) {
     if (changed.has(i)) {
       if (skipped > 0) {
-        output.push({ kind: 'skip', text: `… 省略 ${skipped} 行未变更内容 …` })
+        output.push({ kind: 'skip', text: t('… 省略 {0} 行未变更内容 …', { 0: skipped }) })
         skipped = 0
       }
       output.push(rows[i]!)
@@ -100,7 +101,7 @@ function collapseContext(rows: DiffRow[], radius = 3): DiffRow[] {
       skipped++
     }
   }
-  if (skipped > 0) output.push({ kind: 'skip', text: `… 省略 ${skipped} 行未变更内容 …` })
+  if (skipped > 0) output.push({ kind: 'skip', text: t('… 省略 {0} 行未变更内容 …', { 0: skipped }) })
   return output
 }
 

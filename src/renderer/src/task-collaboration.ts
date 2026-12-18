@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { Snapshot } from '../../shared/protocol'
 import type { DelegationChild, DelegationDetail, TaskResult } from '../../shared/delegations'
 import type { PendingWork, Task } from '../../shared/tasks'
@@ -29,19 +30,19 @@ export function collaborationRows(detail: DelegationDetail, snapshot: Snapshot, 
     const active = !!entry && sessionActive(entry.session.state)
     const waiting = (dependencies[task.id] ?? []).flatMap(id => {
       const dependency = children.find(child => child.task.id === id)
-      return !dependency?.result || dependency.stale ? [dependency?.task.title ?? '前置任务'] : []
+      return !dependency?.result || dependency.stale ? [dependency?.task.title ?? t('前置任务')] : []
     })
     const queued = entry?.queue?.state === 'queued'
-    const state = active ? entry!.state : queued ? entry!.state : child.stale ? '结果已过期'
-      : task.status === 'accepted' ? child.result ? '已回传' : '待回传'
-      : task.status === 'review' ? '待验收'
-      : run?.status === 'failed' ? '运行失败'
-      : run?.status === 'cancelled' ? '已停止'
-      : run?.status === 'completed' ? '待检查'
-      : waiting.length ? '等待前置任务' : '待开始'
+    const state = active ? entry!.state : queued ? entry!.state : child.stale ? t('结果已过期')
+      : task.status === 'accepted' ? child.result ? t('已回传') : t('待回传')
+      : task.status === 'review' ? t('待验收')
+      : run?.status === 'failed' ? t('运行失败')
+      : run?.status === 'cancelled' ? t('已停止')
+      : run?.status === 'completed' ? t('待检查')
+      : waiting.length ? t('等待前置任务') : t('待开始')
     const summary = entry?.activity?.label || (queued ? entry?.queue?.reason : '')
-      || (child.stale ? '子任务已变化，请重新验收并回传。' : child.result?.summary)
-      || (!active && waiting.length ? `等待 ${waiting.join('、')} 验收并回传` : '') || ''
+      || (child.stale ? t('子任务已变化，请重新验收并回传。') : child.result?.summary)
+      || (!active && waiting.length ? t('等待 {0} 验收并回传', { 0: waiting.join('、') }) : '') || ''
     return { child, entry, run, state, summary, active, waiting, queued, pending: entry?.pending ?? [] }
   })
 }

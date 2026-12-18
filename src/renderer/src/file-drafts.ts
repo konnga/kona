@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { computed, reactive } from 'vue'
 import type { WorkspaceContext } from '../../shared/workspace'
 import type { FilePreview } from '../../shared/files'
@@ -6,7 +7,7 @@ export type TextFile = Extract<FilePreview, { kind: 'text' }>
 export interface FileDraft { sessionId: string; path: string; base: TextFile; text: string; saving: boolean; error: string; disk: FilePreview | null }
 export const fileDrafts = reactive(new Map<string, FileDraft>())
 const maxFileDrafts = 32
-export const draftLimitMessage = `已有 ${maxFileDrafts} 个未保存文件，请先保存或放弃部分修改。`
+export const draftLimitMessage = t('已有 {0} 个未保存文件，请先保存或放弃部分修改。', { 0: maxFileDrafts })
 const cleanDraft = (draft: FileDraft) => !draft.saving && draft.text === draft.base.text
 export const fileDraftsFull = computed(() => fileDrafts.size >= maxFileDrafts && ![...fileDrafts.values()].some(cleanDraft))
 export const draftKey = (sessionId: string, path: string) => JSON.stringify([sessionId, path])
@@ -19,7 +20,7 @@ export function openConflictDraft(sessionId: string, base: GitConflict): Conflic
   const key = draftKey(sessionId, base.path), previous = conflictDrafts.get(key)
   if (previous && dirtyConflictDraft(previous)) return previous
   if (conflictDrafts.size >= 16) for (const [key, value] of conflictDrafts) if (!dirtyConflictDraft(value)) conflictDrafts.delete(key)
-  if (!previous && conflictDrafts.size >= 16) throw new Error('已有 16 个未保存的冲突草稿，请先保存或放弃。')
+  if (!previous && conflictDrafts.size >= 16) throw new Error(t('已有 16 个未保存的冲突草稿，请先保存或放弃。'))
   conflictDrafts.set(key, { sessionId, path: base.path, base, text: conflictText(base), saving: false })
   return conflictDrafts.get(key)!
 }

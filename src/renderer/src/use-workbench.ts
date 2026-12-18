@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { agentCanStart } from '../../shared/agent-setup'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type { AgentId, Attachment, ExecutionMode, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
@@ -105,7 +106,7 @@ export function useWorkbench() {
     if (!sent || !hasUnsent.value) return
     const files = [...(attachmentsBySession[id] ?? []), ...sent.files]
     if (files.length > 10 || files.reduce((n, f) => n + f.size, 0) > 30 * 1024 * 1024) {
-      error.value = '请先移除部分附件，再追加未发消息。'
+      error.value = t('请先移除部分附件，再追加未发消息。')
       return
     }
     if (sent.text) appendReferences(id, sent.text, sent.references)
@@ -170,7 +171,7 @@ export function useWorkbench() {
     projectId.value = isScratchProject(value.session.projectId) ? '' : value.session.projectId
     agentId.value = value.session.agentId
   }
-  function api() { if (!window.desktop) throw new Error('请使用桌面应用连接本机 Agent。'); return window.desktop }
+  function api() { if (!window.desktop) throw new Error(t('请使用桌面应用连接本机 Agent。')); return window.desktop }
   async function attempt<T>(action: () => Promise<T>, clearError = true): Promise<T | undefined> {
     if (clearError) error.value = ''
     try { return await action() } catch (cause) {
@@ -217,20 +218,24 @@ export function useWorkbench() {
       if (!snapshot.value.agents.some(a => a.supported && a.id === agentId.value) && readyAgents.value[0]) agentId.value = readyAgents.value[0].id
       const id = activeId.value
       if (id) {
-        const result = await api().session(id)
-        settleCodexDraft(result)
-        if (activeId.value === id) {
-          const detached = detail.value?.nativeTurnControl && !result.nativeTurnControl
-          detail.value = result
-          if (transcript.sessionId !== id) void native.select(result)
-          else native.update(result)
-          if (detached) native.catchUp()
+        if (!snapshot.value.sessions.some(session => session.id === id)) {
+          activeId.value = ''; detail.value = null; void native.select(null)
+        } else {
+          const result = await api().session(id)
+          settleCodexDraft(result)
+          if (activeId.value === id) {
+            const detached = detail.value?.nativeTurnControl && !result.nativeTurnControl
+            detail.value = result
+            if (transcript.sessionId !== id) void native.select(result)
+            else native.update(result)
+            if (detached) native.catchUp()
+          }
         }
       }
   }
   async function synchronize(): Promise<void> {
     try { await refresh(); connectionError.value = '' }
-    catch (cause) { connectionError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '后台暂时无法连接。' }
+    catch (cause) { connectionError.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('后台暂时无法连接。') }
   }
   async function select(id: string): Promise<void> {
     restoredSelection = true
@@ -251,6 +256,30 @@ export function useWorkbench() {
     return project
   }
   function addProject() { return attempt(chooseProject) }
+  async function removeProject(id: string): Promise<boolean> {
+    const ok = await attempt(async () => {
+      const removedSessions = new Set(snapshot.value.sessions.filter(session => session.projectId === id).map(session => session.id))
+      await api().removeProject(id)
+      if (activeId.value && removedSessions.has(activeId.value)) {
+        activeId.value = ''
+        detail.value = null
+        void native.select(null)
+      }
+      if (projectId.value === id) projectId.value = ''
+      for (const sid of removedSessions) {
+        delete drafts[sid]
+        delete attachmentsBySession[sid]
+        delete executionModesBySession[sid]
+        codexDrafts.delete(sid)
+        pendingCodex.delete(sid)
+        unsent.delete(sid)
+        userStoppedSessions.delete(sid)
+      }
+      await refresh()
+      return true
+    })
+    return ok === true
+  }
   async function send(text: string): Promise<void> {
     if ((!text.trim() && !attachments.value.length) || sending.value || attaching.value || running.value || externalRunning.value) return
     sending.value = true
@@ -428,7 +457,7 @@ export function useWorkbench() {
       if (selectedModel && codexDrafts.get(sessionId) === selectedModel) codexDrafts.delete(sessionId)
     } catch (cause) {
       queuedBySession[sessionId] = [next, ...(queuedBySession[sessionId] ?? [])]
-      error.value = cause instanceof Error ? cause.message : '排队消息发送失败。'
+      error.value = cause instanceof Error ? cause.message : t('排队消息发送失败。')
     } finally {
       drainingSessions.delete(sessionId)
     }
@@ -521,5 +550,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

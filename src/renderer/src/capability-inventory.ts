@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { ref } from 'vue'
 import type {
   CapabilityContext,
@@ -92,15 +93,15 @@ export function inventoryGroups(slices: Inventory[], kind: CapabilityKind): Reso
 export const scopeLabel = (scope: string) =>
   (
     ({
-      user: '用户',
-      project: '项目',
-      plugin: '插件',
-      system: '系统',
-      admin: '管理员',
-      local: '本地项目',
-      shared: '共享',
-      legacy: '兼容目录',
-      native: '原生',
+      user: t('用户'),
+      project: t('项目'),
+      plugin: t('插件'),
+      system: t('系统'),
+      admin: t('管理员'),
+      local: t('本地项目'),
+      shared: t('共享'),
+      legacy: t('兼容目录'),
+      native: t('原生'),
     }) as Record<string, string>
   )[scope] ?? scope
 

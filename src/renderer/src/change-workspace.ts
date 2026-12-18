@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import { reactive } from 'vue'
 import type { GitLineStats, GitLineTotals, GitSide } from '../../shared/git'
 
@@ -17,16 +18,16 @@ export function changeFileTotals(files: readonly ChangeFile[]): GitLineTotals | 
   return { additions, deletions }
 }
 
-export const changeScopes: readonly { value: ChangeScope; label: string }[] = [
-  { value: 'unstaged', label: '未暂存' },
-  { value: 'staged', label: '已暂存' },
-  { value: 'session', label: '会话变更' },
-  { value: 'branch', label: '分支对比' },
-  { value: 'history', label: '提交历史' },
-  { value: 'turn', label: '最近一轮' },
-]
+export const changeScopes: readonly { value: ChangeScope; label: string }[] = liveI18n(() => ([
+  { value: 'unstaged', label: t('未暂存') },
+  { value: 'staged', label: t('已暂存') },
+  { value: 'session', label: t('会话变更') },
+  { value: 'branch', label: t('分支对比') },
+  { value: 'history', label: t('提交历史') },
+  { value: 'turn', label: t('最近一轮') },
+]))
 
-const conflictScopeOption = { value: 'conflict', label: '冲突' } as const
+const conflictScopeOption = liveI18n(() => ({ value: 'conflict', label: t('冲突') } as const))
 
 export function changeScopeOptions(
   scope: ChangeScope,

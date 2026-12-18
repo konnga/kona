@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { BrowserBridge, BrowserState, BrowserTab } from '../../shared/browser'
 import type { WorkspaceTab } from './workspace-tabs'
 import { workspaceTabLabels } from './workspace-tabs'
@@ -12,7 +13,7 @@ interface BrowserHost {
   error(message: string): void
 }
 function failure(cause: unknown): string {
-  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '工作区操作失败。'
+  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('工作区操作失败。')
 }
 
 /** One owner for native browser updates; the component owns tab selection and the single viewport. */
@@ -64,7 +65,7 @@ export class WorkspaceBrowsers {
       const result = await this.host.bridge().browserOpen(url)
       if (this.disposed) return
       const page = result.tabs.find(page => page.id === result.activeId)
-      if (!page) throw new Error('未能确认新网页，请重试。')
+      if (!page) throw new Error(t('未能确认新网页，请重试。'))
       tab.browserId = page.id
       this.opening = null
       this.accept(this.latest && this.latest.revision > result.revision ? this.latest : result)

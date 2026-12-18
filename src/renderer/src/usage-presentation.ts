@@ -1,3 +1,4 @@
+import { t, intlLocale } from './i18n'
 import type { ChartDatum } from '@buddy-ui/vue'
 import type { UsageGroup, UsageTokenBreakdown, UsageTotals } from '../../shared/usage-dashboard'
 
@@ -7,7 +8,7 @@ export const usageDollars = (value: number) => `$${value.toLocaleString('en', { 
 export const usageUnknown = (value: UsageTotals) => value.records > 0 && value.records === value.unknownRecords && value.tokens === 0
 export const usageAmount = (value: UsageTotals) => usageUnknown(value) ? '—' : usageNumber(value.tokens)
 export const usageMoney = (value: UsageTotals) => value.pricedTokens ? usageDollars(value.costUsd) : '—'
-export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? '请求次数未知' : `${value.unknownRequests ? '已知 ' : ''}${value.requests.toLocaleString('zh-CN')} 次请求`
+export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? t('请求次数未知') : t('{0}{1} 次请求', { 0: value.unknownRequests ? t('已知 ') : '', 1: value.requests.toLocaleString(intlLocale()) })
 export function usageBreakdown(value: UsageTotals): UsageTokenBreakdown {
   if (value.breakdown) return value.breakdown
   // An already open window can briefly receive the previous backend shape.
@@ -17,8 +18,8 @@ export function usageBreakdown(value: UsageTotals): UsageTokenBreakdown {
   return { input: complete ? remainder : 0, output: value.output, cacheRead, cacheWrite, unclassified: value.unsplitTokens + (complete ? 0 : remainder) }
 }
 export function usageCacheRate(value: UsageTotals) {
-  if (!value.cacheSampleInput) return '缓存命中率未知'
-  const label = value.cacheRead === null || value.unknownRecords > 0 ? '已知样本命中率' : '缓存命中率'
+  if (!value.cacheSampleInput) return t('缓存命中率未知')
+  const label = value.cacheRead === null || value.unknownRecords > 0 ? t('已知样本命中率') : t('缓存命中率')
   return `${label} ${(value.cacheSampleRead / value.cacheSampleInput * 100).toFixed(1)}%`
 }
 export const usageChartColors = {

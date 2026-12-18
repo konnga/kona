@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { TerminalBridge, TerminalInfo } from '../../shared/terminal'
 
 export type WorkspaceTerminalState =
@@ -22,7 +23,7 @@ interface Entry {
 }
 
 export function terminalFailure(cause: unknown): string {
-  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '终端操作失败。'
+  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('终端操作失败。')
 }
 
 /** Owns renderer-side PTY bindings. Disposing a view never closes a shell. */
@@ -35,7 +36,7 @@ export class WorkspaceTerminals {
 
   register(target: WorkspaceTerminalTarget, terminalId: string | null = null): void {
     if (this.disposed) return
-    if (this.entries.has(target.tabId)) throw new Error('终端标签已经存在。')
+    if (this.entries.has(target.tabId)) throw new Error(t('终端标签已经存在。'))
     const entry: Entry = { target: { ...target }, terminalId, requestId: null, opening: null, closing: null }
     this.entries.set(target.tabId, entry)
     this.publish(entry, terminalId ? { status: 'ready', terminalId, error: '' } : { status: 'idle', terminalId: null, error: '' })
@@ -51,8 +52,8 @@ export class WorkspaceTerminals {
     return [...this.entries.values()].some(entry => entry.terminalId === terminalId)
   }
   private bind(entry: Entry, terminal: TerminalInfo): void {
-    if (terminal.sessionId !== entry.target.sessionId) throw new Error('终端不属于此会话。')
-    if (this.owned(terminal.id)) throw new Error('终端已由其他标签使用。')
+    if (terminal.sessionId !== entry.target.sessionId) throw new Error(t('终端不属于此会话。'))
+    if (this.owned(terminal.id)) throw new Error(t('终端已由其他标签使用。'))
     entry.terminalId = terminal.id
     this.publish(entry, { status: entry.closing ? 'closing' : 'ready', terminalId: terminal.id, error: '' })
   }

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { Session, Snapshot } from '../../shared/protocol'
 import type { Task, TaskRun, PendingWork } from '../../shared/tasks'
 import { pendingWork, sessionActive } from '../../shared/tasks'
@@ -41,26 +42,26 @@ export function workEntries(snapshot: Snapshot): WorkEntry[] {
         : session.state === 'running' && run.status === 'running')) ?? null
     let group: WorkEntry['group'] = 'recent'
     const currentTask = task?.currentSessionId === session.id ? task : null
-    let state = currentTask?.status === 'accepted' ? '已接受' : run?.status === 'completed' ? '本轮已结束' : '尚未执行'
-    if (session.state === 'awaiting') { group = 'attention'; state = '等待确认' }
+    let state = currentTask?.status === 'accepted' ? t('已接受') : run?.status === 'completed' ? t('本轮已结束') : t('尚未执行')
+    if (session.state === 'awaiting') { group = 'attention'; state = t('等待确认') }
     else if (sessionActive(session.state)) {
       group = 'running'
-      state = session.state === 'starting' ? '正在启动' : session.state === 'stopping' ? '正在停止' : '正在执行'
+      state = session.state === 'starting' ? t('正在启动') : session.state === 'stopping' ? t('正在停止') : t('正在执行')
     } else if (queue?.state === 'queued') {
       group = 'queued'
-      state = queue.batchState === 'paused' ? '队列已暂停' : '等待执行'
-    } else if (session.state === 'error' || run?.status === 'failed') { group = 'attention'; state = '运行失败' }
-    else if (run?.status === 'cancelled') { group = 'attention'; state = '已停止' }
+      state = queue.batchState === 'paused' ? t('队列已暂停') : t('等待执行')
+    } else if (session.state === 'error' || run?.status === 'failed') { group = 'attention'; state = t('运行失败') }
+    else if (run?.status === 'cancelled') { group = 'attention'; state = t('已停止') }
     else if (queue && ['blocked', 'interrupted', 'failed'].includes(queue.state)) {
       group = 'attention'
-      state = queue.state === 'blocked' ? '队列受阻' : queue.state === 'interrupted' ? '运行已中断' : '运行失败'
+      state = queue.state === 'blocked' ? t('队列受阻') : queue.state === 'interrupted' ? t('运行已中断') : t('运行失败')
     } else if (items.length) {
       group = 'attention'
-      state = items.some(item => item.kind === 'review') ? '待验收' : '待复审'
+      state = items.some(item => item.kind === 'review') ? t('待验收') : t('待复审')
     } else if (currentTask?.status === 'in_progress' && run?.status === 'completed') {
       group = 'attention'
-      state = '待检查结果'
-    } else if (!run && session.nativeId) state = '可继续'
+      state = t('待检查结果')
+    } else if (!run && session.nativeId) state = t('可继续')
     return {
       session, task, run, queue, pending: items, group, state, activity,
       title: task?.title ?? session.title,

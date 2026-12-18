@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { InjectionKey, Ref } from 'vue'
 import type { ImageFilePreview } from '../../shared/files'
 import type { ImageLocation } from '../../shared/image-actions'
@@ -40,7 +41,7 @@ export function isChatAttachableImage(mime: string): boolean {
 }
 
 export function imageName(file: ImageFilePreview): string {
-  const name = file.path.split(/[\\/]/).at(-1)?.replace(/[<>:"|?*\x00-\x1f\x7f]/g, '-').trim().replace(/[. ]+$/, '') || '图片'
+  const name = file.path.split(/[\\/]/).at(-1)?.replace(/[<>:"|?*\x00-\x1f\x7f]/g, '-').trim().replace(/[. ]+$/, '') || t('图片')
   const extension = file.mime === 'image/jpeg' ? 'jpg'
     : file.mime === 'image/x-icon' ? 'ico'
     : file.mime === 'image/svg+xml' ? 'svg'
@@ -69,9 +70,9 @@ async function imageAsPng(file: ImageFilePreview): Promise<Blob> {
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('无法复制图片。')
+  if (!context) throw new Error(t('无法复制图片。'))
   context.drawImage(image, 0, 0, width, height)
   return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法复制图片。')), 'image/png')
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(t('无法复制图片。'))), 'image/png')
   })
 }

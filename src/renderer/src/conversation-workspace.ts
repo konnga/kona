@@ -37,3 +37,39 @@ export function conversationFile(value: string, cwd: string): ConversationFile |
   const target = conversationWorkspacePath(path, cwd)
   return target ? { path: target, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
 }
+
+/** Resolve a Markdown relative file/image reference against the current document's directory within the workspace. */
+export function resolveMarkdownFile(value: string, cwd: string, basePath?: string): ConversationFile | null {
+  const direct = conversationFile(value, cwd)
+  if (direct && !basePath) return direct
+  let raw: string
+  try { raw = decodeURIComponent(value.trim()) } catch { return null }
+  if (!raw || raw.length > 4096 || /[\x00-\x1f\x7f\\?]/.test(raw) || raw.startsWith('//') || raw.startsWith('#')) return null
+  if (/^[a-z][a-z\d+.-]*:/i.test(raw)) return direct
+  const location = raw.match(/(?:#L([1-9]\d*)(?:-L?\d+)?|:([1-9]\d*)(?::\d+)?)$/)
+  const line = location ? Number(location[1] ?? location[2]) : undefined
+  let path = location ? raw.slice(0, location.index) : raw
+  const hashIndex = path.indexOf('#')
+  if (hashIndex >= 0) path = path.slice(0, hashIndex)
+  if (!path) return null
+  if (path.startsWith('/')) {
+    const resolved = conversationWorkspacePath(path, cwd)
+    return resolved ? { path: resolved, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
+  }
+  const baseParts = basePath ? basePath.replace(/^\/+|\/+$/g, '').split('/').slice(0, -1) : []
+  const stack = [...baseParts]
+  for (const part of path.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (!stack.length) return null
+      stack.pop()
+      continue
+    }
+    if (part.toLowerCase() === '.git') return null
+    stack.push(part)
+  }
+  if (!stack.length) return null
+  const joined = stack.join('/')
+  const target = conversationWorkspacePath(joined, cwd)
+  return target ? { path: target, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
+}

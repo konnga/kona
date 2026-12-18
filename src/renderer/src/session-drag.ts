@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { reactive } from 'vue'
 import type { AgentId } from '../../shared/protocol'
 import type { NativeThread } from '../../shared/native-history'
@@ -90,7 +91,7 @@ export function resolveSessionDropTarget(
       mode: 'split',
       insertIndex: leftSide ? 0 : 1,
       paneIndex: 0,
-      label: leftSide ? '在左侧分屏打开' : '在右侧分屏打开',
+      label: leftSide ? t('在左侧分屏打开') : t('在右侧分屏打开'),
       preview: {
         left: leftSide ? pad : Math.round(container.width - pad - halfWidth),
         top: pad,
@@ -126,7 +127,7 @@ export function resolveSessionDropTarget(
       mode: 'split',
       insertIndex: paneIndex,
       paneIndex,
-      label: '在左侧新增分屏',
+      label: t('在左侧新增分屏'),
       preview: {
         left: Math.round(paneLeftRel),
         top: Math.round(paneTopRel),
@@ -142,7 +143,7 @@ export function resolveSessionDropTarget(
       mode: 'split',
       insertIndex: paneIndex + 1,
       paneIndex,
-      label: '在右侧新增分屏',
+      label: t('在右侧新增分屏'),
       preview: {
         left: Math.round(paneLeftRel + pane.width - splitWidth),
         top: Math.round(paneTopRel),
@@ -156,7 +157,7 @@ export function resolveSessionDropTarget(
     mode: 'replace',
     insertIndex: paneIndex,
     paneIndex,
-    label: '在此分屏打开',
+    label: t('在此分屏打开'),
     preview: {
       left: Math.round(paneLeftRel),
       top: Math.round(paneTopRel),

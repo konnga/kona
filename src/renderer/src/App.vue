@@ -9,9 +9,9 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, Plus, SlidersHorizontal, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
+import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
-import { BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
+import { BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import { AgentComposer } from '@buddy-ui/agent'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
@@ -41,6 +41,7 @@ import {
 import type { PlanDraftReference, PlanFeedback } from './plan-feedback'
 import { reviewLocation, type ReviewDraftReference, type ReviewFeedback } from './diff-review'
 import SessionWorkspace from './components/SessionWorkspace.vue'
+import type { FloatingWorkspaceSummary } from './floating-workspace'
 import GlobalTerminalDock from './components/GlobalTerminalDock.vue'
 import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '../../shared/workspace'
 import WorkspaceToggle from './components/WorkspaceToggle.vue'
@@ -93,6 +94,8 @@ import { platformSettingsState, refreshPlatformSettings } from './platform-gover
 import { provideAppMessage } from './message'
 import { provideAppToast } from './toast'
 import { workbenchPreferences } from './workbench-preferences'
+import { locale as activeLocale, t, liveI18n } from './i18n'
+import { buddyLocaleTag, buddyMessagesFor } from './buddy-i18n'
 import { playNotificationCue } from './sound'
 import GlobalSearchAuditSheet from './components/GlobalSearchAuditSheet.vue'
 import ChildRequestsBar from './components/ChildRequestsBar.vue'
@@ -119,14 +122,14 @@ const appToast = provideAppToast(appMessage)
 async function detectAgentsWithMessage() {
   if (work.detectingAgents.value) return
   const msgId = 'settings:detect-agents'
-  appMessage.loading('正在检测本机 Agent…', { id: msgId })
+  appMessage.loading(t('正在检测本机 Agent…'), { id: msgId })
   const count = await work.detect()
   if (count === null) {
-    appMessage.error(work.error.value || '检测本机 Agent 失败', { id: msgId, duration: 4500, closable: true })
+    appMessage.error(work.error.value || t('检测本机 Agent 失败'), { id: msgId, duration: 4500, closable: true })
   } else if (count === 0) {
-    appMessage.info('检测完成，未找到本机 Agent 程序', { id: msgId, duration: 3200 })
+    appMessage.info(t('检测完成，未找到本机 Agent 程序'), { id: msgId, duration: 3200 })
   } else {
-    appMessage.success(`检测完成，找到 ${count} 个本机 Agent`, { id: msgId, duration: 3200 })
+    appMessage.success(t('检测完成，找到 {0} 个本机 Agent', { 0: count }), { id: msgId, duration: 3200 })
   }
 }
 const { planReferences, reviewReferences, codexSelection } = work
@@ -144,7 +147,7 @@ async function linkDiscovered(projectId: string, thread: NativeThread) {
     const linked = await window.desktop.linkNativeSession({ projectId, agentId: thread.agentId, nativeId: thread.id })
     await work.refresh()
     if (revision === navigationRevision && discovery.state[discoveryKey(projectId, thread.agentId)]?.stamp === group.stamp) return linked
-  } catch (cause) { if (revision === navigationRevision) nativeOpenError.value = { projectId, agentId: thread.agentId, message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法打开原生会话。' } }
+  } catch (cause) { if (revision === navigationRevision) nativeOpenError.value = { projectId, agentId: thread.agentId, message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法打开原生会话。') } }
   finally { if (openingNative.value === key) openingNative.value = '' }
 }
 async function openDiscovered(projectId: string, thread: NativeThread) {
@@ -206,16 +209,12 @@ const workspaceStyle = computed(() => ({
   '--kona-navigation-width': navigationDisplayWidth.value + 'px',
   ...appearanceStyle(effectiveAppearanceMode.value, appearance.value),
 }))
-const activeAppearance = computed(() => appearance.value[effectiveAppearanceMode.value])
 const updateSystemAppearance = (event: MediaQueryListEvent) => { systemDark.value = event.matches }
 watch(rootAppearanceStyle, style => {
   for (const [key, value] of Object.entries(style)) document.documentElement.style.setProperty(key, value)
 }, { immediate: true, deep: true })
 watch(() => appearance.value.pointerCursors, enabled => {
   document.documentElement.dataset.pointerCursors = enabled ? 'enabled' : 'disabled'
-}, { immediate: true })
-watch(() => activeAppearance.value.translucentSidebar, enabled => {
-  window.desktop?.setWindowVibrancy?.(enabled)
 }, { immediate: true })
 watch(() => workbenchPreferences.uiZoom, zoom => {
   window.desktop?.setZoomFactor?.(zoom)
@@ -233,7 +232,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   systemColorScheme.removeEventListener('change', updateSystemAppearance)
-  window.desktop?.setWindowVibrancy?.(false)
 })
 const setupOpen = ref(false), setupAgentId = ref<AgentId>('codex')
 const setupAgent = computed(() => snapshot.value.agents.find(agent => agent.id === setupAgentId.value))
@@ -284,7 +282,7 @@ async function closePreferences() {
   await nextTick()
   if (preferencesReturn?.getClientRects().length) preferencesReturn.focus()
   else if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && (!compact.value || !workspaceOpen.value)) composer.value?.focus()
-  else [...document.querySelectorAll<HTMLElement>('.conversation .workspace-toggle, [aria-label="打开会话导航"]')].find(element => element.getClientRects().length)?.focus()
+  else [...document.querySelectorAll<HTMLElement>(`.conversation .workspace-toggle, [aria-label="${t('打开会话导航')}"]`)].find(element => element.getClientRects().length)?.focus()
 }
 const workbuddyOpen = ref(false)
 const doubaoOpen = ref(false)
@@ -347,10 +345,10 @@ const workspaceOverlayContext = computed(() => {
   const target = focusedWorkspaceSession.value
   if (target) {
     const project = snapshot.value.projects.find(item => item.id === target.projectId)?.name
-    return { title: target.title || '新会话', ...(project ? { project } : {}), agentId: target.agentId }
+    return { title: target.title || t('新会话'), ...(project ? { project } : {}), agentId: target.agentId }
   }
   const proj = focusedWorkspaceProject.value
-  return { title: '新会话', ...(proj ? { project: proj.name } : {}) }
+  return { title: t('新会话'), ...(proj ? { project: proj.name } : {}) }
 })
 const conversationStyle = computed(() => (
   workspaceOverlayMode.value
@@ -758,7 +756,7 @@ async function handleSessionDrop(payload: SessionDragPayload, x: number, y: numb
       nativeOpenError.value = {
         projectId: payload.projectId,
         agentId: payload.thread.agentId,
-        message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '无法打开原生会话。',
+        message: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法打开原生会话。'),
       }
     }
   } finally {
@@ -771,6 +769,7 @@ onUnmounted(() => { registerSessionDropHandler(null); cancelSessionDrag() })
 
 const workspaceView = ref('new')
 const workspace = ref<InstanceType<typeof SessionWorkspace>>()
+const floatingSummary = ref<FloatingWorkspaceSummary>({ count: 0, open: false, activeTitle: '', activeKind: null })
 const canExpandWorkspace = computed(() => workspaceView.value !== 'skills' && workspaceView.value !== 'mcp')
 const expandedConversationWorkspace = ref(false)
 const workspaceExpanded = computed({
@@ -830,17 +829,17 @@ async function browserCapture(shot: { name: string; data: string }) {
       const ok = await pane?.attachFiles([file])
       if (ok) {
         revealConversation(); await nextTick(); pane?.focusComposer()
-        appToast.notify({ title: '已将网页截图添加到对话附件', tone: 'success', duration: 2500 })
+        appToast.notify({ title: t('已将网页截图添加到对话附件'), tone: 'success', duration: 2500 })
       }
       return
     }
     const ok = await work.attach([file])
     if (ok) {
       revealConversation(); await nextTick(); composer.value?.focus()
-      appToast.notify({ title: '已将网页截图添加到对话附件', tone: 'success', duration: 2500 })
+      appToast.notify({ title: t('已将网页截图添加到对话附件'), tone: 'success', duration: 2500 })
     }
   } catch {
-    error.value = '无法将网页截图添加到附件。'
+    error.value = t('无法将网页截图添加到附件。')
   }
 }
 const resultTarget = ref<import('../../shared/run-results').RunResultTarget | null>(null)
@@ -928,7 +927,7 @@ const reading = useConversationReading({
   activeId, detail, transcript, native: work,
   visible: () => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value && !(compact.value && workspaceOpen.value),
   revealConversation,
-  missingRequest: () => { error.value = '此请求已处理或过期。' },
+  missingRequest: () => { error.value = t('此请求已处理或过期。') },
 })
 watch(() => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value && !(compact.value && workspaceOpen.value),
   value => { work.nativeWatching.value = value }, { immediate: true })
@@ -1056,16 +1055,16 @@ watch([() => activeAgent.value?.id, () => activeAgent.value?.command, () => runt
   try { await window.desktop.nativeAccountStatus(agent.id); await work.refresh() } catch { /* Existing native configuration can still be tried. */ }
 })
 watch(sessionTask, task => { if (!task && workspaceView.value === 'task') workspaceView.value = 'new' })
-const states = { idle: '就绪', starting: '启动中', running: '正在处理', awaiting: '等待确认', stopping: '正在停止', error: '运行失败' }
+const states = liveI18n(() => ({ idle: t('就绪'), starting: t('启动中'), running: t('正在处理'), awaiting: t('等待确认'), stopping: t('正在停止'), error: t('运行失败') }))
 const composerProjectModel = computed({
   get: () => projectId.value || SCRATCH_PROJECT_ID,
   set: (value: string) => { projectId.value = isScratchProject(value) ? '' : value },
 })
 const composerProjectOptions = computed(() => [
-  { value: SCRATCH_PROJECT_ID, label: '不在项目中工作' },
+  { value: SCRATCH_PROJECT_ID, label: t('不在项目中工作') },
   ...snapshot.value.projects.map(project => ({ value: project.id, label: project.name })),
 ])
-const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? '查看临时记录' : '查看运行记录') : '查看原生历史', disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? '返回精简会话' : '查看逐条记录' }, { id: 'search', label: '搜索已加载消息', shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: '附加多仓库 / 只读参考目录', disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: '转为任务（启用计划与验收）', disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: '重命名' }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? '取消置顶' : '置顶会话', disabled: !!session.value?.archived }, { id: 'handoff', label: '移交给其他 Agent', disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? '恢复会话' : '归档会话', disabled: running.value }])
+const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? t('查看临时记录') : t('查看运行记录')) : t('查看原生历史'), disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? t('返回精简会话') : t('查看逐条记录') }, { id: 'search', label: t('搜索已加载消息'), shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: t('附加多仓库 / 只读参考目录'), disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: t('转为任务（启用计划与验收）'), disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: t('重命名') }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? t('取消置顶') : t('置顶会话'), disabled: !!session.value?.archived }, { id: 'handoff', label: t('移交给其他 Agent'), disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? t('恢复会话') : t('归档会话'), disabled: running.value }])
 const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!activeAgent.value?.supported))
 const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value && !nativeTurnControl.value)
 const composerMedia = useComposerMediaDrop({
@@ -1083,7 +1082,7 @@ provide(imageViewerActionsKey, {
   canAddToChat: canAddImageToChat,
   openTab(image) {
     const id = workspace.value?.openImage(image)
-    if (!id) throw new Error('无法打开图片标签页，请检查工作区标签数量。')
+    if (!id) throw new Error(t('无法打开图片标签页，请检查工作区标签数量。'))
     workspaceOpen.value = true
     return () => {
       nativeOpen.value = false
@@ -1091,9 +1090,9 @@ provide(imageViewerActionsKey, {
     }
   },
   async addToChat(image) {
-    if (!canAddImageToChat.value) throw new Error('当前聊天暂时无法添加附件。')
+    if (!canAddImageToChat.value) throw new Error(t('当前聊天暂时无法添加附件。'))
     const id = activeId.value
-    if (!await work.attach([imageFile(image.file)])) throw new Error(error.value || '无法将图片添加到聊天。')
+    if (!await work.attach([imageFile(image.file)])) throw new Error(error.value || t('无法将图片添加到聊天。'))
     return () => {
       if (id !== activeId.value) return
       nativeOpen.value = false
@@ -1112,7 +1111,7 @@ async function select(id: string, follow = true, reload = false): Promise<void> 
   tasksOpen.value = false; sidebarOpen.value = false
   if (!reload && id && id === activeId.value && session.value) {
     try { await work.refresh() }
-    catch (cause) { connectionError.value = cause instanceof Error ? cause.message : '暂时无法读取会话。' }
+    catch (cause) { connectionError.value = cause instanceof Error ? cause.message : t('暂时无法读取会话。') }
   }
   else await work.select(id)
 }
@@ -1205,7 +1204,7 @@ async function executeTask(task: Task) {
   if (session.value?.id !== task.currentSessionId) return
   openWorkspace('task')
   const prompt = taskPrompt(task)
-  if (draft.value.trim() && draft.value !== prompt) { error.value = '会话已有草稿，请核对后发送。'; return }
+  if (draft.value.trim() && draft.value !== prompt) { error.value = t('会话已有草稿，请核对后发送。'); return }
   if (!draft.value.trim()) work.appendFeedback(task.currentSessionId, prompt)
   await sendWithSetup(prompt)
 }
@@ -1239,9 +1238,9 @@ async function manageSession(target: Session, action: 'pin' | 'archive' | 'resto
     await work.archive(target.id, false)
   } else if (action === 'archive' && await work.archive(target.id, true)) {
     appToast.notify({
-      title: `已归档「${target.title}」`,
+      title: t('已归档「{0}」', { 0: target.title }),
       duration: 5000,
-      action: { label: '撤销', altText: '撤销归档会话' },
+      action: { label: t('撤销'), altText: t('撤销归档会话') },
       onAction: () => { void work.archive(target.id, false) },
     })
   }
@@ -1279,7 +1278,7 @@ async function openAttachedProjects() {
     attachedList.value = await window.desktop.sessionAttachedProjects(session.value.id)
     attachTargetProjectId.value = attachableProjects.value[0]?.id ?? ''
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法读取关联项目。'
+    error.value = cause instanceof Error ? cause.message : t('无法读取关联项目。')
   }
 }
 async function addAttachedProject() {
@@ -1292,9 +1291,9 @@ async function addAttachedProject() {
       mode: attachMode.value,
     })
     attachTargetProjectId.value = attachableProjects.value[0]?.id ?? ''
-    appToast.notify({ title: attachMode.value === 'worktree' ? '已创建并挂载多仓库联合 Worktree' : '已挂载只读参考项目（自动拦截写入）', tone: 'success', duration: 3500 })
+    appToast.notify({ title: attachMode.value === 'worktree' ? t('已创建并挂载多仓库联合 Worktree') : t('已挂载只读参考项目（自动拦截写入）'), tone: 'success', duration: 3500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '挂载关联项目失败。'
+    error.value = cause instanceof Error ? cause.message : t('挂载关联项目失败。')
   } finally {
     attachBusy.value = false
   }
@@ -1317,14 +1316,14 @@ async function promoteCurrentSession() {
     await window.desktop.platformPromoteSession(current.id, current.title, firstUser)
     await work.refresh()
     openWorkspace('task')
-    appToast.notify({ title: '已升级为任务，可编辑计划、分派子任务或人工验收', tone: 'success', duration: 4000 })
+    appToast.notify({ title: t('已升级为任务，可编辑计划、分派子任务或人工验收'), tone: 'success', duration: 4000 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法将当前会话转为任务。'
+    error.value = cause instanceof Error ? cause.message : t('无法将当前会话转为任务。')
   }
 }
 const handoffSummary = ref('')
 function openHandoff() {
-  if (!handoffAvailable.value || !session.value) { error.value = '此会话现在无法移交，请核对执行状态与可用 Agent。'; return }
+  if (!handoffAvailable.value || !session.value) { error.value = t('此会话现在无法移交，请核对执行状态与可用 Agent。'); return }
   handoffSourceId.value = session.value.id
   handoffTarget.value = handoffAgents.value[0]!.id; handoffInstruction.value = ''; handoffSummary.value = ''; error.value = ''; handoffOpen.value = true
   void window.desktop?.platformContextBundle?.(session.value.id).then(bundle => {
@@ -1414,7 +1413,7 @@ async function returnToDraft() {
   if (focusedSecondaryPane.value) splitPaneRefs.get(focusedSecondaryPane.value.id)?.focusComposer()
   else composer.value?.focus()
 }
-function referenceMessage(text: string) { if (activeId.value) work.appendFeedback(activeId.value, `关于以下消息：\n${text.split('\n').map(line => `> ${line}`).join('\n')}\n\n`) }
+function referenceMessage(text: string) { if (activeId.value) work.appendFeedback(activeId.value, t('关于以下消息：\n{0}\n\n', { 0: text.split('\n').map(line => `> ${line}`).join('\n') })) }
 watch(activeId, () => {
   editingTitleId.value = ''
   resultTarget.value = null
@@ -1431,9 +1430,50 @@ function openNative(target: Session | null = null, id = target?.projectId ?? ses
   nativeOpen.value = true; sidebarOpen.value = false
 }
 function openProjectHistory(id: string) { openNative(null, id) }
+const removeProjectTarget = ref<Project | null>(null)
+const removeProjectOpen = ref(false)
+const removeProjectBusy = ref(false)
+const removeProjectDescription = computed(() => {
+  const target = removeProjectTarget.value
+  if (!target) return ''
+  return t('仅从 Kona 项目列表中移除，不会删除本地项目文件、Agent 原生历史，也不会删除 Kona 中已保存的会话与任务记录；以后重新添加该目录即可恢复。')
+})
+function requestRemoveProject(id: string) {
+  const target = snapshot.value.projects.find(item => item.id === id)
+  if (!target) return
+  removeProjectTarget.value = target
+  removeProjectOpen.value = true
+}
+async function confirmRemoveProject() {
+  const target = removeProjectTarget.value
+  if (!target || removeProjectBusy.value) return
+  removeProjectBusy.value = true
+  const removedSessionIds = snapshot.value.sessions.filter(item => item.projectId === target.id).map(item => item.id)
+  const removedSet = new Set(removedSessionIds)
+  try {
+    const ok = await work.removeProject(target.id)
+    if (!ok) {
+      appMessage.error(work.error.value || t('移除项目失败'), { duration: 4500, closable: true })
+      return
+    }
+    sessionNavigation.forgetProject(target.id, removedSessionIds)
+    for (const pane of [...secondaryPanes.value]) {
+      if (removedSet.has(pane.sessionId)) await closePane(pane.id)
+    }
+    if (nativeOpen.value && nativeProjectId.value === target.id) {
+      nativeOpen.value = false
+      nativeProjectId.value = ''
+    }
+    appMessage.success(t('已移除项目「{0}」', { 0: target.name }), { duration: 2800 })
+  } finally {
+    removeProjectBusy.value = false
+    removeProjectOpen.value = false
+    removeProjectTarget.value = null
+  }
+}
 async function selectNative(session: Session): Promise<void> {
   try { await work.refresh(); preferencesOpen.value = false; await select(session.id) }
-  catch (value) { error.value = value instanceof Error ? value.message : '读取关联会话失败' }
+  catch (value) { error.value = value instanceof Error ? value.message : t('读取关联会话失败') }
 }
 
 async function newConversation() {
@@ -1470,6 +1510,19 @@ function onSessionMenuClose(event: Event) {
   else void findMessages()
 }
 
+function toggleFloatingWorkspace() {
+  if (!floatingSummary.value.count) return
+  if (preferencesOpen.value) {
+    preferencesOpen.value = false
+    workspace.value?.setFloatingOpen(true)
+    return
+  }
+  workspace.value?.toggleFloating()
+}
+function floatingOwnsTabShortcut() {
+  if (!floatingSummary.value.open || preferencesOpen.value) return false
+  return !!document.activeElement?.closest('.floating-workspace') || !tabsVisible.value
+}
 function toggleTerminal() {
   if (preferencesOpen.value) {
     preferencesOpen.value = false
@@ -1516,7 +1569,7 @@ function openTerminalFile(target: { path: string; line?: number; column?: number
     }
   }
   if (!rel) {
-    appToast.notify({ title: '该文件不在当前工作区内', duration: 2400 })
+    appToast.notify({ title: t('该文件不在当前工作区内'), duration: 2400 })
     return
   }
   terminalMaximized.value = false
@@ -1779,18 +1832,18 @@ watch(snapshot, (current, previous) => {
         playCue('awaiting')
         if (workbenchPreferences.desktopNotifications) {
           appToast.notify({
-            title: '会话等待确认',
+            title: t('会话等待确认'),
             description: item.title,
             tone: 'info',
             duration: 7000,
-            action: { label: '前往确认', altText: '跳转到等待确认的会话' },
+            action: { label: t('前往确认'), altText: t('跳转到等待确认的会话') },
             onAction: () => {
               preferencesOpen.value = false
               void select(item.id, false, true).then(() => focusRequest())
             },
           })
           if (!document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification('Kona · 会话等待确认', { body: item.title })
+            new Notification(t('Kona · 会话等待确认'), { body: item.title })
           }
         }
       } else if (justCompleted && away) {
@@ -1798,29 +1851,29 @@ watch(snapshot, (current, previous) => {
         playCue('complete')
         if (workbenchPreferences.desktopNotifications) {
           appToast.notify({
-            title: '后台会话已完成',
+            title: t('后台会话已完成'),
             description: item.title,
             tone: 'success',
             duration: 6000,
-            action: { label: '查看', altText: '跳转到已完成的会话' },
+            action: { label: t('查看'), altText: t('跳转到已完成的会话') },
             onAction: () => {
               preferencesOpen.value = false
               void selectFromNavigation(item.id)
             },
           })
           if (!document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification('Kona · 会话已完成', { body: item.title })
+            new Notification(t('Kona · 会话已完成'), { body: item.title })
           }
         }
       } else if (item.state === 'error' && away) {
         playCue('error')
         if (workbenchPreferences.desktopNotifications) {
           appToast.notify({
-            title: '会话运行失败',
+            title: t('会话运行失败'),
             description: item.title,
             tone: 'error',
             duration: 7000,
-            action: { label: '查看', altText: '跳转到运行失败的会话' },
+            action: { label: t('查看'), altText: t('跳转到运行失败的会话') },
             onAction: () => {
               preferencesOpen.value = false
               void select(item.id)
@@ -1853,8 +1906,8 @@ function cycleTheme() {
   const order: ('system' | 'light' | 'dark')[] = ['system', 'light', 'dark']
   const next = order[(order.indexOf(theme.value) + 1) % order.length]!
   theme.value = next
-  const labels = { system: '跟随系统', light: '浅色', dark: '深色' }
-  appToast.notify({ title: `外观已切换为${labels[next]}`, duration: 2500 })
+  const labels = { system: t('跟随系统'), light: t('浅色'), dark: t('深色') }
+  appToast.notify({ title: t('外观已切换为{0}', { 0: labels[next] }), duration: 2500 })
 }
 
 const globalSheetOpen = ref(false)
@@ -1885,10 +1938,10 @@ function handleSlashCommand(id: ComposerSlashCommandId) {
       draft.value = ''
       break
     case 'review':
-      draft.value = '请审查当前工作区的代码改动，重点排查正确性缺陷、边界条件、安全隐患与性能问题，并给出具体修复建议。'
+      draft.value = t('请审查当前工作区的代码改动，重点排查正确性缺陷、边界条件、安全隐患与性能问题，并给出具体修复建议。')
       break
     case 'compact':
-      draft.value = '请整理并压缩当前会话进展：总结已完成的工作、关键技术决策、当前遗留问题及下一步计划。'
+      draft.value = t('请整理并压缩当前会话进展：总结已完成的工作、关键技术决策、当前遗留问题及下一步计划。')
       break
     case 'diff':
       draft.value = ''
@@ -1938,7 +1991,7 @@ function replaceTrailingMention(replacement: string) {
 function handleMentionFile(path: string) { replaceTrailingMention(`@${path} `) }
 function handleMentionSnippet(content: string) { replaceTrailingMention(content) }
 function handleMentionSession(payload: { id: string; title: string; agentId: string }) {
-  replaceTrailingMention(`[参考历史会话：${payload.title} (${payload.agentId} · ${payload.id.slice(0, 8)})] `)
+  replaceTrailingMention(t('[参考历史会话：{0} ({1} · {2})] ', { 0: payload.title, 1: payload.agentId, 2: payload.id.slice(0, 8) }))
 }
 function handleMentionDelegate(targetAgentId: AgentId) {
   if (mentionMatch.value) replaceTrailingMention('')
@@ -1965,9 +2018,9 @@ async function steerQueuedMessage(queueId: string) {
   try {
     await window.desktop.steer(session.value.id, item.text)
     work.takeQueuedFollowUp(queueId)
-    appToast.notify({ title: '已向运行中的轮次发送插话', tone: 'success', duration: 2500 })
+    appToast.notify({ title: t('已向运行中的轮次发送插话'), tone: 'success', duration: 2500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '插话发送失败。'
+    error.value = cause instanceof Error ? cause.message : t('插话发送失败。')
   } finally {
     steering.value = false
   }
@@ -1979,9 +2032,9 @@ async function steerCurrentTurn() {
   try {
     await window.desktop.steer(session.value.id, text)
     draft.value = ''
-    appToast.notify({ title: '已向运行中的轮次发送插话', tone: 'success', duration: 2500 })
+    appToast.notify({ title: t('已向运行中的轮次发送插话'), tone: 'success', duration: 2500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '插话发送失败。'
+    error.value = cause instanceof Error ? cause.message : t('插话发送失败。')
   } finally {
     steering.value = false
   }
@@ -1994,9 +2047,9 @@ async function forkLastMessage(id: string) {
   try {
     const source = await window.desktop.session(id)
     const message = [...source.items].reverse().find(item => item.kind === 'user' && item.text.trim())
-    if (!message) return appToast.notify({ title: '没有可分叉的用户消息' })
+    if (!message) return appToast.notify({ title: t('没有可分叉的用户消息') })
     openFork({ itemId: message.id, text: message.text }, source.session)
-  } catch { appToast.notify({ title: '无法读取会话消息', tone: 'error' }) }
+  } catch { appToast.notify({ title: t('无法读取会话消息'), tone: 'error' }) }
 }
 function openFork(payload: { itemId: string; text: string }, source = session.value) {
   if (!source || source.archived || !['idle', 'error'].includes(source.state)) return
@@ -2013,9 +2066,9 @@ async function confirmFork() {
     forkOpen.value = false
     await work.refresh()
     await select(forked.id)
-    appToast.notify({ title: '已从编辑处分叉新会话并重新发送', tone: 'success', duration: 3500 })
+    appToast.notify({ title: t('已从编辑处分叉新会话并重新发送'), tone: 'success', duration: 3500 })
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '分叉重发失败。'
+    error.value = cause instanceof Error ? cause.message : t('分叉重发失败。')
   } finally {
     forking.value = false
   }
@@ -2035,77 +2088,77 @@ function insertSnippet(content: string) {
 }
 
 const commandPaletteOpen = ref(false)
-const settingsSectionCommands = [
-  { id: 'general', label: '通用设置', keywords: ['货币', '发送', '归档', '提示词', 'general'] },
-  { id: 'appearance', label: '外观设置', keywords: ['主题', '颜色', '字体', '密度', 'appearance'] },
-  { id: 'notifications', label: '通知设置', keywords: ['通知', '提醒', '音效', 'webhook', '飞书', 'slack', 'notifications'] },
-  { id: 'shortcuts', label: '键盘快捷键', keywords: ['shortcuts', '热键'] },
-  { id: 'workspace', label: '工作区设置', keywords: ['布局', '换行', '行号', 'diff', 'workspace'] },
-  { id: 'terminal', label: '终端与 Git 设置', keywords: ['终端', 'shell', 'worktree', '分支前缀', 'terminal'] },
-  { id: 'projects', label: '项目设置', keywords: ['project', '原生会话', 'worktreeinclude'] },
-  { id: 'governance', label: '治理与巡检设置', keywords: ['门禁', '定时巡检', 'governance', 'cron'] },
-  { id: 'agents', label: 'Agent 设置', keywords: ['codex', 'claude', 'agent'] },
-  { id: 'security', label: '审批与协作设置', keywords: ['审批', '安全', '信任命令', '编排', 'code review', 'security'] },
-  { id: 'usage', label: '用量与价格', keywords: ['usage', 'token', '费用', '预算'] },
-  { id: 'network', label: '网络与远程设置', keywords: ['代理', 'proxy', '伴侣', 'ssh', '远程', 'network'] },
-  { id: 'about', label: '关于 Kona', keywords: ['版本', '重连', '备份', 'about'] },
-]
+const settingsSectionCommands = liveI18n(() => ([
+  { id: 'general', label: t('通用设置'), keywords: ['货币', '发送', '归档', '提示词', 'general'] },
+  { id: 'appearance', label: t('外观设置'), keywords: ['主题', '颜色', '字体', '密度', 'appearance'] },
+  { id: 'notifications', label: t('通知设置'), keywords: ['通知', '提醒', '音效', 'webhook', '飞书', 'slack', 'notifications'] },
+  { id: 'shortcuts', label: t('键盘快捷键'), keywords: ['shortcuts', '热键'] },
+  { id: 'workspace', label: t('工作区设置'), keywords: ['布局', '换行', '行号', 'diff', 'workspace'] },
+  { id: 'terminal', label: t('终端与 Git 设置'), keywords: ['终端', 'shell', 'worktree', '分支前缀', 'terminal'] },
+  { id: 'projects', label: t('项目设置'), keywords: ['project', '原生会话', 'worktreeinclude'] },
+  { id: 'governance', label: t('治理与巡检设置'), keywords: ['门禁', '定时巡检', 'governance', 'cron'] },
+  { id: 'agents', label: t('Agent 设置'), keywords: ['codex', 'claude', 'agent'] },
+  { id: 'security', label: t('审批与协作设置'), keywords: ['审批', '安全', '信任命令', '编排', 'code review', 'security'] },
+  { id: 'usage', label: t('用量与价格'), keywords: ['usage', 'token', '费用', '预算'] },
+  { id: 'network', label: t('网络与远程设置'), keywords: ['代理', 'proxy', '伴侣', 'ssh', '远程', 'network'] },
+  { id: 'about', label: t('关于 Kona'), keywords: ['版本', '重连', '备份', 'about'] },
+]))
 
 const commandItems = computed<CommandItem[]>(() => {
   const projectMap = new Map(snapshot.value.projects.map(p => [p.id, p.name]))
   const items: CommandItem[] = [
-    { id: 'action:new-conversation', label: '新建会话', group: '常用操作', shortcut: shortcutText('newConversation'), keywords: ['new', 'chat', '对话'] },
-    { id: 'action:split-pane', label: '拆分对话面板', group: '常用操作', shortcut: shortcutText('splitPane'), disabled: !canAddSplitPane.value, keywords: ['split', 'pane', '分屏', '多栏'] },
-    { id: 'action:new-task', label: '新建任务', group: '常用操作', shortcut: shortcutText('newTask'), disabled: !snapshot.value.projects.length, keywords: ['task', '任务'] },
-    { id: 'action:open-overview', label: '打开总览', group: '常用操作', keywords: ['overview', '工作台', '待处理'] },
-    { id: 'action:open-tasks', label: '打开任务', group: '常用操作', keywords: ['tasks', '看板', '列表'] },
-    { id: 'action:open-usage', label: '打开用量', group: '常用操作', keywords: ['usage', '统计'] },
-    { id: 'action:open-instructions', label: '管理 AI 指令', group: '常用操作', keywords: ['instructions', 'agents.md', 'claude.md', 'rules', '指令', '规则'] },
-    { id: 'action:toggle-workspace', label: workspaceOpen.value ? '收起工作区' : '展开工作区', group: '常用操作', shortcut: shortcutText('toggleWorkspace'), keywords: ['workspace', '分屏'] },
-    { id: 'action:toggle-terminal', label: terminalOpen.value ? '隐藏终端' : '打开终端', group: '常用操作', shortcut: shortcutText('toggleTerminal'), keywords: ['terminal', 'shell'] },
-    { id: 'action:open-browser', label: '打开浏览器', group: '常用操作', keywords: ['browser', 'web'] },
-    { id: 'action:search-files', label: '搜索工作区文件', group: '常用操作', shortcut: shortcutText('searchFiles'), keywords: ['file', '文件'] },
-    { id: 'action:search-text', label: '在项目中搜索文件内容', group: '常用操作', shortcut: shortcutText('searchText'), keywords: ['search', 'grep', 'find', '全文', '文件内容', '搜索'] },
-    { id: 'action:find-messages', label: '搜索已加载消息', group: '常用操作', shortcut: shortcutText('findMessages'), disabled: !session.value, keywords: ['search', '消息'] },
-    { id: 'action:global-search', label: '全局全文搜索（跨项目 / 跨 Agent）', group: '平台治理', keywords: ['global', 'search', '全文', '检索'] },
-    { id: 'action:audit-log', label: '查看操作审计日志', group: '平台治理', keywords: ['audit', '审计', '审批记录', '日志'] },
-    { id: 'action:promote-session', label: '将当前会话转为任务', group: '平台治理', disabled: !session.value || !!sessionTask.value || !!session.value?.archived, keywords: ['task', '升级', '任务'] },
-    { id: 'action:dispatch-worker', label: '派发协作子 Agent（只读 / Worktree）', group: '多 Agent 协作', disabled: !session.value || !!session.value?.archived, keywords: ['worker', 'delegate', '委派', '子任务', '协作'] },
-    { id: 'action:blind-review', label: '多 Agent 盲答讨论 / 起草盲审', group: '多 Agent 协作', keywords: ['blind', 'review', 'roundtable', '盲审', '圆桌', '讨论'] },
-    { id: 'action:multi-compare', label: '多 Agent 并行对比（同题多解）', group: '多 Agent 协作', keywords: ['compare', 'race', '对比', '并行'] },
-    { id: 'action:worktrees', label: '管理 Git Worktree 副本', group: '多 Agent 协作', keywords: ['worktree', '分支', '副本', '清理'] },
-    { id: 'action:benchmarks', label: '私有项目 Agent 效能基准', group: '多 Agent 协作', keywords: ['benchmark', '效能', '基准', '通过率', '胜出率'] },
-    { id: 'action:inbox', label: '打开事项收件箱（GitHub Issues / Linear）', group: '多 Agent 协作', keywords: ['inbox', 'issue', 'github', 'linear', '收件箱'] },
-    { id: 'action:attached-projects', label: '管理会话附加多仓库 / 只读参考目录', group: '多 Agent 协作', disabled: !session.value || !!session.value?.archived, keywords: ['multi-repo', 'reference', '多仓库', '只读参考'] },
-    { id: 'theme:cycle', label: '切换外观模式', description: '在跟随系统、浅色、深色之间切换', group: '外观与主题', shortcut: shortcutText('cycleTheme'), keywords: ['theme', 'light', 'dark'] },
-    { id: 'theme:light', label: '切换为浅色主题', group: '外观与主题', keywords: ['light', '浅色'] },
-    { id: 'theme:dark', label: '切换为深色主题', group: '外观与主题', keywords: ['dark', '深色'] },
-    { id: 'theme:system', label: '外观跟随系统', group: '外观与主题', keywords: ['system', '跟随系统'] },
+    { id: 'action:new-conversation', label: t('新建会话'), group: t('常用操作'), shortcut: shortcutText('newConversation'), keywords: ['new', 'chat', '对话'] },
+    { id: 'action:split-pane', label: t('拆分对话面板'), group: t('常用操作'), shortcut: shortcutText('splitPane'), disabled: !canAddSplitPane.value, keywords: ['split', 'pane', '分屏', '多栏'] },
+    { id: 'action:new-task', label: t('新建任务'), group: t('常用操作'), shortcut: shortcutText('newTask'), disabled: !snapshot.value.projects.length, keywords: ['task', '任务'] },
+    { id: 'action:open-overview', label: t('打开总览'), group: t('常用操作'), keywords: ['overview', '工作台', '待处理'] },
+    { id: 'action:open-tasks', label: t('打开任务'), group: t('常用操作'), keywords: ['tasks', '看板', '列表'] },
+    { id: 'action:open-usage', label: t('打开用量'), group: t('常用操作'), keywords: ['usage', '统计'] },
+    { id: 'action:open-instructions', label: t('管理 AI 指令'), group: t('常用操作'), keywords: ['instructions', 'agents.md', 'claude.md', 'rules', '指令', '规则'] },
+    { id: 'action:toggle-workspace', label: workspaceOpen.value ? t('收起工作区') : t('展开工作区'), group: t('常用操作'), shortcut: shortcutText('toggleWorkspace'), keywords: ['workspace', '分屏'] },
+    { id: 'action:toggle-terminal', label: terminalOpen.value ? t('隐藏终端') : t('打开终端'), group: t('常用操作'), shortcut: shortcutText('toggleTerminal'), keywords: ['terminal', 'shell'] },
+    { id: 'action:open-browser', label: t('打开浏览器'), group: t('常用操作'), keywords: ['browser', 'web'] },
+    { id: 'action:search-files', label: t('搜索工作区文件'), group: t('常用操作'), shortcut: shortcutText('searchFiles'), keywords: ['file', '文件'] },
+    { id: 'action:search-text', label: t('在项目中搜索文件内容'), group: t('常用操作'), shortcut: shortcutText('searchText'), keywords: ['search', 'grep', 'find', '全文', '文件内容', '搜索'] },
+    { id: 'action:find-messages', label: t('搜索已加载消息'), group: t('常用操作'), shortcut: shortcutText('findMessages'), disabled: !session.value, keywords: ['search', '消息'] },
+    { id: 'action:global-search', label: t('全局全文搜索（跨项目 / 跨 Agent）'), group: t('平台治理'), keywords: ['global', 'search', '全文', '检索'] },
+    { id: 'action:audit-log', label: t('查看操作审计日志'), group: t('平台治理'), keywords: ['audit', '审计', '审批记录', '日志'] },
+    { id: 'action:promote-session', label: t('将当前会话转为任务'), group: t('平台治理'), disabled: !session.value || !!sessionTask.value || !!session.value?.archived, keywords: ['task', '升级', '任务'] },
+    { id: 'action:dispatch-worker', label: t('派发协作子 Agent（只读 / Worktree）'), group: t('多 Agent 协作'), disabled: !session.value || !!session.value?.archived, keywords: ['worker', 'delegate', '委派', '子任务', '协作'] },
+    { id: 'action:blind-review', label: t('多 Agent 盲答讨论 / 起草盲审'), group: t('多 Agent 协作'), keywords: ['blind', 'review', 'roundtable', '盲审', '圆桌', '讨论'] },
+    { id: 'action:multi-compare', label: t('多 Agent 并行对比（同题多解）'), group: t('多 Agent 协作'), keywords: ['compare', 'race', '对比', '并行'] },
+    { id: 'action:worktrees', label: t('管理 Git Worktree 副本'), group: t('多 Agent 协作'), keywords: ['worktree', '分支', '副本', '清理'] },
+    { id: 'action:benchmarks', label: t('私有项目 Agent 效能基准'), group: t('多 Agent 协作'), keywords: ['benchmark', '效能', '基准', '通过率', '胜出率'] },
+    { id: 'action:inbox', label: t('打开事项收件箱（GitHub Issues / Linear）'), group: t('多 Agent 协作'), keywords: ['inbox', 'issue', 'github', 'linear', '收件箱'] },
+    { id: 'action:attached-projects', label: t('管理会话附加多仓库 / 只读参考目录'), group: t('多 Agent 协作'), disabled: !session.value || !!session.value?.archived, keywords: ['multi-repo', 'reference', '多仓库', '只读参考'] },
+    { id: 'theme:cycle', label: t('切换外观模式'), description: t('在跟随系统、浅色、深色之间切换'), group: t('外观与主题'), shortcut: shortcutText('cycleTheme'), keywords: ['theme', 'light', 'dark'] },
+    { id: 'theme:light', label: t('切换为浅色主题'), group: t('外观与主题'), keywords: ['light', '浅色'] },
+    { id: 'theme:dark', label: t('切换为深色主题'), group: t('外观与主题'), keywords: ['dark', '深色'] },
+    { id: 'theme:system', label: t('外观跟随系统'), group: t('外观与主题'), keywords: ['system', '跟随系统'] },
   ]
   for (const snippet of platformSettingsState.value.promptSnippets) {
     items.push({
       id: `snippet:${snippet.id}`,
-      label: `插入提示词片段：${snippet.name}`,
+      label: t('插入提示词片段：{0}', { 0: snippet.name }),
       description: snippet.content.slice(0, 60),
-      group: '提示词片段',
+      group: t('提示词片段'),
       keywords: ['snippet', 'prompt', '提示词', ...snippet.tags],
     })
   }
   for (const preset of APPEARANCE_PRESETS) {
     items.push({
       id: `preset:${preset.id}`,
-      label: `应用主题预设：${preset.name}`,
-      description: preset.mode === 'dark' ? '深色预设' : '浅色预设',
-      group: '外观与主题',
+      label: t('应用主题预设：{0}', { 0: preset.name }),
+      description: preset.mode === 'dark' ? t('深色预设') : t('浅色预设'),
+      group: t('外观与主题'),
       keywords: ['preset', '主题', preset.mode],
     })
   }
   for (const saved of appearance.value.customThemes) {
     items.push({
       id: `custom-theme:${saved.id}`,
-      label: `应用自定义主题：${saved.name}`,
-      description: saved.mode === 'dark' ? '深色自定义' : '浅色自定义',
-      group: '外观与主题',
+      label: t('应用自定义主题：{0}', { 0: saved.name }),
+      description: saved.mode === 'dark' ? t('深色自定义') : t('浅色自定义'),
+      group: t('外观与主题'),
       keywords: ['custom', '主题', saved.mode],
     })
   }
@@ -2114,7 +2167,7 @@ const commandItems = computed<CommandItem[]>(() => {
     items.push({
       id: `settings:${sec.id}`,
       label: sec.label,
-      group: '设置',
+      group: t('设置'),
       ...(shortcut ? { shortcut } : {}),
       keywords: ['settings', '设置', ...sec.keywords],
     })
@@ -2129,16 +2182,16 @@ const commandItems = computed<CommandItem[]>(() => {
       id: `session:${item.id}`,
       label: item.title,
       ...(projectName ? { description: projectName } : {}),
-      group: '切换会话',
+      group: t('切换会话'),
       keywords: ['session', '会话', projectName ?? ''],
     })
   }
   for (const project of snapshot.value.projects) {
     items.push({
       id: `project:${project.id}`,
-      label: `在 ${project.name} 新建会话`,
+      label: t('在 {0} 新建会话', { 0: project.name }),
       description: project.path,
-      group: '项目',
+      group: t('项目'),
       keywords: ['project', '项目', project.name],
     })
   }
@@ -2195,7 +2248,6 @@ async function runCommand(id: string) {
         ...preset.palette,
         uiFont: appearance.value[preset.mode].uiFont,
         codeFont: appearance.value[preset.mode].codeFont,
-        translucentSidebar: appearance.value[preset.mode].translucentSidebar,
         ...(preset.palette.syntax ? { syntax: { ...preset.palette.syntax } } : {}),
       },
     }
@@ -2258,26 +2310,28 @@ useWorkbenchShortcuts({
   toggleTerminal: { run: toggleTerminal },
   newTab: { when: inWorkbench, run: () => { workspaceOpen.value = true; workspace.value?.newTab(true) } },
   searchFiles: { when: inWorkbench, run: () => { workspaceOpen.value = true; workspace.value?.searchFiles() } },
-  searchText: { when: inWorkbench, run: () => { workspaceOpen.value = true; void nextTick(() => workspace.value?.searchText()) } },
-  closeTab: { when: () => tabsVisible.value, run: () => workspace.value?.closeActiveTab() },
-  nextTab: { when: () => tabsVisible.value, run: () => workspace.value?.cycleTab(1) },
-  previousTab: { when: () => tabsVisible.value, run: () => workspace.value?.cycleTab(-1) },
+  searchText: { when: inWorkbench, run: () => { if (floatingOwnsTabShortcut() && floatingSummary.value.activeKind === 'files') { void workspace.value?.searchText(true); return }; workspaceOpen.value = true; void nextTick(() => workspace.value?.searchText()) } },
+  closeTab: { when: () => tabsVisible.value || (floatingSummary.value.open && !preferencesOpen.value), run: () => workspace.value?.closeActiveTab(floatingOwnsTabShortcut()) },
+  nextTab: { when: () => tabsVisible.value || (floatingSummary.value.open && !preferencesOpen.value), run: () => workspace.value?.cycleTab(1, undefined, floatingOwnsTabShortcut()) },
+  previousTab: { when: () => tabsVisible.value || (floatingSummary.value.open && !preferencesOpen.value), run: () => workspace.value?.cycleTab(-1, undefined, floatingOwnsTabShortcut()) },
 }, () => tabsVisible.value ? workspace.value?.activeBrowserId : null)
 </script>
 
 <template>
-  <BProvider :theme="theme" material="solid" class="workspace" :style="workspaceStyle" :data-density="appearance.density" :data-reduced-motion="workbenchPreferences.reducedMotion || undefined" :data-code-wrap="workbenchPreferences.codeWrap || undefined" :data-pointer-cursors="appearance.pointerCursors ? 'enabled' : 'disabled'" :data-translucent-sidebar="activeAppearance.translucentSidebar || undefined" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
-    <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" aria-label="会话导航">
+  <BProvider :theme="theme" :locale="buddyLocaleTag(activeLocale)" :messages="buddyMessagesFor(activeLocale)" material="solid" class="workspace" :style="workspaceStyle" :data-density="appearance.density" :data-reduced-motion="workbenchPreferences.reducedMotion || undefined" :data-code-wrap="workbenchPreferences.codeWrap || undefined" :data-pointer-cursors="appearance.pointerCursors ? 'enabled' : 'disabled'" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
+    <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" :aria-label="t('会话导航')">
       <header class="navigation-brand">
-        <div class="navigation-brand-identity"><BrandMark /><strong>Kona</strong></div>
-        <ActionButton ref="navigationToggle" side="right" shortcut="toggleNavigation" class="navigation-collapse" variant="ghost" size="sm" icon-only :label="navigationCollapsed ? '展开会话导航' : '收起会话导航'" :aria-expanded="!navigationCollapsed" @click="toggleNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
+        <div class="navigation-brand-row">
+          <div class="navigation-brand-identity"><BrandMark /><strong>Kona</strong></div>
+          <ActionButton side="right" shortcut="newConversation" variant="ghost" size="sm" icon-only class="new-conversation" :label="t('新会话')" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="newConversation"><SquarePen aria-hidden="true" /></ActionButton>
+        </div>
+        <ActionButton ref="navigationToggle" side="right" shortcut="toggleNavigation" class="navigation-collapse" variant="ghost" size="sm" icon-only :label="navigationCollapsed ? t('展开会话导航') : t('收起会话导航')" :aria-expanded="!navigationCollapsed" @click="toggleNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
       </header>
-      <ActionButton side="right" shortcut="newConversation" variant="ghost" class="new-conversation" :icon-only="navigationCollapsed" label="新会话" :aria-current="!activeId && !tasksOpen && !overviewOpen && !usageOpen ? 'page' : undefined" @click="newConversation"><Plus aria-hidden="true" /><span class="navigation-label">新会话</span></ActionButton>
-      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action overview-nav" :icon-only="navigationCollapsed" label="总览" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" /><span class="navigation-label">总览</span><span v-if="pendingCount" class="nav-count">{{ pendingCount }}</span><span v-if="pendingCount || activeAgentCount || completedUnreadIds.length" class="overview-nav-dot" :data-attention="pendingCount ? '' : undefined" aria-hidden="true" /></ActionButton>
-      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action task-nav" :icon-only="navigationCollapsed" label="任务" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" /><span class="navigation-label">任务</span></ActionButton>
-      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action usage-nav" :icon-only="navigationCollapsed" label="用量" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" /><span class="navigation-label">用量</span></ActionButton>
+      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action overview-nav" :icon-only="navigationCollapsed" :label="t('总览')" :aria-current="overviewOpen ? 'page' : undefined" @click="openOverview"><LayoutDashboard aria-hidden="true" /><span class="navigation-label">{{ t('总览') }}</span><span v-if="pendingCount" class="nav-count">{{ pendingCount }}</span><span v-if="pendingCount || activeAgentCount || completedUnreadIds.length" class="overview-nav-dot" :data-attention="pendingCount ? '' : undefined" aria-hidden="true" /></ActionButton>
+      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action task-nav" :icon-only="navigationCollapsed" :label="t('任务')" :aria-current="tasksOpen ? 'page' : undefined" @click="openTasks()"><ListTodo aria-hidden="true" /><span class="navigation-label">{{ t('任务') }}</span></ActionButton>
+      <ActionButton side="right" :tooltip-disabled="!navigationCollapsed" variant="ghost" class="nav-action usage-nav" :icon-only="navigationCollapsed" :label="t('用量')" :aria-current="usageOpen ? 'page' : undefined" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" /><span class="navigation-label">{{ t('用量') }}</span></ActionButton>
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="toggleArchivedNavigation" ref="navigationSearch" v-model="query" :active="navigationDesktop && !navigationCollapsed && !preferencesOpen" />
-      <SessionNavigation :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
+      <SessionNavigation :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" @remove-project="requestRemoveProject" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
       <SidebarAgentOverview
         :snapshot="navigationSnapshot"
         :discovery="discovery.state"
@@ -2297,13 +2351,13 @@ useWorkbenchShortcuts({
       />
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
-    <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
+    <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
     <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
     <WorkOverview ref="overview" v-show="overviewOpen && !preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
     <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
     <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
-      <BSplitView v-model="splitWidth" label="对话与工作区分屏" primary-label="对话工作区" secondary-label="任务与文件工作区" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
+      <BSplitView v-model="splitWidth" :label="t('对话与工作区分屏')" :primary-label="t('对话工作区')" :secondary-label="t('任务与文件工作区')" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
       <template #primary>
       <div ref="panesContainer" class="conversation-panes" :data-multi-pane="isMultiPane || undefined" :data-zoomed="zoomedPaneId ? '' : undefined">
       <div
@@ -2321,39 +2375,39 @@ useWorkbenchShortcuts({
         @drop="composerMedia.onDrop"
       >
       <header class="conversation-header">
-        <ActionButton variant="ghost" size="sm" icon-only class="navigation-reopen" label="打开会话导航" shortcut="toggleNavigation" @click="reopenNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only class="navigation-reopen" :label="t('打开会话导航')" shortcut="toggleNavigation" @click="reopenNavigation"><PanelLeft aria-hidden="true" /></ActionButton>
         <div v-if="collaborationReturn" class="pending-return">
-          <BButton variant="ghost" size="sm" @click="returnToParent()"><ChevronLeft aria-hidden="true" /> 返回父任务</BButton>
+          <BButton variant="ghost" size="sm" @click="returnToParent()"><ChevronLeft aria-hidden="true" /> {{ t('返回父任务') }}</BButton>
         </div>
         <div v-else-if="overviewReturn" class="pending-return">
-          <BButton variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" /> 返回总览</BButton>
+          <BButton variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" /> {{ t('返回总览') }}</BButton>
         </div>
         <div class="conversation-heading">
           <AgentIcon v-if="isMultiPane && session" :agent="session.agentId" class="split-pane-agent-icon" />
           <SessionTitleEditor v-if="session && editingTitleId === session.id" :title="session.title" @finish="finishTitleEdit" />
-          <h1 v-else>{{ session?.title ?? '新会话' }}</h1>
+          <h1 v-else>{{ session?.title ?? t('新会话') }}</h1>
           <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
         </div>
-        <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusRequest()">等待确认</BButton>
-        <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status"><BSpinner v-if="running" label="正在运行" size="sm" />{{ resumeBlock ? '未发送' : states[session.state] }}</span>
-        <span v-if="!connected" class="connection-status">{{ loading ? '连接后台…' : '后台未连接' }}</span>
+        <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusRequest()">{{ t('等待确认') }}</BButton>
+        <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status"><BSpinner v-if="running" :label="t('正在运行')" size="sm" />{{ resumeBlock ? t('未发送') : states[session.state] }}</span>
+        <span v-if="!connected" class="connection-status">{{ loading ? t('连接后台…') : t('后台未连接') }}</span>
         <div class="conversation-header-actions">
-          <BMenu v-if="session" :items="menuItems" @select="menu" @close-auto-focus="onSessionMenuClose"><ActionButton variant="ghost" size="sm" icon-only label="会话操作" side="bottom"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
-          <ActionButton variant="ghost" size="sm" icon-only label="浏览器" hint="打开浏览器" side="bottom" :aria-pressed="workspaceOpen && workspaceView === 'browser' && (!isMultiPane || focusedPaneId === 'primary')" @click="focusPane('primary'); openBrowser()"><Globe aria-hidden="true" /></ActionButton>
+          <BMenu v-if="session" :items="menuItems" @select="menu" @close-auto-focus="onSessionMenuClose"><ActionButton variant="ghost" size="sm" icon-only :label="t('会话操作')" side="bottom"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('浏览器')" :hint="t('打开浏览器')" side="bottom" :aria-pressed="workspaceOpen && workspaceView === 'browser' && (!isMultiPane || focusedPaneId === 'primary')" @click="focusPane('primary'); openBrowser()"><Globe aria-hidden="true" /></ActionButton>
           <WorkspaceToggle v-if="!workspaceOpen || workspaceOverlayMode" :open="workspaceOpen && (!isMultiPane || focusedPaneId === 'primary')" @toggle="handlePaneWorkspaceToggle('primary')" />
-          <ActionButton v-if="canAddSplitPane" variant="ghost" size="sm" icon-only label="拆分对话面板" shortcut="splitPane" side="bottom" @click="openInSplitPane()"><Columns2 aria-hidden="true" /></ActionButton>
-          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="zoomedPaneId === 'primary' ? '还原分屏' : '最大化分屏'" :hint="zoomedPaneId === 'primary' ? '还原分屏' : '最大化分屏'" side="bottom" @click="toggleZoomPane('primary')"><Minimize2 v-if="zoomedPaneId === 'primary'" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></ActionButton>
-          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only label="关闭分屏" hint="关闭分屏" side="bottom" @click="closePane('primary')"><X aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="canAddSplitPane" variant="ghost" size="sm" icon-only :label="t('拆分对话面板')" shortcut="splitPane" side="bottom" @click="openInSplitPane()"><Columns2 aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="zoomedPaneId === 'primary' ? t('还原分屏') : t('最大化分屏')" :hint="zoomedPaneId === 'primary' ? t('还原分屏') : t('最大化分屏')" side="bottom" @click="toggleZoomPane('primary')"><Minimize2 v-if="zoomedPaneId === 'primary'" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></ActionButton>
+          <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="t('关闭分屏')" :hint="t('关闭分屏')" side="bottom" @click="closePane('primary')"><X aria-hidden="true" /></ActionButton>
         </div>
       </header>
-      <div v-if="error || connectionError" class="error-banner" role="alert"><span>{{ error || connectionError }}</span><ActionButton variant="ghost" size="sm" label="关闭错误提示" @click="error = ''; connectionError = ''"><X aria-hidden="true" /></ActionButton></div>
+      <div v-if="error || connectionError" class="error-banner" role="alert"><span>{{ error || connectionError }}</span><ActionButton variant="ghost" size="sm" :label="t('关闭错误提示')" @click="error = ''; connectionError = ''"><X aria-hidden="true" /></ActionButton></div>
       <RuntimeStatusBanner :runtime="runtime" @reconnect="work.reconnect" @restart="work.restartRuntime" />
-      <div v-if="sessionTask" class="task-session-bar"><BButton variant="ghost" size="sm" @click="openWorkspace('task')">目标与计划</BButton><BButton v-if="!running && sessionTask.latestRun" variant="ghost" size="sm" @click="openResults()">检查结果</BButton><span>{{ TASK_LABELS[sessionTask.status] }}</span></div>
+      <div v-if="sessionTask" class="task-session-bar"><BButton variant="ghost" size="sm" @click="openWorkspace('task')">{{ t('目标与计划') }}</BButton><BButton v-if="!running && sessionTask.latestRun" variant="ghost" size="sm" @click="openResults()">{{ t('检查结果') }}</BButton><span>{{ TASK_LABELS[sessionTask.status] }}</span></div>
       <SessionCollaboration ref="collaboration" :task="sessionTask ?? null" :session-id="activeId" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :active="!overviewOpen && !usageOpen && !tasksOpen && !preferencesOpen" :draft="draft" :has-return="!!collaborationReturn || workspaceOpen && workspaceView === 'task'"
         @presence="hasCollaboration = $event" @open="openCollaboration" @parent="returnToParent" @manage="openWorkspace('task')" @feedback="collaborationFeedback" @changed="work.refresh" />
-      <div v-if="messageSearchOpen" class="message-search" @keydown.enter.prevent="moveSearch($event.shiftKey ? -1 : 1)"><BSearchField ref="messageSearch" v-model="messageQuery" label="搜索已加载消息" hidden-label placeholder="搜索已加载消息" /><span aria-live="polite">{{ searchCurrent ? searchIndex + 1 : 0 }} / {{ filteredItems.length }}</span><ActionButton variant="ghost" size="sm" icon-only label="上一个匹配" :disabled="!searchCurrent" @click="moveSearch(-1)"><ChevronUp aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only label="下一个匹配" :disabled="!searchCurrent" @click="moveSearch(1)"><ChevronDown aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" label="关闭消息搜索" @click="messageSearchOpen = false"><X aria-hidden="true" /></ActionButton></div>
+      <div v-if="messageSearchOpen" class="message-search" @keydown.enter.prevent="moveSearch($event.shiftKey ? -1 : 1)"><BSearchField ref="messageSearch" v-model="messageQuery" :label="t('搜索已加载消息')" hidden-label :placeholder="t('搜索已加载消息')" /><span aria-live="polite">{{ searchCurrent ? searchIndex + 1 : 0 }} / {{ filteredItems.length }}</span><ActionButton variant="ghost" size="sm" icon-only :label="t('上一个匹配')" :disabled="!searchCurrent" @click="moveSearch(-1)"><ChevronUp aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" icon-only :label="t('下一个匹配')" :disabled="!searchCurrent" @click="moveSearch(1)"><ChevronDown aria-hidden="true" /></ActionButton><ActionButton variant="ghost" size="sm" :label="t('关闭消息搜索')" @click="messageSearchOpen = false"><X aria-hidden="true" /></ActionButton></div>
       <div ref="conversationBody" class="conversation-body" @mouseup="updateConversationSelection" @keyup="updateConversationSelection">
-      <BScrollArea ref="scroll" label="会话内容" class="conversation-scroll" :data-following-live="!!liveCodexTurn && followOutput || undefined" @scroll="onScroll(); clearConversationSelection()">
+      <BScrollArea ref="scroll" :label="t('会话内容')" class="conversation-scroll" :data-following-live="!!liveCodexTurn && followOutput || undefined" @scroll="onScroll(); clearConversationSelection()">
         <NativeSubagentView
           v-if="selectedSubagent && session?.nativeId"
           :agent="selectedSubagent"
@@ -2365,22 +2419,22 @@ useWorkbenchShortcuts({
         />
         <template v-else>
         <div v-if="transcript.source === 'native' && transcript.loading" class="native-transcript-actions">
-          <BSpinner label="正在读取原生历史" size="sm" />
+          <BSpinner :label="t('正在读取原生历史')" size="sm" />
         </div>
-        <div v-if="transcript.source === 'runtime' && !running && session?.nativeId && nativeHistoryAvailable" class="native-transcript-actions"><BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="work.showNative">查看原生历史</BButton><BSpinner v-if="transcript.loading" label="正在读取原生历史" size="sm" /></div>
-        <div v-if="transcript.error" class="native-transcript-error" role="alert"><p>{{ transcript.error }}</p><p v-if="transcript.hasSnapshot && transcript.source === 'native'" class="muted">下方保留上次读取的历史。</p><BButton v-if="transcript.source === 'native'" size="sm" @click="work.showRuntime">{{ session?.historyMode === 'native' ? '查看临时运行记录' : '查看 Kona 运行记录' }}</BButton><BButton v-else size="sm" @click="work.showNative">重试读取历史</BButton></div>
+        <div v-if="transcript.source === 'runtime' && !running && session?.nativeId && nativeHistoryAvailable" class="native-transcript-actions"><BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="work.showNative">{{ t('查看原生历史') }}</BButton><BSpinner v-if="transcript.loading" :label="t('正在读取原生历史')" size="sm" /></div>
+        <div v-if="transcript.error" class="native-transcript-error" role="alert"><p>{{ transcript.error }}</p><p v-if="transcript.hasSnapshot && transcript.source === 'native'" class="muted">{{ t('下方保留上次读取的历史。') }}</p><BButton v-if="transcript.source === 'native'" size="sm" @click="work.showRuntime">{{ session?.historyMode === 'native' ? t('查看临时运行记录') : t('查看 Kona 运行记录') }}</BButton><BButton v-else size="sm" @click="work.showNative">{{ t('重试读取历史') }}</BButton></div>
         <div v-if="!hasCollaboration && !displayedItems.length && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome">
           <EmptyStateIllustration v-if="!activeId" scene="newConversation" />
-          <h2>{{ session?.nativeLinked ? '继续原来的任务' : '今天想完成什么？' }}</h2>
-          <template v-if="session?.nativeLinked"><p>{{ transcript.source === 'native' ? '原生会话尚无可显示的消息。' : `继续使用 ${activeAgent?.name} 的原生上下文。` }}</p><BButton v-if="transcript.source !== 'native'" @click="work.showNative">查看原生历史</BButton></template>
-          <BButton v-if="!snapshot.projects.length" class="welcome-project-action" :disabled="!connected" @click="work.addProject">选择项目</BButton>
+          <h2>{{ session?.nativeLinked ? t('继续原来的任务') : t('今天想完成什么？') }}</h2>
+          <template v-if="session?.nativeLinked"><p>{{ transcript.source === 'native' ? t('原生会话尚无可显示的消息。') : t('继续使用 {0} 的原生上下文。', { 0: activeAgent?.name }) }}</p><BButton v-if="transcript.source !== 'native'" @click="work.showNative">{{ t('查看原生历史') }}</BButton></template>
+          <BButton v-if="!snapshot.projects.length" class="welcome-project-action" :disabled="!connected" @click="work.addProject">{{ t('选择项目') }}</BButton>
         </div>
         <div v-if="displayedItems.length" ref="conversationContent" class="transcript">
-          <p v-if="!filteredItems.length" class="muted">已加载消息中没有匹配结果。</p>
+          <p v-if="!filteredItems.length" class="muted">{{ t('已加载消息中没有匹配结果。') }}</p>
           <ConversationTimeline ref="timeline" paged :following="followOutput" :agent-id="session?.agentId" :live-turn-id="liveCodexTurn" :pinned-questions="pinnedQuestionIds" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" @fork="openFork" />
         </div>
         <div v-if="showNativeCurrentWork" class="transcript transcript-current-work"><NativeCurrentWork :work="transcript.currentWork" :activity="transcript.activity" :items="displayedItems" :agent-name="activeAgent?.name" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" /></div>
-        <div v-if="runtimeRequests.length && !messageSearchOpen && !recordView" class="transcript"><section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" aria-label="待处理请求" tabindex="-1"><ConversationItem :item="item" @answer="work.answer" /></section></div>
+        <div v-if="runtimeRequests.length && !messageSearchOpen && !recordView" class="transcript"><section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" :aria-label="t('待处理请求')" tabindex="-1"><ConversationItem :item="item" @answer="work.answer" /></section></div>
         </template>
       </BScrollArea>
       <div class="conversation-width-handles">
@@ -2398,7 +2452,7 @@ useWorkbenchShortcuts({
         @click="quoteConversationSelection"
       >
         <Quote aria-hidden="true" />
-        <span>引用到对话</span>
+        <span>{{ t('引用到对话') }}</span>
       </button>
       </div>
       <footer class="composer-area"><div class="composer-container">
@@ -2411,24 +2465,24 @@ useWorkbenchShortcuts({
         <div v-if="resumeBlock && !session?.archived && !work.externalRunning.value" class="agent-setup-prompt" role="status">
           <span class="agent-setup-prompt-message">{{ codexResumeMessages[resumeBlock] }}</span>
           <div v-if="work.hasUnsent.value" class="agent-setup-prompt-actions">
-            <BButton size="sm" variant="ghost" :disabled="sending || attaching" @click="work.appendUnsent">追加未发消息</BButton>
+            <BButton size="sm" variant="ghost" :disabled="sending || attaching" @click="work.appendUnsent">{{ t('追加未发消息') }}</BButton>
           </div>
         </div>
         <NativeSubagentBar v-if="visibleSubagents.length" v-model="selectedSubagentId" :subagents="visibleSubagents" :main-running="!!liveCodexTurn" />
         <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session" :session="session" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
-        <BScrollArea v-if="!session?.archived && planReferences.length" class="composer-plan-references" orientation="horizontal" label="草稿中的计划引用">
-          <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">计划第 {{ reference.line + 1 }} 行 <ArrowUpRight aria-hidden="true" /></BButton>
+        <BScrollArea v-if="!session?.archived && planReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的计划引用')">
+          <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">{{ t('计划第') }} {{ reference.line + 1 }} {{ t('行') }} <ArrowUpRight aria-hidden="true" /></BButton>
         </BScrollArea>
-        <BScrollArea v-if="!session?.archived && reviewReferences.length" class="composer-plan-references" orientation="horizontal" label="草稿中的代码批注">
+        <BScrollArea v-if="!session?.archived && reviewReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的代码批注')">
           <BButton v-for="reference in reviewReferences" :key="reference.note.id" variant="ghost" size="sm" :title="`${reference.note.path} · ${reviewLocation(reference.note)}`" @click="openReviewReference(reference)">
             <span class="composer-reference-path">{{ reference.note.path }}</span>
             <span>{{ reviewLocation(reference.note) }}</span><ArrowUpRight aria-hidden="true" />
           </BButton>
         </BScrollArea>
         <NativeGoalBar v-if="composerThread?.goal" :key="composerThread.goal.threadId" :goal="composerThread.goal" />
-        <BScrollArea v-if="session && !session.archived && attachedList.length" class="composer-plan-references" orientation="horizontal" label="已挂载的关联仓库">
+        <BScrollArea v-if="session && !session.archived && attachedList.length" class="composer-plan-references" orientation="horizontal" :label="t('已挂载的关联仓库')">
           <BButton v-for="item in attachedList" :key="item.projectId" variant="ghost" size="sm" :title="item.effectivePath" @click="openAttachedProjects">
-            <FolderOpen aria-hidden="true" />{{ item.name }} · {{ item.mode === 'worktree' ? '联合 Worktree' : '只读参考' }}
+            <FolderOpen aria-hidden="true" />{{ item.name }} · {{ item.mode === 'worktree' ? t('联合 Worktree') : t('只读参考') }}
           </BButton>
         </BScrollArea>
         <ChildRequestsBar
@@ -2479,16 +2533,16 @@ useWorkbenchShortcuts({
           @insert-session="handleMentionSession"
           @delegate-agent="handleMentionDelegate"
         />
-        <div v-if="session?.archived" class="archived-message">已归档 <BButton size="sm" @click="work.archive(session.id, false)">恢复会话</BButton></div>
+        <div v-if="session?.archived" class="archived-message">{{ t('已归档') }} <BButton size="sm" @click="work.archive(session.id, false)">{{ t('恢复会话') }}</BButton></div>
         <ComposerActionHints v-else @keydown.capture="handleComposerKeydown">
           <div class="composer-drop-shell" :data-dragging="composerMedia.dragging.value || undefined">
-            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">松开以添加附件</div>
+            <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">{{ t('松开以添加附件') }}</div>
           <AgentComposer ref="composer" v-model="draft" :attachments="attachments" editable-while-busy rich-text clearable
             :submit-on-enter="workbenchPreferences.sendShortcut !== 'mod-enter'"
             :busy="running || sending || !!nativeTurnControl"
             :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
-            v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? '正在停止本轮' : '停止本轮' } : {}"
-            :placeholder="attaching ? '正在添加附件…' : running ? '输入后续指令按回车排队，或点击插话…' : '描述你的任务…（/ 命令，@ 引用）'"
+            v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? t('正在停止本轮') : t('停止本轮') } : {}"
+            :placeholder="attaching ? t('正在添加附件…') : running ? t('输入后续指令按回车排队，或点击插话…') : t('描述你的任务…（/ 命令，@ 引用）')"
             @paste="composerMedia.onPaste"
             @link-click="href => openBrowser(href)"
             @send="sendWithSetup" @stop="nativeTurnControl ? work.stopNativeTurn(nativeTurnControl.turnId) : work.stop()" @attach="work.attach" @remove-attachment="work.removeAttachment">
@@ -2502,14 +2556,14 @@ useWorkbenchShortcuts({
             </template>
             <template #tools>
               <template v-if="!session">
-                <ComposerAgentPicker v-model="agentId" :agents="selectableAgents" :disabled="sending" data-composer-hint="选择 Agent" />
+                <ComposerAgentPicker v-model="agentId" :agents="selectableAgents" :disabled="sending" :data-composer-hint="t('选择 Agent')" />
                 <span class="composer-project-control">
                   <button
                     v-if="projectId"
                     type="button"
                     class="composer-project-clear"
-                    aria-label="不在项目中工作"
-                    data-composer-hint="不在项目中工作"
+                    :aria-label="t('不在项目中工作')"
+                    :data-composer-hint="t('不在项目中工作')"
                     :disabled="sending"
                     @click="projectId = ''"
                   >
@@ -2518,18 +2572,18 @@ useWorkbenchShortcuts({
                   <BSelectButton
                     v-if="snapshot.projects.length"
                     v-model="composerProjectModel"
-                    label="项目"
-                    placeholder="选择项目"
+                    :label="t('项目')"
+                    :placeholder="t('选择项目')"
                     variant="ghost"
                     size="sm"
                     :class="{ 'composer-project-scratch': !projectId }"
-                    :data-composer-hint="projectId ? '切换项目' : '当前不在项目中工作，点击可选择项目'"
+                    :data-composer-hint="projectId ? t('切换项目') : t('当前不在项目中工作，点击可选择项目')"
                     :options="composerProjectOptions"
                     :disabled="sending"
                   >
                     <template #value="{ option }">
                       <Folder v-if="!projectId" class="composer-project-icon" aria-hidden="true" />
-                      <span>{{ projectId ? option?.label : '选择项目' }}</span>
+                      <span>{{ projectId ? option?.label : t('选择项目') }}</span>
                     </template>
                   </BSelectButton>
                   <BButton
@@ -2537,20 +2591,20 @@ useWorkbenchShortcuts({
                     variant="ghost"
                     size="sm"
                     class="composer-project-scratch"
-                    data-composer-hint="当前不在项目中工作，点击可添加项目"
+                    :data-composer-hint="t('当前不在项目中工作，点击可添加项目')"
                     :disabled="!connected || sending"
                     @click="work.addProject"
                   >
                     <Folder class="composer-project-icon" aria-hidden="true" />
-                    选择项目
+                    {{ t('选择项目') }}
                   </BButton>
                 </span>
               </template>
-              <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? '正在接手…' : '接手当前轮次' }}</BButton>
+              <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? t('正在接手…') : t('接手当前轮次') }}</BButton>
               <ComposerModePicker v-if="!session?.archived" v-model="executionMode" :disabled="sending" />
-              <ActionButton v-if="!session && projectId" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" label="独立工作副本" :hint="isolated ? '已开启 Git Worktree 独立工作副本' : '开启 Git Worktree 独立工作副本'" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /><span>副本</span><Check v-if="isolated" class="composer-worktree-check" aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only label="引用文件、片段或委派" hint="@ 引用文件 / 片段 / 委派" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only label="会话设置" hint="会话设置" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
+              <ActionButton v-if="!session && projectId" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" :label="t('独立工作副本')" :hint="isolated ? t('已开启 Git Worktree 独立工作副本') : t('开启 Git Worktree 独立工作副本')" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /><span>{{ t('副本') }}</span><Check v-if="isolated" class="composer-worktree-check" aria-hidden="true" /></ActionButton>
+              <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only :label="t('引用文件、片段或委派')" :hint="t('@ 引用文件 / 片段 / 委派')" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
+              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only :label="t('会话设置')" :hint="t('会话设置')" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <ComposerDelegatePopover
                 v-if="session && !session.archived"
                 ref="delegatePopover"
@@ -2559,8 +2613,8 @@ useWorkbenchShortcuts({
                 :available="connected && runtime.state === 'connected'"
                 @dispatched="childRequestsBar?.refresh(); work.refresh()"
               />
-              <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />排队</BButton>
-              <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? '插话中…' : '插话' }}</BButton>
+              <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />{{ t('排队') }}</BButton>
+              <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? t('插话中…') : t('插话') }}</BButton>
               <ComposerModelPicker v-if="composerModelPickerVisible && activeAgent" v-model="composerModelSelection"
                 :key="JSON.stringify([activeAgent.id, session?.id ?? (projectId || SCRATCH_PROJECT_ID), activeAgent.command, activeAgent.version, activeAgent.accountRevision, session ? (session.profileId ?? '') : (activeAgent.selectedProfile?.id ?? '')])"
                 :agent-id="activeAgent.id" :agent-name="activeAgent.name"
@@ -2592,7 +2646,7 @@ useWorkbenchShortcuts({
           class="conversation-pane-divider"
           role="separator"
           aria-orientation="vertical"
-          aria-label="调整分屏宽度"
+          :aria-label="t('调整分屏宽度')"
           @pointerdown="startPaneResize(index, $event)"
           @dblclick="resetPaneWeights"
         />
@@ -2632,16 +2686,16 @@ useWorkbenchShortcuts({
           class="workspace-overlay-resize"
           role="separator"
           aria-orientation="vertical"
-          aria-label="调整工作区浮层宽度"
+          :aria-label="t('调整工作区浮层宽度')"
           @pointerdown="startOverlayResize"
           @dblclick="resetOverlayWidth"
         />
         <div v-if="compact && workspaceOpen && (collaborationReturn || overviewReturn || session?.state === 'awaiting')" class="workspace-return">
-          <BButton v-if="collaborationReturn" variant="ghost" size="sm" @click="returnToParent()"><ChevronLeft aria-hidden="true" />返回父任务</BButton>
-          <BButton v-else-if="overviewReturn" variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" />返回总览</BButton>
-          <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" @click="focusRequest()">等待确认</BButton>
+          <BButton v-if="collaborationReturn" variant="ghost" size="sm" @click="returnToParent()"><ChevronLeft aria-hidden="true" />{{ t('返回父任务') }}</BButton>
+          <BButton v-else-if="overviewReturn" variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" />{{ t('返回总览') }}</BButton>
+          <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" @click="focusRequest()">{{ t('等待确认') }}</BButton>
         </div>
-        <SessionWorkspace :overlay-context="workspaceOverlayContext" :project="focusedWorkspaceProject" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="tabsVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="focusedWorkspaceSession" :task="focusedWorkspaceTask" :snapshot="snapshot" :items="focusedWorkspaceItems" :turn-refreshing="focusedWorkspaceRefreshing" @refresh-turn="focusedSecondaryPane ? splitPaneRefs.get(focusedSecondaryPane.id)?.refresh() : (transcript.source === 'native' ? work.refreshNative() : work.refresh())" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
+        <SessionWorkspace :overlay-context="workspaceOverlayContext" :floating-hidden="preferencesOpen" @floating-change="floatingSummary = $event" :project="focusedWorkspaceProject" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="tabsVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="focusedWorkspaceSession" :task="focusedWorkspaceTask" :snapshot="snapshot" :items="focusedWorkspaceItems" :turn-refreshing="focusedWorkspaceRefreshing" @refresh-turn="focusedSecondaryPane ? splitPaneRefs.get(focusedSecondaryPane.id)?.refresh() : (transcript.source === 'native' ? work.refreshNative() : work.refresh())" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
       </template>
       </BSplitView>
       <div v-if="workspaceOverlayMode && workspaceOpen" class="workspace-overlay-backdrop" aria-hidden="true" @click="setWorkspaceOpen(false)" />
@@ -2675,14 +2729,15 @@ useWorkbenchShortcuts({
       </div>
     </Teleport>
     <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :hidden="preferencesOpen" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
-    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :dirty-count="dirtyFiles.length" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
-    <BSheet v-model:open="sidebarOpen" class="navigation-sheet" title="会话" description="" side="left" @close-auto-focus="restoreDrawerFocus">
-      <ActionButton variant="ghost" class="new-conversation" label="新会话" shortcut="newConversation" @click="newConversation"><Plus aria-hidden="true" /> 新会话</ActionButton>
-      <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />总览 {{ pendingCount || '' }}</BButton>
-      <BButton variant="ghost" class="nav-action" @click="openTasks()"><ListTodo aria-hidden="true" />任务</BButton>
-      <BButton variant="ghost" class="nav-action" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />用量</BButton>
+    <div id="floating-workspace-host" class="floating-workspace-host" />
+    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
+    <BSheet v-model:open="sidebarOpen" class="navigation-sheet" :title="t('会话')" description="" side="left" @close-auto-focus="restoreDrawerFocus">
+      <ActionButton variant="ghost" class="new-conversation" :label="t('新会话')" shortcut="newConversation" @click="newConversation"><SquarePen aria-hidden="true" /> {{ t('新会话') }}</ActionButton>
+      <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />{{ t('总览') }} {{ pendingCount || '' }}</BButton>
+      <BButton variant="ghost" class="nav-action" @click="openTasks()"><ListTodo aria-hidden="true" />{{ t('任务') }}</BButton>
+      <BButton variant="ghost" class="nav-action" @click="openUsage"><ChartNoAxesCombined aria-hidden="true" />{{ t('用量') }}</BButton>
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="showArchived = !showArchived" ref="drawerSearch" v-model="query" :active="sidebarOpen" />
-      <SessionNavigation :compact="compact" :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
+      <SessionNavigation :compact="compact" :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" @remove-project="requestRemoveProject" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
       <SidebarAgentOverview
         :scrollable="false"
         :snapshot="navigationSnapshot"
@@ -2707,7 +2762,7 @@ useWorkbenchShortcuts({
     <WorkBuddyPanel v-model:open="workbuddyOpen" />
     <DoubaoPanel v-model:open="doubaoOpen" />
     <NativeSessionsPanel v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />
-    <BSheet v-model:open="modelSettings" class="session-settings-sheet" title="会话设置" description="">
+    <BSheet v-model:open="modelSettings" class="session-settings-sheet" :title="t('会话设置')" description="">
       <div class="session-settings-body">
         <div v-if="activeAgent || activeProject" class="session-settings-context">
           <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
@@ -2725,47 +2780,58 @@ useWorkbenchShortcuts({
         <div class="session-option-card">
           <div class="session-option-row">
             <div class="session-option-head">
-              <span class="session-option-title">历史保存</span>
+              <span class="session-option-title">{{ t('历史保存') }}</span>
             </div>
-            <BSelectButton v-if="nativeHistoryAvailable" v-model="historyMode" label="历史保存" :options="[{ value: 'native', label: '由 Agent 保存' }, { value: 'local', label: '同时保留 Kona 运行记录' }]" />
-            <p v-if="nativeHistoryAvailable && historyMode === 'native'" class="session-option-hint">Kona 保存关联与运行记录，正文只作临时显示。后台退出后从 Agent 读取历史；上传附件和结果文件快照保留在本机。</p>
-            <p v-else-if="!nativeHistoryAvailable" class="session-option-hint">此 Agent 暂不支持读取原生历史，Kona 会保留运行记录。</p>
+            <BSelectButton v-if="nativeHistoryAvailable" v-model="historyMode" :label="t('历史保存')" :options="[{ value: 'native', label: t('由 Agent 保存') }, { value: 'local', label: t('同时保留 Kona 运行记录') }]" />
+            <p v-if="nativeHistoryAvailable && historyMode === 'native'" class="session-option-hint">{{ t('Kona 保存关联与运行记录，正文只作临时显示。后台退出后从 Agent 读取历史；上传附件和结果文件快照保留在本机。') }}</p>
+            <p v-else-if="!nativeHistoryAvailable" class="session-option-hint">{{ t('此 Agent 暂不支持读取原生历史，Kona 会保留运行记录。') }}</p>
           </div>
           <div class="session-option-row">
-            <BCheckbox v-model="isolated" label="使用独立工作副本" hint="从 Git 当前提交创建 worktree；未提交的改动不会复制。归档会话会保留文件。" />
+            <BCheckbox v-model="isolated" :label="t('使用独立工作副本')" :hint="t('从 Git 当前提交创建 worktree；未提交的改动不会复制。归档会话会保留文件。')" />
           </div>
         </div>
       </div>
-      <template #footer><BButton variant="primary" @click="modelSettings = false">完成</BButton></template>
+      <template #footer><BButton variant="primary" @click="modelSettings = false">{{ t('完成') }}</BButton></template>
     </BSheet>
-    <BSheet v-model:open="handoffOpen" title="移交任务" description="新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><BSelectButton v-model="handoffTarget" label="接手 Agent" :options="handoffAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="sending" /><BTextArea v-model="handoffInstruction" label="补充要求" placeholder="说明下一步要完成什么" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">移交并继续</BButton></template></BSheet>
-    <BSheet v-model:open="busyWorktreeOpen" title="当前目录正有 Agent 运行" description="同一工作目录不能同时执行多个会话。可以为本次任务自动创建独立 Git Worktree 并行运行。"><template #footer><BButton variant="primary" @click="sendInParallelWorktree">创建独立 Worktree 并发送</BButton><BButton variant="ghost" @click="busyWorktreeOpen = false">取消</BButton></template></BSheet>
-    <BSheet v-model:open="forkOpen" title="编辑消息并分叉会话" description="将保留该消息之前的对话上下文并创建独立分叉会话，原会话完整保留。"><div class="session-options"><BTextArea v-model="forkText" label="修改后的消息" :rows="6" :disabled="forking" /></div><template #footer><BButton variant="primary" :disabled="forking || !forkText.trim()" @click="confirmFork">分叉并重新发送</BButton><BButton variant="ghost" :disabled="forking" @click="forkOpen = false">取消</BButton></template></BSheet>
-    <BSheet v-model:open="attachedOpen" title="附加多仓库与只读参考目录" description="为当前会话挂载附加项目：联合 Worktree 自动建隔离分支供协同改动；只读参考目录在后台硬性拦截写入审批。">
+    <BSheet v-model:open="handoffOpen" :title="t('移交任务')" :description="t('新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。')"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><BSelectButton v-model="handoffTarget" :label="t('接手 Agent')" :options="handoffAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="sending" /><BTextArea v-model="handoffInstruction" :label="t('补充要求')" :placeholder="t('说明下一步要完成什么')" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">{{ t('移交并继续') }}</BButton></template></BSheet>
+    <BSheet v-model:open="busyWorktreeOpen" :title="t('当前目录正有 Agent 运行')" :description="t('同一工作目录不能同时执行多个会话。可以为本次任务自动创建独立 Git Worktree 并行运行。')"><template #footer><BButton variant="primary" @click="sendInParallelWorktree">{{ t('创建独立 Worktree 并发送') }}</BButton><BButton variant="ghost" @click="busyWorktreeOpen = false">{{ t('取消') }}</BButton></template></BSheet>
+    <BSheet v-model:open="forkOpen" :title="t('编辑消息并分叉会话')" :description="t('将保留该消息之前的对话上下文并创建独立分叉会话，原会话完整保留。')"><div class="session-options"><BTextArea v-model="forkText" :label="t('修改后的消息')" :rows="6" :disabled="forking" /></div><template #footer><BButton variant="primary" :disabled="forking || !forkText.trim()" @click="confirmFork">{{ t('分叉并重新发送') }}</BButton><BButton variant="ghost" :disabled="forking" @click="forkOpen = false">{{ t('取消') }}</BButton></template></BSheet>
+    <BSheet v-model:open="attachedOpen" :title="t('附加多仓库与只读参考目录')" :description="t('为当前会话挂载附加项目：联合 Worktree 自动建隔离分支供协同改动；只读参考目录在后台硬性拦截写入审批。')">
       <div class="session-options">
         <div v-if="attachedList.length" class="settings-card">
           <div v-for="item in attachedList" :key="item.projectId" class="settings-row">
             <div class="settings-row-copy">
-              <span>{{ item.name }} · {{ item.mode === 'worktree' ? '联合 Worktree' : '只读参考' }}</span>
+              <span>{{ item.name }} · {{ item.mode === 'worktree' ? t('联合 Worktree') : t('只读参考') }}</span>
               <p class="muted"><code>{{ item.effectivePath }}</code><template v-if="item.branch"> ({{ item.branch }})</template></p>
             </div>
-            <BButton size="sm" variant="ghost" :disabled="attachBusy" @click="removeAttachedProject(item.projectId)">移除</BButton>
+            <BButton size="sm" variant="ghost" :disabled="attachBusy" @click="removeAttachedProject(item.projectId)">{{ t('移除') }}</BButton>
           </div>
         </div>
-        <p v-else class="muted">当前会话未附加其他项目。</p>
+        <p v-else class="muted">{{ t('当前会话未附加其他项目。') }}</p>
         <template v-if="attachableProjects.length">
-          <BSelectButton v-model="attachTargetProjectId" label="选择附加项目" :options="attachableProjects.map(p => ({ value: p.id, label: p.name }))" :disabled="attachBusy" />
-          <BSelectButton v-model="attachMode" label="挂载模式" :options="[{ value: 'readonly', label: '只读参考目录（自动拦截写入）' }, { value: 'worktree', label: '联合 Worktree（创建独立分支协同修改）' }]" :disabled="attachBusy" />
+          <BSelectButton v-model="attachTargetProjectId" :label="t('选择附加项目')" :options="attachableProjects.map(p => ({ value: p.id, label: p.name }))" :disabled="attachBusy" />
+          <BSelectButton v-model="attachMode" :label="t('挂载模式')" :options="[{ value: 'readonly', label: t('只读参考目录（自动拦截写入）') }, { value: 'worktree', label: t('联合 Worktree（创建独立分支协同修改）') }]" :disabled="attachBusy" />
         </template>
-        <p v-else class="muted">没有其他可附加的项目（可先在设置 → 项目中添加）。</p>
+        <p v-else class="muted">{{ t('没有其他可附加的项目（可先在设置 → 项目中添加）。') }}</p>
       </div>
       <template #footer>
-        <BButton variant="primary" :disabled="attachBusy || !attachTargetProjectId" @click="addAttachedProject">挂载项目</BButton>
-        <BButton variant="ghost" @click="attachedOpen = false">完成</BButton>
+        <BButton variant="primary" :disabled="attachBusy || !attachTargetProjectId" @click="addAttachedProject">{{ t('挂载项目') }}</BButton>
+        <BButton variant="ghost" @click="attachedOpen = false">{{ t('完成') }}</BButton>
       </template>
     </BSheet>
     <GlobalSearchAuditSheet v-model:open="globalSheetOpen" :snapshot="snapshot" :initial-tab="globalSheetTab" @open-session="preferencesOpen = false; select($event)" />
-    <BCommandPalette v-model:open="commandPaletteOpen" title="命令面板" placeholder="搜索会话、提示词片段、主题预设、检索审计或操作…" empty-label="没有匹配的命令" :items="commandItems" @select="runCommand" />
+    <BCommandPalette v-model:open="commandPaletteOpen" :title="t('命令面板')" :placeholder="t('搜索会话、提示词片段、主题预设、检索审计或操作…')" :empty-label="t('没有匹配的命令')" :items="commandItems" @select="runCommand" />
+    <BAlertDialog
+      v-model:open="removeProjectOpen"
+      :title="t('移除项目「{0}」？', { 0: removeProjectTarget?.name ?? '' })"
+      :description="removeProjectDescription"
+      :confirm-label="removeProjectBusy ? t('正在移除…') : t('移除项目')"
+      :cancel-label="t('取消')"
+      :confirm-disabled="removeProjectBusy"
+      danger
+      @confirm="confirmRemoveProject"
+      @cancel="removeProjectTarget = null"
+    />
     <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" @action="appMessage.triggerAction" />
   </BProvider>
 </template>

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { AgentId, AgentInfo, Project, Session } from '../../shared/protocol'
 import { capabilityVersion, releaseInventory, scanInventory, type CapabilityKind, type Inventory } from './capability-inventory'
@@ -64,7 +65,7 @@ export function useCapabilityLibrary(props: LibraryProps) {
         if (firstScan) catalog.value = [...next]
       } catch (cause) {
         if (!run.signal.aborted) issues.value.push([name, project?.name,
-          cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '读取失败',
+          cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('读取失败'),
         ].filter(Boolean).join(' · '))
       }
     }

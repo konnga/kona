@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { WorkBuddyBridge, WorkBuddyMessage, WorkBuddyMessagePage } from '../../shared/workbuddy'
 
 export interface WorkBuddyFeedState {
@@ -52,7 +53,7 @@ export class WorkBuddyFeed {
       } catch (error) {
         if (!this.active || generation !== this.generation) return
         this.failures++
-        this.state.error = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '消息读取失败。'
+        this.state.error = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('消息读取失败。')
       } finally {
         if (generation === this.generation) this.state.loading = false
         this.pending = null
@@ -69,7 +70,7 @@ export class WorkBuddyFeed {
     if (mode === 'earlier') {
       const newMessages = page.messages.some(message => !previousIds.has(message.id))
       // Offsets shift as new inbox messages arrive; repeated pages must not loop forever.
-      if (page.nextOffset !== null && !newMessages) throw new Error('历史分页没有返回更早消息，请刷新后重试。')
+      if (page.nextOffset !== null && !newMessages) throw new Error(t('历史分页没有返回更早消息，请刷新后重试。'))
       this.state.nextOffset = page.nextOffset
     } else if (!this.state.messages.length) this.state.nextOffset = page.nextOffset
     else if (this.state.nextOffset !== null) this.state.nextOffset += page.messages.filter(message => !previousIds.has(message.id)).length

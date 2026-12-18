@@ -33,7 +33,7 @@ export function useWorkbenchShortcuts(commands: Record<WorkbenchShortcut, Comman
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('.global-terminal-dock, .terminal-panel') && (action === 'searchSessions' || action === 'findMessages')) return
     if (target?.closest('.xterm') && event.ctrlKey && !event.shiftKey && /^[a-z]$/i.test(event.key)) return
-    if (action === 'findMessages' && target?.closest('.session-workspace')) return
+    if (action === 'findMessages' && target?.closest('.session-workspace, .floating-workspace')) return
     run(action, event)
   }
 

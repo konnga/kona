@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import type { AgentId, Snapshot } from '../../shared/protocol'
 import type { NativeThread, NativeTurnActivity } from '../../shared/native-history'
 import type { PendingWork } from '../../shared/tasks'
@@ -43,12 +44,12 @@ export interface SidebarAgentOverviewOptions {
 export const DEFAULT_SIDEBAR_IDLE_LIMIT = 5
 const EXTERNAL_ACTIVITY_TTL_MS = 120_000
 
-const GROUP_TITLES: Record<SidebarAgentGroupKey, string> = {
-  attention: '待处理',
-  completed: '已完成',
-  working: '工作中',
-  idle: '空闲',
-}
+const GROUP_TITLES: Record<SidebarAgentGroupKey, string> = liveI18n(() => ({
+  attention: t('待处理'),
+  completed: t('已完成'),
+  working: t('工作中'),
+  idle: t('空闲'),
+}))
 
 function nativeActivityAt(thread: NativeThread): number {
   return Math.max(thread.updatedAt || thread.createdAt, thread.activity?.updatedAt ?? 0)
@@ -126,7 +127,7 @@ export function sidebarAgentGroups(
     const group = unreadIds.has(entry.key) ? 'completed' : 'idle'
     const list = group === 'completed' ? completed : idle
     const unread = group === 'idle' && options.manualUnread?.has(entry.key)
-    list.push({ ...entry, group, status: unread ? 'unread' : group, statusLabel: unread ? '未读' : GROUP_TITLES[group], sortAt: entry.timestamp })
+    list.push({ ...entry, group, status: unread ? 'unread' : group, statusLabel: unread ? t('未读') : GROUP_TITLES[group], sortAt: entry.timestamp })
   }
 
   for (const entry of workEntries(snapshot)) {
@@ -188,7 +189,7 @@ export function sidebarAgentGroups(
         timestamp: startedAt,
         sortAt: Math.max(updatedAt, startedAt),
         status: isQueued ? 'queued' : 'working',
-        statusLabel: isQueued ? entry.state : externalActive && entry.group !== 'running' ? '原生会话运行中' : entry.state,
+        statusLabel: isQueued ? entry.state : externalActive && entry.group !== 'running' ? t('原生会话运行中') : entry.state,
         sessionId: session.id,
         ...(thread ? { thread } : {}),
         ...(detail ? { detail } : {}),
@@ -228,7 +229,7 @@ export function sidebarAgentGroups(
         timestamp: thread.activity?.updatedAt ?? updatedAt,
         sortAt: updatedAt,
         status: 'working',
-        statusLabel: '原生会话运行中',
+        statusLabel: t('原生会话运行中'),
         thread,
       })
     } else {
@@ -270,12 +271,12 @@ export function formatCompactDuration(timestamp: number, now: number, mode: 'ela
   if (!timestamp) return ''
   const diffMs = Math.max(0, now - timestamp)
   const minutes = Math.floor(diffMs / 60_000)
-  if (minutes < 1) return mode === 'elapsed' ? '<1分' : '刚刚'
-  if (minutes < 60) return `${minutes}分`
+  if (minutes < 1) return mode === 'elapsed' ? t('<1分') : t('刚刚')
+  if (minutes < 60) return t('{0}分', { 0: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}小时`
+  if (hours < 24) return t('{0}小时', { 0: hours })
   const days = Math.floor(hours / 24)
-  if (days < 30) return `${days}天`
+  if (days < 30) return t('{0}天', { 0: days })
   const months = Math.floor(days / 30)
-  return `${months}月`
+  return t('{0}月', { 0: months })
 }

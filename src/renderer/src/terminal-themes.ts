@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 import { ref } from 'vue'
 import type { ITheme } from '@xterm/xterm'
 import {
@@ -49,10 +50,10 @@ export interface ResolvedTerminalTheme {
 /** Shared transient hover/focus preview for live terminal feedback. */
 export const terminalThemePreview = ref<TerminalThemeId | null>(null)
 
-export const TERMINAL_THEMES: readonly TerminalThemePreset[] = [
+export const TERMINAL_THEMES: readonly TerminalThemePreset[] = liveI18n(() => ([
   {
     id: 'auto',
-    label: '跟随应用主题',
+    label: t('跟随应用主题'),
     appearance: 'auto',
   },
   {
@@ -307,7 +308,7 @@ export const TERMINAL_THEMES: readonly TerminalThemePreset[] = [
       brightWhite: '#241e38',
     },
   },
-]
+]))
 
 const VALID_IDS = new Set<string>(TERMINAL_THEMES.map(item => item.id))
 

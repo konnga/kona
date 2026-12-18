@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { NATIVE_HISTORY_AGENTS, type NativeListInput, type NativeThread, type NativeThreadPage } from '../../shared/native-history'
 import type { AgentId, Snapshot } from '../../shared/protocol'
 
@@ -8,7 +9,7 @@ export interface NativeDiscoveryGroup {
 }
 export type NativeDiscoveryState = Record<string, NativeDiscoveryGroup>
 export const discoveryKey = (projectId: string, agentId: AgentId) => `${projectId}:${agentId}`
-const message = (cause: unknown) => cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').slice(0, 600) : '无法读取原生会话。'
+const message = (cause: unknown) => cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').slice(0, 600) : t('无法读取原生会话。')
 
 /** One shared window queue leaves history-reader capacity for explicit browsing. No transcript reads. */
 export class NativeDiscovery {
@@ -35,7 +36,7 @@ export class NativeDiscovery {
     for (const key of Object.keys(this.state)) if (!keep.has(key)) delete this.state[key]
     this.queue = this.queue.filter(job => keep.has(job.key))
     if (!enabled) return
-    for (const [key, group] of Object.entries(this.state)) if (!group.loaded && !group.error || reconnecting && this.now() - group.checkedAt >= 60000) this.enqueue(key)
+    for (const [key, group] of Object.entries(this.state)) if (!group.loaded && !group.error || reconnecting && (!!group.error || this.now() - group.checkedAt >= 60000)) this.enqueue(key)
     void this.pump()
   }
   refresh(projectId?: string, agentId?: AgentId, staleOnly = false): void {
@@ -64,22 +65,22 @@ export class NativeDiscovery {
           const threads = new Map((job.more ? group.threads : []).map(thread => [thread.id, thread]))
           let cursor = job.more ? group.cursor : null, repeated = false
           for (let index = 0; index < pages; index++) {
-            if (cursor && visited.includes(cursor)) throw new Error('Agent 返回了重复的分页位置，请刷新会话。')
+            if (cursor && visited.includes(cursor)) throw new Error(t('Agent 返回了重复的分页位置，请刷新会话。'))
             const page = await this.list({ projectId: group.projectId, agentId: group.agentId, ...(cursor ? { cursor } : {}) })
             if (this.disposed || this.state[job.key] !== group) continue jobs
             if (cursor) visited.push(cursor)
             for (const thread of page.threads) if (thread.agentId === group.agentId) threads.set(thread.id, thread)
             repeated = !!page.nextCursor && visited.includes(page.nextCursor)
             cursor = repeated ? null : page.nextCursor
-            if (repeated && !job.more) throw new Error('Agent 返回了重复的分页位置，请刷新会话。')
+            if (repeated && !job.more) throw new Error(t('Agent 返回了重复的分页位置，请刷新会话。'))
             if (!cursor) break
-            if (!this.enabled && index + 1 < pages) throw new Error('后台连接已断开，请重新读取会话。')
+            if (!this.enabled && index + 1 < pages) throw new Error(t('后台连接已断开，请重新读取会话。'))
           }
           group.threads = [...threads.values()]
           group.visited = visited
           group.cursor = cursor
           group.loaded = true
-          if (repeated) throw new Error('Agent 返回了重复的分页位置，已停止加载，请刷新会话。')
+          if (repeated) throw new Error(t('Agent 返回了重复的分页位置，已停止加载，请刷新会话。'))
         } catch (cause) { if (!this.disposed && this.state[job.key] === group) group.error = message(cause) }
         finally { if (!this.disposed && this.state[job.key] === group) { group.loading = false; group.checkedAt = this.now() } }
       }

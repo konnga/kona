@@ -194,7 +194,7 @@ export function navigationGroups(
         .filter(
           (group) =>
             group.rows.length ||
-            (!query && group.scan && (group.scan.error || group.scan.cursor)),
+            (!query && !!group.scan?.cursor),
         );
       return { project, agents, rows: agents.flatMap(agent => agent.rows).sort(recentFirst) };
     })

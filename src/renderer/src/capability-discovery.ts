@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { SkillMarketBundle, SkillMarketItem } from '../../shared/capability-market'
 
 export function githubRepository(raw: string): SkillMarketItem | null {
@@ -32,7 +33,7 @@ export function previewSkillFile(bundle: SkillMarketBundle, choice: string) {
     return {
       path: 'SKILL.md',
       text: bundle.text.slice(0, limit),
-      note: bundle.text.length > limit ? '仅显示开头部分。' : '',
+      note: bundle.text.length > limit ? t('仅显示开头部分。') : '',
     }
   const file = bundle.files[Number(choice)]
   if (!file) return null
@@ -42,9 +43,9 @@ export function previewSkillFile(bundle: SkillMarketBundle, choice: string) {
     const bytes = Uint8Array.from(atob(file.data.slice(0, encodedLimit)), (char) => char.charCodeAt(0))
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: truncated })
     if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text))
-      return { path: file.path, text: null, note: '二进制文件' }
-    return { path: file.path, text, note: truncated ? '仅显示前 64 KiB。' : '' }
+      return { path: file.path, text: null, note: t('二进制文件') }
+    return { path: file.path, text, note: truncated ? t('仅显示前 64 KiB。') : '' }
   } catch {
-    return { path: file.path, text: null, note: '此文件无法预览为 UTF-8 文本。' }
+    return { path: file.path, text: null, note: t('此文件无法预览为 UTF-8 文本。') }
   }
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { onBeforeUnmount, onMounted, reactive, ref, type Ref } from 'vue'
 import type { ImageFilePreview } from '../../shared/files'
 import { MAX_PREVIEW_IMAGE_BYTES, rasterImageMime } from '../../shared/image-actions'
@@ -287,17 +288,17 @@ export function validateAttachmentBatch(
   files: readonly Pick<File, 'size'>[],
   existing: readonly Pick<Attachment, 'size'>[],
 ): void {
-  if (files.length + existing.length > MAX_ATTACHMENTS) throw new Error(`最多添加 ${MAX_ATTACHMENTS} 个附件。`)
-  if (files.some(file => file.size > MAX_ATTACHMENT_BYTES)) throw new Error('每个附件不能超过 10 MB。')
+  if (files.length + existing.length > MAX_ATTACHMENTS) throw new Error(t('最多添加 {0} 个附件。', { 0: MAX_ATTACHMENTS }))
+  if (files.some(file => file.size > MAX_ATTACHMENT_BYTES)) throw new Error(t('每个附件不能超过 10 MB。'))
   const total = [...files, ...existing].reduce((sum, file) => sum + file.size, 0)
-  if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error('附件总大小不能超过 30 MB。')
+  if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error(t('附件总大小不能超过 30 MB。'))
 }
 
 function readFileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
-    reader.onerror = () => reject(new Error(`无法读取 ${file.name}`))
+    reader.onerror = () => reject(new Error(t('无法读取 {0}', { 0: file.name })))
     reader.readAsDataURL(file)
   })
 }
@@ -403,7 +404,7 @@ export function useComposerMediaDrop(options: {
     if (files.length) {
       void options.onAttach(files)
     } else if (skippedDirectories > 0) {
-      options.onError?.('暂不支持直接拖入文件夹，请拖入具体文件。')
+      options.onError?.(t('暂不支持直接拖入文件夹，请拖入具体文件。'))
     }
   }
 

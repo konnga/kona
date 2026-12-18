@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { RuntimeStatus } from '../../shared/runtime'
 import { RuntimeUpdateRequiredError, runtimeUpdateRequired } from '../../shared/runtime'
 import type { GitState } from '../../shared/git'
@@ -28,6 +29,6 @@ export async function readSessionGit(bridge: Pick<DesktopBridge, 'sessionGit' | 
     try { return { value: await bridge.sessionGit(id, refresh), compatibility: false } }
     catch (error) { if (!runtimeUpdateRequired(error)) throw error }
   }
-  if (typeof bridge.gitState !== 'function') throw new RuntimeUpdateRequiredError('旧后台尚不支持 Git 状态读取，更新后自动恢复。')
+  if (typeof bridge.gitState !== 'function') throw new RuntimeUpdateRequiredError(t('旧后台尚不支持 Git 状态读取，更新后自动恢复。'))
   return { value: sessionGitFromState(await bridge.gitState(id)), compatibility: true }
 }

@@ -72,7 +72,31 @@ export function useSessionNavigation() {
       ? preferences.pinned.filter(key => key !== id)
       : [...preferences.pinned, id]
   }
-  return { preferences, limits, setExpanded, reveal, setSort, showMore, togglePinned }
+  function forgetProject(projectId: string, removedSessionIds: readonly string[] = []) {
+    const removedSessions = new Set(removedSessionIds)
+    const projectKey = 'project:' + projectId
+    const agentPrefix = 'agent:' + projectId + ':'
+    const nativePrefix = 'native:' + projectId + ':'
+    const currentScope = sessionScope(projectId, false)
+    const archivedScope = sessionScope(projectId, true)
+    preferences.projectOrder = preferences.projectOrder.filter(id => id !== projectId)
+    preferences.collapsed = preferences.collapsed.filter(key => key !== projectKey && !key.startsWith(agentPrefix))
+    preferences.pinned = preferences.pinned.filter(key =>
+      !key.startsWith(nativePrefix) && !(key.startsWith('session:') && removedSessions.has(key.slice(8))),
+    )
+    preferences.completedUnread = preferences.completedUnread.filter(id => !removedSessions.has(id))
+    for (const scope of Object.keys(preferences.sessionOrders)) {
+      if (scope === currentScope || scope === archivedScope || scope.startsWith(currentScope + ':') || scope.startsWith(archivedScope + ':')) {
+        delete preferences.sessionOrders[scope]
+      }
+    }
+    for (const scope of Object.keys(limits)) {
+      if (scope === currentScope || scope === archivedScope || scope.startsWith(currentScope + ':') || scope.startsWith(archivedScope + ':')) {
+        delete limits[scope]
+      }
+    }
+  }
+  return { preferences, limits, setExpanded, reveal, setSort, showMore, togglePinned, forgetProject }
 }
 
 export const sessionScope = (projectId: string, archived: boolean, agentId?: AgentId) =>

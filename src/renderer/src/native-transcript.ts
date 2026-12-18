@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { NativeCurrentWork, NativeTurnActivity, NativeThread } from '../../shared/native-history'
 import type { RuntimeBridge, SessionDetail } from '../../shared/protocol'
 import type { ChatItem } from '../../shared/protocol'
@@ -173,14 +174,14 @@ export class NativeTranscript {
     const job = Promise.resolve().then(async () => {
       if (this.disposed || generation !== this.generation) return
       try {
-        if (cursor && this.cursors.has(cursor)) throw new Error('原生历史分页位置重复，请刷新历史。')
+        if (cursor && this.cursors.has(cursor)) throw new Error(t('原生历史分页位置重复，请刷新历史。'))
         let page = await this.reader.nativeHistory({ projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId!, sessionId: session.id, ...(cursor ? { cursor } : {}) })
         if (this.disposed || generation !== this.generation) return
-        if (page.thread.id !== session.nativeId || page.thread.agentId !== session.agentId) throw new Error('Agent 返回了不同会话的历史，已停止显示。')
+        if (page.thread.id !== session.nativeId || page.thread.agentId !== session.agentId) throw new Error(t('Agent 返回了不同会话的历史，已停止显示。'))
         if (switchSource && this.state.source === 'runtime') {
           const current = this.detail?.items ?? []
           if (automatic && !nativeHistoryCoversRuntime(current, page.items)) return
-          if (!page.items.length && current.some(item => ['assistant', 'user', 'tool'].includes(item.kind))) throw new Error('原生历史暂未返回记录，已保留当前输出，请稍后重试。')
+          if (!page.items.length && current.some(item => ['assistant', 'user', 'tool'].includes(item.kind))) throw new Error(t('原生历史暂未返回记录，已保留当前输出，请稍后重试。'))
         }
         const activity = page.activity ?? null
         const nativeActive = page.thread.active
@@ -191,22 +192,22 @@ export class NativeTranscript {
         }
         if (latest && this.state.hasSnapshot) {
           const previous = this.state.items, last = previous.at(-1)?.id
-          if (!page.items.length && previous.length) throw new Error('原生历史暂未返回记录，已保留当前内容。')
+          if (!page.items.length && previous.length) throw new Error(t('原生历史暂未返回记录，已保留当前内容。'))
           let incoming = page.items, cursor = page.nextCursor
           const visited = new Set<string>()
           // Bridge pages until the previous tail is reached; never silently skip intervening replies.
           for (let count = 0; last && !incoming.some(item => item.id === last) && cursor && count < 10; count++) {
-            if (visited.has(cursor)) throw new Error('原生历史分页位置重复，请刷新历史。')
+            if (visited.has(cursor)) throw new Error(t('原生历史分页位置重复，请刷新历史。'))
             visited.add(cursor)
             page = await this.reader.nativeHistory({ projectId: session.projectId, agentId: session.agentId,
               nativeId: session.nativeId!, sessionId: session.id, cursor })
             if (this.disposed || generation !== this.generation) return
-            if (page.thread.id !== session.nativeId || page.thread.agentId !== session.agentId) throw new Error('Agent 返回了不同会话的历史。')
+            if (page.thread.id !== session.nativeId || page.thread.agentId !== session.agentId) throw new Error(t('Agent 返回了不同会话的历史。'))
             incoming = [...page.items, ...incoming]
             cursor = page.nextCursor
           }
           const overlap = incoming.find(item => previous.some(old => old.id === item.id))
-          if (!overlap && cursor && previous.length) throw new Error('新增历史较多，请刷新历史以继续同步。')
+          if (!overlap && cursor && previous.length) throw new Error(t('新增历史较多，请刷新历史以继续同步。'))
           const prefix = overlap ? previous.slice(0, previous.findIndex(item => item.id === overlap.id)) : []
           const next = [...new Map([...prefix, ...incoming].map(item => [item.id, item])).values()]
           if (JSON.stringify(next) !== JSON.stringify(previous)) this.state.items = next
@@ -227,11 +228,11 @@ export class NativeTranscript {
           for (let count = 0; count < 2; count++) {
             const older = this.state.cursor
             if (!older || this.state.items[0]?.turnId !== activity.turnId || this.state.items.some(item => item.id === contextStart)) break
-            if (this.cursors.has(older)) throw new Error('原生历史分页位置重复，请刷新历史。')
+            if (this.cursors.has(older)) throw new Error(t('原生历史分页位置重复，请刷新历史。'))
             const preceding = await this.reader.nativeHistory({ projectId: session.projectId, agentId: session.agentId,
               nativeId: session.nativeId!, sessionId: session.id, cursor: older })
             if (this.disposed || generation !== this.generation) return
-            if (preceding.thread.id !== thread.id || preceding.thread.agentId !== thread.agentId) throw new Error('Agent 返回了不同会话的历史。')
+            if (preceding.thread.id !== thread.id || preceding.thread.agentId !== thread.agentId) throw new Error(t('Agent 返回了不同会话的历史。'))
             this.cursors.add(older)
             this.state.items = [...new Map([...preceding.items, ...this.state.items].map(item => [item.id, item])).values()]
             this.state.cursor = preceding.nextCursor
@@ -242,7 +243,7 @@ export class NativeTranscript {
           if (this.state.activity?.state === 'running') this.state.activity = { ...this.state.activity, state: 'unconfirmed' }
           if (this.state.currentWork) this.state.currentWork = { ...this.state.currentWork, coverage: 'unavailable' }
           if (runtimeUpdateRequired(error)) { this.deferredRead = { more, switchSource, automatic }; this.state.waitingForRuntime = true }
-          else this.state.error = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '读取原生历史失败。'
+          else this.state.error = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('读取原生历史失败。')
         }
       } finally {
         if (generation === this.generation) { this.state.loading = false; this.request = null; this.schedulePoll() }

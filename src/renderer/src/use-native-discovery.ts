@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { onMounted, onUnmounted, reactive, watch, type Ref } from 'vue'
 import type { Snapshot } from '../../shared/protocol'
 import { NativeDiscovery, type NativeDiscoveryState } from './native-discovery'
@@ -5,7 +6,7 @@ import { NativeDiscovery, type NativeDiscoveryState } from './native-discovery'
 export function useNativeDiscovery(snapshot: Ref<Snapshot>, available: Ref<boolean>) {
   const state = reactive<NativeDiscoveryState>({})
   const discovery = new NativeDiscovery(state, input => {
-    if (!window.desktop) return Promise.reject(new Error('请在桌面应用中读取会话。'))
+    if (!window.desktop) return Promise.reject(new Error(t('请在桌面应用中读取会话。')))
     return window.desktop.nativeSessions(input)
   })
   watch([snapshot, available], ([value, ready]) => discovery.sync(value, ready), { immediate: true })

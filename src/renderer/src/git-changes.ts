@@ -1,7 +1,8 @@
+import { t, liveI18n } from './i18n'
 import type { GitFile, GitSide } from '../../shared/git'
 
 export type GitStatusCode = 'A' | 'M' | 'D' | 'T' | 'U' | '?'
-export const gitStatusLabels: Record<GitStatusCode, string> = { A: '新增', M: '修改', D: '删除', T: '类型变化', U: '冲突', '?': '未跟踪' }
+export const gitStatusLabels: Record<GitStatusCode, string> = liveI18n(() => ({ A: t('新增'), M: t('修改'), D: t('删除'), T: t('类型变化'), U: t('冲突'), '?': t('未跟踪') }))
 
 export function gitFileStatus(file: GitFile, side?: GitSide | 'conflict'): GitStatusCode {
   if (file.conflict || side === 'conflict') return 'U'

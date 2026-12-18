@@ -1,3 +1,4 @@
+import { t, liveI18n } from './i18n'
 export type AppearanceMode = 'light' | 'dark'
 export type ThemeMode = 'system' | AppearanceMode
 export type AppearanceDensity = 'compact' | 'comfortable' | 'spacious'
@@ -16,7 +17,6 @@ export interface AppearancePalette {
   uiFont: string
   codeFont: string
   contrast: number
-  translucentSidebar: boolean
   presetId?: string | undefined
   syntax?: AppearanceSyntaxPalette | undefined
 }
@@ -46,21 +46,21 @@ export interface AppearancePreferences {
   customThemes: SavedAppearanceTheme[]
 }
 
-export const UI_FONTS = [
-  { value: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", label: '系统默认' },
+export const UI_FONTS = liveI18n(() => ([
+  { value: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", label: t('系统默认') },
   { value: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", label: 'Inter' },
   { value: "Arial, 'Helvetica Neue', sans-serif", label: 'Arial' },
   { value: "Georgia, 'Times New Roman', serif", label: 'Georgia' },
   { value: "'SF Pro Text', -apple-system, sans-serif", label: 'SF Pro Text' },
-]
+]))
 
-export const CODE_FONTS = [
-  { value: 'ui-monospace, SFMono-Regular, Menlo, monospace', label: '系统等宽' },
+export const CODE_FONTS = liveI18n(() => ([
+  { value: 'ui-monospace, SFMono-Regular, Menlo, monospace', label: t('系统等宽') },
   { value: "'SF Mono', Menlo, Monaco, monospace", label: 'SF Mono' },
   { value: "'JetBrains Mono', Menlo, monospace", label: 'JetBrains Mono' },
   { value: "'Fira Code', Menlo, monospace", label: 'Fira Code' },
   { value: "Consolas, 'Cascadia Code', monospace", label: 'Consolas' },
-]
+]))
 
 const DEFAULT_LIGHT_SYNTAX: AppearanceSyntaxPalette = {
   keyword: '#8a349b',
@@ -79,12 +79,12 @@ const DEFAULT_DARK_SYNTAX: AppearanceSyntaxPalette = {
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
   light: {
     accent: '#006adc', background: '#f7f7f8', foreground: '#242424',
-    uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 45, translucentSidebar: false,
+    uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 45,
     presetId: 'light-default', syntax: { ...DEFAULT_LIGHT_SYNTAX },
   },
   dark: {
     accent: '#409cff', background: '#181818', foreground: '#ededed',
-    uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 60, translucentSidebar: false,
+    uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 60,
     presetId: 'dark-default', syntax: { ...DEFAULT_DARK_SYNTAX },
   },
   uiFontSize: 15,
@@ -95,108 +95,108 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
   customThemes: [],
 }
 
-export const APPEARANCE_PRESETS: readonly AppearancePreset[] = [
+export const APPEARANCE_PRESETS: readonly AppearancePreset[] = liveI18n(() => ([
   {
     id: 'light-default',
-    name: '默认浅色',
+    name: t('默认浅色'),
     mode: 'light',
     palette: { ...DEFAULT_APPEARANCE.light, presetId: 'light-default', syntax: { ...DEFAULT_LIGHT_SYNTAX } },
   },
   {
     id: 'light-paper',
-    name: '暖纸',
+    name: t('暖纸'),
     mode: 'light',
     palette: {
       accent: '#b45309', background: '#f6f2ea', foreground: '#292524',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50,
       presetId: 'light-paper',
       syntax: { keyword: '#9a3412', string: '#2f6f4e', number: '#b45309', function: '#1d5f8a' },
     },
   },
   {
     id: 'light-mist',
-    name: '清雾蓝',
+    name: t('清雾蓝'),
     mode: 'light',
     palette: {
       accent: '#2563eb', background: '#f3f6fb', foreground: '#1e293b',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50,
       presetId: 'light-mist',
       syntax: { keyword: '#7c3aed', string: '#0f766e', number: '#c2410c', function: '#1d4ed8' },
     },
   },
   {
     id: 'light-sage',
-    name: '护眼微绿',
+    name: t('护眼微绿'),
     mode: 'light',
     palette: {
       accent: '#15803d', background: '#f1f6f2', foreground: '#1b2a22',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 50,
       presetId: 'light-sage',
       syntax: { keyword: '#7e3af2', string: '#15803d', number: '#b45309', function: '#0369a1' },
     },
   },
   {
     id: 'light-high-contrast',
-    name: '高对比浅色',
+    name: t('高对比浅色'),
     mode: 'light',
     palette: {
       accent: '#0050c8', background: '#ffffff', foreground: '#0a0a0a',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 85, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 85,
       presetId: 'light-high-contrast',
       syntax: { keyword: '#7c1fa2', string: '#0b6b33', number: '#a64400', function: '#0047ab' },
     },
   },
   {
     id: 'dark-default',
-    name: '默认深色',
+    name: t('默认深色'),
     mode: 'dark',
     palette: { ...DEFAULT_APPEARANCE.dark, presetId: 'dark-default', syntax: { ...DEFAULT_DARK_SYNTAX } },
   },
   {
     id: 'dark-midnight',
-    name: '暗夜蓝',
+    name: t('暗夜蓝'),
     mode: 'dark',
     palette: {
       accent: '#60a5fa', background: '#111827', foreground: '#e5edf8',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 65, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 65,
       presetId: 'dark-midnight',
       syntax: { keyword: '#c084fc', string: '#5eead4', number: '#fbbf24', function: '#60a5fa' },
     },
   },
   {
     id: 'dark-oled',
-    name: '纯黑 OLED',
+    name: t('纯黑 OLED'),
     mode: 'dark',
     palette: {
       accent: '#38bdf8', background: '#000000', foreground: '#f5f5f5',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 75, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 75,
       presetId: 'dark-oled',
       syntax: { keyword: '#e879f9', string: '#4ade80', number: '#fb923c', function: '#38bdf8' },
     },
   },
   {
     id: 'dark-warm',
-    name: '暖碳',
+    name: t('暖碳'),
     mode: 'dark',
     palette: {
       accent: '#f59e0b', background: '#1c1917', foreground: '#f5f0e6',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 60, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 60,
       presetId: 'dark-warm',
       syntax: { keyword: '#f472b6', string: '#86efac', number: '#fbbf24', function: '#93c5fd' },
     },
   },
   {
     id: 'dark-high-contrast',
-    name: '高对比深色',
+    name: t('高对比深色'),
     mode: 'dark',
     palette: {
       accent: '#66b2ff', background: '#0a0a0a', foreground: '#ffffff',
-      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 90, translucentSidebar: false,
+      uiFont: UI_FONTS[0]!.value, codeFont: CODE_FONTS[0]!.value, contrast: 90,
       presetId: 'dark-high-contrast',
       syntax: { keyword: '#e5a4ff', string: '#7ef2ad', number: '#ffc370', function: '#88c9ff' },
     },
   },
-]
+]))
 
 const colorValue = /^#[0-9a-f]{6}$/i
 const clamp = (value: unknown, minimum: number, maximum: number, fallback: number) =>
@@ -260,7 +260,6 @@ export function sanitizeAppearancePalette(value: unknown, fallback: AppearancePa
     uiFont: sanitizeFontFamily(input.uiFont, fallback.uiFont),
     codeFont: sanitizeFontFamily(input.codeFont, fallback.codeFont),
     contrast: clamp(input.contrast, 0, 100, fallback.contrast),
-    translucentSidebar: typeof input.translucentSidebar === 'boolean' ? input.translucentSidebar : fallback.translucentSidebar,
     ...(presetId ? { presetId } : {}),
     ...(syntax ? { syntax } : {}),
   }
@@ -346,7 +345,6 @@ export function isPaletteDefault(mode: AppearanceMode, palette: AppearancePalett
     && palette.uiFont === base.uiFont
     && palette.codeFont === base.codeFont
     && palette.contrast === base.contrast
-    && palette.translucentSidebar === base.translucentSidebar
 }
 
 export function isInterfaceDefault(preferences: AppearancePreferences): boolean {
@@ -390,7 +388,7 @@ export function parseAppearanceThemeImport(raw: string, expectedMode: Appearance
   try {
     const payload = JSON.parse(raw) as Record<string, unknown>
     if (!payload || typeof payload !== 'object' || payload.format !== 'kona-appearance-theme') {
-      return { ok: false, message: '配置格式不匹配，需要 kona-appearance-theme JSON。' }
+      return { ok: false, message: t('配置格式不匹配，需要 kona-appearance-theme JSON。') }
     }
     if (payload.version === 2 && payload.light && typeof payload.light === 'object' && payload.dark && typeof payload.dark === 'object') {
       return {
@@ -408,9 +406,9 @@ export function parseAppearanceThemeImport(raw: string, expectedMode: Appearance
         palette: sanitizeAppearancePalette(payload.settings, current[expectedMode]),
       }
     }
-    return { ok: false, message: '配置版本或主题类型不匹配（当前为' + (expectedMode === 'dark' ? '深色' : '浅色') + '主题）。' }
+    return { ok: false, message: t('配置版本或主题类型不匹配（当前为') + (expectedMode === 'dark' ? t('深色') : t('浅色')) + t('主题）。') }
   } catch {
-    return { ok: false, message: '配置无法读取，请检查 JSON 格式。' }
+    return { ok: false, message: t('配置无法读取，请检查 JSON 格式。') }
   }
 }
 
@@ -450,27 +448,43 @@ export function terminalThemeColors(mode: AppearanceMode, preferences: Appearanc
 export function appearanceStyle(mode: AppearanceMode, preferences: AppearancePreferences): Record<string, string> {
   const palette = preferences[mode]
   const light = mode === 'light'
-  const secondaryInk = 55 + palette.contrast * 0.22
-  const tertiaryInk = secondaryInk - 10
-  const lineInk = 5 + palette.contrast * 0.08
-  const surfaceInk = light ? 3 : 8
+  const c = clamp(palette.contrast, 0, 100, light ? 45 : 60) / 100
+  const primaryInk = Math.round(82 + c * 18)
+  const secondaryInk = Math.round(38 + c * 52)
+  const tertiaryInk = Math.round(28 + c * 50)
+  const lineInk = Number((2 + c * 6 + c * c * 26).toFixed(1))
+  const controlBorderInk = Number((lineInk + 3 + c * 9).toFixed(1))
+  const controlHoverBorderInk = Number((lineInk + 10 + c * 14).toFixed(1))
+  const choiceBorderInk = Math.round(16 + c * 42)
+  const surfaceInk = Number((2 + c * 12).toFixed(1))
+  const surfaceMutedInk = Number(((light ? 3 : 5) + c * (light ? 11 : 15)).toFixed(1))
+  const surfaceRaisedInk = Number((4 + c * 17).toFixed(1))
+  const lightSurfaceWhite = Math.round(18 + c * 74)
+  const lightRaisedWhite = Math.round(32 + c * 64)
+  const selectionAlpha = Math.round((light ? 8 : 13) + c * (light ? 12 : 16))
+  const hoverInk = Number(((light ? 2.5 : 4) + c * (light ? 5 : 8)).toFixed(1))
+  const pressedInk = Number(((light ? 6 : 10) + c * (light ? 7 : 10)).toFixed(1))
+  const itemHoverInk = Number(((light ? 3.5 : 5) + c * (light ? 7 : 10)).toFixed(1))
   const onAccent = contrastingText(palette.accent)
   const syntax = appearanceSyntax(mode, palette)
+  const text = primaryInk >= 100
+    ? palette.foreground
+    : 'color-mix(in srgb, ' + palette.foreground + ' ' + primaryInk + '%, ' + palette.background + ')'
   const surface = light
-    ? 'color-mix(in srgb, ' + palette.background + ' 42%, #ffffff 58%)'
+    ? 'color-mix(in srgb, ' + palette.background + ' ' + (100 - lightSurfaceWhite) + '%, #ffffff ' + lightSurfaceWhite + '%)'
     : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk) + '%, ' + palette.foreground + ' ' + surfaceInk + '%)'
-  const surfaceMuted = 'color-mix(in srgb, ' + palette.background + ' ' + (light ? 93 : 88) + '%, ' + palette.foreground + ' ' + (light ? 7 : 12) + '%)'
+  const surfaceMuted = 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceMutedInk) + '%, ' + palette.foreground + ' ' + surfaceMutedInk + '%)'
   const surfaceRaised = light
-    ? 'color-mix(in srgb, ' + palette.background + ' 24%, #ffffff 76%)'
-    : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceInk * 1.4) + '%, ' + palette.foreground + ' ' + (surfaceInk * 1.4) + '%)'
+    ? 'color-mix(in srgb, ' + palette.background + ' ' + (100 - lightRaisedWhite) + '%, #ffffff ' + lightRaisedWhite + '%)'
+    : 'color-mix(in srgb, ' + palette.background + ' ' + (100 - surfaceRaisedInk) + '%, ' + palette.foreground + ' ' + surfaceRaisedInk + '%)'
   const menuSurface = light
-    ? 'color-mix(in srgb, ' + palette.background + ' 52%, #ffffff 48%)'
+    ? 'color-mix(in srgb, ' + palette.background + ' ' + Math.round(62 - c * 42) + '%, #ffffff ' + Math.round(38 + c * 42) + '%)'
     : surfaceRaised
   return {
     '--au-accent': palette.accent,
     '--au-accent-hover': 'color-mix(in srgb, ' + palette.accent + ' 88%, ' + (light ? '#000000' : '#ffffff') + ')',
     '--au-accent-subtle': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 18) + '%, ' + palette.background + ')',
-    '--au-accent-border': 'color-mix(in srgb, ' + palette.accent + ' 34%, transparent)',
+    '--au-accent-border': 'color-mix(in srgb, ' + palette.accent + ' ' + Math.round(24 + c * 26) + '%, transparent)',
     '--au-accent-text': 'color-mix(in srgb, ' + palette.accent + ' 88%, ' + (light ? '#000000' : '#ffffff') + ')',
     '--au-on-accent': onAccent,
     '--au-action-accent-start': 'color-mix(in srgb, ' + palette.accent + ' 96%, #ffffff)',
@@ -481,31 +495,31 @@ export function appearanceStyle(mode: AppearanceMode, preferences: AppearancePre
     '--au-surface-muted': surfaceMuted,
     '--au-surface-raised': surfaceRaised,
     '--au-surface-inset': surfaceMuted,
-    '--au-surface-code': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 4 : 7) + '%, ' + surface + ')',
+    '--au-surface-code': 'color-mix(in srgb, ' + palette.foreground + ' ' + Number(((light ? 3 : 5) + c * (light ? 4 : 6)).toFixed(1)) + '%, ' + surface + ')',
     '--au-field-inactive-surface': surfaceMuted,
-    '--au-text': palette.foreground,
+    '--au-text': text,
     '--au-text-secondary': 'color-mix(in srgb, ' + palette.foreground + ' ' + secondaryInk + '%, ' + palette.background + ')',
     '--au-text-tertiary': 'color-mix(in srgb, ' + palette.foreground + ' ' + tertiaryInk + '%, ' + palette.background + ')',
     '--au-line': 'color-mix(in srgb, ' + palette.foreground + ' ' + lineInk + '%, transparent)',
-    '--au-selection-surface': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 20) + '%, ' + surface + ')',
-    '--au-focus': 'color-mix(in srgb, ' + palette.accent + ' 65%, transparent)',
+    '--au-selection-surface': 'color-mix(in srgb, ' + palette.accent + ' ' + selectionAlpha + '%, ' + surface + ')',
+    '--au-focus': 'color-mix(in srgb, ' + palette.accent + ' ' + Math.round(52 + c * 32) + '%, transparent)',
     '--au-control-focus-shadow': '0 0 0 3px color-mix(in srgb, ' + palette.accent + ' ' + (light ? 18 : 22) + '%, transparent)',
     '--au-control-surface': surface,
-    '--au-control-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + (lineInk + 2) + '%, transparent)',
-    '--au-control-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 4 : 8) + '%, ' + surface + ')',
-    '--au-control-hover-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + (lineInk + 10) + '%, transparent)',
-    '--au-control-pressed': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 9 : 15) + '%, ' + surface + ')',
+    '--au-control-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + controlBorderInk + '%, transparent)',
+    '--au-control-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + hoverInk + '%, ' + surface + ')',
+    '--au-control-hover-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + controlHoverBorderInk + '%, transparent)',
+    '--au-control-pressed': 'color-mix(in srgb, ' + palette.foreground + ' ' + pressedInk + '%, ' + surface + ')',
     '--au-control-track': surfaceMuted,
-    '--au-progress-track': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 9 : 14) + '%, ' + palette.background + ')',
-    '--au-avatar-surface': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 10 : 16) + '%, ' + palette.background + ')',
-    '--au-choice-border': 'color-mix(in srgb, ' + palette.foreground + ' 28%, ' + surface + ')',
-    '--au-card-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 3 : 6) + '%, ' + surface + ')',
-    '--au-item-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + (light ? 6 : 10) + '%, transparent)',
+    '--au-progress-track': 'color-mix(in srgb, ' + palette.foreground + ' ' + Math.round((light ? 7 : 10) + c * (light ? 9 : 14)) + '%, ' + palette.background + ')',
+    '--au-avatar-surface': 'color-mix(in srgb, ' + palette.foreground + ' ' + Math.round((light ? 8 : 12) + c * (light ? 8 : 12)) + '%, ' + palette.background + ')',
+    '--au-choice-border': 'color-mix(in srgb, ' + palette.foreground + ' ' + choiceBorderInk + '%, ' + surface + ')',
+    '--au-card-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + Number(((light ? 2 : 4) + c * (light ? 4 : 6)).toFixed(1)) + '%, ' + surface + ')',
+    '--au-item-hover': 'color-mix(in srgb, ' + palette.foreground + ' ' + itemHoverInk + '%, transparent)',
     '--au-menu-surface': menuSurface,
-    '--au-menu-hover': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 9 : 16) + '%, ' + menuSurface + ')',
+    '--au-menu-hover': 'color-mix(in srgb, ' + palette.accent + ' ' + Math.round((light ? 8 : 13) + c * (light ? 8 : 12)) + '%, ' + menuSurface + ')',
     '--au-popover-surface': menuSurface,
     '--au-picker-surface': menuSurface,
-    '--au-calendar-range': 'color-mix(in srgb, ' + palette.accent + ' ' + (light ? 12 : 22) + '%, ' + surface + ')',
+    '--au-calendar-range': 'color-mix(in srgb, ' + palette.accent + ' ' + selectionAlpha + '%, ' + surface + ')',
     '--au-font': palette.uiFont,
     '--au-font-mono': palette.codeFont,
     '--au-type-body': preferences.uiFontSize + 'px',

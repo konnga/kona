@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { css } from '@codemirror/lang-css'
 import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
@@ -90,10 +91,10 @@ export function buildHunkLabels(rows: readonly DiffRow[], filePath?: string): Ma
     }
 
     const label = skipped > 0
-      ? `${skipped} 行未改动`
+      ? t('{0} 行未改动', { 0: skipped })
       : context
         ? context
-        : '文件开头'
+        : t('文件开头')
 
     labels.set(row.index, {
       label,
