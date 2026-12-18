@@ -1,3 +1,4 @@
+import { t } from '../../../../shared/i18n'
 // @ts-nocheck -- MIT format compatibility snapshot; Kona validates the worker boundary.
 // Copyright (c) 2026 juejin-cn. See usage-adapters/NOTICE.md and resources/licenses/juejin-usage.txt.
 import { localEvidence, validUsageFields } from '../local-metrics.js';
@@ -45,7 +46,7 @@ const WORKOS_OAUTH_SUBJECT_RE = /^(google-oauth2|github|oidc|auth0)\|[^|]+$/;
 
 export class CursorNotLoggedInError extends Error {
   skip = true;
-  constructor(message = 'Cursor 未登录，请在 Cursor 中重新登录') {
+  constructor(message = t('Cursor 未登录，请在 Cursor 中重新登录')) {
     super(message);
     this.name = 'CursorNotLoggedInError';
   }
@@ -164,7 +165,7 @@ async function fetchUsageCsv(cookie: string): Promise<string> {
     });
   } catch (err) {
     const reason = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'network';
-    throw new CursorSyncSkippedError(`Cursor 用量拉取跳过 (${reason})`);
+    throw new CursorSyncSkippedError(t('Cursor 用量拉取跳过 ({0})', { 0: reason }));
   }
 
   if (resp.status === 401 || resp.status === 403) {
@@ -172,15 +173,15 @@ async function fetchUsageCsv(cookie: string): Promise<string> {
   }
   if (!resp.ok) {
     if (resp.status === 429 || resp.status >= 500) {
-      throw new CursorSyncSkippedError(`Cursor 用量拉取跳过 (HTTP ${resp.status})`);
+      throw new CursorSyncSkippedError(t('Cursor 用量拉取跳过 (HTTP {0})', { 0: resp.status }));
     }
-    throw new Error(`Cursor API 返回 ${resp.status}`);
+    throw new Error(t('Cursor API 返回 {0}', { 0: resp.status }));
   }
   try {
     return await resp.text();
   } catch (err) {
     const reason = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'network';
-    throw new CursorSyncSkippedError(`Cursor 用量拉取跳过 (${reason})`);
+    throw new CursorSyncSkippedError(t('Cursor 用量拉取跳过 ({0})', { 0: reason }));
   }
 }
 
@@ -399,7 +400,7 @@ export async function parseCursorIncremental(
           eventsParsed: 0,
           filesProcessed: 0,
           skipped: true,
-          error: 'Cursor 用量拉取节流（距上次同步过近）',
+          error: t('Cursor 用量拉取节流（距上次同步过近）'),
         },
         cursors,
       };
@@ -408,7 +409,7 @@ export async function parseCursorIncremental(
 
   const dbPath = cursorStateVscdbPath();
   if (!existsSync(dbPath)) {
-    cursors.cursor.lastError = 'Cursor 未安装或未登录';
+    cursors.cursor.lastError = t('Cursor 未安装或未登录');
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: cursors.cursor.lastError },
       cursors,
@@ -424,14 +425,14 @@ export async function parseCursorIncremental(
       rawToken = readAccessToken(dbPath);
     } catch (err) {
       if (err instanceof Error && err.message.includes('ENOENT')) {
-        return { skip: '需要 sqlite3 CLI 或 Node >= 22.5 以读取 Cursor 数据库' };
+        return { skip: t('需要 sqlite3 CLI 或 Node >= 22.5 以读取 Cursor 数据库') };
       }
       if (isSqliteLockError(err)) {
-        return { skip: 'Cursor 数据库被锁定，本轮跳过' };
+        return { skip: t('Cursor 数据库被锁定，本轮跳过') };
       }
       throw err;
     }
-    if (!rawToken) return { skip: 'Cursor 未登录' };
+    if (!rawToken) return { skip: t('Cursor 未登录') };
     let jwt: string;
     try {
       // Never prompt for Keychain during background CSV sync; reuse an in-process
@@ -441,10 +442,10 @@ export async function parseCursorIncremental(
       if (err instanceof CursorSafeStorageError) {
         return { skip: err.message };
       }
-      return { skip: '暂时无法读取 Cursor 登录信息' };
+      return { skip: t('暂时无法读取 Cursor 登录信息') };
     }
     const cookies = sessionCookiesFromJwt(jwt);
-    if (cookies.length === 0) return { skip: '无法解析 Cursor 会话凭证' };
+    if (cookies.length === 0) return { skip: t('无法解析 Cursor 会话凭证') };
     return { cookies };
   };
 

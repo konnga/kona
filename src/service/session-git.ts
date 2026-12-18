@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { SessionGit, SessionGitCounts } from '../shared/session-metrics'
 import { git, GitCommandError } from './git-command'
 export function parseSessionGit(bytes: Buffer, now = Date.now()): SessionGit {
@@ -6,7 +7,7 @@ export function parseSessionGit(bytes: Buffer, now = Date.now()): SessionGit {
   const entries = bytes.toString('utf8').split('\0')
   for (let i = 0; i < entries.length; i++) {
     const line = entries[i]!
-    if (line.startsWith('# branch.head ')) result.branch = line.slice(14) === '(detached)' ? '分离 HEAD' : line.slice(14)
+    if (line.startsWith('# branch.head ')) result.branch = line.slice(14) === '(detached)' ? t('分离 HEAD') : line.slice(14)
     else if (line.startsWith('# branch.ab ')) { const match = /^# branch.ab \+(\d+) -(\d+)$/.exec(line); if (match) { result.ahead = Number(match[1]); result.behind = Number(match[2]) } }
     else if (line.startsWith('? ')) { result.changed++; result.untracked++; counts.untracked++ }
     else if (/^[12u] /.test(line)) {
@@ -32,17 +33,17 @@ export class SessionGitReader {
   invalidate(cwd: string) { this.cache.delete(cwd) }
   async close() { this.closed = true; for (const abort of this.jobs.keys()) abort.abort(); await Promise.allSettled(this.jobs.values()); this.cache.clear() }
   read(cwd: string, refresh = false): Promise<SessionGit> {
-    if (this.closed) return Promise.reject(new Error('Git 状态读取暂不可用。'))
+    if (this.closed) return Promise.reject(new Error(t('Git 状态读取暂不可用。')))
     const previous = this.cache.get(cwd)
     if (previous?.pending) return previous.pending
     if (!refresh && previous?.value && Date.now() - previous.at < 5000) return Promise.resolve(previous.value)
-    if (this.jobs.size >= 6) return Promise.reject(new Error('Git 状态读取暂不可用。'))
+    if (this.jobs.size >= 6) return Promise.reject(new Error(t('Git 状态读取暂不可用。')))
     const entry: { at: number; value?: SessionGit; pending?: Promise<SessionGit> } = { at: Date.now(), ...(previous?.value ? { value: previous.value } : {}) }
     if (this.cache.size >= 100) for (const [key, value] of this.cache) if (!value.pending) { this.cache.delete(key); break }
     const abort = new AbortController()
     entry.pending = git(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal', '--ignore-submodules=dirty'], undefined, 5000, undefined, false, { signal: abort.signal }).then(bytes => parseSessionGit(bytes)).catch(error => {
       const notGit = error instanceof GitCommandError && /not a git repository/i.test(error.message)
-      return { ...(previous?.value ?? parseSessionGit(Buffer.alloc(0))), state: notGit ? 'not-git' as const : 'unavailable' as const, updatedAt: previous?.value?.updatedAt ?? Date.now(), error: notGit ? null : 'Git 状态暂时无法读取。' }
+      return { ...(previous?.value ?? parseSessionGit(Buffer.alloc(0))), state: notGit ? 'not-git' as const : 'unavailable' as const, updatedAt: previous?.value?.updatedAt ?? Date.now(), error: notGit ? null : t('Git 状态暂时无法读取。') }
     }).then(value => { entry.at = Date.now(); entry.value = value; delete entry.pending; return value }).finally(() => { this.jobs.delete(abort) })
     this.jobs.set(abort, entry.pending)
     this.cache.set(cwd, entry); return entry.pending

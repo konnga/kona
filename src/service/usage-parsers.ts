@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createHash } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import type { UsageFact, UsageFile } from '../shared/usage-dashboard'
@@ -56,9 +57,9 @@ export class UsageParser {
   issue(message: string) { this.issues.add(message) }
   line(line: string) {
     if (!line.trim()) return
-    if (++this.records > 2000000) throw new Error('记录条数超过读取上限')
+    if (++this.records > 2000000) throw new Error(t('记录条数超过读取上限'))
     let v: Record<string, any>
-    try { v = object(JSON.parse(line)) } catch { this.issues.add('存在未完成或损坏的记录'); return }
+    try { v = object(JSON.parse(line)) } catch { this.issues.add(t('存在未完成或损坏的记录')); return }
     if (this.agent === 'antigravity') {
       // The source transcript exposes text, not billing usage. Mirror the reference
       // estimate explicitly; no transcript text enters the persisted checkpoint.
@@ -88,7 +89,7 @@ export class UsageParser {
       if (!provider.rawUsage) return
       const at = timestamp(typeof v.timestamp === 'string' && /^\d+$/.test(v.timestamp) ? Number(v.timestamp) : v.timestamp)
       const id = name(v.id) ?? name(provider.messageId)
-      if (!at || !id || !this.nativeId) { this.issues.add('部分用量缺少时间或消息标识'); return }
+      if (!at || !id || !this.nativeId) { this.issues.add(t('部分用量缺少时间或消息标识')); return }
       const read = Math.max(count(raw.cache_read_input_tokens) ?? 0, count(object(raw.prompt_tokens_details).cached_tokens) ?? 0, count(raw.prompt_cache_hit_tokens) ?? 0)
       const measured = tokens(raw.prompt_tokens, raw.completion_tokens, read, raw.cache_creation_input_tokens ?? 0)
       const reasoning = count(object(raw.completion_tokens_details).reasoning_tokens)
@@ -101,8 +102,8 @@ export class UsageParser {
       if (v.type !== 'event_msg' || p.type !== 'token_count' || !p.info) return
       const info = object(p.info), total = nativeTokens(info.total_token_usage, 'codex')
       const at = timestamp(v.timestamp)
-      if (!at || !this.nativeId) { this.issues.add('部分用量缺少时间或会话标识'); return }
-      if (!total) { this.issues.add('部分累计用量无法识别'); return }
+      if (!at || !this.nativeId) { this.issues.add(t('部分用量缺少时间或会话标识')); return }
+      if (!total) { this.issues.add(t('部分累计用量无法识别')); return }
       this.nativeTotal = Math.max(this.nativeTotal, total.total)
       if (this.previous && usageHash(total) === usageHash(this.previous)) return
       const last = nativeTokens(info.last_token_usage, 'codex')
@@ -116,7 +117,7 @@ export class UsageParser {
       return
     }
     if (this.agent === 'pi' && v.type === 'session') {
-      if (typeof v.version === 'number' && v.version > 3) throw new Error('Pi 会话版本暂不支持')
+      if (typeof v.version === 'number' && v.version > 3) throw new Error(t('Pi 会话版本暂不支持'))
       this.nativeId = name(v.id) ?? ''; this.cwd = name(v.cwd) ?? ''; return
     }
     if (this.agent === 'dsh' && typeof v.cwd === 'string' && typeof v.id === 'string' && (v.type === 'session' || !v.type)) { this.nativeId = name(v.id) ?? ''; this.cwd = name(v.cwd) ?? ''; return }
@@ -132,7 +133,7 @@ export class UsageParser {
     if (this.agent === 'claude' && message.model === '<synthetic>') return
     const at = timestamp(this.agent === 'dsh' ? v.time : v.timestamp ?? message.timestamp)
     const messageId = name(this.agent === 'pi' ? v.id : message.id)
-    if (!at || !messageId || !this.nativeId) { this.issues.add('部分用量缺少时间或消息标识'); return }
+    if (!at || !messageId || !this.nativeId) { this.issues.add(t('部分用量缺少时间或消息标识')); return }
     const usage = this.agent === 'dsh' ? data.usage : message.usage
     const measured = nativeTokens(usage, this.agent)
     const model = name(this.agent === 'dsh' ? object(message.source).model : message.model) ?? this.model
@@ -147,10 +148,10 @@ export class UsageParser {
     // A later fragment without usage cannot erase an already measured response.
     if (prev?.tokens && !fact.tokens) return
     this.facts.set(fact.id, fact)
-    if (this.facts.size > 500000) throw new Error('用量记录超过读取上限')
+    if (this.facts.size > 500000) throw new Error(t('用量记录超过读取上限'))
   }
   finish(): UsageFile {
-    if (!this.nativeId || !isAbsolute(this.cwd) && !this.agent.startsWith('workbuddy') && this.agent !== 'antigravity') throw new Error('原生记录缺少可识别的会话或工作目录')
+    if (!this.nativeId || !isAbsolute(this.cwd) && !this.agent.startsWith('workbuddy') && this.agent !== 'antigravity') throw new Error(t('原生记录缺少可识别的会话或工作目录'))
     return { nativeId: this.nativeId, cwd: this.cwd, parentId: this.parentId, facts: [...this.facts.values()], issues: [...this.issues], ...(this.nativeTotal ? { nativeTotal: this.nativeTotal } : {}) }
   }
 }

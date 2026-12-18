@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -48,14 +49,14 @@ export class AttachedProjectsService {
     const session = this.store.session(input.sessionId)
     const project = this.store.project(input.projectId)
     if (project.id === session.projectId) {
-      throw new Error('该项目已是当前会话的主项目。')
+      throw new Error(t('该项目已是当前会话的主项目。'))
     }
     const current = this.list(input.sessionId)
     if (current.some(item => item.projectId === project.id)) {
-      throw new Error('该项目已挂载到当前会话。')
+      throw new Error(t('该项目已挂载到当前会话。'))
     }
     if (current.length >= 6) {
-      throw new Error('单个会话最多附加 6 个关联项目。')
+      throw new Error(t('单个会话最多附加 6 个关联项目。'))
     }
 
     let effectivePath = project.path
@@ -87,10 +88,10 @@ export class AttachedProjectsService {
       projectId: project.id,
       agentId: session.agentId,
       kind: 'worktree',
-      action: input.mode === 'worktree' ? '挂载多仓库联合 Worktree' : '挂载只读参考项目',
+      action: input.mode === 'worktree' ? t('挂载多仓库联合 Worktree') : t('挂载只读参考项目'),
       target: `${project.name} (${effectivePath})`,
       outcome: 'passed',
-      detail: branch ? `分支 ${branch}` : '只读参考目录（写入将被自动拦截）',
+      detail: branch ? t('分支 {0}', { 0: branch }) : t('只读参考目录（写入将被自动拦截）'),
     })
     return next
   }
@@ -134,10 +135,10 @@ export class AttachedProjectsService {
     if (!list.length) return ''
     const lines = list.map(item =>
       item.mode === 'worktree'
-        ? `- [可写联合 Worktree] ${item.name}：\`${item.effectivePath}\`${item.branch ? `（分支 \`${item.branch}\`）` : ''}`
-        : `- [只读参考目录，严禁修改] ${item.name}：\`${item.effectivePath}\``,
+        ? t('- [可写联合 Worktree] {0}：`{1}`{2}', { 0: item.name, 1: item.effectivePath, 2: item.branch ? t('（分支 `{0}`）', { 0: item.branch }) : '' })
+        : t('- [只读参考目录，严禁修改] {0}：`{1}`', { 0: item.name, 1: item.effectivePath }),
     )
-    return `### 附加多仓库与只读参考目录\n${lines.join('\n')}`
+    return t('### 附加多仓库与只读参考目录\n{0}', { 0: lines.join('\n') })
   }
 }
 
@@ -190,13 +191,13 @@ export class IssueInboxService {
           updatedAt: item.updatedAt,
           projectId: project.id,
         }))
-        return { provider: 'github', issues, note: issues.length ? '' : '当前仓库没有未关闭的 GitHub Issues。' }
+        return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
       } catch (error) {
-        const msg = error instanceof Error ? error.message : '无法读取 GitHub Issues。'
+        const msg = error instanceof Error ? error.message : t('无法读取 GitHub Issues。')
         return {
           provider: 'github',
           issues: [],
-          note: `读取 GitHub Issues 失败（请确认已安装 gh CLI、完成 gh auth login 且该项目关联 GitHub 远端）：${msg.slice(0, 260)}`,
+          note: t('读取 GitHub Issues 失败（请确认已安装 gh CLI、完成 gh auth login 且该项目关联 GitHub 远端）：{0}', { 0: msg.slice(0, 260) }),
         }
       }
     }
@@ -204,7 +205,7 @@ export class IssueInboxService {
     // Linear GraphQL API
     const apiKey = this.store.setting(LINEAR_KEY_SETTING)?.trim()
     if (!apiKey) {
-      return { provider: 'linear', issues: [], note: '尚未配置 Linear API Key，请在下方输入 Personal API Key 后刷新。' }
+      return { provider: 'linear', issues: [], note: t('尚未配置 Linear API Key，请在下方输入 Personal API Key 后刷新。') }
     }
     try {
       const response = await fetch('https://api.linear.app/graphql', {
@@ -243,7 +244,7 @@ export class IssueInboxService {
         }
         errors?: { message?: string }[]
       }
-      if (payload.errors?.length) throw new Error(payload.errors[0]?.message || 'Linear 查询失败')
+      if (payload.errors?.length) throw new Error(payload.errors[0]?.message || t('Linear 查询失败'))
       const nodes = payload.data?.issues?.nodes ?? []
       const issues: InboxIssue[] = nodes.map(item => ({
         id: `linear-${item.id}`,
@@ -258,12 +259,12 @@ export class IssueInboxService {
         updatedAt: item.updatedAt,
         projectId: project.id,
       }))
-      return { provider: 'linear', issues, note: issues.length ? '' : 'Linear 中没有活跃的未完成事项。' }
+      return { provider: 'linear', issues, note: issues.length ? '' : t('Linear 中没有活跃的未完成事项。') }
     } catch (error) {
       return {
         provider: 'linear',
         issues: [],
-        note: `读取 Linear 事项失败：${error instanceof Error ? error.message : '网络或凭据异常'}`,
+        note: t('读取 Linear 事项失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') }),
       }
     }
   }
@@ -271,9 +272,9 @@ export class IssueInboxService {
   async commentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }> {
     const project = this.store.project(projectId)
     const num = issueNumber.replace(/^#/, '').trim()
-    if (!/^\d+$/.test(num)) throw new Error('无效的 Issue 编号。')
+    if (!/^\d+$/.test(num)) throw new Error(t('无效的 Issue 编号。'))
     const trimmed = body.trim().slice(0, 12000)
-    if (!trimmed) throw new Error('评论内容不能为空。')
+    if (!trimmed) throw new Error(t('评论内容不能为空。'))
     const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
     try {
       await exec(ghCmd, ['issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
@@ -283,14 +284,14 @@ export class IssueInboxService {
         projectId: project.id,
         agentId: null,
         kind: 'tool',
-        action: `回写 GitHub Issue #${num}`,
+        action: t('回写 GitHub Issue #{0}', { 0: num }),
         target: `${project.name} #${num}`,
         outcome: 'passed',
         detail: trimmed.slice(0, 200),
       })
-      return { ok: true, message: `已评论到 GitHub Issue #${num}。` }
+      return { ok: true, message: t('已评论到 GitHub Issue #{0}。', { 0: num }) }
     } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : '评论写入失败。' }
+      return { ok: false, message: error instanceof Error ? error.message : t('评论写入失败。') }
     }
   }
 }
@@ -320,10 +321,10 @@ export class RemoteHostsService {
     const port = Math.min(65535, Math.max(1, Math.round(Number(input.port) || 22)))
     const defaultPath = input.defaultPath.trim().slice(0, 500)
     if (!name || !host || !SAFE_HOST_TOKEN.test(host)) {
-      throw new Error('请填写有效的主机名称与域名/IP（仅支持字母、数字、点、下划线和连字符）。')
+      throw new Error(t('请填写有效的主机名称与域名/IP（仅支持字母、数字、点、下划线和连字符）。'))
     }
     if (user && !SAFE_HOST_TOKEN.test(user)) {
-      throw new Error('SSH 用户名包含非法字符。')
+      throw new Error(t('SSH 用户名包含非法字符。'))
     }
     const list = this.list()
     if (input.id) {
@@ -361,7 +362,7 @@ export class RemoteHostsService {
   async probe(id: string): Promise<RemoteHost> {
     const list = this.list()
     const target = list.find(item => item.id === id)
-    if (!target) throw new Error('远程主机配置不存在。')
+    if (!target) throw new Error(t('远程主机配置不存在。'))
     const destination = target.user ? `${target.user}@${target.host}` : target.host
     try {
       const { stdout } = await exec(
@@ -378,11 +379,11 @@ export class RemoteHostsService {
       )
       target.lastProbe = {
         ok: true,
-        detail: stdout.trim().replace(/\s+/g, ' · ').slice(0, 300) || 'SSH 连通成功',
+        detail: stdout.trim().replace(/\s+/g, ' · ').slice(0, 300) || t('SSH 连通成功'),
         checkedAt: Date.now(),
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'SSH 连接失败'
+      const msg = error instanceof Error ? error.message : t('SSH 连接失败')
       target.lastProbe = {
         ok: false,
         detail: msg.slice(0, 300),
@@ -409,7 +410,7 @@ export class RemoteHostsService {
 
   async inspectRepo(hostId: string, remotePath?: string): Promise<RemoteRepoInfo> {
     const target = this.list().find(item => item.id === hostId)
-    if (!target) throw new Error('远程主机配置不存在。')
+    if (!target) throw new Error(t('远程主机配置不存在。'))
     const path = (remotePath?.trim() || target.defaultPath || '.').slice(0, 500)
     const q = this.quotePosix(path)
     const cmd = `cd ${q} && echo "BRANCH:$(git rev-parse --abbrev-ref HEAD)" && echo "COMMIT:$(git rev-parse --short HEAD)" && echo "DIRTY:$(git status --porcelain | wc -l)" && echo "WT_START" && git worktree list --porcelain`
@@ -436,11 +437,11 @@ export class RemoteHostsService {
 
   async createWorktree(hostId: string, remotePath: string, name: string): Promise<{ path: string; branch: string }> {
     const target = this.list().find(item => item.id === hostId)
-    if (!target) throw new Error('远程主机配置不存在。')
+    if (!target) throw new Error(t('远程主机配置不存在。'))
     const slug = name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
-    if (!slug) throw new Error('请输入有效的 Worktree 名称（字母/数字/连字符）。')
+    if (!slug) throw new Error(t('请输入有效的 Worktree 名称（字母/数字/连字符）。'))
     const repoPath = (remotePath.trim() || target.defaultPath).slice(0, 500)
-    if (!repoPath) throw new Error('请指定远程 Git 仓库路径。')
+    if (!repoPath) throw new Error(t('请指定远程 Git 仓库路径。'))
     const branch = `kona/${slug}`
     const dest = `${repoPath.replace(/\/+$/, '')}-wt-${slug}`
     const cmd = `cd ${this.quotePosix(repoPath)} && git worktree add -b ${this.quotePosix(branch)} ${this.quotePosix(dest)} HEAD`

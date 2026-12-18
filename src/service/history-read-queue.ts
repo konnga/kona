@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 /** Bound native processes; explicit history reads take precedence over metadata discovery. */
 export class HistoryReadQueue {
   private active = 0
@@ -5,9 +6,9 @@ export class HistoryReadQueue {
   private waiting: { priority: boolean; resolve: (release: () => void) => void; reject: (error: Error) => void }[] = []
   constructor(private capacity = 3, private maximumWaiting = 32) {}
   acquire(priority = true): Promise<() => void> {
-    if (this.stopped) return Promise.reject(new Error('后台正在退出'))
+    if (this.stopped) return Promise.reject(new Error(t('后台正在退出')))
     if (this.active < this.capacity) { this.active++; return Promise.resolve(this.release()) }
-    if (this.waiting.length >= this.maximumWaiting) return Promise.reject(new Error('等待读取的会话过多，请稍后再试。'))
+    if (this.waiting.length >= this.maximumWaiting) return Promise.reject(new Error(t('等待读取的会话过多，请稍后再试。')))
     return new Promise((resolve, reject) => { this.waiting.push({ priority, resolve, reject }) })
   }
   private release(): () => void {
@@ -20,5 +21,5 @@ export class HistoryReadQueue {
       this.active++; next.resolve(this.release())
     }
   }
-  close(): void { this.stopped = true; for (const job of this.waiting.splice(0)) job.reject(new Error('后台正在退出')) }
+  close(): void { this.stopped = true; for (const job of this.waiting.splice(0)) job.reject(new Error(t('后台正在退出'))) }
 }

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { Store } from './store'
 import type { UsagePriceRule } from '../shared/usage-dashboard'
 import { usagePriceRuleSchema } from './usage-query-schema'
@@ -20,14 +21,14 @@ export class UsagePriceRules {
   changed(rule: UsagePriceRule, remove: boolean, prices: PricingData | null) {
     const value = usagePriceRuleSchema.parse(rule)
     value.model = value.model.trim().toLowerCase(); value.source = value.source.trim()
-    if (!remove && value.target && !matchPrice(value.target, value.source, prices)) throw new Error('目标模型尚无价格，请选择价格表中的型号或填写自定义单价。')
+    if (!remove && value.target && !matchPrice(value.target, value.source, prices)) throw new Error(t('目标模型尚无价格，请选择价格表中的型号或填写自定义单价。'))
     const rows = this.rules.filter(row => row.source !== value.source || row.model.toLowerCase() !== value.model)
     if (!remove) rows.push(value)
-    if (rows.length > 200) throw new Error('最多保存 200 条计价规则')
+    if (rows.length > 200) throw new Error(t('最多保存 200 条计价规则'))
     return rows
   }
   save(rule: UsagePriceRule, remove: boolean, revision: string, prices: PricingData | null) {
-    if (revision !== this.revision) throw new Error('计价设置已变化，请重新预览后保存。')
+    if (revision !== this.revision) throw new Error(t('计价设置已变化，请重新预览后保存。'))
     this.store.setSetting(KEY, JSON.stringify(this.changed(rule, remove, prices)))
   }
 }

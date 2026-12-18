@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // @ts-nocheck -- MIT format compatibility snapshot; Kona validates the worker boundary.
 // Copyright (c) 2026 juejin-cn. See usage-adapters/NOTICE.md and resources/licenses/juejin-usage.txt.
 import { homedir, platform } from 'node:os';
@@ -29,9 +30,9 @@ export function pollIntervalSeconds(): number {
 /** Chinese label for user-facing poll hints, e.g. `1 分钟` / `30 秒`. */
 export function pollIntervalLabel(): string {
   const sec = pollIntervalSeconds();
-  if (sec < 60) return `${sec} 秒`;
+  if (sec < 60) return t('{0} 秒', { 0: sec });
   const min = Math.round(sec / 60);
-  return `${min} 分钟`;
+  return t('{0} 分钟', { 0: min });
 }
 
 export function resolveDataDir(override?: string): string {

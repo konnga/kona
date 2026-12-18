@@ -1,9 +1,10 @@
+import { t } from '../shared/i18n'
 export class ServiceLifecycle {
   private operations = 0
   private closing = false
   constructor(private activeRuns: () => number) {}
   enter(): () => void {
-    if (this.closing) throw new Error('后台正在切换版本，请稍后重试')
+    if (this.closing) throw new Error(t('后台正在切换版本，请稍后重试'))
     this.operations++
     let released = false
     return () => { if (!released) { released = true; this.operations-- } }

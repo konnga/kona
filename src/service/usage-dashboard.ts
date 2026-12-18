@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { basename, normalize, relative, isAbsolute } from 'node:path'
 import type { AgentId, Project, Session } from '../shared/protocol'
 import type { UsageDashboard, UsageDay, UsageFact, UsageGroup, UsageQuery, UsageSession, UsageTotals, UsagePriceRule, UsageDetailInput, UsagePricePreview } from '../shared/usage-dashboard'
@@ -42,7 +43,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
   const addProjectModel = (map: Map<string, UsageGroup>, fact: UsageFact, source: string, cost: number | null) => {
     const model = fact.model ?? 'unknown', id = JSON.stringify([source, model])
     let row = map.get(id)
-    if (!row) { row = { id, label: fact.model ?? '未知模型', source, model, ...emptyUsageTotals() }; map.set(id, row) }
+    if (!row) { row = { id, label: fact.model ?? t('未知模型'), source, model, ...emptyUsageTotals() }; map.set(id, row) }
     add(row, fact, cost)
   }
   const groups = { agents: new Map<string, UsageGroup>(), models: new Map<string, UsageGroup>(), projects: new Map<string, UsageGroup>(), sessions: new Map<string, UsageSession>() }
@@ -58,7 +59,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     const session = byNative.get(sessionKey(agent, profile, nativeId)) ?? (path ? byNative.get(sessionKey(agent, profile, path)) : undefined)
     const label = sourceProjects.get(sessionKey(agent, profile, nativeId)), named = label ? projects.filter(project => project.name === label) : []
     const project = session ? projects.find(p => p.id === session.projectId) : cwd ? projects.filter(p => inProject(cwd, p)).sort((a, b) => b.path.length - a.path.length)[0] : named.length === 1 ? named[0] : undefined
-    const value = { session, projectId: project?.id ?? `external:${usageHash(cwd ? normalize(cwd) : label ?? 'unknown')}`, projectName: project?.name ?? (basename(cwd) || label || '未知项目') }
+    const value = { session, projectId: project?.id ?? `external:${usageHash(cwd ? normalize(cwd) : label ?? 'unknown')}`, projectName: project?.name ?? (basename(cwd) || label || t('未知项目')) }
     locations.set(key, value)
     return value
   }
@@ -87,7 +88,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
       const row = hourly[hour(fact.at)]!
       add(row, fact, cost)
       let model = row.models.find(model => model.id === (fact.model ?? 'unknown'))
-      if (!model) { model = { id: fact.model ?? 'unknown', label: fact.model ?? '未知模型', ...emptyUsageTotals() }; row.models.push(model) }
+      if (!model) { model = { id: fact.model ?? 'unknown', label: fact.model ?? t('未知模型'), ...emptyUsageTotals() }; row.models.push(model) }
       add(model, fact, cost)
     }
     let projectBreakdown = projectModels.get(projectId)
@@ -95,9 +96,9 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     addProjectModel(projectBreakdown, fact, agent, cost)
     const modelId = fact.model ?? 'unknown'
     let dailyModel = day.models.find(model => model.id === modelId)
-    if (!dailyModel) { dailyModel = { id: modelId, label: fact.model ?? '未知模型', ...emptyUsageTotals() }; day.models.push(dailyModel) }
+    if (!dailyModel) { dailyModel = { id: modelId, label: fact.model ?? t('未知模型'), ...emptyUsageTotals() }; day.models.push(dailyModel) }
     add(dailyModel, fact, cost)
-    for (const [kind, id, label] of [['agents', agent, USAGE_AGENT_LABELS[agent] ?? agent], ['models', fact.model ?? 'unknown', fact.model ?? '未知模型'], ['projects', projectId, projectName]] as const) {
+    for (const [kind, id, label] of [['agents', agent, USAGE_AGENT_LABELS[agent] ?? agent], ['models', fact.model ?? 'unknown', fact.model ?? t('未知模型')], ['projects', projectId, projectName]] as const) {
       let group = groups[kind].get(id)
       if (!group) { group = { id, label, ...emptyUsageTotals() }; groups[kind].set(id, group) }
       add(group, fact, cost)
@@ -128,7 +129,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
       for (const fact of ancestor.facts) if (fact.signature) inherited.add(fact.signature)
       parent = ancestor.parentId
     }
-    if (unresolved) { notices.add('部分分叉会话缺少父记录，尚未计入原生用量'); continue }
+    if (unresolved) { notices.add(t('部分分叉会话缺少父记录，尚未计入原生用量')); continue }
     for (const issue of file.issues) notices.add(`${USAGE_AGENT_LABELS[source.agent]}：${issue}`)
     if (!file.facts.length) continue
     const linked = location(source.agent, source.profileId, file.nativeId, file.cwd, file.path).session
@@ -155,7 +156,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     byNative.set(sessionKey(session.agentId, session.profileId ?? '', nativeId), session)
     locations.clear()
     record({ id: `run:${run.id}`, nativeId, at: run.endedAt, model: null, tokens: measured, requests: null }, session.agentId, session.profileId ?? '', session.cwd)
-    if (run.summary?.tokenScope === 'main') notices.add('部分运行统计只包含主调用，子 Agent 用量未确认')
+    if (run.summary?.tokenScope === 'main') notices.add(t('部分运行统计只包含主调用，子 Agent 用量未确认'))
   }
   const sorted = (map: Map<string, UsageGroup>) => [...map.values()].sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label))
   for (const day of daily.values()) day.models.sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label))
@@ -213,14 +214,14 @@ export class UsageDashboardService {
   }
   async savePrice(rule: UsagePriceRule, remove: boolean, revision: string) {
     await this.pricing.load()
-    if (revision !== this.priceRevision()) throw new Error('价格表或计价设置已变化，请重新预览后保存。')
+    if (revision !== this.priceRevision()) throw new Error(t('价格表或计价设置已变化，请重新预览后保存。'))
     this.rules.save(rule, remove, this.rules.revision, this.pricing.data); this.detailCache.clear()
   }
   async retrySource(id: string) {
     const roots = this.roots(), native = roots.find(root => root.id === id)
     if (native) { while (this.collector.active) await this.collector.refresh([], true); await this.collector.refresh([native], true) }
     else if (this.external.roots.some(root => root.id === id)) await this.external.retry(id)
-    else throw new Error('来源已变化，请刷新后重试。')
+    else throw new Error(t('来源已变化，请刷新后重试。'))
     return this.store.usage.statuses([...roots, ...this.external.roots])
   }
   async close() { this.detailCache.clear(); await Promise.all([this.collector.close(), this.pricing.close(), this.external.close()]) }

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { UsageDashboard, UsageDetailGroup, UsageDetailInput, UsageDetailPage, UsageFact, UsagePriceRule, UsageRecordDetail } from '../shared/usage-dashboard'
 import { USAGE_AGENT_LABELS } from '../shared/usage-dashboard'
 import { addUsage, emptyUsageTotals } from './usage-totals'
@@ -35,9 +36,9 @@ export class UsageDetailCache {
       const held = this.entries.get(snapshot ?? '')
       // A short-lived immutable snapshot keeps pages consistent while collection continues.
       if (held && held.queryKey === queryKey && held.priceKey === priceKey) key = held.key
-      if (snapshot !== key || view !== input.view || !/^\d+$/.test(position ?? '')) throw new Error('用量或价格已更新，请重新打开明细。')
+      if (snapshot !== key || view !== input.view || !/^\d+$/.test(position ?? '')) throw new Error(t('用量或价格已更新，请重新打开明细。'))
       offset = Number(position)
-      if (!Number.isSafeInteger(offset)) throw new Error('明细分页无效')
+      if (!Number.isSafeInteger(offset)) throw new Error(t('明细分页无效'))
     }
     let snapshot = this.entries.get(key)
     if (!snapshot) {
@@ -68,7 +69,7 @@ export class UsageDetailCache {
           const model = record.fact.model ?? 'unknown', id = input.view === 'models' ? JSON.stringify([record.agent, model]) : record.sessionKey
           let row = grouped.get(id)
           if (!row) {
-            row = { id, source: record.agent, label: input.view === 'models' ? model === 'unknown' ? '未知模型' : model : record.sessionLabel, ...emptyUsageTotals(), ...(input.view === 'models' ? { model } : { sessionId: record.sessionId, granularity: granularity(record) }) }
+            row = { id, source: record.agent, label: input.view === 'models' ? model === 'unknown' ? t('未知模型') : model : record.sessionLabel, ...emptyUsageTotals(), ...(input.view === 'models' ? { model } : { sessionId: record.sessionId, granularity: granularity(record) }) }
             grouped.set(id, row)
           }
           addUsage(row, record.fact, record.cost)

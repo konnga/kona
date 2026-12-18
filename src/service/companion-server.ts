@@ -1,3 +1,4 @@
+import { getLocale, t } from '../shared/i18n'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { networkInterfaces } from 'node:os'
@@ -26,12 +27,31 @@ function lanAddresses(): string[] {
   return urls
 }
 
-const COMPANION_HTML = `<!doctype html>
-<html lang="zh-CN">
+function renderCompanionHtml(): string {
+  const escHtml = (value: string) => value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch))
+  const strings = {
+    title: t('Kona 移动审批伴侣'),
+    connecting: t('连接中…'),
+    tokenHint: t('请输入配对令牌（可在 Kona 设置 → 网络与远程 中复制）'),
+    tokenPlaceholder: t('输入令牌'),
+    connect: t('连接'),
+    needToken: t('需要令牌'),
+    unpaired: t('未配对'),
+    connectedPrefix: t('已连接 · '),
+    itemsSuffix: t(' 项'),
+    empty: t('当前没有活跃或待处理的会话。'),
+    allow: t('允许'),
+    deny: t('拒绝'),
+    stop: t('停止运行'),
+    followUp: t('快捷追问或下一步指令…'),
+    send: t('发送'),
+  }
+  return `<!doctype html>
+<html lang="${escHtml(getLocale())}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Kona 移动审批伴侣</title>
+<title>${escHtml(strings.title)}</title>
 <style>
   :root { color-scheme: light dark; --bg: #f5f5f7; --card: #ffffff; --text: #1c1c1e; --muted: #6e6e73; --line: rgba(0,0,0,.1); --accent: #006adc; --warn: #d97706; --ok: #15803d; --danger: #dc2626; }
   @media (prefers-color-scheme: dark) { :root { --bg: #141416; --card: #1f1f22; --text: #f2f2f7; --muted: #a1a1aa; --line: rgba(255,255,255,.12); --accent: #409cff; } }
@@ -54,20 +74,21 @@ const COMPANION_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-<header><h1>Kona 移动审批伴侣</h1><span id="status" class="pill">连接中…</span></header>
+<header><h1>${escHtml(strings.title)}</h1><span id="status" class="pill">${escHtml(strings.connecting)}</span></header>
 <div id="authBox" class="card" style="display:none">
-  <p style="margin-top:0">请输入配对令牌（可在 Kona 设置 → 通用 中复制）</p>
-  <div class="row"><input id="tokenInput" placeholder="输入令牌" /><button class="primary" onclick="saveToken()">连接</button></div>
+  <p style="margin-top:0">${escHtml(strings.tokenHint)}</p>
+  <div class="row"><input id="tokenInput" placeholder="${escHtml(strings.tokenPlaceholder)}" /><button class="primary" onclick="saveToken()">${escHtml(strings.connect)}</button></div>
 </div>
 <main id="app"></main>
 <script>
+const S = ${JSON.stringify(strings)};
 const urlToken = new URLSearchParams(location.search).get('token');
 if (urlToken) { sessionStorage.setItem('kona.companion.token', urlToken); history.replaceState({}, '', '/'); }
 let token = sessionStorage.getItem('kona.companion.token') || '';
 function saveToken() { token = document.getElementById('tokenInput').value.trim(); sessionStorage.setItem('kona.companion.token', token); poll(); }
 async function api(path, body) {
   const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  if (res.status === 401) { document.getElementById('authBox').style.display = 'block'; document.getElementById('status').textContent = '需要令牌'; throw new Error('unauthorized'); }
+  if (res.status === 401) { document.getElementById('authBox').style.display = 'block'; document.getElementById('status').textContent = S.needToken; throw new Error('unauthorized'); }
   document.getElementById('authBox').style.display = 'none';
   return res.json();
 }
@@ -76,17 +97,17 @@ async function stopSession(sessionId) { await api('/api/stop', { sessionId }); p
 async function sendMsg(sessionId) { const el = document.getElementById('msg-' + sessionId); const text = (el?.value || '').trim(); if (!text) return; el.value = ''; await api('/api/send', { sessionId, text }); poll(); }
 function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 async function poll() {
-  if (!token) { document.getElementById('authBox').style.display = 'block'; document.getElementById('status').textContent = '未配对'; return; }
+  if (!token) { document.getElementById('authBox').style.display = 'block'; document.getElementById('status').textContent = S.unpaired; return; }
   try {
     const data = await api('/api/state');
-    document.getElementById('status').textContent = '已连接 · ' + data.sessions.length + ' 项';
+    document.getElementById('status').textContent = S.connectedPrefix + data.sessions.length + S.itemsSuffix;
     const root = document.getElementById('app');
-    if (!data.sessions.length) { root.innerHTML = '<div class="card"><span class="muted">当前没有活跃或待处理的会话。</span></div>'; return; }
+    if (!data.sessions.length) { root.innerHTML = '<div class="card"><span class="muted">' + esc(S.empty) + '</span></div>'; return; }
     root.innerHTML = data.sessions.map(s => {
-      const reqs = (s.approvals || []).map(a => '<div class="approval"><div><strong>' + esc(a.title) + '</strong></div>' + (a.target ? '<code>' + esc(a.target) + '</code>' : '') + '<div class="actions"><button class="primary" onclick="decide(\\'' + esc(s.id) + '\\',\\'' + esc(a.requestId) + '\\',true)">允许</button><button class="danger" onclick="decide(\\'' + esc(s.id) + '\\',\\'' + esc(a.requestId) + '\\',false)">拒绝</button></div></div>').join('');
+      const reqs = (s.approvals || []).map(a => '<div class="approval"><div><strong>' + esc(a.title) + '</strong></div>' + (a.target ? '<code>' + esc(a.target) + '</code>' : '') + '<div class="actions"><button class="primary" onclick="decide(\\'' + esc(s.id) + '\\',\\'' + esc(a.requestId) + '\\',true)">' + esc(S.allow) + '</button><button class="danger" onclick="decide(\\'' + esc(s.id) + '\\',\\'' + esc(a.requestId) + '\\',false)">' + esc(S.deny) + '</button></div></div>').join('');
       const controls = ['starting','running','awaiting'].includes(s.state)
-        ? '<div class="actions"><button class="danger" onclick="stopSession(\\'' + esc(s.id) + '\\')">停止运行</button></div>'
-        : '<div class="row"><input id="msg-' + esc(s.id) + '" placeholder="快捷追问或下一步指令…" /><button class="primary" onclick="sendMsg(\\'' + esc(s.id) + '\\')">发送</button></div>';
+        ? '<div class="actions"><button class="danger" onclick="stopSession(\\'' + esc(s.id) + '\\')">' + esc(S.stop) + '</button></div>'
+        : '<div class="row"><input id="msg-' + esc(s.id) + '" placeholder="' + esc(S.followUp) + '" /><button class="primary" onclick="sendMsg(\\'' + esc(s.id) + '\\')">' + esc(S.send) + '</button></div>';
       return '<div class="card"><div class="card-top"><strong>' + esc(s.title) + '</strong><span class="pill">' + esc(s.state) + '</span></div><div class="muted">' + esc(s.projectName) + ' · ' + esc(s.agentId) + '</div>' + reqs + controls + '</div>';
     }).join('');
   } catch {}
@@ -96,6 +117,7 @@ setInterval(poll, 2500);
 </script>
 </body>
 </html>`
+}
 
 export class CompanionServer {
   private server: Server | null = null
@@ -140,7 +162,7 @@ export class CompanionServer {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         if (req.method === 'GET' && url.pathname === '/') {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-          res.end(COMPANION_HTML)
+          res.end(renderCompanionHtml())
           return
         }
         res.setHeader('Content-Type', 'application/json; charset=utf-8')

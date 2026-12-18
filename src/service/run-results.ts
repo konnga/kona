@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { listFiles, workspaceFileSnapshot } from './files'
 import type { RunArtifact, WorkspaceSample } from '../shared/run-results'
 import { lstat, realpath } from 'node:fs/promises'
@@ -24,32 +25,32 @@ export async function sampleWorkspace(cwd: string, cancelled: () => boolean = ()
   const notice = (text: string) => { sample.complete = false; if (!sample.notices.includes(text)) sample.notices.push(text) }
   const pending = ['']
   while (pending.length) {
-    if (cancelled()) { notice('采集已中断。'); break }
-    if (Date.now() - started > 5000 || visited >= 2000 || total >= 64 * 1024 * 1024) { notice('目录采集达到时间、文件数量或大小上限。'); break }
-    if (++directories > 2000) { notice('目录数量超过采集上限。'); break }
+    if (cancelled()) { notice(t('采集已中断。')); break }
+    if (Date.now() - started > 5000 || visited >= 2000 || total >= 64 * 1024 * 1024) { notice(t('目录采集达到时间、文件数量或大小上限。')); break }
+    if (++directories > 2000) { notice(t('目录数量超过采集上限。')); break }
     const path = pending.shift()!
-    if (path.split('/').length > 20) { notice('部分目录超过采集深度。'); continue }
+    if (path.split('/').length > 20) { notice(t('部分目录超过采集深度。')); continue }
     let listing
-    try { listing = await listFiles(root, path, true) } catch { notice('部分目录不可读取或正在变化。'); continue }
-    if (listing.truncated) notice('部分目录超过条目上限。')
+    try { listing = await listFiles(root, path, true) } catch { notice(t('部分目录不可读取或正在变化。')); continue }
+    if (listing.truncated) notice(t('部分目录超过条目上限。'))
     for (const entry of listing.entries) {
       if (containsHome && (entry.path === containsHome || entry.path.startsWith(`${containsHome}/`))) continue
       if (home === root && ['kona.sqlite', 'kona.sqlite-wal', 'kona.sqlite-shm', 'service.json', 'service.lock', 'attachments'].includes(entry.name)) continue
       if (excluded.has(entry.name)) continue
-      if (!validResultPath(entry.path)) { notice('部分路径不支持采集。'); continue }
-      if (entry.kind === 'directory') { if (pending.length < 2000) pending.push(entry.path); else notice('目录数量超过采集上限。'); continue }
-      if (entry.kind !== 'file') { notice('软链接和特殊文件未采集。'); continue }
-      if (++visited > 2000 || cancelled() || Date.now() - started > 5000) { notice('目录采集达到上限或已中断。'); break }
+      if (!validResultPath(entry.path)) { notice(t('部分路径不支持采集。')); continue }
+      if (entry.kind === 'directory') { if (pending.length < 2000) pending.push(entry.path); else notice(t('目录数量超过采集上限。')); continue }
+      if (entry.kind !== 'file') { notice(t('软链接和特殊文件未采集。')); continue }
+      if (++visited > 2000 || cancelled() || Date.now() - started > 5000) { notice(t('目录采集达到上限或已中断。')); break }
       try {
         const file = await workspaceFileSnapshot(root, entry.path)
-        if (total + file.bytes.length > 64 * 1024 * 1024) { notice('文件总大小超过采集上限。'); continue }
+        if (total + file.bytes.length > 64 * 1024 * 1024) { notice(t('文件总大小超过采集上限。')); continue }
         total += file.bytes.length; sample.files.push(file.version); bytes.set(entry.path, file.bytes)
-      } catch { notice('部分文件不可读取、超过 32 MB 或正在变化。') }
+      } catch { notice(t('部分文件不可读取、超过 32 MB 或正在变化。')) }
     }
   }
   sample.files.sort((a, b) => a.path.localeCompare(b.path))
   const rootAfter = await lstat(root)
-  if (rootAfter.ino !== rootBefore.ino || rootAfter.dev !== rootBefore.dev || rootAfter.mtimeMs !== rootBefore.mtimeMs) notice('采集期间根目录发生变化。')
+  if (rootAfter.ino !== rootBefore.ino || rootAfter.dev !== rootBefore.dev || rootAfter.mtimeMs !== rootBefore.mtimeMs) notice(t('采集期间根目录发生变化。'))
   return { sample, bytes }
 }
 

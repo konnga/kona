@@ -1,3 +1,4 @@
+import { t } from '../../../../../shared/i18n'
 // @ts-nocheck -- MIT format compatibility snapshot; Kona validates the worker boundary.
 // Copyright (c) 2026 juejin-cn. See usage-adapters/NOTICE.md and resources/licenses/juejin-usage.txt.
 import { execFile } from 'node:child_process';
@@ -41,12 +42,12 @@ export class CursorSafeStorageError extends Error {
   }
 }
 
-const KEYCHAIN_PROMPT = '点击刷新并允许钥匙串访问（建议选「始终允许」）';
-const KEYCHAIN_DENIED = '无法读取 Cursor 登录信息，请点刷新并在钥匙串弹窗选择「始终允许」';
-const LINUX_KEYRING_PROMPT = '点击刷新并允许解锁钥匙环（如有弹窗）';
-const LINUX_KEYRING_DENIED = '无法读取 Cursor 登录信息，请点刷新并在钥匙环弹窗中授权';
-const DECRYPT_FAILED = '无法解密 Cursor 登录信息，请打开 Cursor 后重试';
-const WINDOWS_DECRYPT_FAILED = '无法解密 Cursor 登录信息，请确认已用同一 Windows 用户打开过 Cursor';
+const KEYCHAIN_PROMPT = t('点击刷新并允许钥匙串访问（建议选「始终允许」）');
+const KEYCHAIN_DENIED = t('无法读取 Cursor 登录信息，请点刷新并在钥匙串弹窗选择「始终允许」');
+const LINUX_KEYRING_PROMPT = t('点击刷新并允许解锁钥匙环（如有弹窗）');
+const LINUX_KEYRING_DENIED = t('无法读取 Cursor 登录信息，请点刷新并在钥匙环弹窗中授权');
+const DECRYPT_FAILED = t('无法解密 Cursor 登录信息，请打开 Cursor 后重试');
+const WINDOWS_DECRYPT_FAILED = t('无法解密 Cursor 登录信息，请确认已用同一 Windows 用户打开过 Cursor');
 
 export interface CursorSafeStorageOptions {
   platform?: NodeJS.Platform;
@@ -375,27 +376,27 @@ export async function loadWindowsOsCryptKeyFromLocalState(
   } catch {
     throw new CursorSafeStorageError(
       'decrypt-failed',
-      '找不到 Cursor Local State，请先打开一次 Cursor',
+      t('找不到 Cursor Local State，请先打开一次 Cursor'),
     );
   }
   let parsed: { os_crypt?: { encrypted_key?: unknown } };
   try {
     parsed = JSON.parse(raw) as { os_crypt?: { encrypted_key?: unknown } };
   } catch {
-    throw new CursorSafeStorageError('malformed', 'Cursor Local State 不是有效 JSON');
+    throw new CursorSafeStorageError('malformed', t('Cursor Local State 不是有效 JSON'));
   }
   const encKeyB64 = parsed.os_crypt?.encrypted_key;
   if (typeof encKeyB64 !== 'string' || !encKeyB64) {
     throw new CursorSafeStorageError(
       'decrypt-failed',
-      'Cursor Local State 缺少加密密钥，请打开一次 Cursor 后重试',
+      t('Cursor Local State 缺少加密密钥，请打开一次 Cursor 后重试'),
     );
   }
   const encKey = Buffer.from(encKeyB64, 'base64');
   if (encKey.subarray(0, DPAPI_PREFIX.length).toString('latin1') !== DPAPI_PREFIX) {
     throw new CursorSafeStorageError(
       'unsupported-platform',
-      'Cursor 启用了无法在本机解密的 App-Bound 加密',
+      t('Cursor 启用了无法在本机解密的 App-Bound 加密'),
     );
   }
   const key = await unprotect(encKey.subarray(DPAPI_PREFIX.length));
@@ -610,6 +611,6 @@ export async function unwrapCursorAccessToken(
 
   throw new CursorSafeStorageError(
     'unsupported-platform',
-    '当前系统暂不支持读取 Cursor 的加密登录信息',
+    t('当前系统暂不支持读取 Cursor 的加密登录信息'),
   );
 }

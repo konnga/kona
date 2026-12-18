@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
@@ -315,7 +316,7 @@ async function runShellCommand(cwd: string, command: string, timeoutMs = 60000):
     })
     child.on('close', code => {
       clearTimeout(timer)
-      const text = timedOut ? `${output}\n[超时已终止（${Math.round(timeoutMs / 1000)}s）]` : output
+      const text = timedOut ? t('{0}\n[超时已终止（{1}s）]', { 0: output, 1: Math.round(timeoutMs / 1000) }) : output
       resolvePromise({ exitCode: timedOut ? -1 : code, output: text.trim(), durationMs: Date.now() - started })
     })
   })
@@ -460,10 +461,10 @@ export class PlatformGovernanceService {
         projectId: session.projectId,
         agentId: session.agentId,
         kind: 'gate',
-        action: `质量门禁：${gate.name}`,
+        action: t('质量门禁：{0}', { 0: gate.name }),
         target: gate.command,
         outcome: passed ? 'passed' : 'failed',
-        detail: passed ? `通过（${exec.durationMs}ms）` : `退出码 ${exec.exitCode}：${exec.output.slice(0, 240)}`,
+        detail: passed ? t('通过（{0}ms）', { 0: exec.durationMs }) : t('退出码 {0}：{1}', { 0: exec.exitCode, 1: exec.output.slice(0, 240) }),
       })
     }
     this.gateRunsCache[sessionId] = runs
@@ -480,7 +481,7 @@ export class PlatformGovernanceService {
         const count = this.autoFixCounts.get(sessionId) ?? 0
         if (count < gate.maxAutoFixRounds) {
           this.autoFixCounts.set(sessionId, count + 1)
-          const feedback = `自动质量门禁「${failed.name}」（\`${failed.command}\`）未通过（退出码 ${failed.exitCode}，第 ${count + 1}/${gate.maxAutoFixRounds} 轮自动修复）：\n\n\`\`\`\n${failed.output.slice(0, 4000)}\n\`\`\`\n\n请根据上述输出修复问题。`
+          const feedback = t('自动质量门禁「{0}」（`{1}`）未通过（退出码 {2}，第 {3}/{4} 轮自动修复）：\n\n```\n{5}\n```\n\n请根据上述输出修复问题。', { 0: failed.name, 1: failed.command, 2: failed.exitCode, 3: count + 1, 4: gate.maxAutoFixRounds, 5: failed.output.slice(0, 4000) })
           void this.hooks.send(sessionId, feedback).catch(() => {})
         }
       } else if (runs.every(r => r.passed)) {
@@ -547,19 +548,19 @@ export class PlatformGovernanceService {
     const project = this.store.project(projectId)
     const normalized = resolve(targetPath)
     if (normalized === resolve(project.path)) {
-      throw new Error('不能删除项目主工作目录。')
+      throw new Error(t('不能删除项目主工作目录。'))
     }
     const all = await this.listWorktrees()
     const entry = all.find(item => item.projectId === projectId && resolve(item.path) === normalized)
-    if (!entry) throw new Error('未找到对应的 Worktree。')
+    if (!entry) throw new Error(t('未找到对应的 Worktree。'))
     if (entry.sessionId && this.hooks.isSessionBusy(entry.sessionId)) {
-      throw new Error('该 Worktree 关联的会话仍在运行，请先停止。')
+      throw new Error(t('该 Worktree 关联的会话仍在运行，请先停止。'))
     }
     if (this.hooks.hasActiveTerminal(normalized)) {
-      throw new Error('该 Worktree 仍有活动终端，请先关闭终端。')
+      throw new Error(t('该 Worktree 仍有活动终端，请先关闭终端。'))
     }
     if (entry.dirty) {
-      throw new Error('该 Worktree 包含未提交改动，请先处理或提交后再清理。')
+      throw new Error(t('该 Worktree 包含未提交改动，请先处理或提交后再清理。'))
     }
 
     if (entry.prunable) {
@@ -584,16 +585,16 @@ export class PlatformGovernanceService {
       projectId: project.id,
       agentId: null,
       kind: 'worktree',
-      action: '清理 Worktree',
+      action: t('清理 Worktree'),
       target: normalized,
       outcome: 'info',
-      detail: branchDeleted ? `已移除目录并删除已合入分支 ${entry.branch}` : '已移除 Worktree 目录',
+      detail: branchDeleted ? t('已移除目录并删除已合入分支 {0}', { 0: entry.branch }) : t('已移除 Worktree 目录'),
     })
     this.hooks.notifyChanged()
     return {
       removed: true,
       branchDeleted,
-      message: branchDeleted ? `已清理 Worktree 并删除分支 ${entry.branch}。` : '已清理 Worktree 目录。',
+      message: branchDeleted ? t('已清理 Worktree 并删除分支 {0}。', { 0: entry.branch }) : t('已清理 Worktree 目录。'),
     }
   }
 
@@ -601,23 +602,23 @@ export class PlatformGovernanceService {
     const parentTask = this.store.tasks.get(parentTaskId)
     const childTask = this.store.tasks.get(childTaskId)
     if (childTask.status !== 'accepted') {
-      throw new Error('请先验收子任务后再集成代码到父任务分支。')
+      throw new Error(t('请先验收子任务后再集成代码到父任务分支。'))
     }
     const parentSession = this.store.session(parentTask.currentSessionId)
     const childSession = this.store.session(childTask.currentSessionId)
     if (this.hooks.isSessionBusy(parentSession.id) || this.hooks.isSessionBusy(childSession.id)) {
-      throw new Error('父任务或子任务正在运行中，请等待结束后再集成。')
+      throw new Error(t('父任务或子任务正在运行中，请等待结束后再集成。'))
     }
     const parentStatus = (await git(parentSession.cwd, ['status', '--porcelain'], undefined, 8000)).toString('utf8').trim()
     if (parentStatus) {
-      throw new Error('父任务工作区存在未提交改动，请先提交或暂存后再集成子任务代码。')
+      throw new Error(t('父任务工作区存在未提交改动，请先提交或暂存后再集成子任务代码。'))
     }
     const childHead = (await git(childSession.cwd, ['rev-parse', 'HEAD'], undefined, 8000)).toString('utf8').trim()
     const base = childSession.baseCommit || (await git(parentSession.cwd, ['merge-base', 'HEAD', childHead], undefined, 8000)).toString('utf8').trim()
     const commitsRaw = (await git(childSession.cwd, ['rev-list', '--reverse', `${base}..${childHead}`], undefined, 8000)).toString('utf8').trim()
     const commits = commitsRaw ? commitsRaw.split(/\r?\n/).filter(Boolean) : []
     if (!commits.length) {
-      return { status: 'noop', commitsApplied: 0, message: '子任务分支相比基线没有新提交可集成。' }
+      return { status: 'noop', commitsApplied: 0, message: t('子任务分支相比基线没有新提交可集成。') }
     }
 
     try {
@@ -632,13 +633,13 @@ export class PlatformGovernanceService {
         projectId: parentSession.projectId,
         agentId: parentSession.agentId,
         kind: 'worktree',
-        action: mode === 'merge' ? '合并子任务分支' : 'Cherry-pick 子任务提交',
-        target: `${childTask.title} (${commits.length} 个提交)`,
+        action: mode === 'merge' ? t('合并子任务分支') : t('Cherry-pick 子任务提交'),
+        target: t('{0} ({1} 个提交)', { 0: childTask.title, 1: commits.length }),
         outcome: 'passed',
-        detail: `已将 ${commits.length} 个提交集成到 ${parentSession.cwd}`,
+        detail: t('已将 {0} 个提交集成到 {1}', { 0: commits.length, 1: parentSession.cwd }),
       })
       this.hooks.notifyChanged(parentSession.id)
-      return { status: 'merged', commitsApplied: commits.length, message: `已成功集成 ${commits.length} 个子任务提交到父任务分支。` }
+      return { status: 'merged', commitsApplied: commits.length, message: t('已成功集成 {0} 个子任务提交到父任务分支。', { 0: commits.length }) }
     } catch {
       // Check if conflict markers exist in parent workspace
       const unmerged = (await git(parentSession.cwd, ['diff', '--name-only', '--diff-filter=U'], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
@@ -649,19 +650,19 @@ export class PlatformGovernanceService {
           projectId: parentSession.projectId,
           agentId: parentSession.agentId,
           kind: 'worktree',
-          action: '集成子任务存在冲突',
+          action: t('集成子任务存在冲突'),
           target: childTask.title,
           outcome: 'info',
-          detail: `冲突文件：${unmerged.split(/\r?\n/).join(', ')}`,
+          detail: t('冲突文件：{0}', { 0: unmerged.split(/\r?\n/).join(', ') }),
         })
         this.hooks.notifyChanged(parentSession.id)
         return {
           status: 'conflicts',
           commitsApplied: 0,
-          message: `集成时出现冲突（${unmerged.split(/\r?\n/).length} 个文件），请前往父会话「工作区 → 变更」使用三方冲突编辑器解决并继续。`,
+          message: t('集成时出现冲突（{0} 个文件），请前往父会话「工作区 → 变更」使用三方冲突编辑器解决并继续。', { 0: unmerged.split(/\r?\n/).length }),
         }
       }
-      throw new Error('集成子任务提交失败，请检查父任务与子任务的 Git 状态。')
+      throw new Error(t('集成子任务提交失败，请检查父任务与子任务的 Git 状态。'))
     }
   }
 
@@ -684,7 +685,7 @@ export class PlatformGovernanceService {
   async syncProjectRules(projectId: string, content: string, targets: ProjectRuleTarget[]): Promise<ProjectRuleFile[]> {
     const project = this.store.project(projectId)
     const validTargets = targets.filter(t => RULE_TARGETS.includes(t))
-    if (!validTargets.length) throw new Error('请至少选择一个目标规则文件。')
+    if (!validTargets.length) throw new Error(t('请至少选择一个目标规则文件。'))
     const normalized = content.slice(0, 64_000)
     for (const target of validTargets) {
       const fullPath = join(project.path, target)
@@ -697,10 +698,10 @@ export class PlatformGovernanceService {
       projectId: project.id,
       agentId: null,
       kind: 'rules',
-      action: '同步项目规则文件',
+      action: t('同步项目规则文件'),
       target: validTargets.join(', '),
       outcome: 'passed',
-      detail: `已同步 ${normalized.length} 字符到 ${validTargets.length} 个规则文件`,
+      detail: t('已同步 {0} 字符到 {1} 个规则文件', { 0: normalized.length, 1: validTargets.length }),
     })
     return this.readProjectRules(projectId)
   }
@@ -712,9 +713,9 @@ export class PlatformGovernanceService {
   async createCompare(input: CreateCompareInput): Promise<CompareRun> {
     const project = this.store.project(input.projectId)
     const prompt = input.prompt.trim()
-    if (!prompt) throw new Error('请输入要并行对比的任务描述。')
+    if (!prompt) throw new Error(t('请输入要并行对比的任务描述。'))
     if (input.candidates.length < 2 || input.candidates.length > 4) {
-      throw new Error('并行对比需要选择 2 到 4 个 Agent。')
+      throw new Error(t('并行对比需要选择 2 到 4 个 Agent。'))
     }
     const title = input.title.trim().slice(0, 120) || prompt.replace(/\s+/g, ' ').slice(0, 48)
     const createdCandidates: CompareRun['candidates'] = []
@@ -727,7 +728,7 @@ export class PlatformGovernanceService {
         isolated: true,
         historyMode: 'local',
       })
-      this.store.rename(session.id, `[对比] ${title} · ${candidate.agentId}`)
+      this.store.rename(session.id, t('[对比] {0} · {1}', { 0: title, 1: candidate.agentId }))
       createdCandidates.push({
         sessionId: session.id,
         agentId: candidate.agentId,
@@ -758,10 +759,10 @@ export class PlatformGovernanceService {
       projectId: project.id,
       agentId: null,
       kind: 'compare',
-      action: '启动多 Agent 并行对比',
+      action: t('启动多 Agent 并行对比'),
       target: createdCandidates.map(c => c.label).join(' vs '),
       outcome: 'info',
-      detail: `已在独立 Worktree 中启动 ${createdCandidates.length} 个候选会话`,
+      detail: t('已在独立 Worktree 中启动 {0} 个候选会话', { 0: createdCandidates.length }),
     })
     this.hooks.notifyChanged()
     return structuredClone(compare)
@@ -769,9 +770,9 @@ export class PlatformGovernanceService {
 
   pickCompareWinner(compareId: string, sessionId: string, archiveOthers: boolean): CompareRun {
     const compare = this.comparesCache.find(item => item.id === compareId)
-    if (!compare) throw new Error('对比记录不存在。')
+    if (!compare) throw new Error(t('对比记录不存在。'))
     if (!compare.candidates.some(c => c.sessionId === sessionId)) {
-      throw new Error('所选会话不属于该对比组。')
+      throw new Error(t('所选会话不属于该对比组。'))
     }
     compare.winnerSessionId = sessionId
     if (archiveOthers) {
@@ -789,10 +790,10 @@ export class PlatformGovernanceService {
       projectId: compare.projectId,
       agentId: compare.candidates.find(c => c.sessionId === sessionId)?.agentId ?? null,
       kind: 'compare',
-      action: '采纳对比胜出方案',
+      action: t('采纳对比胜出方案'),
       target: compare.title,
       outcome: 'passed',
-      detail: archiveOthers ? '已采纳胜出会话并归档其余候选会话' : '已标记胜出会话',
+      detail: archiveOthers ? t('已采纳胜出会话并归档其余候选会话') : t('已标记胜出会话'),
     })
     this.hooks.notifyChanged()
     return structuredClone(compare)
@@ -816,7 +817,7 @@ export class PlatformGovernanceService {
         agentId: session.agentId,
         itemId: item.id,
         kind: item.kind,
-        excerpt: excerpt || item.title || '(无文本摘要)',
+        excerpt: excerpt || item.title || t('(无文本摘要)'),
         createdAt: item.createdAt,
       }
     })
@@ -844,7 +845,7 @@ export class PlatformGovernanceService {
     if (event === 'completed' && !cfg.notifyOnComplete) return
     if (event === 'awaiting' && !cfg.notifyOnAwaiting) return
     if (event === 'failed' && !cfg.notifyOnError) return
-    const label = event === 'completed' ? '会话已完成' : event === 'awaiting' ? '会话等待确认' : '会话运行失败'
+    const label = event === 'completed' ? t('会话已完成') : event === 'awaiting' ? t('会话等待确认') : t('会话运行失败')
     const text = `[Kona] ${label} · ${session.title} (${session.agentId})${detail ? `\n${detail.slice(0, 300)}` : ''}`
     try {
       await fetch(cfg.url, {
@@ -865,30 +866,30 @@ export class PlatformGovernanceService {
 
   async testWebhook(url: string): Promise<{ ok: boolean; message: string }> {
     const trimmed = url.trim()
-    if (!/^https?:\/\//i.test(trimmed)) return { ok: false, message: '请输入有效的 http:// 或 https:// Webhook 地址。' }
+    if (!/^https?:\/\//i.test(trimmed)) return { ok: false, message: t('请输入有效的 http:// 或 https:// Webhook 地址。') }
     try {
       const response = await fetch(trimmed, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           msg_type: 'text',
-          text: '[Kona] Webhook 连通性测试消息',
-          content: { text: '[Kona] Webhook 连通性测试消息' },
+          text: t('[Kona] Webhook 连通性测试消息'),
+          content: { text: t('[Kona] Webhook 连通性测试消息') },
           kona: { event: 'test', timestamp: Date.now() },
         }),
         signal: AbortSignal.timeout(8000),
       })
       return response.ok
-        ? { ok: true, message: `发送成功（HTTP ${response.status}）。` }
-        : { ok: false, message: `目标返回 HTTP ${response.status}。` }
+        ? { ok: true, message: t('发送成功（HTTP {0}）。', { 0: response.status }) }
+        : { ok: false, message: t('目标返回 HTTP {0}。', { 0: response.status }) }
     } catch (error) {
-      return { ok: false, message: error instanceof Error ? error.message : '网络请求失败。' }
+      return { ok: false, message: error instanceof Error ? error.message : t('网络请求失败。') }
     }
   }
 
   async runScheduledJob(jobId: string): Promise<{ sessionId: string }> {
     const job = this.settingsCache.scheduledJobs.find(item => item.id === jobId)
-    if (!job) throw new Error('定时任务不存在。')
+    if (!job) throw new Error(t('定时任务不存在。'))
     const session = await this.hooks.createSession({
       projectId: job.projectId,
       agentId: job.agentId,
@@ -896,7 +897,7 @@ export class PlatformGovernanceService {
       isolated: job.isolated,
       historyMode: 'local',
     })
-    this.store.rename(session.id, `[定时] ${job.name}`)
+    this.store.rename(session.id, t('[定时] {0}', { 0: job.name }))
     const now = Date.now()
     job.lastRunAt = now
     job.lastSessionId = session.id
@@ -905,14 +906,14 @@ export class PlatformGovernanceService {
     this.store.setSetting(SETTINGS_KEY, JSON.stringify(this.settingsCache))
     this.recordAudit({
       sessionId: session.id,
-      sessionTitle: `[定时] ${job.name}`,
+      sessionTitle: t('[定时] {0}', { 0: job.name }),
       projectId: job.projectId,
       agentId: job.agentId,
       kind: 'schedule',
-      action: '触发定时巡检任务',
+      action: t('触发定时巡检任务'),
       target: job.name,
       outcome: 'info',
-      detail: `周期每 ${job.intervalMinutes} 分钟`,
+      detail: t('周期每 {0} 分钟', { 0: job.intervalMinutes }),
     })
     void this.hooks.send(session.id, job.prompt).then(
       () => {
@@ -943,13 +944,14 @@ export class PlatformGovernanceService {
             this.hooks.archive(s.id, true)
             this.recordAudit({
               sessionId: s.id, sessionTitle: s.title, projectId: s.projectId, agentId: s.agentId,
-              kind: 'tool', action: `闲置超 ${archiveDays} 天自动归档`, target: s.title, outcome: 'info', detail: '可随时在归档列表恢复',
+              kind: 'tool', action: t('闲置超 {0} 天自动归档', { 0: archiveDays }), target: s.title, outcome: 'info', detail: t('可随时在归档列表恢复'),
             })
           } catch {}
         }
       }
     }
-    const due = this.settingsCache.scheduledJobs.filter(job => job.enabled && job.nextRunAt !== null && job.nextRunAt <= now && job.lastStatus !== 'running')
+    const visibleProjects = new Set(this.store.projects().map(project => project.id))
+    const due = this.settingsCache.scheduledJobs.filter(job => job.enabled && visibleProjects.has(job.projectId) && job.nextRunAt !== null && job.nextRunAt <= now && job.lastStatus !== 'running')
     for (const job of due) {
       try {
         await this.runScheduledJob(job.id)
@@ -963,10 +965,10 @@ export class PlatformGovernanceService {
 
   promoteSessionToTask(sessionId: string, title: string, goal: string) {
     const session = this.store.session(sessionId)
-    if (session.archived) throw new Error('请先恢复归档会话再转为任务。')
+    if (session.archived) throw new Error(t('请先恢复归档会话再转为任务。'))
     const existing = this.store.tasks.forSession(sessionId)
     if (existing) return existing
-    const safeTitle = (title.trim() || session.title || '任务').slice(0, 200)
+    const safeTitle = (title.trim() || session.title || t('任务')).slice(0, 200)
     const safeGoal = (goal.trim() || safeTitle).slice(0, 20000)
     const task = this.store.tasks.insert(session.projectId, session.id, { title: safeTitle, goal: safeGoal, plan: '' })
     this.recordAudit({
@@ -975,10 +977,10 @@ export class PlatformGovernanceService {
       projectId: session.projectId,
       agentId: session.agentId,
       kind: 'tool',
-      action: '普通会话升级为任务',
+      action: t('普通会话升级为任务'),
       target: safeTitle,
       outcome: 'passed',
-      detail: '已关联当前会话与工作目录',
+      detail: t('已关联当前会话与工作目录'),
     })
     this.hooks.notifyChanged(session.id)
     return task
@@ -994,12 +996,12 @@ export class PlatformGovernanceService {
         projectId,
         agentId: null,
         kind: 'worktree',
-        action: 'Worktree 环境初始化',
+        action: t('Worktree 环境初始化'),
         target: worktreePath,
         outcome: outcome.setupRan && outcome.setupPassed === false ? 'failed' : 'passed',
         detail: [
-          outcome.copiedFiles.length ? `复制 ${outcome.copiedFiles.length} 项配置（${outcome.copiedFiles.slice(0, 4).join(', ')}）` : '',
-          outcome.setupRan ? `setup 脚本${outcome.setupPassed ? '成功' : '失败'}` : '',
+          outcome.copiedFiles.length ? t('复制 {0} 项配置（{1}）', { 0: outcome.copiedFiles.length, 1: outcome.copiedFiles.slice(0, 4).join(', ') }) : '',
+          outcome.setupRan ? t('setup 脚本{0}', { 0: outcome.setupPassed ? t('成功') : t('失败') }) : '',
         ].filter(Boolean).join(' · '),
       })
     }
@@ -1019,15 +1021,15 @@ export class PlatformGovernanceService {
     }
     const gates = this.gateRunsCache[sessionId] ?? []
     const gateSummary = gates.length
-      ? gates.map(g => `- ${g.name} (\`${g.command}\`): ${g.passed ? `通过 (${g.durationMs}ms)` : `失败 (退出码 ${g.exitCode})`}`).join('\n')
+      ? gates.map(g => `- ${g.name} (\`${g.command}\`): ${g.passed ? t('通过 ({0}ms)', { 0: g.durationMs }) : t('失败 (退出码 {0})', { 0: g.exitCode })}`).join('\n')
       : ''
     const attachedMd = this.hooks.attachedProjectsMarkdown(sessionId)
     const parts = [
-      `### 结构化工作区上下文（${session.title}）`,
-      `- 工作目录：\`${session.cwd}\`${branch ? ` · 分支：\`${branch}\`` : ''}`,
-      changedFiles.length ? `- 已变更文件（${ws?.files.length ?? changedFiles.length}）：\n${changedFiles.map(f => `  - ${f}`).join('\n')}` : '- 当前工作区无未提交变更',
-      ...(diffStat ? [`- Diff 统计：\n\`\`\`\n${diffStat}\n\`\`\``] : []),
-      ...(gateSummary ? [`- 最近质量门禁：\n${gateSummary}`] : []),
+      t('### 结构化工作区上下文（{0}）', { 0: session.title }),
+      t('- 工作目录：`{0}`{1}', { 0: session.cwd, 1: branch ? t(' · 分支：`{0}`', { 0: branch }) : '' }),
+      changedFiles.length ? t('- 已变更文件（{0}）：\n{1}', { 0: ws?.files.length ?? changedFiles.length, 1: changedFiles.map(f => `  - ${f}`).join('\n') }) : t('- 当前工作区无未提交变更'),
+      ...(diffStat ? [t('- Diff 统计：\n```\n{0}\n```', { 0: diffStat })] : []),
+      ...(gateSummary ? [t('- 最近质量门禁：\n{0}', { 0: gateSummary })] : []),
       ...(attachedMd ? ['', attachedMd] : []),
     ]
     return {
@@ -1111,12 +1113,12 @@ export class PlatformGovernanceService {
     const bundle = await this.buildContextBundle(session.id).catch(() => null)
     if (!bundle || !bundle.changedFiles.length) return
     const goal = [
-      `请作为独立的异构只读代码评审员，对 ${session.agentId} 刚刚完成的改动进行严格 Code Review。`,
-      '请聚焦：逻辑缺陷、边界条件、并发安全、类型与错误处理、以及潜在回归风险，按「文件路径 + 问题说明 + 最小修复建议」列出。若无阻断问题，请明确说明「结论：通过」。',
+      t('请作为独立的异构只读代码评审员，对 {0} 刚刚完成的改动进行严格 Code Review。', { 0: session.agentId }),
+      t('请聚焦：逻辑缺陷、边界条件、并发安全、类型与错误处理、以及潜在回归风险，按「文件路径 + 问题说明 + 最小修复建议」列出。若无阻断问题，请明确说明「结论：通过」。'),
       '',
       bundle.markdown,
     ].join('\n')
-    await this.hooks.dispatchAutoReview(session.id, cfg.reviewerAgentId, `自动交叉评审 · ${session.title}`, goal)
+    await this.hooks.dispatchAutoReview(session.id, cfg.reviewerAgentId, t('自动交叉评审 · {0}', { 0: session.title }), goal)
   }
 
   close(): void {

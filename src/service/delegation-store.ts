@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Task } from '../shared/tasks'
 import type { DelegationDetail, TaskResult } from '../shared/delegations'
@@ -26,15 +27,15 @@ export class DelegationStore {
   }
   assertParent(id: string, revision: number): Task {
     const parent = this.tasks.get(id); this.tasks.assertRevision(parent, revision); this.tasks.assertIdle(parent)
-    if (parent.status === 'accepted') throw new Error('父任务已接受，请先选择继续修改。')
-    if (this.parentId(id)) throw new Error('首版只支持一层子任务，请从父任务继续分派。')
-    if (this.detail(id).children.length >= 16) throw new Error('每个父任务最多分派 16 个子任务。')
+    if (parent.status === 'accepted') throw new Error(t('父任务已接受，请先选择继续修改。'))
+    if (this.parentId(id)) throw new Error(t('首版只支持一层子任务，请从父任务继续分派。'))
+    if (this.detail(id).children.length >= 16) throw new Error(t('每个父任务最多分派 16 个子任务。'))
     return parent
   }
   // Called within Store.createTask's transaction.
   insert(childId: string, parentId: string, revision: number, sourceSessionId: string, baseCommit: string) {
     const parent = this.assertParent(parentId, revision), child = this.tasks.get(childId)
-    if (parent.currentSessionId !== sourceSessionId || child.projectId !== parent.projectId) throw new Error('父任务来源会话或项目已变化。')
+    if (parent.currentSessionId !== sourceSessionId || child.projectId !== parent.projectId) throw new Error(t('父任务来源会话或项目已变化。'))
     this.db.prepare('INSERT INTO task_delegations VALUES (?,?,?,?,?)').run(childId, parentId, sourceSessionId, baseCommit, Date.now())
     this.db.prepare("UPDATE tasks SET revision=revision+1,updated_at=?,status=CASE WHEN status='review' THEN 'in_progress' ELSE status END,review_run_id=NULL,review_revision=NULL WHERE id=?").run(Date.now(), parentId)
     this.event(parentId, 'delegated', child.currentSessionId, child.title)
@@ -44,8 +45,8 @@ export class DelegationStore {
     try {
       const parent = this.tasks.get(result.parentId), child = this.tasks.get(result.childId)
       this.tasks.assertRevision(parent, parentRevision); this.tasks.assertIdle(parent); this.tasks.assertIdle(child)
-      if (parent.status === 'accepted') throw new Error('父任务已接受，请先选择继续修改。')
-      if (this.parentId(child.id) !== parent.id || child.revision !== result.childRevision || child.status !== 'accepted' || child.currentSessionId !== result.sessionId || child.reviewRunId !== result.runId || child.reviewRevision !== result.workspaceRevision) throw new Error('子任务验收或版本已变化，请重新检查结果。')
+      if (parent.status === 'accepted') throw new Error(t('父任务已接受，请先选择继续修改。'))
+      if (this.parentId(child.id) !== parent.id || child.revision !== result.childRevision || child.status !== 'accepted' || child.currentSessionId !== result.sessionId || child.reviewRunId !== result.runId || child.reviewRevision !== result.workspaceRevision) throw new Error(t('子任务验收或版本已变化，请重新检查结果。'))
       this.db.prepare('INSERT INTO task_results VALUES (?,?,?) ON CONFLICT(child_id) DO UPDATE SET data=excluded.data').run(child.id, parent.id, JSON.stringify(result))
       this.db.prepare("UPDATE tasks SET revision=revision+1,updated_at=?,status=CASE WHEN status='review' THEN 'in_progress' ELSE status END,review_run_id=NULL,review_revision=NULL WHERE id=?").run(Date.now(), parent.id)
       this.event(parent.id, 'result_returned', result.sessionId, result.summary)
@@ -53,7 +54,7 @@ export class DelegationStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
   assertReturned(parentId: string) {
-    for (const child of this.detail(parentId).children) if (child.task.status !== 'accepted' || !child.result || child.stale) throw new Error(`子任务「${child.task.title}」尚未验收并回传最新结果。`)
+    for (const child of this.detail(parentId).children) if (child.task.status !== 'accepted' || !child.result || child.stale) throw new Error(t('子任务「{0}」尚未验收并回传最新结果。', { 0: child.task.title }))
   }
   private event(id: string, kind: string, sessionId: string, note: string) { this.db.prepare('INSERT INTO task_events(task_id,kind,session_id,note,created_at) VALUES (?,?,?,?,?)').run(id, kind, sessionId, note, Date.now()) }
 }

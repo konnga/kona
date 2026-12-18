@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { DatabaseSync } from 'node:sqlite'
 import { lstat } from 'node:fs/promises'
 import { setImmediate as yieldLoop } from 'node:timers/promises'
@@ -12,7 +13,7 @@ export async function readUsageDatabase(root: UsageRoot, signal: AbortSignal) {
   if (!root.database) return null
   let meta
   try { meta = await lstat(root.database) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
-  if (!meta.isFile() || meta.isSymbolicLink()) throw new Error('用量数据库不是普通文件')
+  if (!meta.isFile() || meta.isSymbolicLink()) throw new Error(t('用量数据库不是普通文件'))
   const db = new DatabaseSync(root.database, { readOnly: true }), sessions = new Map<string, UsageFile>(), cwd = new Map<string, string>(), issues: string[] = []
   const add = (id: string, directory: string, fact: UsageFact) => {
     if (!id || !fact.at) return
@@ -21,7 +22,7 @@ export async function readUsageDatabase(root: UsageRoot, signal: AbortSignal) {
     file.facts.push(fact)
   }
   let processed = 0
-  async function checkpoint() { if (++processed > 500000) throw new Error('用量数据库记录超过读取上限'); if (processed % 500 === 0) { await yieldLoop(); signal.throwIfAborted() } }
+  async function checkpoint() { if (++processed > 500000) throw new Error(t('用量数据库记录超过读取上限')); if (processed % 500 === 0) { await yieldLoop(); signal.throwIfAborted() } }
   try {
     db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN')
     const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => String(row.name)))
@@ -72,7 +73,7 @@ export async function readUsageDatabase(root: UsageRoot, signal: AbortSignal) {
           const id = text(row.session_id)
           add(id, text(row.cwd) || cwd.get(id) || '', { id: usageHash([id, row.id]), nativeId: id, at: time(row.completed) || time(row.created), model: text(row.model) || text(row.model2) || null, tokens: measured, reasoning, requests: 1, singleRequest: true })
         }
-      } else issues.push('未识别到用量表')
+      } else issues.push(t('未识别到用量表'))
     }
     db.exec('COMMIT')
     return { files: [...sessions].map(([id, file]) => ({ path: `database:${id}`, file })), cwd, issues, stamp: usageHash([meta.ino, meta.size, meta.mtimeMs, processed]) }

@@ -1,3 +1,4 @@
+import { t } from '../../../../shared/i18n'
 // @ts-nocheck -- MIT format compatibility snapshot; Kona validates the worker boundary.
 // Copyright (c) 2026 juejin-cn. See usage-adapters/NOTICE.md and resources/licenses/juejin-usage.txt.
 /**
@@ -342,8 +343,8 @@ export async function parsePiDesktopIncremental(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const error = /sqlite3 CLI not found/i.test(msg)
-      ? `PI-Desktop 需要 Node >= 22.5 或 sqlite3 CLI 才能读取 ${dbPath}`
-      : `PI-Desktop 读取 ${dbPath} 失败：${msg}`;
+      ? t('PI-Desktop 需要 Node >= 22.5 或 sqlite3 CLI 才能读取 {0}', { 0: dbPath })
+      : t('PI-Desktop 读取 {0} 失败：{1}', { 0: dbPath, 1: msg });
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error },
       cursors,

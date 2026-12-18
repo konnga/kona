@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
@@ -45,14 +46,14 @@ export class Terminals {
   hasSession(id: string): boolean { return this.list(id).some(info => info.state !== 'exited') }
   private entry(sessionId: string, id: string): Entry {
     const value = this.entries.get(id)
-    if (!value || value.info.sessionId !== sessionId) throw new Error('终端已不存在，请刷新列表后新建终端。')
+    if (!value || value.info.sessionId !== sessionId) throw new Error(t('终端已不存在，请刷新列表后新建终端。'))
     return value
   }
   async open(sessionId: string, requestId: string, cwd: string, scope: string, cols: number, rows: number, customShell?: string): Promise<TerminalInfo> {
     const previous = this.requests.get(requestId)
     if (previous) { const entry = this.entry(sessionId, previous); await entry.ready; return { ...entry.info } }
-    if (this.stopping) throw new Error('后台正在退出。')
-    if (this.activeCount() >= 8 || (sessionId !== GLOBAL_TERMINAL_SESSION_ID && this.list(sessionId).filter(info => info.state !== 'exited').length >= 3)) throw new Error('最多同时打开 8 个终端，每个会话最多 3 个。')
+    if (this.stopping) throw new Error(t('后台正在退出。'))
+    if (this.activeCount() >= 8 || (sessionId !== GLOBAL_TERMINAL_SESSION_ID && this.list(sessionId).filter(info => info.state !== 'exited').length >= 3)) throw new Error(t('最多同时打开 8 个终端，每个会话最多 3 个。'))
     for (const [id, entry] of this.entries) if (this.entries.size >= 32 && entry.info.state === 'exited') { entry.terminal.dispose(); this.entries.delete(id) }
     const resolvedShell = resolveTerminalShell(customShell)
     const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(resolvedShell.shell.replace(/\\/g, '/')), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
@@ -66,18 +67,18 @@ export class Terminals {
     const entry: Entry = { info, scope, child, terminal, serializer, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
     this.entries.set(id, entry); this.requests.set(requestId, id)
     if (this.requests.size > 200) this.requests.delete(this.requests.keys().next().value!)
-    const timer = setTimeout(() => { readyReject(new Error('终端启动超时。')); void this.close(sessionId, id) }, 10000)
+    const timer = setTimeout(() => { readyReject(new Error(t('终端启动超时。'))); void this.close(sessionId, id) }, 10000)
     const finish = (code: number | null) => {
-      clearTimeout(timer); readyReject(new Error('终端启动失败或已退出。'))
+      clearTimeout(timer); readyReject(new Error(t('终端启动失败或已退出。')))
       entry.info.state = 'exited'; entry.info.exitCode ??= code
-      for (const pending of entry.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('终端已经结束。')) }
+      for (const pending of entry.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(t('终端已经结束。'))) }
       entry.pending.clear(); closeResolve(); this.changed()
       this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data: '', terminal: { ...entry.info } })
     }
     child.on('error', () => finish(null)); child.on('close', code => finish(code))
     child.on('message', (message: { type: string; data?: string; id?: string; error?: string; message?: string; exitCode?: number }) => {
       if (message.type === 'ready') { clearTimeout(timer); readyResolve(); this.changed() }
-      else if (message.type === 'fault') readyReject(new Error(message.message ?? '终端启动失败。'))
+      else if (message.type === 'fault') readyReject(new Error(message.message ?? t('终端启动失败。')))
       else if (message.type === 'exit') { entry.info.exitCode = message.exitCode ?? null }
       else if (message.type === 'data' && typeof message.data === 'string') {
         const data = message.data
@@ -106,17 +107,17 @@ export class Terminals {
     })
     terminal.onData(data => { if (child.connected && entry.info.state === 'running') child.send({ type: 'write', id: randomUUID(), data }, () => {}) })
     const launch = applyShellIntegration(resolvedShell, terminalEnvironment())
-    child.send({ type: 'start', shell: resolvedShell.shell, args: launch.args, cwd, cols, rows, env: launch.env }, error => { if (error) readyReject(new Error('终端启动失败。')) })
+    child.send({ type: 'start', shell: resolvedShell.shell, args: launch.args, cwd, cols, rows, env: launch.env }, error => { if (error) readyReject(new Error(t('终端启动失败。'))) })
     await ready
     return { ...entry.info }
   }
   private command(entry: Entry, value: Record<string, unknown>): Promise<void> {
-    if (!entry.child.connected || entry.info.state !== 'running') return Promise.reject(new Error('终端已经结束。'))
+    if (!entry.child.connected || entry.info.state !== 'running') return Promise.reject(new Error(t('终端已经结束。')))
     const id = randomUUID()
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { entry.pending.delete(id); reject(new Error('终端响应超时；输入可能已生效，请勿自动重发。')) }, 5000)
+      const timer = setTimeout(() => { entry.pending.delete(id); reject(new Error(t('终端响应超时；输入可能已生效，请勿自动重发。'))) }, 5000)
       entry.pending.set(id, { resolve, reject, timer })
-      entry.child.send({ ...value, id }, error => { if (error) { clearTimeout(timer); entry.pending.delete(id); reject(new Error('终端连接中断；输入可能已生效。')) } })
+      entry.child.send({ ...value, id }, error => { if (error) { clearTimeout(timer); entry.pending.delete(id); reject(new Error(t('终端连接中断；输入可能已生效。'))) } })
     })
   }
   async read(sessionId: string, id: string, after?: number): Promise<TerminalFrame> {
@@ -127,7 +128,7 @@ export class Terminals {
   write(sessionId: string, id: string, inputId: string, data: string): Promise<void> {
     const entry = this.entry(sessionId, id), previous = entry.inputs.get(inputId)
     if (previous) return previous
-    if (!data || data.length > 16384 || entry.inputChars + data.length > 65536) return Promise.reject(new Error('终端输入过长或尚未发送完成。'))
+    if (!data || data.length > 16384 || entry.inputChars + data.length > 65536) return Promise.reject(new Error(t('终端输入过长或尚未发送完成。')))
     entry.inputChars += data.length
     const job = this.command(entry, { type: 'write', data }).finally(() => { entry.inputChars -= data.length })
     entry.inputs.set(inputId, job); if (entry.inputs.size > 1000) entry.inputs.delete(entry.inputs.keys().next().value!)

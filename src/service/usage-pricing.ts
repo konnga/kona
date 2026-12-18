@@ -1,38 +1,39 @@
+import { t } from '../shared/i18n'
 import snapshot from './usage-prices.json'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { UsageFact, UsagePriceExplanation, UsagePriceRule, UsageRate } from '../shared/usage-dashboard'
 const snapshotDate = typeof snapshot._meta?.generated_at === 'string' ? snapshot._meta.generated_at.slice(0, 10) : null
-export const PRICE_VERSION = `内置价格快照${snapshotDate ? ` · ${snapshotDate}` : ''}`
+export const PRICE_VERSION = t('内置价格快照{0}', { 0: snapshotDate ? ` · ${snapshotDate}` : '' })
 export type Rate = UsageRate
 export interface PricingData { exact: Record<string, Rate>; alias?: Record<string, string>; fuzzy?: { match: string; ref: string }[]; sourceAlias?: Record<string, Record<string, string>> }
 export const builtinPricing: PricingData = snapshot
 const PRICING_URL = 'https://models.dev/api.json'
 
 export function validatePricing(raw: unknown): PricingData {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('价格表格式无效')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('价格表格式无效'))
   const v = raw as PricingData
-  if (!v.exact || typeof v.exact !== 'object' || Array.isArray(v.exact) || Object.keys(v.exact).length > 20000) throw new Error('价格表条目无效')
+  if (!v.exact || typeof v.exact !== 'object' || Array.isArray(v.exact) || Object.keys(v.exact).length > 20000) throw new Error(t('价格表条目无效'))
   const exact: Record<string, Rate> = Object.create(null)
   for (const [key, input] of Object.entries(v.exact)) {
-    if (!key || key.length > 500 || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error('价格条目无效')
+    if (!key || key.length > 500 || !input || typeof input !== 'object' || Array.isArray(input)) throw new Error(t('价格条目无效'))
     const rate: Rate = {}
     for (const field of ['input', 'output', 'cache_read', 'cache_write'] as const) {
       const n = input[field]
-      if (n !== undefined) { if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1e6) throw new Error('价格数值无效'); rate[field] = n }
+      if (n !== undefined) { if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1e6) throw new Error(t('价格数值无效')); rate[field] = n }
     }
     exact[key.toLowerCase()] = rate
   }
   const map = (raw: unknown) => {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('价格别名无效')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('价格别名无效'))
     const result: Record<string, string> = Object.create(null)
-    for (const [key, value] of Object.entries(raw)) { if (key.length > 500 || typeof value !== 'string' || value.length > 500) throw new Error('价格别名无效'); result[key.toLowerCase()] = value.toLowerCase() }
+    for (const [key, value] of Object.entries(raw)) { if (key.length > 500 || typeof value !== 'string' || value.length > 500) throw new Error(t('价格别名无效')); result[key.toLowerCase()] = value.toLowerCase() }
     return result
   }
   const result: PricingData = { exact }
   if (v.alias) result.alias = map(v.alias)
   if (v.sourceAlias) { result.sourceAlias = Object.create(null); for (const [key, value] of Object.entries(v.sourceAlias)) result.sourceAlias![key] = map(value) }
-  if (v.fuzzy) { if (!Array.isArray(v.fuzzy) || v.fuzzy.length > 10000) throw new Error('价格匹配表无效'); result.fuzzy = v.fuzzy.map(row => { if (!row || typeof row.match !== 'string' || typeof row.ref !== 'string' || row.match.length > 500 || row.ref.length > 500) throw new Error('价格匹配表无效'); return { match: row.match.toLowerCase(), ref: row.ref.toLowerCase() } }) }
+  if (v.fuzzy) { if (!Array.isArray(v.fuzzy) || v.fuzzy.length > 10000) throw new Error(t('价格匹配表无效')); result.fuzzy = v.fuzzy.map(row => { if (!row || typeof row.match !== 'string' || typeof row.ref !== 'string' || row.match.length > 500 || row.ref.length > 500) throw new Error(t('价格匹配表无效')); return { match: row.match.toLowerCase(), ref: row.ref.toLowerCase() } }) }
   return result
 }
 const normalizedBuiltin = validatePricing(builtinPricing)
@@ -43,19 +44,19 @@ const modelDevProviders = new Set(Object.keys(normalizedBuiltin.exact).flatMap(k
 const nonTokenModels = /(?:audio|video|image|embedding|(?:^|[-_/])embed(?:$|[-_/])|tts|stt|transcri(?:be|ption)|moderation|realtime)/i
 /** Project the public Models.dev catalog onto the provider namespaces in Kona's curated snapshot. */
 export function modelsDevPricing(raw: unknown): PricingData {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Models.dev 目录格式无效')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('Models.dev 目录格式无效'))
   const providers = Object.entries(raw as Record<string, unknown>)
-  if (!providers.length || providers.length > 1000) throw new Error('Models.dev 服务商目录无效')
+  if (!providers.length || providers.length > 1000) throw new Error(t('Models.dev 服务商目录无效'))
   const exact: Record<string, Rate> = Object.create(null), bare = new Map<string, Rate | null>()
   let modelCount = 0, pricedCount = 0
   for (const [providerId, value] of providers) {
     if (!modelDevProviders.has(providerId.toLowerCase())) continue
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Models.dev 服务商格式无效')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(t('Models.dev 服务商格式无效'))
     const models = (value as { models?: unknown }).models
-    if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error('Models.dev 型号目录无效')
+    if (!models || typeof models !== 'object' || Array.isArray(models)) throw new Error(t('Models.dev 型号目录无效'))
     const entries = Object.entries(models as Record<string, unknown>)
     modelCount += entries.length
-    if (modelCount > 20000) throw new Error('Models.dev 型号数量超出限制')
+    if (modelCount > 20000) throw new Error(t('Models.dev 型号数量超出限制'))
     for (const [modelId, value] of entries) {
       if (!value || typeof value !== 'object' || Array.isArray(value) || !modelId || modelId.length > 500) continue
       const model = value as { name?: unknown; family?: unknown; cost?: unknown }
@@ -72,7 +73,7 @@ export function modelsDevPricing(raw: unknown): PricingData {
       pricedCount++
     }
   }
-  if (pricedCount < 100) throw new Error('Models.dev 可计价型号不足')
+  if (pricedCount < 100) throw new Error(t('Models.dev 可计价型号不足'))
   for (const [modelId, rate] of bare) if (rate) exact[modelId] = rate
   return validatePricing({ exact })
 }
@@ -145,7 +146,7 @@ export function createUsagePricer(prices?: PricingData | null, rules: readonly U
     const reported = typeof fact.reportedCostUsd === 'number' && Number.isFinite(fact.reportedCostUsd) && fact.reportedCostUsd >= 0
     const match = reported ? null : resolve(fact.model, source), amount = cost(fact, source)
     const customized = fact.model && custom.has(JSON.stringify([source, fact.model.trim().toLowerCase()]))
-    const reason = amount !== null ? null : !fact.model ? '原始记录未提供模型' : !match ? '未匹配到模型价格' : fact.totalOnly !== undefined ? '累计总量缺少可计价分类' : !fact.tokens ? '原始记录缺少用量' : fact.tokens.cacheRead === null || fact.tokens.cacheWrite === null ? '缓存分类不完整' : '该缓存类别缺少单价'
+    const reason = amount !== null ? null : !fact.model ? t('原始记录未提供模型') : !match ? t('未匹配到模型价格') : fact.totalOnly !== undefined ? t('累计总量缺少可计价分类') : !fact.tokens ? t('原始记录缺少用量') : fact.tokens.cacheRead === null || fact.tokens.cacheWrite === null ? t('缓存分类不完整') : t('该缓存类别缺少单价')
     return { costUsd: amount, basis: reported ? 'reported' : amount === null ? 'unknown' : fact.totalOnly !== undefined ? 'ledger' : customized ? 'custom' : 'model', model: fact.model, matchedModel: match?.model ?? null, rate: match?.rate ?? null, origin: match?.origin ?? null, reason }
   }
   return { cost, explain }
@@ -163,7 +164,7 @@ export class UsagePricing {
   constructor(private home: string, private fetcher = fetch) {}
   get active() { return this.pending !== null }
   get data() { return this.overlay }
-  get version() { return this.savedAt ? `models.dev · 更新 ${new Date(this.savedAt).toISOString().slice(0, 10)}` : PRICE_VERSION }
+  get version() { return this.savedAt ? t('models.dev · 更新 {0}', { 0: new Date(this.savedAt).toISOString().slice(0, 10) }) : PRICE_VERSION }
   load() {
     return this.loading ??= (async () => {
       try {
@@ -185,7 +186,7 @@ export class UsagePricing {
         if (!response.ok || Number(response.headers.get('content-length')) > 8 * 1024 * 1024) return
         const reader = response.body?.getReader(); if (!reader) return
         const parts: Uint8Array[] = []; let size = 0
-        try { for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > 8 * 1024 * 1024) throw new Error('价格表过大'); parts.push(value) } } finally { await reader.cancel().catch(() => {}) }
+        try { for (;;) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > 8 * 1024 * 1024) throw new Error(t('价格表过大')); parts.push(value) } } finally { await reader.cancel().catch(() => {}) }
         const data = modelsDevPricing(JSON.parse(Buffer.concat(parts).toString('utf8'))), at = Date.now()
         const path = join(this.home, 'usage-pricing.json')
         await writeFile(`${path}.tmp`, JSON.stringify({ source: 'models.dev', at, data }), { mode: 0o600 }); await rename(`${path}.tmp`, path)

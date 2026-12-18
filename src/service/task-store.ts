@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { workspaceProjectId } from '../shared/workspace'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
@@ -17,17 +18,19 @@ export const TASK_SCHEMA = `
 
 export function taskContent(input: TaskContent): TaskContent {
   const result = { title: input.title.trim(), goal: input.goal.trim(), plan: input.plan.trim() }
-  if (!result.title || result.title.length > 200 || !result.goal || result.goal.length > 20000 || result.plan.length > 20000 || Object.values(result).some(value => value.includes('\0'))) throw new Error('任务需要名称和目标，名称最多 200 字，目标与计划各最多 20000 字。')
+  if (!result.title || result.title.length > 200 || !result.goal || result.goal.length > 20000 || result.plan.length > 20000 || Object.values(result).some(value => value.includes('\0'))) throw new Error(t('任务需要名称和目标，名称最多 200 字，目标与计划各最多 20000 字。'))
   return result
 }
 export class TaskStore {
-  constructor(private db: DatabaseSync) {}
+  constructor(private db: DatabaseSync, private isProjectHidden: (projectId: string) => boolean = () => false) {}
   list(): Task[] {
-    return this.db.prepare('SELECT id FROM tasks ORDER BY updated_at DESC,rowid DESC').all().map(row => this.get(String(row.id)))
+    return this.db.prepare('SELECT id,project_id FROM tasks ORDER BY updated_at DESC,rowid DESC').all()
+      .filter(row => !this.isProjectHidden(String(row.project_id)))
+      .map(row => this.get(String(row.id)))
   }
   get(id: string): Task {
     const task = this.db.prepare(`SELECT id,project_id AS projectId,title,goal,plan,status,revision,current_session_id AS currentSessionId,created_at AS createdAt,updated_at AS updatedAt,accepted_at AS acceptedAt,review_run_id AS reviewRunId,review_revision AS reviewRevision FROM tasks WHERE id=?`).get(id)
-    if (!task) throw new Error('任务不存在。')
+    if (!task) throw new Error(t('任务不存在。'))
     const sessionIds = this.db.prepare('SELECT session_id FROM task_sessions WHERE task_id=? ORDER BY rowid').all(id).map(row => String(row.session_id))
     const latestRun = this.db.prepare(`SELECT r.id,r.session_id AS sessionId,r.status,r.started_at AS startedAt,r.ended_at AS endedAt FROM runs r JOIN task_sessions t ON t.session_id=r.session_id WHERE t.task_id=? ORDER BY r.started_at DESC,r.rowid DESC LIMIT 1`).get(id) as unknown as TaskRun | undefined
     const preset = this.db.prepare('SELECT data FROM task_preset_snapshots WHERE task_id=?').get(id)
@@ -42,12 +45,12 @@ export class TaskStore {
     const events = this.db.prepare('SELECT id,kind,session_id AS sessionId,note,created_at AS createdAt FROM task_events WHERE task_id=? ORDER BY id DESC LIMIT 101').all(id) as unknown as TaskEvent[]
     return { task, events: events.slice(0, 100).reverse(), hasEarlierEvents: events.length > 100 }
   }
-  assertRevision(task: Task, revision: number): void { if (task.revision !== revision) throw new Error('任务已变化，请刷新后重新检查。') }
+  assertRevision(task: Task, revision: number): void { if (task.revision !== revision) throw new Error(t('任务已变化，请刷新后重新检查。')) }
   assertIdle(task: Task): void {
     const busy = this.db.prepare(`SELECT s.id FROM sessions s JOIN task_sessions t ON t.session_id=s.id WHERE t.task_id=? AND s.state NOT IN ('idle','error') LIMIT 1`).get(task.id)
-    if (busy) throw new Error('任务仍有 Agent 运行，请结束后再操作。')
+    if (busy) throw new Error(t('任务仍有 Agent 运行，请结束后再操作。'))
   }
-  assertCanRun(sessionId: string): void { if (this.forSession(sessionId)?.status === 'accepted') throw new Error('任务已接受，请先选择继续修改。') }
+  assertCanRun(sessionId: string): void { if (this.forSession(sessionId)?.status === 'accepted') throw new Error(t('任务已接受，请先选择继续修改。')) }
   // Called inside Store's transaction alongside session creation.
   insert(projectId: string, sessionId: string, content: TaskContent): Task {
     const value = taskContent(content), id = randomUUID(), now = Date.now()
@@ -71,42 +74,42 @@ export class TaskStore {
   edit(id: string, revision: number, input: TaskContent): Task {
     const value = taskContent(input)
     return this.mutate(id, revision, task => {
-      if (task.status === 'accepted') throw new Error('任务已接受，请先选择继续修改。')
+      if (task.status === 'accepted') throw new Error(t('任务已接受，请先选择继续修改。'))
       this.db.prepare(`UPDATE tasks SET title=?,goal=?,plan=?,status=?,review_run_id=NULL,review_revision=NULL WHERE id=?`).run(value.title, value.goal, value.plan, task.status === 'todo' ? 'todo' : 'in_progress', id)
       this.event(id, 'edited')
     })
   }
   link(id: string, revision: number, sessionId: string): Task {
     return this.mutate(id, revision, task => {
-      if (task.status === 'accepted') throw new Error('任务已接受，请先选择继续修改。')
+      if (task.status === 'accepted') throw new Error(t('任务已接受，请先选择继续修改。'))
       const session = this.db.prepare('SELECT project_id,cwd,state,archived FROM sessions WHERE id=?').get(sessionId)
       const current = this.db.prepare('SELECT cwd FROM sessions WHERE id=?').get(task.currentSessionId)
-      if (!session || session.project_id !== task.projectId || session.cwd !== current?.cwd) throw new Error('只能关联同项目、同工作目录的会话。')
-      if (session.archived || !['idle', 'error'].includes(String(session.state))) throw new Error('请先结束运行并恢复会话归档。')
+      if (!session || session.project_id !== task.projectId || session.cwd !== current?.cwd) throw new Error(t('只能关联同项目、同工作目录的会话。'))
+      if (session.archived || !['idle', 'error'].includes(String(session.state))) throw new Error(t('请先结束运行并恢复会话归档。'))
       const existing = this.forSession(sessionId)
-      if (existing && existing.id !== id) throw new Error('该会话已经属于另一个任务。')
+      if (existing && existing.id !== id) throw new Error(t('该会话已经属于另一个任务。'))
       if (!existing) this.db.prepare('INSERT INTO task_sessions VALUES (?,?)').run(sessionId, id)
       this.db.prepare(`UPDATE tasks SET current_session_id=?,status='in_progress',review_run_id=NULL,review_revision=NULL WHERE id=?`).run(sessionId, id)
       this.event(id, 'linked', sessionId)
     })
   }
   transition(id: string, revision: number, action: TaskAction, note: string, reviewRevision: string | null, applyResult?: (task: Task) => void): Task {
-    if (note.length > 4000 || note.includes('\0')) throw new Error('验收备注最多 4000 字。')
+    if (note.length > 4000 || note.includes('\0')) throw new Error(t('验收备注最多 4000 字。'))
     return this.mutate(id, revision, task => {
       if (action !== 'reopen') {
         const pending = this.db.prepare(`SELECT c.title FROM task_delegations d JOIN tasks c ON c.id=d.child_id LEFT JOIN task_results r ON r.child_id=c.id WHERE d.parent_id=? AND (c.status<>'accepted' OR r.data IS NULL OR json_extract(r.data,'$.childRevision')<>c.revision) LIMIT 1`).get(id)
-        if (pending) throw new Error(`子任务「${pending.title}」尚未验收并回传最新结果。`)
+        if (pending) throw new Error(t('子任务「{0}」尚未验收并回传最新结果。', { 0: pending.title }))
       }
       if (action === 'review') {
-        if (task.status === 'accepted') throw new Error('任务已接受，请先选择继续修改。')
-        if (!task.latestRun || task.latestRun.status !== 'completed' || task.latestRun.sessionId !== task.currentSessionId) throw new Error('请先在当前会话完成一轮执行；停止或失败的运行不能提交验收。')
+        if (task.status === 'accepted') throw new Error(t('任务已接受，请先选择继续修改。'))
+        if (!task.latestRun || task.latestRun.status !== 'completed' || task.latestRun.sessionId !== task.currentSessionId) throw new Error(t('请先在当前会话完成一轮执行；停止或失败的运行不能提交验收。'))
         this.db.prepare(`UPDATE tasks SET status='review',review_run_id=?,review_revision=?,accepted_at=NULL WHERE id=?`).run(task.latestRun.id, reviewRevision, id)
       } else if (action === 'accept') {
-        if (task.status !== 'review' || !task.reviewRunId || task.latestRun?.id !== task.reviewRunId || task.latestRun.status !== 'completed') throw new Error('请先提交当前结果验收。')
-        if (task.reviewRevision !== reviewRevision) throw new Error(task.reviewRevision?.startsWith('run-files:') ? '验收期间结果文件已变化，请重新审阅并提交验收。' : '验收期间工作目录、暂存区或 HEAD 已变化，请重新审阅并提交验收。')
+        if (task.status !== 'review' || !task.reviewRunId || task.latestRun?.id !== task.reviewRunId || task.latestRun.status !== 'completed') throw new Error(t('请先提交当前结果验收。'))
+        if (task.reviewRevision !== reviewRevision) throw new Error(task.reviewRevision?.startsWith('run-files:') ? t('验收期间结果文件已变化，请重新审阅并提交验收。') : t('验收期间工作目录、暂存区或 HEAD 已变化，请重新审阅并提交验收。'))
         this.db.prepare(`UPDATE tasks SET status='accepted',accepted_at=? WHERE id=?`).run(Date.now(), id)
       } else {
-        if (!['review', 'accepted'].includes(task.status)) throw new Error('只有待验收或已接受的任务可以继续修改。')
+        if (!['review', 'accepted'].includes(task.status)) throw new Error(t('只有待验收或已接受的任务可以继续修改。'))
         this.db.prepare(`UPDATE tasks SET status='in_progress',accepted_at=NULL,review_run_id=NULL,review_revision=NULL WHERE id=?`).run(id)
       }
       this.event(id, action, task.currentSessionId, note.trim())
@@ -141,6 +144,6 @@ export class TaskStore {
   }
   gitPushChanged(id: string, sessionId: string): void {
     const result = this.db.prepare("UPDATE tasks SET status='in_progress',review_run_id=NULL,review_revision=NULL,accepted_at=NULL,revision=revision+1,updated_at=? WHERE id=? AND status IN ('review','accepted')").run(Date.now(), id)
-    if (result.changes) this.workspaceEvent(id, 'git_operation', sessionId, '推送期间本地文件、暂存区或 HEAD 发生变化，请重新验收。')
+    if (result.changes) this.workspaceEvent(id, 'git_operation', sessionId, t('推送期间本地文件、暂存区或 HEAD 发生变化，请重新验收。'))
   }
 }

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { git } from './git-command'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -20,28 +21,28 @@ async function context(cwd: string): Promise<Context | null> {
 }
 const digest = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 async function indexBytes(path: string): Promise<Buffer | null> {
-  try { const meta = await lstat(path); if (!meta.isFile() || meta.isSymbolicLink() || meta.size > MAX_FILE) throw new Error('Git 暂存区文件类型或大小不支持。'); return await readFile(path) }
+  try { const meta = await lstat(path); if (!meta.isFile() || meta.isSymbolicLink() || meta.size > MAX_FILE) throw new Error(t('Git 暂存区文件类型或大小不支持。')); return await readFile(path) }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
 }
 async function head(root: string): Promise<string | null> {
   try { return (await git(root, ['rev-parse', '--verify', 'HEAD'])).toString().trim() } catch { return null }
 }
 async function operation(ctx: Context): Promise<string | null> {
-  for (const [name, label] of [['MERGE_HEAD', '合并'], ['rebase-merge', '变基'], ['rebase-apply', '变基或应用补丁'], ['CHERRY_PICK_HEAD', '拣选提交'], ['REVERT_HEAD', '还原提交'], ['sequencer', '序列操作'], ['BISECT_LOG', '二分查找']] as const) {
+  for (const [name, label] of [['MERGE_HEAD', t('合并')], ['rebase-merge', t('变基')], ['rebase-apply', t('变基或应用补丁')], ['CHERRY_PICK_HEAD', t('拣选提交')], ['REVERT_HEAD', t('还原提交')], ['sequencer', t('序列操作')], ['BISECT_LOG', t('二分查找')]] as const) {
     try { await lstat(join(ctx.gitDir, name)); return label } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
   return null
 }
 function parseStatus(bytes: Buffer): GitFile[] {
-  const text = bytes.toString('utf8'); if (!Buffer.from(text).equals(bytes)) throw new Error('仓库包含非 UTF-8 文件名，请在原 Git 工具中操作。')
+  const text = bytes.toString('utf8'); if (!Buffer.from(text).equals(bytes)) throw new Error(t('仓库包含非 UTF-8 文件名，请在原 Git 工具中操作。'))
   const files: GitFile[] = []
   for (const entry of text.split('\0').filter(Boolean)) {
-    if (entry.length < 4 || entry[2] !== ' ') throw new Error('Git 状态格式不兼容。')
+    if (entry.length < 4 || entry[2] !== ' ') throw new Error(t('Git 状态格式不兼容。'))
     const index = entry[0]!, worktree = entry[1]!, path = entry.slice(3)
-    if (isAbsolute(path) || path.split('/').some(part => part === '..' || part === '.git' || !part) || path.includes('\0')) throw new Error('Git 返回无效文件路径。')
+    if (isAbsolute(path) || path.split('/').some(part => part === '..' || part === '.git' || !part) || path.includes('\0')) throw new Error(t('Git 返回无效文件路径。'))
     files.push({ path, index: index === '?' ? ' ' : index, worktree, untracked: index === '?', conflict: ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(entry.slice(0, 2)), submodule: false })
   }
-  if (files.length > 1000) throw new Error('改动文件超过 1000 个，请在 Git 工具中分批处理。')
+  if (files.length > 1000) throw new Error(t('改动文件超过 1000 个，请在 Git 工具中分批处理。'))
   return files
 }
 async function workingDigest(root: string, path: string, countLines = false): Promise<{ hash: string; size: number; directory: boolean; stats?: GitLineStats }> {
@@ -49,20 +50,20 @@ async function workingDigest(root: string, path: string, countLines = false): Pr
   let meta
   try { meta = await lstat(full) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { hash: 'deleted', size: 0, directory: false }; throw error }
   const parent = await realpath(dirname(full)), rel = relative(root, parent)
-  if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('改动文件的父目录位于工作副本之外，无法操作。')
+  if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error(t('改动文件的父目录位于工作副本之外，无法操作。'))
   if (meta.isSymbolicLink()) { const target = await readlink(full); return { hash: digest(`link:${target}`), size: 0, directory: false, ...(countLines ? { stats: addedLines(Buffer.from(target)) } : {}) } }
   if (meta.isDirectory()) return { hash: `directory:${meta.mtimeMs}`, size: 0, directory: true }
-  if (!meta.isFile() || meta.size > MAX_FILE) throw new Error('改动文件不是普通文件或超过 32 MB，请在 Git 工具中操作。')
+  if (!meta.isFile() || meta.size > MAX_FILE) throw new Error(t('改动文件不是普通文件或超过 32 MB，请在 Git 工具中操作。'))
   const file = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
     const bytes = await boundedRead(file, MAX_FILE), after = await file.stat()
-    if (bytes.length > MAX_FILE || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino) throw new Error('文件正在变化，请刷新改动。')
+    if (bytes.length > MAX_FILE || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino) throw new Error(t('文件正在变化，请刷新改动。'))
     return { hash: digest(Buffer.concat([Buffer.from(`${meta.mode & 0o111}:`), bytes])), size: bytes.length, directory: false, ...(countLines ? { stats: addedLines(bytes) } : {}) }
   } finally { await file.close() }
 }
 async function boundedRead(file: Awaited<ReturnType<typeof open>>, max: number): Promise<Buffer> {
   const chunks: Buffer[] = []; let size = 0
-  for (;;) { const buffer = Buffer.alloc(Math.min(65536, max + 1 - size)), result = await file.read(buffer); if (!result.bytesRead) break; size += result.bytesRead; if (size > max) throw new Error('文件超过读取上限，请在原 Git 工具中处理。'); chunks.push(buffer.subarray(0, result.bytesRead)) }
+  for (;;) { const buffer = Buffer.alloc(Math.min(65536, max + 1 - size)), result = await file.read(buffer); if (!result.bytesRead) break; size += result.bytesRead; if (size > max) throw new Error(t('文件超过读取上限，请在原 Git 工具中处理。')); chunks.push(buffer.subarray(0, result.bytesRead)) }
   return Buffer.concat(chunks)
 }
 async function lineStats(root: string, side: GitSide): Promise<Map<string, GitLineStats>> {
@@ -76,7 +77,7 @@ async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
   const files = parseStatus(status), hashes: string[] = []; let total = 0
   for (const file of files) {
     const value = await workingDigest(ctx.root, file.path, includeStats && file.untracked); total += value.size
-    if (total > MAX_TOTAL) throw new Error('改动总量超过 128 MB，请在 Git 工具中分批处理。')
+    if (total > MAX_TOTAL) throw new Error(t('改动总量超过 128 MB，请在 Git 工具中分批处理。'))
     file.submodule = value.directory; hashes.push(value.hash)
     if (value.stats) file.stats = { unstaged: value.stats }
   }
@@ -88,26 +89,26 @@ async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
     const [staged, unstaged] = await Promise.all([lineStats(ctx.root, 'staged'), lineStats(ctx.root, 'unstaged')])
     for (const [index, file] of files.entries()) {
       // Statistics are display-only, but must describe the same files as this revision.
-      if ((await workingDigest(ctx.root, file.path)).hash !== hashes[index]) throw new Error('文件正在变化，请刷新改动。')
+      if ((await workingDigest(ctx.root, file.path)).hash !== hashes[index]) throw new Error(t('文件正在变化，请刷新改动。'))
       if (file.conflict || file.submodule || file.untracked) continue
       file.stats = {}
       const left = staged.get(file.path), right = unstaged.get(file.path)
       if (left && file.index !== ' ') file.stats.staged = left
       if (right && file.worktree !== ' ') file.stats.unstaged = right
     }
-    if (!(await git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none'])).equals(status)) throw new Error('仓库正在变化，请刷新改动。')
+    if (!(await git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none'])).equals(status)) throw new Error(t('仓库正在变化，请刷新改动。'))
   }
   const after = await indexBytes(ctx.index)
-  if (digest(before ?? '') !== digest(after ?? '') || await head(ctx.root) !== tip || await operation(ctx) !== op) throw new Error('仓库正在变化，请刷新改动。')
-  let blocked: string | null = op ? `仓库正在${op}，请在原 Git 工具中完成或中止后再操作。` : files.some(file => file.conflict) ? '仓库存在未解决冲突，请先解决冲突。' : null
-  try { await lstat(ctx.index + '.lock'); blocked ??= 'Git 暂存区被其他操作锁定，请稍后刷新。' } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-  return { isGit: true, root: ctx.root, branch: symbolic.startsWith('refs/heads/') ? symbolic.slice(11) : '分离 HEAD', head: tip, revision: digest(JSON.stringify([ctx.root, symbolic, tip, digest(after ?? ''), status.toString(), hashes, op])), files, operation: op, blocked }
+  if (digest(before ?? '') !== digest(after ?? '') || await head(ctx.root) !== tip || await operation(ctx) !== op) throw new Error(t('仓库正在变化，请刷新改动。'))
+  let blocked: string | null = op ? t('仓库正在{0}，请在原 Git 工具中完成或中止后再操作。', { 0: op }) : files.some(file => file.conflict) ? t('仓库存在未解决冲突，请先解决冲突。') : null
+  try { await lstat(ctx.index + '.lock'); blocked ??= t('Git 暂存区被其他操作锁定，请稍后刷新。') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  return { isGit: true, root: ctx.root, branch: symbolic.startsWith('refs/heads/') ? symbolic.slice(11) : t('分离 HEAD'), head: tip, revision: digest(JSON.stringify([ctx.root, symbolic, tip, digest(after ?? ''), status.toString(), hashes, op])), files, operation: op, blocked }
 }
 export async function gitState(cwd: string): Promise<GitState> {
   const ctx = await context(cwd)
   return ctx ? snapshot(ctx, true) : { isGit: false, root: cwd, branch: '', head: null, revision: '', files: [], operation: null, blocked: null }
 }
-function changed(state: GitState, revision: string) { if (state.revision !== revision) throw new Error('工作目录、暂存区或 HEAD 已变化，请刷新并重新检查。') }
+function changed(state: GitState, revision: string) { if (state.revision !== revision) throw new Error(t('工作目录、暂存区或 HEAD 已变化，请刷新并重新检查。')) }
 // Keep reviewed boundaries and patch paths independent of user diff configuration.
 const diffArgs = ['-c', 'diff.suppressBlankEmpty=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--line-prefix=', '--unified=3', '--inter-hunk-context=0', '--no-indent-heuristic', '--diff-algorithm=myers', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ']
 function splitHunks(patch: string, revision: string, path: string, side: GitSide): GitHunk[] {
@@ -138,15 +139,15 @@ function splitHunks(patch: string, revision: string, path: string, side: GitSide
 }
 async function preview(ctx: Context, state: GitState, path: string, side: GitSide): Promise<GitPreview> {
   const file = state.files.find(file => file.path === path)
-  if (!file || (side === 'staged' ? file.index === ' ' : file.worktree === ' ')) throw new Error('文件不在所选改动列表中。')
+  if (!file || (side === 'staged' ? file.index === ' ' : file.worktree === ' ')) throw new Error(t('文件不在所选改动列表中。'))
   let patch: string, utf8 = true
-  if (file.submodule) patch = '子模块改动请在原 Git 工具中处理。'
+  if (file.submodule) patch = t('子模块改动请在原 Git 工具中处理。')
   else if (file.untracked) {
     const meta = await lstat(join(ctx.root, path))
     let bytes: Buffer
     if (meta.isSymbolicLink()) bytes = Buffer.from(await readlink(join(ctx.root, path)))
     else { const file = await open(join(ctx.root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); try { bytes = await boundedRead(file, MAX_FILE) } finally { await file.close() } }
-    if (bytes.includes(0)) patch = '二进制文件，无法显示文本差异。'
+    if (bytes.includes(0)) patch = t('二进制文件，无法显示文本差异。')
     else {
       const text = bytes.toString('utf8'), lines = text ? text.split('\n') : [], newline = text.endsWith('\n'); if (newline) lines.pop()
       patch = `--- /dev/null\n+++ ${JSON.stringify(path)}\n@@ -0,0 +${lines.length ? 1 : 0},${lines.length} @@\n` + lines.map(line => '+' + line + '\n').join('') + (text && !newline ? '\\ No newline at end of file\n' : '')
@@ -154,29 +155,29 @@ async function preview(ctx: Context, state: GitState, path: string, side: GitSid
   } else {
     const bytes = await git(ctx.root, [...diffArgs, ...(side === 'staged' ? ['--cached'] : []), '--', path])
     patch = bytes.toString('utf8'); utf8 = !bytes.includes(0) && Buffer.from(patch).equals(bytes)
-    patch ||= '没有可显示的文本差异。'
+    patch ||= t('没有可显示的文本差异。')
   }
   const truncated = patch.length > 200000, tooLong = truncated || patch.split('\n').length > 5000
   const eligible = !tooLong && utf8 && !file.submodule && !file.conflict && !file.untracked && (side === 'staged' ? file.index : file.worktree) === 'M'
   const hunks = eligible ? splitHunks(patch, state.revision, path, side) : []
-  const hunkUnavailable = hunks.length ? null : tooLong ? '差异过长，请使用整个文件操作。' : '此差异仅支持整个文件操作。'
+  const hunkUnavailable = hunks.length ? null : tooLong ? t('差异过长，请使用整个文件操作。') : t('此差异仅支持整个文件操作。')
   return { revision: state.revision, patch: patch.slice(0, 200000), truncated, hunks, lines: changeLines(patch, hunks), hunkUnavailable }
 }
 export async function gitPreview(cwd: string, path: string, side: GitSide, revision: string): Promise<GitPreview> {
-  const ctx = await context(cwd); if (!ctx) throw new Error('当前目录不属于 Git 仓库。')
+  const ctx = await context(cwd); if (!ctx) throw new Error(t('当前目录不属于 Git 仓库。'))
   const state = await snapshot(ctx); changed(state, revision)
   const result = await preview(ctx, state, path, side)
   changed(await snapshot(ctx), revision)
   return result
 }
 export async function gitIndexTransaction<T>(cwd: string, revision: string, action: (ctx: Context, index: string, state: GitState) => Promise<T>, options: { conflicts?: boolean; publish?: boolean } = {}): Promise<T> {
-  const ctx = await context(cwd); if (!ctx) throw new Error('当前目录不属于 Git 仓库。')
+  const ctx = await context(cwd); if (!ctx) throw new Error(t('当前目录不属于 Git 仓库。'))
   const lockPath = ctx.index + '.lock', temporary = join(dirname(ctx.index), `kona-index-${randomUUID()}`)
   let lock, published = false
-  try { lock = await open(lockPath, 'wx', 0o600) } catch { throw new Error('Git 暂存区被锁定，操作未执行，请稍后刷新。') }
+  try { lock = await open(lockPath, 'wx', 0o600) } catch { throw new Error(t('Git 暂存区被锁定，操作未执行，请稍后刷新。')) }
   try {
     const state = await snapshot(ctx); changed(state, revision)
-    if (!options.conflicts && (state.operation || state.files.some(file => file.conflict))) throw new Error('仓库正在处理冲突或 Git 序列操作，请先在原工具中完成。')
+    if (!options.conflicts && (state.operation || state.files.some(file => file.conflict))) throw new Error(t('仓库正在处理冲突或 Git 序列操作，请先在原工具中完成。'))
     const bytes = await indexBytes(ctx.index)
     if (bytes) await writeFile(temporary, bytes, { mode: 0o600, flag: 'wx' })
     else await git(ctx.root, ['read-tree', '--empty'], temporary)
@@ -190,7 +191,7 @@ export async function gitIndexTransaction<T>(cwd: string, revision: string, acti
     if (options.publish === false) return result
     // No real index data is replaced on a failed operation.
     const current = await indexBytes(ctx.index)
-    if (digest(current ?? '') !== digest(bytes ?? '')) throw new Error('外部程序修改了暂存区，已保留外部结果。请刷新检查提交状态。')
+    if (digest(current ?? '') !== digest(bytes ?? '')) throw new Error(t('外部程序修改了暂存区，已保留外部结果。请刷新检查提交状态。'))
     const next = await readFile(temporary); await lock.writeFile(next); await lock.sync(); await lock.close(); lock = undefined
     await rename(lockPath, ctx.index)
     published = true
@@ -201,7 +202,7 @@ const transaction = gitIndexTransaction
 export async function gitStage(cwd: string, path: string, revision: string, unstage = false): Promise<void> {
   await transaction(cwd, revision, async (ctx, index, state) => {
     const file = state.files.find(file => file.path === path)
-    if (!file || file.submodule || (unstage ? file.index === ' ' : file.worktree === ' ')) throw new Error('当前文件无法进行此暂存操作。')
+    if (!file || file.submodule || (unstage ? file.index === ' ' : file.worktree === ' ')) throw new Error(t('当前文件无法进行此暂存操作。'))
     if (!unstage) await git(ctx.root, ['add', ...(file.untracked || file.worktree === 'D' ? [] : ['--renormalize']), '--', path], index)
     else if (state.head) await git(ctx.root, ['reset', '-q', state.head, '--', path], index)
     else await git(ctx.root, ['update-index', '--force-remove', '--', path], index)
@@ -211,7 +212,7 @@ export async function gitStage(cwd: string, path: string, revision: string, unst
 export async function gitStageAll(cwd: string, side: GitSide, revision: string): Promise<void> {
   await transaction(cwd, revision, async (ctx, index, state) => {
     const files = state.files.filter(file => (side === 'staged' ? file.index : file.worktree) !== ' ')
-    if (!files.length || files.some(file => file.submodule)) throw new Error('当前范围没有可批量处理的文件，或包含需在原 Git 工具处理的子模块。')
+    if (!files.length || files.some(file => file.submodule)) throw new Error(t('当前范围没有可批量处理的文件，或包含需在原 Git 工具处理的子模块。'))
     const input = (paths: string[]) => Buffer.from(paths.join('\0') + '\0')
     const paths = [...new Set(files.map(file => file.path))]
     const pathOptions = ['--pathspec-from-file=-', '--pathspec-file-nul']
@@ -230,23 +231,23 @@ export async function gitStageAll(cwd: string, side: GitSide, revision: string):
 
 export async function gitRestoreUnstaged(cwd: string, revision: string): Promise<string> {
   const ctx = await context(cwd)
-  if (!ctx) throw new Error('当前目录不属于 Git 仓库。')
+  if (!ctx) throw new Error(t('当前目录不属于 Git 仓库。'))
   const before = await snapshot(ctx)
   changed(before, revision)
   if (!before.head || before.blocked || before.files.some(file => file.submodule)) {
-    throw new Error(before.blocked ?? '批量还原需要已有提交且变更中没有子模块。')
+    throw new Error(before.blocked ?? t('批量还原需要已有提交且变更中没有子模块。'))
   }
-  if (!before.files.some(file => file.worktree !== ' ')) throw new Error('没有未暂存变更。')
+  if (!before.files.some(file => file.worktree !== ' ')) throw new Error(t('没有未暂存变更。'))
   const indexEntries = await git(ctx.root, ['ls-files', '--stage', '-z'])
   const stashHead = () => git(ctx.root, ['rev-parse', '--verify', 'refs/stash']).then(value => value.toString().trim()).catch(() => '')
   const previous = await stashHead()
   changed(await snapshot(ctx), revision)
   try {
     // Stash supplies its own root pathspec to Git. This command takes no user paths.
-    await git(ctx.root, ['-c', 'submodule.recurse=false', 'stash', 'push', '--keep-index', '--include-untracked', '-m', 'Kona 还原未暂存变更'], undefined, 60000, undefined, true, { nativePathspecs: true })
+    await git(ctx.root, ['-c', 'submodule.recurse=false', 'stash', 'push', '--keep-index', '--include-untracked', '-m', t('Kona 还原未暂存变更')], undefined, 60000, undefined, true, { nativePathspecs: true })
   } catch (cause) {
     const recovery = await stashHead()
-    if (recovery && recovery !== previous) throw new Error(`Git 未确认还原完成。恢复副本已保存到 stash ${recovery.slice(0, 12)}，请刷新检查。`)
+    if (recovery && recovery !== previous) throw new Error(t('Git 未确认还原完成。恢复副本已保存到 stash {0}，请刷新检查。', { 0: recovery.slice(0, 12) }))
     throw cause
   }
   const recovery = await stashHead()
@@ -254,8 +255,8 @@ export async function gitRestoreUnstaged(cwd: string, revision: string): Promise
   if (!recovery || recovery === previous || after.head !== before.head || after.branch !== before.branch
     || after.files.some(file => file.worktree !== ' ') || !indexEntries.equals(await git(ctx.root, ['ls-files', '--stage', '-z']))) {
     throw new Error(recovery && recovery !== previous
-      ? `恢复副本已保存到 stash ${recovery.slice(0, 12)}。当前仓库状态有变化，请刷新核对。`
-      : 'Git 未返回新的恢复副本，请刷新核对仓库状态。')
+      ? t('恢复副本已保存到 stash {0}。当前仓库状态有变化，请刷新核对。', { 0: recovery.slice(0, 12) })
+      : t('Git 未返回新的恢复副本，请刷新核对仓库状态。'))
   }
   return recovery
 }
@@ -265,7 +266,7 @@ export async function gitApplyHunk(cwd: string, path: string, side: GitSide, rev
     // The caller supplies a handle, never patch text. Rebuild from the real index
     // while its lock is held, and validate again before publishing the alternate index.
     const value = await preview(ctx, state, path, side), hunk = value.hunks.find(item => item.id === hunkId)
-    if (!hunk) throw new Error('差异块已失效或不支持按块操作，请刷新并重新选择。')
+    if (!hunk) throw new Error(t('差异块已失效或不支持按块操作，请刷新并重新选择。'))
     const lines = value.patch.split('\n'), patch = [...lines.slice(0, 4), ...lines.slice(hunk.headerLine, hunk.endLine)].join('\n') + '\n'
     changed(await snapshot(ctx), revision)
     await git(ctx.root, ['-c', 'apply.ignoreWhitespace=no', 'apply', '--cached', '--whitespace=nowarn', '-p1', ...(side === 'staged' ? ['--reverse'] : []), '-'], index, 15000, Buffer.from(patch))
@@ -273,29 +274,29 @@ export async function gitApplyHunk(cwd: string, path: string, side: GitSide, rev
   })
 }
 export async function gitApplyLines(cwd: string, path: string, side: GitSide, revision: string, lineIds: string[]): Promise<void> {
-  if (!lineIds.length || lineIds.length > 2000 || new Set(lineIds).size !== lineIds.length) throw new Error('请选择 1–2000 个不同的改动行。')
+  if (!lineIds.length || lineIds.length > 2000 || new Set(lineIds).size !== lineIds.length) throw new Error(t('请选择 1–2000 个不同的改动行。'))
   await transaction(cwd, revision, async (ctx, index, state) => {
     const value = await preview(ctx, state, path, side), handles = new Map(value.lines.map(line => [line.id, line.patchLine]))
-    if (lineIds.some(id => !handles.has(id))) throw new Error('所选行已失效或不支持按行操作，请刷新并重新选择。')
+    if (lineIds.some(id => !handles.has(id))) throw new Error(t('所选行已失效或不支持按行操作，请刷新并重新选择。'))
     const flags = (await git(ctx.root, ['ls-files', '-v', '-z', '--', path], index)).toString()
-    if (flags !== `H ${path}\0`) throw new Error('此文件有特殊暂存标记，请在原 Git 工具中处理。')
+    if (flags !== `H ${path}\0`) throw new Error(t('此文件有特殊暂存标记，请在原 Git 工具中处理。'))
     const entry = (await git(ctx.root, ['ls-files', '--stage', '-z', '--', path], index)).toString()
     const match = /^(100(?:644|755)) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t/.exec(entry)
-    if (!match || entry.slice(match[0].length) !== path + '\0') throw new Error('此文件不是普通已跟踪文本，请使用整个文件操作。')
+    if (!match || entry.slice(match[0].length) !== path + '\0') throw new Error(t('此文件不是普通已跟踪文本，请使用整个文件操作。'))
     const source = await git(ctx.root, ['--no-replace-objects', 'cat-file', 'blob', match[2]!], index)
     const content = selectedContent(source, value.patch, value.hunks, side, new Set(lineIds.map(id => handles.get(id)!)))
-    if (content.length > 8 * 1024 * 1024) throw new Error('按行操作的文件内容超过 8 MB，请使用整个文件操作。')
+    if (content.length > 8 * 1024 * 1024) throw new Error(t('按行操作的文件内容超过 8 MB，请使用整个文件操作。'))
     changed(await snapshot(ctx), revision)
     const oid = (await git(ctx.root, ['hash-object', '-w', '--stdin', '--no-filters'], index, 15000, content)).toString().trim()
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw new Error('Git 未返回有效内容标识。')
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)) throw new Error(t('Git 未返回有效内容标识。'))
     await git(ctx.root, ['update-index', '-z', '--index-info'], index, 15000, Buffer.from(`${match[1]} ${oid}\t${path}\0`))
     changed(await snapshot(ctx), revision)
   })
 }
 export async function gitCommit(cwd: string, message: string, revision: string): Promise<GitCommitResult> {
-  if (!message.trim() || message.length > 10000 || message.includes('\0')) throw new Error('请填写 1–10000 字的提交信息。')
+  if (!message.trim() || message.length > 10000 || message.includes('\0')) throw new Error(t('请填写 1–10000 字的提交信息。'))
   return transaction(cwd, revision, async (ctx, index, state) => {
-    if (!state.files.some(file => file.index !== ' ') || state.files.some(file => file.submodule)) throw new Error('没有可提交的暂存内容，或包含当前不支持的子模块改动。')
+    if (!state.files.some(file => file.index !== ' ') || state.files.some(file => file.submodule)) throw new Error(t('没有可提交的暂存内容，或包含当前不支持的子模块改动。'))
     const tree = (await git(ctx.root, ['write-tree'], index)).toString().trim()
     const file = join(ctx.gitDir, `kona-message-${randomUUID()}`)
     await writeFile(file, message.trim() + '\n', { mode: 0o600, flag: 'wx' })
@@ -304,12 +305,12 @@ export async function gitCommit(cwd: string, message: string, revision: string):
     finally { await unlink(file).catch(() => {}) }
     if (!started) throw failure
     const oid = await head(ctx.root)
-    if (!oid || oid === state.head) { if (failure) throw failure; throw new Error('Git 未生成新的提交，请刷新确认。') }
+    if (!oid || oid === state.head) { if (failure) throw failure; throw new Error(t('Git 未生成新的提交，请刷新确认。')) }
     const actualTree = (await git(ctx.root, ['rev-parse', `${oid}^{tree}`])).toString().trim()
     const parents = (await git(ctx.root, ['show', '-s', '--format=%P', oid])).toString().trim()
-    const ref = await git(ctx.root, ['symbolic-ref', '-q', 'HEAD']).then(b => b.toString().trim().replace(/^refs\/heads\//, '')).catch(() => '分离 HEAD')
+    const ref = await git(ctx.root, ['symbolic-ref', '-q', 'HEAD']).then(b => b.toString().trim().replace(/^refs\/heads\//, '')).catch(() => t('分离 HEAD'))
     const verified = actualTree === tree && parents === (state.head ?? '') && ref === state.branch
-    if (!verified) throw new Error(`HEAD 已改变（${oid.slice(0, 12)}），但提交内容或父提交与检查时不同。已保留原暂存区，请检查钩子和外部 Git 操作，不要重复提交。`)
-    return { oid, verified, message: failure ? '已确认生成提交；Git 命令未正常结束，请检查钩子状态，不要重复提交。' : '已提交暂存区内容。' }
+    if (!verified) throw new Error(t('HEAD 已改变（{0}），但提交内容或父提交与检查时不同。已保留原暂存区，请检查钩子和外部 Git 操作，不要重复提交。', { 0: oid.slice(0, 12) }))
+    return { oid, verified, message: failure ? t('已确认生成提交；Git 命令未正常结束，请检查钩子状态，不要重复提交。') : t('已提交暂存区内容。') }
   })
 }

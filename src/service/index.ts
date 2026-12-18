@@ -19,10 +19,20 @@ import { providerProbeSchema, storedModelProviderSchema } from './model-provider
 import { workbuddyCredentialSchema } from './agents/workbuddy'
 import { codexModelSelectionSchema } from './agents/model-catalog'
 import { imageLocationSchema } from './image-location-schema'
+import { isLocalePreference, resolveSystemLocale, setLocale, SUPPORTED_LOCALES, t } from '../shared/i18n'
 
 const home = process.env.KONA_HOME
 if (!home) throw new Error('KONA_HOME is required')
 mkdirSync(home, { recursive: true, mode: 0o700 })
+try {
+  const savedLocale = JSON.parse(readFileSync(join(home, 'locale-preference.json'), 'utf8')) as { locale?: unknown }
+  if (isLocalePreference(savedLocale?.locale)) {
+    const fallback = process.env.KONA_LOCALE || Intl.DateTimeFormat().resolvedOptions().locale
+    setLocale(savedLocale.locale === 'auto' ? resolveSystemLocale(fallback) : savedLocale.locale)
+  }
+} catch {
+  // Missing preference file keeps default / KONA_LOCALE.
+}
 const metadata = join(home, 'service.json'), lock = join(home, 'service.lock')
 const owner = JSON.stringify({ pid: process.pid, nonce: randomBytes(16).toString('hex') })
 function claim(): void {
@@ -31,10 +41,10 @@ function claim(): void {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     const previous = readFileSync(lock, 'utf8')
     const pid: unknown = JSON.parse(previous).pid
-    if (!Number.isInteger(pid) || Number(pid) <= 0) throw new Error('后台锁文件无效，请检查 Kona 数据目录')
-    try { process.kill(Number(pid), 0); throw new Error('Kona 后台已经运行') }
+    if (!Number.isInteger(pid) || Number(pid) <= 0) throw new Error(t('后台锁文件无效，请检查 Kona 数据目录'))
+    try { process.kill(Number(pid), 0); throw new Error(t('Kona 后台已经运行')) }
     catch (probe) { if ((probe as NodeJS.ErrnoException).code !== 'ESRCH') throw probe }
-    if (readFileSync(lock, 'utf8') !== previous) throw new Error('后台正在启动，请重试')
+    if (readFileSync(lock, 'utf8') !== previous) throw new Error(t('后台正在启动，请重试'))
     unlinkSync(lock)
     const fd = openSync(lock, 'wx', 0o600); writeFileSync(fd, owner); closeSync(fd)
   }
@@ -90,6 +100,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('internal.profile-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }),
   z.object({ method: z.literal('internal.provider-save'), provider: storedModelProviderSchema }).strict(),
   z.object({ method: z.literal('internal.provider-secrets'), secrets: z.record(z.string().uuid(), z.string().min(1).max(32768)) }).strict(),
+  z.object({ method: z.literal('internal.locale-set'), locale: z.enum(SUPPORTED_LOCALES) }).strict(),
   z.object({ method: z.enum(['internal.provider-test', 'internal.provider-fetch-models']), target: providerProbeSchema }).strict(),
   z.object({ method: z.literal('providers.list') }).strict(),
   z.object({ method: z.literal('providers.toggle'), id: z.string().uuid(), enabled: z.boolean() }).strict(),
@@ -172,6 +183,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('agents.models'), projectId: short, agentId: short, profileId: z.string().max(100).optional() }),
   z.object({ method: z.literal('sessions.models'), id: short }),
   z.object({ method: z.literal('projects.add'), path: short }),
+  z.object({ method: z.literal('projects.remove'), id: short }),
   z.object({ method: z.literal('sessions.create'), projectId: short, agentId: short, model: z.string().max(4096).optional(), isolated: z.boolean().optional(), historyMode: z.enum(['native', 'local']).optional() }),
   z.object({ method: z.literal('sessions.get'), id: short }),
   z.object({ method: z.literal('runs.list'), id: short, before: z.string().uuid().optional() }),
@@ -385,6 +397,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'internal.profile-secrets': for (const profile of manager.profiles.all()) if (profile.kind === 'api' && p.secrets[profile.id]) manager.profiles.secret(profile.id, p.secrets[profile.id]!); return
     case 'internal.provider-save': return manager.saveModelProvider(p.provider)
     case 'internal.provider-secrets': manager.providers.setSecrets(p.secrets); return
+    case 'internal.locale-set': setLocale(p.locale); return
     case 'internal.provider-test': return manager.testModelProviderDirect(p.target)
     case 'internal.provider-fetch-models': return manager.fetchModelProviderModelsDirect(p.target)
     case 'providers.list': return manager.listModelProviders()
@@ -416,6 +429,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'agents.models': return manager.agentModels(p.projectId, agentId(p.agentId), p.profileId)
     case 'sessions.models': return manager.sessionModels(p.id)
     case 'projects.add': return manager.addProject(p.path)
+    case 'projects.remove': return manager.removeProject(p.id)
     case 'sessions.create': return manager.createSession({ projectId: p.projectId, agentId: agentId(p.agentId), ...(p.model ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
     case 'sessions.get': return sessionForClient(manager.detail(p.id), privateInput)
     case 'tasks.create': return manager.createTask({ ...(p.presets ? { presets: p.presets } : {}), projectId: p.projectId, agentId: agentId(p.agentId), title: p.title, goal: p.goal, plan: p.plan, ...(p.model !== undefined ? { model: p.model } : {}), ...(p.isolated !== undefined ? { isolated: p.isolated } : {}), ...(p.historyMode ? { historyMode: p.historyMode } : {}) })
@@ -572,13 +586,13 @@ const server = createServer(async (req, res) => {
   if (req.headers.origin || !authorized(req.headers.authorization)) { res.writeHead(401); res.end(JSON.stringify({ error: 'Unauthorized' })); return }
   if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), activeTerminals: manager.activeTerminalCount(), shutdownIfIdle: true })); return }
   if (req.method === 'POST' && req.url === '/shutdown-if-idle') {
-    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: '后台版本已变化，请重新连接' })); return }
-    if (!lifecycle.requestIdleShutdown()) { res.writeHead(409); res.end(JSON.stringify({ error: '任务或操作尚未结束，后台继续运行' })); return }
+    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: t('后台版本已变化，请重新连接') })); return }
+    if (!lifecycle.requestIdleShutdown()) { res.writeHead(409); res.end(JSON.stringify({ error: t('任务或操作尚未结束，后台继续运行') })); return }
     res.once('finish', () => void close())
     res.end(JSON.stringify({ accepted: true })); return
   }
   if (req.method === 'POST' && req.url === '/shutdown-now') {
-    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: '后台版本已变化，请重新连接' })); return }
+    if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: t('后台版本已变化，请重新连接') })); return }
     lifecycle.close()
     res.once('finish', () => void close())
     res.end(JSON.stringify({ accepted: true })); return
@@ -588,10 +602,10 @@ const server = createServer(async (req, res) => {
   try {
     release = lifecycle.enter()
     const chunks: Buffer[] = []; let size = 0
-    for await (const chunk of req) { size += chunk.length; if (size > 15 * 1024 * 1024) throw new Error('请求过大'); chunks.push(chunk) }
+    for await (const chunk of req) { size += chunk.length; if (size > 15 * 1024 * 1024) throw new Error(t('请求过大')); chunks.push(chunk) }
     const result = await dispatch(JSON.parse(Buffer.concat(chunks).toString('utf8')), supportsPrivateInput(req.headers['x-kona-client-capabilities']))
     res.end(JSON.stringify({ result: result ?? null }))
-  } catch (error) { res.writeHead(lifecycle.isClosing() ? 503 : 400); res.end(JSON.stringify({ error: error instanceof z.ZodError ? '请求参数无效' : error instanceof Error ? error.message : '后台请求失败' })) }
+  } catch (error) { res.writeHead(lifecycle.isClosing() ? 503 : 400); res.end(JSON.stringify({ error: error instanceof z.ZodError ? t('请求参数无效') : error instanceof Error ? error.message : t('后台请求失败') })) }
   finally { release?.() }
 })
 server.on('upgrade', (request, socket, head) => {
@@ -601,7 +615,7 @@ server.on('upgrade', (request, socket, head) => {
 await manager.refreshAgents()
 server.listen(0, '127.0.0.1', () => {
   const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('无法创建本机服务')
+  if (!address || typeof address === 'string') throw new Error(t('无法创建本机服务'))
   const descriptor: ServiceDescriptor = { port: address.port, token, pid: process.pid, version: 1 }
   const temporary = `${metadata}.${process.pid}`
   writeFileSync(temporary, JSON.stringify(descriptor), { mode: 0o600 }); renameSync(temporary, metadata)

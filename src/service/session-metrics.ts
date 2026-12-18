@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { SessionMetrics, SessionUsage, SessionUsageUpdate } from '../shared/session-metrics'
 import type { Store } from './store'
 import type { AgentProfiles } from './agent-profiles'
@@ -34,7 +35,7 @@ export class SessionMetricsService {
     this.host.store.setSetting(`session.${id}.usage`, JSON.stringify({ ...next, nativeId: this.host.store.session(id).nativeId }))
   }
   async read(id: string, refresh = false): Promise<SessionMetrics> {
-    if (this.stopped) throw new Error('后台正在退出')
+    if (this.stopped) throw new Error(t('后台正在退出'))
     const session = this.host.store.session(id)
     let usageError: string | null = null
     if (['dsh', 'codex', 'claude'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
@@ -66,7 +67,7 @@ export class SessionMetricsService {
           else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
         }).catch(() => {
           const label = session.agentId === 'codex' ? 'Codex' : session.agentId === 'claude' ? 'Claude Code' : 'DSH'
-          current.error = `${label} 原生 token 统计暂时无法读取。`
+          current.error = t('{0} 原生 token 统计暂时无法读取。', { 0: label })
         }).finally(() => {
           current.at = Date.now()
           delete current.pending

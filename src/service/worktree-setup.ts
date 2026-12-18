@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { spawn } from 'node:child_process'
 import { copyFile, cp, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
@@ -84,7 +85,7 @@ async function runSetupCommand(cwd: string, command: string, timeoutMs = 90_000)
       clearTimeout(timer)
       resolve({
         passed: !timedOut && code === 0,
-        output: (timedOut ? `${output}\n[初始化脚本超时已终止]` : output).trim(),
+        output: (timedOut ? t('{0}\n[初始化脚本超时已终止]', { 0: output }) : output).trim(),
       })
     })
   })

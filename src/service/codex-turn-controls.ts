@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { ChatItem, PermissionAnswer, Session } from '../shared/protocol'
 import type { NativeTurnControl } from '../shared/native-history'
 import { CodexDriver } from './agents/codex'
@@ -42,15 +43,15 @@ export class CodexTurnControls {
   async takeOver(session: Session, turnId: string, command: string, env: NodeJS.ProcessEnv): Promise<void> {
     const existing = this.turns.get(session.id)
     if (existing?.ready && existing.turnId === turnId) return
-    if (existing) throw new Error('当前会话已经有接手请求。')
+    if (existing) throw new Error(t('当前会话已经有接手请求。'))
     const nativeId = session.nativeId
-    if (!nativeId || this.closing) throw new Error('当前会话无法接手。')
+    if (!nativeId || this.closing) throw new Error(t('当前会话无法接手。'))
     const turn: AttachedTurn = { turnId, ready: false, stopping: false, items: new Map() }
     this.turns.set(session.id, turn)
     const current = () => this.turns.get(session.id) === turn
     try {
       const socket = await codexControlSocket(session.cwd, env)
-      if (!socket || !current()) throw new Error('当前会话无法连接原 Codex App Server。')
+      if (!socket || !current()) throw new Error(t('当前会话无法连接原 Codex App Server。'))
       const driver = new CodexDriver({ command, cwd: session.cwd, nativeId, model: '', env }, event => {
         if (!current() || event.type !== 'item' || event.item.turnId !== turnId) return
         const { key, approvalTarget: _target, ...item } = event.item
@@ -61,7 +62,7 @@ export class CodexTurnControls {
       }, new CodexControlConnection(socket))
       turn.driver = driver
       const { done } = await driver.attachTurn(turnId)
-      if (!current()) throw new Error('接手已取消。')
+      if (!current()) throw new Error(t('接手已取消。'))
       turn.ready = true
       this.changed(session.id)
       const finish = () => { if (current()) this.detach(session.id) }
@@ -75,14 +76,14 @@ export class CodexTurnControls {
   answer(input: PermissionAnswer, privateInput: boolean): void | Promise<void> {
     const turn = this.turns.get(input.sessionId)
     const item = [...(turn?.items.values() ?? [])].find(entry => entry.requestId === input.requestId && entry.state === 'pending')
-    if (!turn?.ready || turn.stopping || !turn.driver || !item) throw new Error('请求已过期或已处理。')
-    if (!privateInput && item.questions?.some(question => question.secret)) throw new Error('此窗口不支持私密输入，请使用新版 Kona 回答。')
+    if (!turn?.ready || turn.stopping || !turn.driver || !item) throw new Error(t('请求已过期或已处理。'))
+    if (!privateInput && item.questions?.some(question => question.secret)) throw new Error(t('此窗口不支持私密输入，请使用新版 Kona 回答。'))
     return turn.driver.answer(input)
   }
 
   async stop(id: string, turnId: string): Promise<void> {
     const turn = this.turns.get(id)
-    if (!turn?.ready || turn.turnId !== turnId || !turn.driver) throw new Error('原轮次已结束或已断开。')
+    if (!turn?.ready || turn.turnId !== turnId || !turn.driver) throw new Error(t('原轮次已结束或已断开。'))
     if (turn.stopping) return
     turn.stopping = true
     this.changed(id)

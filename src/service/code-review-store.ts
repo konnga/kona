@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CodeReview, CodeReviewPage, PendingCodeReview } from '../shared/code-reviews'
 
@@ -49,6 +50,6 @@ export class CodeReviewStore {
 
   resolve(sessionId: string, id: string, resolved: boolean): void {
     const result = this.db.prepare('UPDATE code_reviews SET resolved=? WHERE session_id=? AND id=?').run(resolved ? 1 : 0, sessionId, id)
-    if (!result.changes) throw new Error('此会话没有这条代码批注。')
+    if (!result.changes) throw new Error(t('此会话没有这条代码批注。'))
   }
 }

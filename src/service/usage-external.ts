@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -70,12 +71,12 @@ export class ExternalUsageCollector {
             const parsed = response.parse(result)
             if (parsed.source !== root.agent) throw new Error('source mismatch')
             if (!parsed.files && !parsed.buckets.length && this.store.stamps(root.id).size) {
-              this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: ['来源暂不可用，保留上次用量。'] }); continue
+              this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: [t('来源暂不可用，保留上次用量。')] }); continue
             }
             const files = new Map<string, UsageFile>()
             for (const row of parsed.buckets) {
               const at = Date.parse(row.at); if (!Number.isFinite(at)) continue
-              const project = row.project || '未知项目', id = usageHash([root.agent, project])
+              const project = row.project || t('未知项目'), id = usageHash([root.agent, project])
               let file = files.get(id)
               if (!file) { file = { nativeId: `adapter:${id}`, cwd: '', projectLabel: project, parentId: null, facts: [], issues: [] }; files.set(id, file) }
               const measured = tokens(row.input + row.cacheRead + row.cacheWrite, row.output + row.reasoning, row.knownCacheRead ? row.cacheRead : null, row.knownCacheWrite ? row.cacheWrite : null)
@@ -84,9 +85,9 @@ export class ExternalUsageCollector {
                 ...(['qwenwork', 'kiro'].includes(root.agent) ? { estimated: true } : {}), ...(row.reportedCostUsd !== undefined ? { reportedCostUsd: row.reportedCostUsd } : {}) })
             }
             this.store.replaceDatabase(root, [...files].map(([id, file]) => ({ path: `database:${id}`, file })), String(Date.now()))
-            this.store.status(root, { agent: root.agent, label: root.label, files: parsed.files, state: parsed.skipped ? 'absent' : 'success', updatedAt: Date.now(), issues: parsed.skipped ? ['未发现可读取的原生记录'] : [] })
+            this.store.status(root, { agent: root.agent, label: root.label, files: parsed.files, state: parsed.skipped ? 'absent' : 'success', updatedAt: Date.now(), issues: parsed.skipped ? [t('未发现可读取的原生记录')] : [] })
           } catch {
-            this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: ['读取未完成，保留上次用量；可能缺少登录、原生文件或兼容格式。'] })
+            this.store.status(root, { agent: root.agent, label: root.label, files: this.store.stamps(root.id).size, state: 'failed', updatedAt: Date.now(), issues: [t('读取未完成，保留上次用量；可能缺少登录、原生文件或兼容格式。')] })
             child.kill(); await child.closed; this.children.delete(child); child = null
           }
         }

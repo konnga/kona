@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { basename, delimiter, isAbsolute, join, win32 } from 'node:path'
@@ -308,7 +309,7 @@ export function resolveTerminalShell(
   }
 
   const fallbackShell = options.userShell ?? userInfo().shell ?? '/bin/sh'
-  if (!isAbsolute(fallbackShell)) throw new Error('无法确定本机默认 Shell。')
+  if (!isAbsolute(fallbackShell)) throw new Error(t('无法确定本机默认 Shell。'))
   const kind = classifyShell(fallbackShell)
   return { shell: fallbackShell, args: defaultArgsForKind(kind), kind }
 }

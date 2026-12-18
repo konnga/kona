@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { tokens } from './session-usage'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -36,7 +37,7 @@ export class RunResultStore {
   }
   taskReports(taskId: string): RunReport[] {
     const rows = this.db.prepare('SELECT p.run_id FROM run_reports p JOIN runs r ON r.id=p.run_id JOIN task_sessions s ON s.session_id=r.session_id WHERE s.task_id=? ORDER BY r.started_at,r.rowid LIMIT 201').all(taskId)
-    if (rows.length > 200) throw new Error('任务超过 200 次运行，请创建后续任务后继续验收。')
+    if (rows.length > 200) throw new Error(t('任务超过 200 次运行，请创建后续任务后继续验收。'))
     return rows.flatMap(row => { const report = this.report(String(row.run_id)); return report ? [report] : [] })
   }
   baseline(runId: string, sample: WorkspaceSample) {
@@ -77,7 +78,7 @@ export class RunResultStore {
     if (!input.key || input.key.length > 500 || /[\p{Cc}\p{Cf}]/u.test(input.key)) return
     if (!this.db.prepare('SELECT 1 FROM run_evidence WHERE run_id=? AND key=?').get(runId, input.key)
       && Number(this.db.prepare('SELECT count(*) AS n FROM run_evidence WHERE run_id=?').get(runId)?.n) >= 500) {
-      const report = this.report(runId), notice = '工具记录超过 500 条，未完整保留。'
+      const report = this.report(runId), notice = t('工具记录超过 500 条，未完整保留。')
       if (report && !report.notices.includes(notice)) this.save({ ...report, notices: [...report.notices, notice] })
       return
     }
@@ -96,7 +97,7 @@ export class RunResultStore {
     const report = this.report(runId)
     if (!report || report.state !== 'preparing') return
     const evidence = this.evidence(runId)
-    const before = report.before ?? { files: [], sampledAt: after.sampledAt, complete: false, notices: ['执行前版本未采集。'] }
+    const before = report.before ?? { files: [], sampledAt: after.sampledAt, complete: false, notices: [t('执行前版本未采集。')] }
     const artifacts = resultArtifacts(before, after, evidence.filter(item => item.kind === 'file' && item.state === 'completed').flatMap(item => item.paths))
     let total = Number(this.db.prepare('SELECT coalesce(sum(length(bytes)),0) AS n FROM run_artifact_blobs').get()?.n)
     const notices = [...new Set([...report.notices, ...before.notices, ...after.notices])]
@@ -106,38 +107,38 @@ export class RunResultStore {
         const content = bytes.get(artifact.path)
         if (!artifact.after || !content || hash(content) !== artifact.after.hash || report.privateInteraction || !snapshotContentAllowed(artifact.path)) continue
         const exists = this.db.prepare('SELECT 1 FROM run_artifact_blobs WHERE hash=?').get(artifact.after.hash)
-        if (!exists && total + content.length > 256 * 1024 * 1024) { if (!notices.includes('快照存储达到 256 MB，部分文件仅保留版本。')) notices.push('快照存储达到 256 MB，部分文件仅保留版本。'); continue }
+        if (!exists && total + content.length > 256 * 1024 * 1024) { if (!notices.includes('快照存储达到 256 MB，部分文件仅保留版本。')) notices.push(t('快照存储达到 256 MB，部分文件仅保留版本。')); continue }
         if (!exists) { this.db.prepare('INSERT INTO run_artifact_blobs VALUES (?,?)').run(artifact.after.hash, content); total += content.length }
         artifact.snapshot = true
       }
       for (const item of evidence) if (item.state === 'running') this.record(runId, { ...item, state: 'unknown' })
-      if (report.privateInteraction) notices.push('此任务或工作目录包含私密交互，仅保存文件版本和执行状态，不保留文件内容副本。')
+      if (report.privateInteraction) notices.push(t('此任务或工作目录包含私密交互，仅保存文件版本和执行状态，不保留文件内容副本。'))
       this.save({ ...report, state: report.before ? 'captured' : 'unavailable', after, artifacts, notices, replies: report.privateInteraction ? [] : replies })
       this.db.exec('COMMIT')
     } catch (cause) { this.db.exec('ROLLBACK'); throw cause }
   }
   artifact(runId: string, path: string): Buffer {
     const file = this.report(runId)?.artifacts.find(file => file.path === path)
-    if (!file?.snapshot || !file.after) throw new Error('此文件没有保存结束时的快照。')
+    if (!file?.snapshot || !file.after) throw new Error(t('此文件没有保存结束时的快照。'))
     const size = this.db.prepare('SELECT length(bytes) AS n FROM run_artifact_blobs WHERE hash=?').get(file.after.hash)?.n
-    if (size !== file.after.size || file.after.size > 32 * 1024 * 1024) throw new Error('文件快照版本或大小无效。')
+    if (size !== file.after.size || file.after.size > 32 * 1024 * 1024) throw new Error(t('文件快照版本或大小无效。'))
     const row = this.db.prepare('SELECT bytes FROM run_artifact_blobs WHERE hash=?').get(file.after.hash)
-    if (!row?.bytes) throw new Error('文件快照不可用。')
+    if (!row?.bytes) throw new Error(t('文件快照不可用。'))
     const bytes = Buffer.from(row.bytes as Uint8Array)
-    if (bytes.length !== file.after.size || hash(bytes) !== file.after.hash) throw new Error('文件快照校验失败。')
+    if (bytes.length !== file.after.size || hash(bytes) !== file.after.hash) throw new Error(t('文件快照校验失败。'))
     return bytes
   }
   recover() {
     for (const row of this.db.prepare("SELECT p.data,r.status FROM run_reports p JOIN runs r ON r.id=p.run_id WHERE json_extract(p.data,'$.state')='preparing'").all()) {
       const report = JSON.parse(String(row.data)) as RunReport
       if (report.state !== 'preparing') continue
-      this.save({ ...report, state: row.status === 'running' ? 'interrupted' : 'unavailable', notices: [...report.notices, row.status === 'running' ? '后台曾中断，未取得执行结束版本。' : '此运行的结束版本未采集。'] })
+      this.save({ ...report, state: row.status === 'running' ? 'interrupted' : 'unavailable', notices: [...report.notices, row.status === 'running' ? t('后台曾中断，未取得执行结束版本。') : t('此运行的结束版本未采集。')] })
       for (const item of this.evidence(report.runId)) if (item.state === 'running') this.record(report.runId, { ...item, state: 'unknown' })
     }
   }
   unavailable(runId: string) {
     const report = this.report(runId)
-    if (report?.state === 'preparing') this.save({ ...report, state: 'unavailable', notices: [...report.notices, '执行结果采集未完成。'] })
+    if (report?.state === 'preparing') this.save({ ...report, state: 'unavailable', notices: [...report.notices, t('执行结果采集未完成。')] })
   }
   receipt(taskId: string, runId: string): TaskResultReceipt | null {
     const row = this.db.prepare('SELECT data FROM task_result_receipts WHERE task_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1').get(taskId, runId)
@@ -145,7 +146,7 @@ export class RunResultStore {
   }
   receiptById(taskId: string, id: string): TaskResultReceipt {
     const row = this.db.prepare('SELECT data FROM task_result_receipts WHERE id=? AND task_id=?').get(id, taskId)
-    if (!row) throw new Error('验收结果不属于此任务。')
+    if (!row) throw new Error(t('验收结果不属于此任务。'))
     return JSON.parse(String(row.data)) as TaskResultReceipt
   }
   /** Called within TaskStore.transition's transaction. */
@@ -156,14 +157,14 @@ export class RunResultStore {
     for (const file of files) {
       const content = bytes.get(file.path)
       if (!content || !file.after || privateFiles || !snapshotContentAllowed(file.path)) continue
-      if (hash(content) !== file.after.hash) throw new Error('结果文件版本校验失败。')
+      if (hash(content) !== file.after.hash) throw new Error(t('结果文件版本校验失败。'))
       if (!this.db.prepare('SELECT 1 FROM run_artifact_blobs WHERE hash=?').get(file.after.hash)) {
-        if (size + content.length > 256 * 1024 * 1024) { if (!notices.includes('文件快照空间已满，部分文件仅保留版本。')) notices.push('文件快照空间已满，部分文件仅保留版本。'); continue }
+        if (size + content.length > 256 * 1024 * 1024) { if (!notices.includes('文件快照空间已满，部分文件仅保留版本。')) notices.push(t('文件快照空间已满，部分文件仅保留版本。')); continue }
         this.db.prepare('INSERT INTO run_artifact_blobs VALUES (?,?)').run(file.after.hash, content); size += content.length
       }
       file.snapshot = true
     }
-    if (privateFiles) notices.push('任务包含私密交互，文件内容不另存到验收记录。')
+    if (privateFiles) notices.push(t('任务包含私密交互，文件内容不另存到验收记录。'))
     const receipt: TaskResultReceipt = { ...input, id: randomUUID(), files, notices }
     this.db.prepare('INSERT INTO task_result_receipts VALUES (?,?,?,?)').run(receipt.id, receipt.taskId, receipt.runId, JSON.stringify(receipt))
     return receipt
@@ -174,11 +175,11 @@ export class RunResultStore {
   }
   receiptBytes(taskId: string, id: string, path: string): Buffer {
     const file = this.receiptById(taskId, id).files.find(file => file.path === path)
-    if (!file?.snapshot || !file.after) throw new Error('此文件没有保留副本。')
+    if (!file?.snapshot || !file.after) throw new Error(t('此文件没有保留副本。'))
     const row = this.db.prepare('SELECT bytes FROM run_artifact_blobs WHERE hash=?').get(file.after.hash)
-    if (!row?.bytes) throw new Error('验收文件副本不可用。')
+    if (!row?.bytes) throw new Error(t('验收文件副本不可用。'))
     const bytes = Buffer.from(row.bytes as Uint8Array)
-    if (bytes.length !== file.after.size || bytes.length > 32 * 1024 * 1024 || hash(bytes) !== file.after.hash) throw new Error('验收文件校验失败。')
+    if (bytes.length !== file.after.size || bytes.length > 32 * 1024 * 1024 || hash(bytes) !== file.after.hash) throw new Error(t('验收文件校验失败。'))
     return bytes
   }
 }

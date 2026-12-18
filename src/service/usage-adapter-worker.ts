@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 // Short-lived isolated passive collectors. No parser cursor or native body leaves this process.
 import { createInterface } from 'node:readline'
 import { usageAdapters } from './usage-adapters'
@@ -15,7 +16,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (!Object.hasOwn(usageAdapters, source)) throw new Error('unknown source')
     const { result } = await usageAdapters[source]!(since, dataDir)
     // A source error must not turn a prior non-empty snapshot into an empty success.
-    if (result.error) { process.stdout.write(JSON.stringify({ id, result: { failed: true, source, error: '原生用量未能完整读取，请检查该工具的登录、记录或兼容格式。' } }) + '\n'); continue }
+    if (result.error) { process.stdout.write(JSON.stringify({ id, result: { failed: true, source, error: t('原生用量未能完整读取，请检查该工具的登录、记录或兼容格式。') } }) + '\n'); continue }
     if (!Array.isArray(result.buckets) || result.buckets.length > 100000) throw new Error('too many rows')
     const buckets = result.buckets.map(row => {
       const metrics = metricsFromBucket(row)
@@ -28,5 +29,5 @@ for await (const line of createInterface({ input: process.stdin })) {
     const output = JSON.stringify({ id, result: { source, buckets, files: count(result.filesProcessed), skipped: !!result.skipped } })
     if (Buffer.byteLength(output) > 12 * 1024 * 1024) throw new Error('numeric snapshot too large')
     process.stdout.write(output + '\n')
-  } catch { process.stdout.write(JSON.stringify({ id, result: { failed: true, error: '此来源未完成采集，保留上次用量。' } }) + '\n') }
+  } catch { process.stdout.write(JSON.stringify({ id, result: { failed: true, error: t('此来源未完成采集，保留上次用量。') } }) + '\n') }
 }

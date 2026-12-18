@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { constants } from 'node:fs'
@@ -20,7 +21,7 @@ export async function head(cwd: string): Promise<string | null> {
 export async function prepareWorkspace(project: string, home: string, isolated: boolean, branchPrefix = 'kona') {
   const baseCommit = await head(project)
   if (!isolated) return { cwd: project, baseCommit, worktree: false }
-  if (!baseCommit) throw new Error('独立工作副本需要已有提交的 Git 仓库')
+  if (!baseCommit) throw new Error(t('独立工作副本需要已有提交的 Git 仓库'))
   const key = randomUUID().slice(0, 12), cwd = join(home, 'worktrees', key)
   const prefix = branchPrefix.trim().replace(/[^a-zA-Z0-9._/-]/g, '').replace(/^\/+|\/+$/g, '') || 'kona'
   await mkdir(join(home, 'worktrees'), { recursive: true })
@@ -29,7 +30,7 @@ export async function prepareWorkspace(project: string, home: string, isolated: 
 }
 async function readUntracked(root: string, path: string): Promise<Buffer | null> {
   const resolved = await realpath(join(root, path)), rel = relative(root, resolved)
-  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error('新文件指向工作目录之外，无法预览')
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error(t('新文件指向工作目录之外，无法预览'))
   const info = await stat(resolved)
   if (!info.isFile() || info.size > untrackedPreviewLimit) return null
   const file = await open(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
@@ -64,7 +65,7 @@ async function workspaceLineTotals(cwd: string, base: string, untracked: string[
 export async function changes(session: Pick<Session, 'cwd' | 'baseCommit' | 'worktree'>, includeTotals = true): Promise<WorkspaceChanges> {
   let branch: string
   try { branch = (await git(session.cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() }
-  catch { return { isGit: false, cwd: session.cwd, branch: '', files: [], note: '当前目录不是已有提交的 Git 仓库。' } }
+  catch { return { isGit: false, cwd: session.cwd, branch: '', files: [], note: t('当前目录不是已有提交的 Git 仓库。') } }
   const base = session.baseCommit ?? 'HEAD'
   const tracked = (await git(session.cwd, [...compare, '--name-status', '-z', base, '--'])).split('\0')
   const files: WorkspaceChanges['files'] = []
@@ -72,19 +73,19 @@ export async function changes(session: Pick<Session, 'cwd' | 'baseCommit' | 'wor
   const untracked = (await git(session.cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
   files.push(...untracked.map(path => ({ path, status: '?' })))
   const totals = includeTotals ? await workspaceLineTotals(session.cwd, base, untracked).catch(() => undefined) : undefined
-  return { isGit: true, cwd: session.cwd, branch, files, ...(totals ? { totals } : {}), note: session.worktree ? '相对会话开始时的提交，包含未提交与新文件。' : '包含该目录中其他操作产生的改动。' }
+  return { isGit: true, cwd: session.cwd, branch, files, ...(totals ? { totals } : {}), note: session.worktree ? t('相对会话开始时的提交，包含未提交与新文件。') : t('包含该目录中其他操作产生的改动。') }
 }
 export async function diff(session: Pick<Session, 'cwd' | 'baseCommit' | 'worktree'>, path: string): Promise<string> {
   const current = await changes(session, false)
   const file = current.files.find(file => file.path === path)
-  if (!file || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error('文件不在当前改动列表中')
+  if (!file || isAbsolute(path) || path.split(/[\\/]/).includes('..')) throw new Error(t('文件不在当前改动列表中'))
   if (file.status !== '?') {
     const output = await git(session.cwd, [...compare, session.baseCommit ?? 'HEAD', '--', path])
-    return output.length > 200000 ? output.slice(0, 200000) + '\n…差异过长，已截断。' : output || '没有可显示的文本差异。'
+    return output.length > 200000 ? output.slice(0, 200000) + t('\n…差异过长，已截断。') : output || t('没有可显示的文本差异。')
   }
   const bytes = await readUntracked(await realpath(session.cwd), path)
-  if (!bytes) return '文件不是普通文件或超过 200 KB，请在项目中查看。'
-  if (bytes.includes(0)) return '二进制文件，无法显示文本差异。'
+  if (!bytes) return t('文件不是普通文件或超过 200 KB，请在项目中查看。')
+  if (bytes.includes(0)) return t('二进制文件，无法显示文本差异。')
   const text = bytes.toString('utf8'), lines = text ? text.split('\n') : []
   const newline = text.endsWith('\n')
   if (newline) lines.pop()

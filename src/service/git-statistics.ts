@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { GitLineStats, GitLineTotals } from '../shared/git'
 
 export function addedLines(bytes: Buffer): GitLineStats {
@@ -14,7 +15,7 @@ export function parseGitNumstat(output: string): Map<string, GitLineStats> {
   const result = new Map<string, GitLineStats>()
   for (const record of output.split('\0').filter(Boolean)) {
     const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(record)
-    if (!match) throw new Error('Git 行数统计格式不兼容。')
+    if (!match) throw new Error(t('Git 行数统计格式不兼容。'))
     const binary = match[1] === '-' || match[2] === '-'
     result.set(match[3]!, { additions: binary ? 0 : Number(match[1]), deletions: binary ? 0 : Number(match[2]), binary })
   }

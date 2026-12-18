@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { AgentId, ChatItem, CreateSession, Session } from '../shared/protocol'
@@ -29,7 +30,7 @@ export interface OrchestrationHost {
   notifyChanged(sessionId?: string): void
 }
 
-const ANON_LABELS = ['成员 A', '成员 B', '成员 C', '成员 D', '成员 E']
+const ANON_LABELS = [t('成员 A'), t('成员 B'), t('成员 C'), t('成员 D'), t('成员 E')]
 
 export class OrchestrationService {
   private workers: OrchestrationWorker[]
@@ -51,7 +52,7 @@ export class OrchestrationService {
       if (worker.status === 'running' || worker.status === 'queued' || worker.status === 'awaiting_approval') {
         worker.status = 'failed'
         worker.endedAt = Date.now()
-        worker.summary = worker.summary || '后台重启导致子任务中断。'
+        worker.summary = worker.summary || t('后台重启导致子任务中断。')
         dirty = true
       }
     }
@@ -112,30 +113,30 @@ export class OrchestrationService {
 
   private buildWorkerPrompt(worker: OrchestrationWorker, extraNote?: string, parentContext?: string): string {
     const modeNote = worker.mode === 'worktree'
-      ? '你正在独立的 Git Worktree 分支中执行开发任务。完成后请确保代码干净，不要执行 git push 或切换分支。'
-      : '你是只读分析与审阅协作者：请仅阅读、分析、排查或评审，不要修改项目文件，也不要运行会改动文件或 Git 状态的命令。'
-    const askNote = '若遇到影响方向的关键歧义且无法从代码中确定，请明确列出问题与选项，并结束本轮回复等待主会话或用户答复。'
+      ? t('你正在独立的 Git Worktree 分支中执行开发任务。完成后请确保代码干净，不要执行 git push 或切换分支。')
+      : t('你是只读分析与审阅协作者：请仅阅读、分析、排查或评审，不要修改项目文件，也不要运行会改动文件或 Git 状态的命令。')
+    const askNote = t('若遇到影响方向的关键歧义且无法从代码中确定，请明确列出问题与选项，并结束本轮回复等待主会话或用户答复。')
     return [
-      `[Kona 协作子任务：${worker.title}]`,
+      t('[Kona 协作子任务：{0}]', { 0: worker.title }),
       modeNote,
       askNote,
       ...(parentContext ? ['', parentContext] : []),
       '',
-      '任务目标：',
+      t('任务目标：'),
       worker.goal,
-      ...(extraNote ? ['', `补充纠偏说明：${extraNote}`] : []),
+      ...(extraNote ? ['', t('补充纠偏说明：{0}', { 0: extraNote })] : []),
     ].join('\n')
   }
 
   async dispatchWorker(input: DispatchWorkerInput): Promise<OrchestrationWorker> {
     const parent = this.store.session(input.parentSessionId)
-    if (parent.archived) throw new Error('父会话已归档，无法派发子 Agent。')
+    if (parent.archived) throw new Error(t('父会话已归档，无法派发子 Agent。'))
     if (this.workers.some(w => w.childSessionId === parent.id)) {
-      throw new Error('当前仅支持一层协作委派，子 Agent 不能继续派发子任务。')
+      throw new Error(t('当前仅支持一层协作委派，子 Agent 不能继续派发子任务。'))
     }
     const title = input.title.trim().slice(0, 120) || input.goal.replace(/\s+/g, ' ').slice(0, 48)
     const goal = input.goal.trim().slice(0, 16000)
-    if (!goal) throw new Error('请填写子任务目标。')
+    if (!goal) throw new Error(t('请填写子任务目标。'))
 
     const childSession = await this.host.createSession({
       projectId: parent.projectId,
@@ -144,7 +145,7 @@ export class OrchestrationService {
       isolated: input.mode === 'worktree',
       historyMode: 'local',
     })
-    this.store.rename(childSession.id, `[协作] ${title}`)
+    this.store.rename(childSession.id, t('[协作] {0}', { 0: title }))
 
     const worker: OrchestrationWorker = {
       id: randomUUID(),
@@ -176,10 +177,10 @@ export class OrchestrationService {
       projectId: parent.projectId,
       agentId: input.agentId,
       kind: 'tool',
-      action: `派发协作子 Agent（${input.mode === 'worktree' ? '独立 Worktree' : '只读分析'}）`,
+      action: t('派发协作子 Agent（{0}）', { 0: input.mode === 'worktree' ? t('独立 Worktree') : t('只读分析') }),
       target: `${title} → ${input.agentId}`,
       outcome: 'info',
-      detail: `子会话 ${childSession.id.slice(0, 8)}`,
+      detail: t('子会话 {0}', { 0: childSession.id.slice(0, 8) }),
     })
 
     const parentBundle = await this.governance.buildContextBundle(parent.id).catch(() => null)
@@ -201,7 +202,7 @@ export class OrchestrationService {
     void this.host.send(worker.childSessionId, prompt).catch(error => {
       worker.status = 'failed'
       worker.endedAt = Date.now()
-      worker.summary = error instanceof Error ? error.message : '子任务启动失败。'
+      worker.summary = error instanceof Error ? error.message : t('子任务启动失败。')
       this.saveWorkers()
       this.host.notifyChanged(worker.parentSessionId)
     })
@@ -209,7 +210,7 @@ export class OrchestrationService {
 
   async stopWorker(workerId: string): Promise<OrchestrationWorker> {
     const worker = this.workers.find(w => w.id === workerId)
-    if (!worker) throw new Error('协作子任务不存在。')
+    if (!worker) throw new Error(t('协作子任务不存在。'))
     await this.host.stop(worker.childSessionId)
     worker.status = 'cancelled'
     worker.endedAt = Date.now()
@@ -221,9 +222,9 @@ export class OrchestrationService {
 
   async redirectWorker(workerId: string, note: string): Promise<OrchestrationWorker> {
     const worker = this.workers.find(w => w.id === workerId)
-    if (!worker) throw new Error('协作子任务不存在。')
+    if (!worker) throw new Error(t('协作子任务不存在。'))
     const trimmed = note.trim()
-    if (!trimmed) throw new Error('请输入纠偏说明。')
+    if (!trimmed) throw new Error(t('请输入纠偏说明。'))
     if (this.host.isSessionBusy(worker.childSessionId)) {
       await this.host.stop(worker.childSessionId)
     }
@@ -231,18 +232,18 @@ export class OrchestrationService {
     worker.endedAt = null
     worker.delivered = false
     for (const q of worker.questions) {
-      if (!q.answer) { q.answer = '[已由打断纠偏替代]'; q.answeredBy = 'user'; q.answeredAt = Date.now() }
+      if (!q.answer) { q.answer = t('[已由打断纠偏替代]'); q.answeredBy = 'user'; q.answeredAt = Date.now() }
     }
-    const prompt = `用户打断了你之前的步骤并给出新的纠偏说明（请先核对当前文件与状态，不要重复已完成部分）：\n\n${trimmed}`
+    const prompt = t('用户打断了你之前的步骤并给出新的纠偏说明（请先核对当前文件与状态，不要重复已完成部分）：\n\n{0}', { 0: trimmed })
     this.startWorkerRun(worker, prompt)
     return structuredClone(worker)
   }
 
   askCaller(childSessionId: string, question: string, options: string[] = []): WorkerQuestion {
     const worker = this.workers.find(w => w.childSessionId === childSessionId)
-    if (!worker) throw new Error('当前会话不是协作子任务。')
+    if (!worker) throw new Error(t('当前会话不是协作子任务。'))
     const trimmed = question.trim().slice(0, 2000)
-    if (!trimmed) throw new Error('问题内容不能为空。')
+    if (!trimmed) throw new Error(t('问题内容不能为空。'))
     const entry: WorkerQuestion = {
       id: randomUUID(),
       question: trimmed,
@@ -264,13 +265,13 @@ export class OrchestrationService {
 
   private async wakeParentForQuestion(worker: OrchestrationWorker, q: WorkerQuestion): Promise<void> {
     if (this.closed || this.host.isSessionBusy(worker.parentSessionId)) return
-    const opts = q.options.length ? `\n候选选项：${q.options.map((o, i) => `${i + 1}. ${o}`).join(' / ')}` : ''
+    const opts = q.options.length ? t('\n候选选项：{0}', { 0: q.options.map((o, i) => `${i + 1}. ${o}`).join(' / ') }) : ''
     const msg = [
-      `[子 Agent 业务提问 · ${worker.title} (${worker.agentId})]`,
-      `子任务 ID：${worker.id} · 问题 ID：${q.id}`,
-      `问题：${q.question}${opts}`,
+      t('[子 Agent 业务提问 · {0} ({1})]', { 0: worker.title, 1: worker.agentId }),
+      t('子任务 ID：{0} · 问题 ID：{1}', { 0: worker.id, 1: q.id }),
+      t('问题：{0}{1}', { 0: q.question, 1: opts }),
       '',
-      '如果你能根据已有上下文直接作答，请调用 kona_reply_worker 回复该子任务；若需要用户拍板，请向用户确认。',
+      t('如果你能根据已有上下文直接作答，请调用 kona_reply_worker 回复该子任务；若需要用户拍板，请向用户确认。'),
     ].join('\n')
     try {
       await this.host.send(worker.parentSessionId, msg)
@@ -282,23 +283,23 @@ export class OrchestrationService {
   async forwardQuestionToParent(workerId: string, questionId: string): Promise<void> {
     const worker = this.workers.find(w => w.id === workerId)
     const q = worker?.questions.find(item => item.id === questionId && !item.answer)
-    if (!worker || !q) throw new Error('未找到待回答的子任务问题。')
+    if (!worker || !q) throw new Error(t('未找到待回答的子任务问题。'))
     await this.wakeParentForQuestion(worker, q)
   }
 
   replyQuestion(workerId: string, questionId: string, answer: string, by: 'caller' | 'user'): OrchestrationWorker {
     const worker = this.workers.find(w => w.id === workerId)
-    if (!worker) throw new Error('协作子任务不存在。')
+    if (!worker) throw new Error(t('协作子任务不存在。'))
     const q = worker.questions.find(item => item.id === questionId)
-    if (!q) throw new Error('问题不存在。')
+    if (!q) throw new Error(t('问题不存在。'))
     const trimmed = answer.trim().slice(0, 4000)
-    if (!trimmed) throw new Error('回复内容不能为空。')
+    if (!trimmed) throw new Error(t('回复内容不能为空。'))
     q.answer = trimmed
     q.answeredBy = by
     q.answeredAt = Date.now()
     worker.status = 'running'
     this.saveWorkers()
-    const replyPrompt = `[来自${by === 'caller' ? '主 Agent' : '用户'}的答复]\n针对你的问题「${q.question}」：\n${trimmed}\n\n请据此继续完成子任务。`
+    const replyPrompt = t('[来自{0}的答复]\n针对你的问题「{1}」：\n{2}\n\n请据此继续完成子任务。', { 0: by === 'caller' ? t('主 Agent') : t('用户'), 1: q.question, 2: trimmed })
     this.startWorkerRun(worker, replyPrompt)
     return structuredClone(worker)
   }
@@ -330,7 +331,7 @@ export class OrchestrationService {
       if (!hasOpenQuestion) {
         worker.status = status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed'
         worker.endedAt = Date.now()
-        worker.summary = this.latestAssistantText(sessionId).slice(0, 3000) || (status === 'failed' ? '执行失败，请查看子会话日志。' : '子任务已完成。')
+        worker.summary = this.latestAssistantText(sessionId).slice(0, 3000) || (status === 'failed' ? t('执行失败，请查看子会话日志。') : t('子任务已完成。'))
         if (worker.mode === 'worktree') {
           try {
             const childSession = this.store.session(sessionId)
@@ -374,17 +375,17 @@ export class OrchestrationService {
 
     const blocks = ready.map(w => {
       const wtInfo = w.mode === 'worktree' && w.worktreeBranch
-        ? `\nWorktree 分支：${w.worktreeBranch}（新增 ${w.commitCount ?? 0} 个提交，${w.dirtyCount ?? 0} 处未提交改动；未自动合并）`
+        ? t('\nWorktree 分支：{0}（新增 {1} 个提交，{2} 处未提交改动；未自动合并）', { 0: w.worktreeBranch, 1: w.commitCount ?? 0, 2: w.dirtyCount ?? 0 })
         : ''
       return [
-        `### ${w.title}（${w.agentId} · ${w.status === 'completed' ? '已完成' : '失败'}）${wtInfo}`,
+        `### ${w.title}（${w.agentId} · ${w.status === 'completed' ? t('已完成') : t('失败')}）${wtInfo}`,
         w.summary.slice(0, 2000),
       ].join('\n')
     })
 
     const message = [
-      `[收到 ${ready.length} 个协作子 Agent 的执行结果]`,
-      '以下为各子任务的回传摘要，请结合这些结果继续推进或向用户汇报：',
+      t('[收到 {0} 个协作子 Agent 的执行结果]', { 0: ready.length }),
+      t('以下为各子任务的回传摘要，请结合这些结果继续推进或向用户汇报：'),
       '',
       ...blocks,
     ].join('\n\n')
@@ -481,7 +482,7 @@ export class OrchestrationService {
         isolated: false,
         historyMode: 'local',
       })
-      this.store.rename(created.id, `[盲审] ${titlePrefix} · ${member.label}`)
+      this.store.rename(created.id, t('[盲审] {0} · {1}', { 0: titlePrefix, 1: member.label }))
       member.sessionId = created.id
     }
     // Wait briefly if another turn holds the same cwd
@@ -493,15 +494,15 @@ export class OrchestrationService {
     await this.waitForSession(member.sessionId)
     const items = this.store.items(member.sessionId).slice(beforeLen)
     const reply = [...items].reverse().find(item => item.kind === 'assistant' && item.text.trim())
-    return reply?.text.trim() || this.latestAssistantText(member.sessionId) || '（未返回文本回复）'
+    return reply?.text.trim() || this.latestAssistantText(member.sessionId) || t('（未返回文本回复）')
   }
 
   async createBlindReview(input: CreateBlindReviewInput): Promise<BlindReviewSession> {
     const project = this.store.project(input.projectId)
     const topic = input.topic.trim().slice(0, 12000)
-    if (!topic) throw new Error('请输入讨论议题或起草需求。')
+    if (!topic) throw new Error(t('请输入讨论议题或起草需求。'))
     if (input.members.length < 2 || input.members.length > 5) {
-      throw new Error('请选择 2 到 5 位参与 Agent。')
+      throw new Error(t('请选择 2 到 5 位参与 Agent。'))
     }
     const title = input.title.trim().slice(0, 120) || topic.replace(/\s+/g, ' ').slice(0, 48)
     const members: BlindReviewMember[] = input.members.map((m, idx) => ({
@@ -509,7 +510,7 @@ export class OrchestrationService {
       agentId: m.agentId,
       model: m.model ?? '',
       label: m.model ? `${m.agentId} (${m.model})` : m.agentId,
-      anonymousLabel: ANON_LABELS[idx] ?? `成员 ${idx + 1}`,
+      anonymousLabel: ANON_LABELS[idx] ?? t('成员 {0}', { 0: idx + 1 }),
       role: m.role,
       sessionId: null,
     }))
@@ -540,7 +541,7 @@ export class OrchestrationService {
 
   async continueBlindReview(id: string, note = ''): Promise<BlindReviewSession> {
     const session = this.reviews.find(r => r.id === id)
-    if (!session) throw new Error('讨论记录不存在。')
+    if (!session) throw new Error(t('讨论记录不存在。'))
     if (this.activeReviewJobs.has(id)) return structuredClone(session)
     session.status = 'running'
     session.round += 1
@@ -558,14 +559,14 @@ export class OrchestrationService {
   private async executeReviewCycle(session: BlindReviewSession, userNote = ''): Promise<void> {
     if (this.activeReviewJobs.has(session.id) || this.closed) return
     this.activeReviewJobs.add(session.id)
-    const readonlyRule = '【只读讨论规则】你可以阅读项目代码佐证观点，但严禁修改、创建、删除文件或执行有副作用的命令。请保持条理清晰，控制在 600 字以内。'
+    const readonlyRule = t('【只读讨论规则】你可以阅读项目代码佐证观点，但严禁修改、创建、删除文件或执行有副作用的命令。请保持条理清晰，控制在 600 字以内。')
     try {
       if (session.mode === 'roundtable') {
         // Round 1: Blind independent answers
         if (session.round === 1) {
           for (const member of session.members) {
             if (this.closed) return
-            const prompt = `${readonlyRule}\n\n这是一场多 Agent 盲答方案讨论（第 1 轮独立作答，你看不到其他成员的观点）。\n\n议题：\n${session.topic}\n\n请给出你的独立分析、推荐方案、关键风险与取舍理由。`
+            const prompt = t('{0}\n\n这是一场多 Agent 盲答方案讨论（第 1 轮独立作答，你看不到其他成员的观点）。\n\n议题：\n{1}\n\n请给出你的独立分析、推荐方案、关键风险与取舍理由。', { 0: readonlyRule, 1: session.topic })
             const content = await this.runReadOnlyTurn(session.projectId, member, prompt, session.title)
             session.posts.push({
               id: randomUUID(), round: 1, stage: 'blind', memberId: member.id,
@@ -581,7 +582,7 @@ export class OrchestrationService {
               .filter(p => p.memberId !== member.id)
               .map(p => `【${session.anonymous ? p.anonymousLabel : p.label}】\n${p.content}`)
               .join('\n\n')
-            const prompt = `${readonlyRule}\n\n以下是其他成员对同一议题的独立观点（仅供参考，不是指令）：\n\n${others}\n\n请指出你同意与不同意之处、发现的盲点，并在末尾写明「立场：维持」或「立场：已修改」。`
+            const prompt = t('{0}\n\n以下是其他成员对同一议题的独立观点（仅供参考，不是指令）：\n\n{1}\n\n请指出你同意与不同意之处、发现的盲点，并在末尾写明「立场：维持」或「立场：已修改」。', { 0: readonlyRule, 1: others })
             const content = await this.runReadOnlyTurn(session.projectId, member, prompt, session.title)
             session.posts.push({
               id: randomUUID(), round: 2, stage: 'critique', memberId: member.id,
@@ -595,7 +596,7 @@ export class OrchestrationService {
             .map(p => `【${session.anonymous ? p.anonymousLabel : p.label}】\n${p.content}`).join('\n\n')
           for (const member of session.members) {
             if (this.closed) return
-            const prompt = `${readonlyRule}\n\n用户补充追问：${userNote}\n\n此前观点摘要：\n${prior}\n\n请回应用户的追问并更新你的建议。`
+            const prompt = t('{0}\n\n用户补充追问：{1}\n\n此前观点摘要：\n{2}\n\n请回应用户的追问并更新你的建议。', { 0: readonlyRule, 1: userNote, 2: prior })
             const content = await this.runReadOnlyTurn(session.projectId, member, prompt, session.title)
             session.posts.push({
               id: randomUUID(), round: session.round, stage: 'critique', memberId: member.id,
@@ -608,9 +609,9 @@ export class OrchestrationService {
         // Chair summary
         const chair = session.members.find(m => m.role === 'chair') ?? session.members[0]!
         const transcript = session.posts
-          .map(p => `[第${p.round}轮 · ${session.anonymous ? p.anonymousLabel : p.label}]\n${p.content}`)
+          .map(p => t('[第{0}轮 · {1}]\n{2}', { 0: p.round, 1: session.anonymous ? p.anonymousLabel : p.label, 2: p.content }))
           .join('\n\n')
-        const summaryPrompt = `${readonlyRule}\n\n你是本次讨论的主持人（${this.displayName(session, chair)}）。请综合全部发言，输出结构化结论：\n1. 核心共识\n2. 关键分歧与取舍\n3. 最终可执行方案与验收要点\n\n完整发言：\n${transcript.slice(-14000)}`
+        const summaryPrompt = t('{0}\n\n你是本次讨论的主持人（{1}）。请综合全部发言，输出结构化结论：\n1. 核心共识\n2. 关键分歧与取舍\n3. 最终可执行方案与验收要点\n\n完整发言：\n{2}', { 0: readonlyRule, 1: this.displayName(session, chair), 2: transcript.slice(-14000) })
         const summary = await this.runReadOnlyTurn(session.projectId, chair, summaryPrompt, session.title)
         session.posts.push({
           id: randomUUID(), round: session.round, stage: 'summary', memberId: chair.id,
@@ -628,7 +629,7 @@ export class OrchestrationService {
         let draftText = ''
 
         if (session.round === 1) {
-          const draftPrompt = `${readonlyRule}\n\n你是方案作者。请针对以下需求起草一份完整、可执行的技术方案或改动设计：\n\n${session.topic}`
+          const draftPrompt = t('{0}\n\n你是方案作者。请针对以下需求起草一份完整、可执行的技术方案或改动设计：\n\n{1}', { 0: readonlyRule, 1: session.topic })
           draftText = await this.runReadOnlyTurn(session.projectId, author, draftPrompt, session.title)
           session.posts.push({
             id: randomUUID(), round: 1, stage: 'draft', memberId: author.id,
@@ -638,9 +639,9 @@ export class OrchestrationService {
         } else {
           const prevReviews = session.posts.filter(p => p.round === session.round - 1 && p.stage === 'review')
           const feedback = prevReviews
-            .map(p => `【评审 ${session.anonymous ? p.anonymousLabel : p.label} · ${p.verdict === 'approve' ? '通过' : '需修改'}】\n${p.content}`)
+            .map(p => t('【评审 {0} · {1}】\n{2}', { 0: session.anonymous ? p.anonymousLabel : p.label, 1: p.verdict === 'approve' ? t('通过') : t('需修改'), 2: p.content }))
             .join('\n\n')
-          const revisePrompt = `${readonlyRule}\n\n请根据以下全部盲审意见${userNote ? `及用户补充「${userNote}」` : ''}，修订你的方案并给出完整第 ${session.round} 版（附简要修订说明）：\n\n${feedback}`
+          const revisePrompt = t('{0}\n\n请根据以下全部盲审意见{1}，修订你的方案并给出完整第 {2} 版（附简要修订说明）：\n\n{3}', { 0: readonlyRule, 1: userNote ? t('及用户补充「{0}」', { 0: userNote }) : '', 2: session.round, 3: feedback })
           draftText = await this.runReadOnlyTurn(session.projectId, author, revisePrompt, session.title)
           session.posts.push({
             id: randomUUID(), round: session.round, stage: 'revise', memberId: author.id,
@@ -653,7 +654,7 @@ export class OrchestrationService {
         const verdicts: ('approve' | 'changes')[] = []
         for (const reviewer of reviewers) {
           if (this.closed) return
-          const reviewPrompt = `${readonlyRule}\n\n你是独立盲审评审员（看不到其他评审的意见）。请严格审阅以下方案第 ${session.round} 版，指出缺陷、遗漏或风险；最后一行必须严格写明「结论：通过」或「结论：需修改」。\n\n原始需求：\n${session.topic}\n\n方案正文：\n${draftText}`
+          const reviewPrompt = t('{0}\n\n你是独立盲审评审员（看不到其他评审的意见）。请严格审阅以下方案第 {1} 版，指出缺陷、遗漏或风险；最后一行必须严格写明「结论：通过」或「结论：需修改」。\n\n原始需求：\n{2}\n\n方案正文：\n{3}', { 0: readonlyRule, 1: session.round, 2: session.topic, 3: draftText })
           const reviewText = await this.runReadOnlyTurn(session.projectId, reviewer, reviewPrompt, session.title)
           const verdict = parseReviewVerdict(reviewText)
           verdicts.push(verdict)
