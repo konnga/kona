@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { constants } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -68,17 +69,17 @@ function insideRoot(root: string, candidate: string): boolean {
 async function readBoundedFile(path: string, root: string, maxBytes: number, tailOnOverflow = false): Promise<{ content: string; mtimeMs: number; size: number; truncated: boolean }> {
   const [canonical, meta] = await Promise.all([realpath(path), lstat(path)])
   if (!insideRoot(root, canonical) || !meta.isFile() || meta.isSymbolicLink()) {
-    throw new Error('Claude 会话文件路径无效或不属于当前配置目录。')
+    throw new Error(t('Claude 会话文件路径无效或不属于当前配置目录。'))
   }
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const info = await file.stat()
     if (!info.isFile() || info.ino !== meta.ino || info.dev !== meta.dev) {
-      throw new Error('Claude 会话文件在读取期间被替换，请重试。')
+      throw new Error(t('Claude 会话文件在读取期间被替换，请重试。'))
     }
     const truncated = info.size > maxBytes
     if (truncated && !tailOnOverflow) {
-      throw new Error(`此 Claude 原生记录超过 ${Math.round(maxBytes / (1024 * 1024))} MB，请先在 Claude Code 中查看。`)
+      throw new Error(t('此 Claude 原生记录超过 {0} MB，请先在 Claude Code 中查看。', { 0: Math.round(maxBytes / (1024 * 1024)) }))
     }
     const readLen = truncated ? maxBytes : info.size
     const startPos = truncated ? info.size - readLen : 0
@@ -652,7 +653,7 @@ export async function readClaudeSessionTranscript(
 
   for (const entry of allRecords) {
     if (typeof entry.sessionId === 'string' && entry.sessionId && entry.sessionId !== thread.id) {
-      throw new Error('Claude 历史包含不匹配的会话标识。')
+      throw new Error(t('Claude 历史包含不匹配的会话标识。'))
     }
     if (entry.type === 'assistant' && !entry.isSidechain && typeof entry.message?.model === 'string' && entry.message.model) {
       latestModel = entry.message.model
@@ -685,10 +686,10 @@ export async function readClaudeNativeItem(
   env?: NodeJS.ProcessEnv,
 ): Promise<ChatItem> {
   const data = await readClaudeSessionTranscript(thread, cwd, env, { deferLargeOutput: false })
-  if (!data) throw new Error('原生条目已不存在，请刷新会话。')
+  if (!data) throw new Error(t('原生条目已不存在，请刷新会话。'))
   const match = data.items.find(item => item.nativeItemId === itemId && (!turnId || item.turnId === turnId))
     ?? data.items.find(item => item.nativeItemId === itemId)
-  if (!match) throw new Error('原生条目已不存在，请刷新会话。')
+  if (!match) throw new Error(t('原生条目已不存在，请刷新会话。'))
   return match
 }
 
@@ -699,7 +700,7 @@ async function resolveClaudeImageBlocks(
   env?: NodeJS.ProcessEnv,
 ): Promise<unknown[]> {
   const location = await locateClaudeSessionFile(sessionId, cwd, env)
-  if (!location) throw new Error('原生图片记录已不存在，请刷新会话。')
+  if (!location) throw new Error(t('原生图片记录已不存在，请刷新会话。'))
   const file = await readBoundedFile(location.filePath, location.projectsRoot, MAX_MAIN_BYTES, true)
   const allRecords = parseClaudeJsonl(file.content)
 
@@ -707,7 +708,7 @@ async function resolveClaudeImageBlocks(
   const mainRecords: ClaudeRawRecord[] = []
   for (const entry of allRecords) {
     if (typeof entry.sessionId === 'string' && entry.sessionId && entry.sessionId !== sessionId) {
-      throw new Error('Claude 历史包含不匹配的会话标识。')
+      throw new Error(t('Claude 历史包含不匹配的会话标识。'))
     }
     if (entry.isSidechain) continue
     if (!['user', 'assistant', 'system'].includes(entry.type)) continue
@@ -735,7 +736,7 @@ async function resolveClaudeImageBlocks(
       }
     }
   }
-  throw new Error('原生图片记录已不存在，请刷新会话。')
+  throw new Error(t('原生图片记录已不存在，请刷新会话。'))
 }
 
 export async function readClaudeNativeImage(
@@ -769,9 +770,9 @@ export async function readClaudeSubagentTranscript(
   cwd: string,
   env?: NodeJS.ProcessEnv,
 ): Promise<NativeSubagentTranscript> {
-  if (!SUBAGENT_ID_RE.test(subagentId)) throw new Error('子代理标识无效。')
+  if (!SUBAGENT_ID_RE.test(subagentId)) throw new Error(t('子代理标识无效。'))
   const location = await locateClaudeSessionFile(sessionId, cwd, env)
-  if (!location) throw new Error('未找到对应的 Claude 原生会话文件。')
+  if (!location) throw new Error(t('未找到对应的 Claude 原生会话文件。'))
 
   const observedAt = Date.now()
   let meta: Record<string, unknown> = {}

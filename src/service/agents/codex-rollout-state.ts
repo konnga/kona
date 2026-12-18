@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -55,11 +56,11 @@ export async function readCodexRolloutActivity(path: unknown, nativeId: string, 
   const home = env?.CODEX_HOME?.trim() || process.env.CODEX_HOME?.trim() || join(homedir(), '.codex')
   const [root, canonical, directory, meta] = await Promise.all([realpath(home), realpath(path), realpath(cwd), lstat(path)])
   const rel = relative(root, canonical), parts = rel.split(sep)
-  if (!['sessions', 'archived_sessions'].includes(parts[0] ?? '') || parts.includes('..') || isAbsolute(rel) || !meta.isFile() || meta.isSymbolicLink()) throw new Error('Codex 状态来源不属于当前账号。')
+  if (!['sessions', 'archived_sessions'].includes(parts[0] ?? '') || parts.includes('..') || isAbsolute(rel) || !meta.isFile() || meta.isSymbolicLink()) throw new Error(t('Codex 状态来源不属于当前账号。'))
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const before = await file.stat()
-    if (!before.isFile() || before.ino !== meta.ino || before.dev !== meta.dev) throw new Error('Codex 状态文件已替换。')
+    if (!before.isFile() || before.ino !== meta.ino || before.dev !== meta.dev) throw new Error(t('Codex 状态文件已替换。'))
     if (freshOnly && Date.now() - before.mtimeMs > 120000) return null
     const readAt = async (offset: number, length: number) => {
       const bytes = Buffer.alloc(length)
@@ -74,7 +75,7 @@ export async function readCodexRolloutActivity(path: unknown, nativeId: string, 
     const header = await readAt(0, Math.min(before.size, HEADER_LIMIT)), end = header.indexOf(10)
     if (end < 0) return null
     const metadata = record(JSON.parse(header.subarray(0, end).toString('utf8'))), info = record(metadata.payload)
-    if (metadata.type !== 'session_meta' || info.id !== nativeId || typeof info.cwd !== 'string' || await realpath(info.cwd) !== directory) throw new Error('Codex 状态与会话身份不一致。')
+    if (metadata.type !== 'session_meta' || info.id !== nativeId || typeof info.cwd !== 'string' || await realpath(info.cwd) !== directory) throw new Error(t('Codex 状态与会话身份不一致。'))
     const offset = Math.max(0, before.size - TAIL_LIMIT), bytes = await readAt(offset, before.size - offset)
     const first = offset ? bytes.indexOf(10) + 1 : 0, last = bytes.lastIndexOf(10)
     if (last < first) return null
@@ -82,7 +83,7 @@ export async function readCodexRolloutActivity(path: unknown, nativeId: string, 
     // Appending new records is expected; replacement, truncation or an in-place rewrite is not.
     if (after.size < before.size || after.ino !== before.ino || after.dev !== before.dev || current.ino !== before.ino || current.dev !== before.dev
       || current.isSymbolicLink() || after.size === before.size && (after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs)
-      || await realpath(path) !== canonical) throw new Error('Codex 状态在读取期间变化，请重试。')
+      || await realpath(path) !== canonical) throw new Error(t('Codex 状态在读取期间变化，请重试。'))
     return codexRolloutActivity(bytes.subarray(first, last).toString('utf8').split('\n'), turnId, Date.now())
   } finally { await file.close() }
 }

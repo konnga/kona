@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { fileURLToPath } from 'node:url'
 import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
@@ -20,8 +21,8 @@ export { claudeHistoryItems } from './claude-presentation'
 
 const infoSchema = z.object({ sessionId: z.uuid(), summary: z.string(), cwd: z.string().optional(), lastModified: z.number().finite(), createdAt: z.number().finite().optional(), archived: z.boolean().optional() })
 function toThread(info: z.infer<typeof infoSchema>): NativeThread {
-  if (!info.cwd) throw new Error('Claude 未记录会话目录，无法安全关联。')
-  return { id: info.sessionId, agentId: 'claude', title: (info.summary || '未命名会话').slice(0, 200), cwd: info.cwd, createdAt: info.createdAt ?? info.lastModified, updatedAt: info.lastModified, active: false, linkedSessionId: null }
+  if (!info.cwd) throw new Error(t('Claude 未记录会话目录，无法安全关联。'))
+  return { id: info.sessionId, agentId: 'claude', title: (info.summary || t('未命名会话')).slice(0, 200), cwd: info.cwd, createdAt: info.createdAt ?? info.lastModified, updatedAt: info.lastModified, active: false, linkedSessionId: null }
 }
 
 export class ClaudeHistory implements NativeHistoryReader {
@@ -48,7 +49,7 @@ export class ClaudeHistory implements NativeHistoryReader {
   private async matches(path: string): Promise<boolean> { try { return await realpath(path) === await realpath(this.cwd) } catch { return false } }
   async thread(id: string): Promise<NativeThread> {
     const info = infoSchema.parse((await this.process.request('info', { sessionId: id })).info)
-    if (info.sessionId !== id || !info.cwd || !await this.matches(info.cwd)) throw new Error('原生会话不属于所选目录。')
+    if (info.sessionId !== id || !info.cwd || !await this.matches(info.cwd)) throw new Error(t('原生会话不属于所选目录。'))
     return toThread(info)
   }
   async read(id: string, cursor?: string, onRollout?: (paths: string[]) => void): Promise<NativeHistoryPage> {
@@ -73,9 +74,9 @@ export class ClaudeHistory implements NativeHistoryReader {
     // Fallback to SDK worker if JSONL file cannot be resolved directly.
     const raw = await this.process.request('messages', { sessionId: id })
     const info = infoSchema.parse(raw.info)
-    if (info.sessionId !== id || !info.cwd || !await this.matches(info.cwd)) throw new Error('原生会话不属于所选目录。')
+    if (info.sessionId !== id || !info.cwd || !await this.matches(info.cwd)) throw new Error(t('原生会话不属于所选目录。'))
     const messages = z.array(z.object({ type: z.enum(['user', 'assistant', 'system']), uuid: z.string(), session_id: z.string(), message: z.unknown().optional(), timestamp: z.string().optional() })).max(20000).parse(raw.messages)
-    if (messages.some(message => message.session_id !== id)) throw new Error('Claude 历史包含不匹配的会话标识。')
+    if (messages.some(message => message.session_id !== id)) throw new Error(t('Claude 历史包含不匹配的会话标识。'))
     return historyPage(toThread(info), messages.flatMap(message => claudeHistoryItems(thread, message)), cursor)
   }
   async item(id: string, turnId: string, itemId: string): Promise<ChatItem> {
@@ -101,7 +102,7 @@ export class ClaudeHistory implements NativeHistoryReader {
   async close(): Promise<void> { this.process.kill(); await this.process.closed }
   error(error: unknown): Error {
     if (this.fault) return this.fault
-    if (error instanceof z.ZodError) return new Error('Claude 原生历史格式不兼容。')
-    return error instanceof Error ? error : new Error('读取 Claude 历史失败。')
+    if (error instanceof z.ZodError) return new Error(t('Claude 原生历史格式不兼容。'))
+    return error instanceof Error ? error : new Error(t('读取 Claude 历史失败。'))
   }
 }

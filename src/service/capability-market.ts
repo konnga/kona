@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createHash } from 'node:crypto'
 import { crc32, inflateRawSync } from 'node:zlib'
 import type { SkillFileInput } from '../shared/capability-management'
@@ -45,7 +46,7 @@ const integer = (value: unknown) =>
 
 async function fetchPublic(url: URL, timeoutMs = 12000, init: RequestInit = {}): Promise<Response> {
   const publicHttps = (u: URL) => u.protocol === 'https:' && !u.username && !u.password && !u.port
-  if (!publicHttps(url) || !MARKET_HOSTS.has(url.hostname)) throw new Error('市场地址不受支持。')
+  if (!publicHttps(url) || !MARKET_HOSTS.has(url.hostname)) throw new Error(t('市场地址不受支持。'))
   const skillHubDownload = url.origin === 'https://api.skillhub.cn' && url.pathname === '/api/v1/download'
   let current = url
   const signal = AbortSignal.timeout(timeoutMs)
@@ -63,28 +64,28 @@ async function fetchPublic(url: URL, timeoutMs = 12000, init: RequestInit = {}):
     if (response.status < 300 || response.status >= 400) return response
     const location = response.headers.get('location')
     await response.body?.cancel()
-    if (!location || redirect === 3) throw new Error('市场重定向无效。')
+    if (!location || redirect === 3) throw new Error(t('市场重定向无效。'))
     const next = new URL(location, current)
     const archiveHandoff =
       skillHubDownload && current.origin === url.origin && SKILLHUB_ARCHIVE_ORIGINS.has(next.origin)
     if (!publicHttps(next) || (next.origin !== current.origin && !archiveHandoff))
-      throw new Error('市场下载指向未知来源。')
+      throw new Error(t('市场下载指向未知来源。'))
     current = next
   }
-  throw new Error('市场请求未完成。')
+  throw new Error(t('市场请求未完成。'))
 }
 
 async function boundedBody(response: Response, maximum: number): Promise<Uint8Array> {
   if (!response.ok) {
     await response.body?.cancel()
-    throw new Error('市场请求失败（' + response.status + '）。')
+    throw new Error(t('市场请求失败（') + response.status + '）。')
   }
   const size = Number(response.headers.get('content-length'))
   if (Number.isFinite(size) && size > maximum) {
     await response.body?.cancel()
-    throw new Error('市场文件超过大小上限。')
+    throw new Error(t('市场文件超过大小上限。'))
   }
-  if (!response.body) throw new Error('市场响应为空。')
+  if (!response.body) throw new Error(t('市场响应为空。'))
   const reader = response.body.getReader(),
     chunks: Uint8Array[] = []
   let length = 0
@@ -95,7 +96,7 @@ async function boundedBody(response: Response, maximum: number): Promise<Uint8Ar
       length += value.length
       if (length > maximum) {
         await reader.cancel()
-        throw new Error('市场文件超过大小上限。')
+        throw new Error(t('市场文件超过大小上限。'))
       }
       chunks.push(value)
     }
@@ -119,16 +120,16 @@ async function directoryHtml(url: URL) {
   const response = await fetchPublic(url, 15000, { headers: { accept: 'text/html, application/xhtml+xml' } })
   if (response.headers.get('cf-mitigated') === 'challenge') {
     await response.body?.cancel()
-    throw new Error('mcp.so 需要在网站上完成人机验证，暂时不能读取目录。')
+    throw new Error(t('mcp.so 需要在网站上完成人机验证，暂时不能读取目录。'))
   }
   if ([403, 406, 429].includes(response.status)) {
     await response.body?.cancel()
-    throw new Error('mcp.so 暂不接受目录请求（HTTP ' + response.status + '）。')
+    throw new Error(t('mcp.so 暂不接受目录请求（HTTP ') + response.status + '）。')
   }
   const html = new TextDecoder().decode(await boundedBody(response, 4 * 1024 * 1024)).replaceAll('\0', '')
   if (/<title[^>]*>\s*(just a moment|access denied)|id=["']challenge-running/i.test(html))
-    throw new Error('mcp.so 需要在网站上完成人机验证，暂时不能读取目录。')
-  if (!/<html\b/i.test(html)) throw new Error('mcp.so 返回的内容不是目录页面。')
+    throw new Error(t('mcp.so 需要在网站上完成人机验证，暂时不能读取目录。'))
+  if (!/<html\b/i.test(html)) throw new Error(t('mcp.so 返回的内容不是目录页面。'))
   return html
 }
 
@@ -146,7 +147,7 @@ export async function searchSkillMarket(
       data = (await marketJson(response)) as {
         skills?: Array<{ skillId?: string; name?: string; installs?: number; source?: string }>
       }
-    if (!Array.isArray(data?.skills)) throw new Error('skills.sh 的返回格式无法识别。')
+    if (!Array.isArray(data?.skills)) throw new Error(t('skills.sh 的返回格式无法识别。'))
     const items = data.skills
       .slice(0, 200)
       .flatMap((row): SkillMarketItem[] => {
@@ -194,7 +195,7 @@ export async function searchSkillMarket(
           }>
         }
       }
-    if (!Array.isArray(data?.data?.skills)) throw new Error('SkillHub 的返回格式无法识别。')
+    if (!Array.isArray(data?.data?.skills)) throw new Error(t('SkillHub 的返回格式无法识别。'))
     const rows = data.data.skills
     const items = rows.slice(0, 24).flatMap((row): SkillMarketItem[] => {
       const slug = cleanText(row.slug, 120),
@@ -234,7 +235,7 @@ export async function searchSkillMarket(
           stargazers_count?: number
         }>
       }
-    if (!Array.isArray(data?.items)) throw new Error('GitHub 的返回格式无法识别。')
+    if (!Array.isArray(data?.items)) throw new Error(t('GitHub 的返回格式无法识别。'))
     const rows = data.items
     const items = rows.slice(0, 24).flatMap((row): SkillMarketItem[] => {
       const repository = cleanText(row.full_name, 201),
@@ -255,7 +256,7 @@ export async function searchSkillMarket(
     })
     return { items, total: integer(data.total_count), page: pageNumber }
   }
-  throw new Error('不支持的市场来源。')
+  throw new Error(t('不支持的市场来源。'))
 }
 
 interface ZipEntry {
@@ -271,18 +272,18 @@ function inspectZip(bytes: Uint8Array): Map<string, ZipEntry> {
   for (let at = Math.max(0, bytes.length - 65557); at <= bytes.length - 22; at++)
     if (bytes[at] === 0x50 && bytes[at + 1] === 0x4b && bytes[at + 2] === 0x05 && bytes[at + 3] === 0x06)
       end = at
-  if (end < 0) throw new Error('Skill 包不是有效 ZIP。')
+  if (end < 0) throw new Error(t('Skill 包不是有效 ZIP。'))
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     count = view.getUint16(end + 10, true),
     centralSize = view.getUint32(end + 12, true),
     centralOffset = view.getUint32(end + 16, true)
   if (count > MAX_ARCHIVE_ENTRIES || centralSize > 4 * 1024 * 1024 || centralOffset + centralSize > end)
-    throw new Error('Skill 包目录超出上限。')
+    throw new Error(t('Skill 包目录超出上限。'))
   const entries = new Map<string, ZipEntry>()
   let cursor = centralOffset
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > end || view.getUint32(cursor, true) !== 0x02014b50)
-      throw new Error('Skill 包目录损坏。')
+      throw new Error(t('Skill 包目录损坏。'))
     const flags = view.getUint16(cursor + 8, true),
       method = view.getUint16(cursor + 10, true),
       crc = view.getUint32(cursor + 16, true)
@@ -300,7 +301,7 @@ function inspectZip(bytes: Uint8Array): Map<string, ZipEntry> {
       uncompressed === 0xffffffff ||
       offset === 0xffffffff
     )
-      throw new Error('Skill 包包含不支持的 ZIP 项。')
+      throw new Error(t('Skill 包包含不支持的 ZIP 项。'))
     const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength),
       name = new TextDecoder('utf-8', { fatal: true }).decode(nameBytes)
     cursor += 46 + nameLength + extraLength + commentLength
@@ -311,14 +312,14 @@ function inspectZip(bytes: Uint8Array): Map<string, ZipEntry> {
       name.startsWith('/') ||
       /^[A-Za-z]:/.test(name)
     )
-      throw new Error('Skill 包包含不安全路径。')
+      throw new Error(t('Skill 包包含不安全路径。'))
     const parts = name.replace(/\/$/, '').split('/')
     if (parts.some((part) => !part || part === '.' || part === '..'))
-      throw new Error('Skill 包包含不安全路径。')
+      throw new Error(t('Skill 包包含不安全路径。'))
     const mode = external >>> 16,
       kind = mode & 0o170000
     if (name.endsWith('/')) continue
-    if (entries.has(name)) throw new Error('Skill 包含重复文件名。')
+    if (entries.has(name)) throw new Error(t('Skill 包含重复文件名。'))
     const unavailable = (kind !== 0 && kind !== 0o100000) || uncompressed > MAX_SKILL_BYTES
     entries.set(name, { unavailable, offset, compressed, uncompressed, method, crc })
   }
@@ -335,30 +336,30 @@ function safeArchive(
   let total = 0
   for (const name of selected) {
     const entry = entries.get(name)
-    if (!entry) throw new Error('Skill 包目录已变化。')
+    if (!entry) throw new Error(t('Skill 包目录已变化。'))
     if (entry.offset + 30 > bytes.length || view.getUint32(entry.offset, true) !== 0x04034b50)
-      throw new Error('Skill 包文件头损坏。')
+      throw new Error(t('Skill 包文件头损坏。'))
     const flags = view.getUint16(entry.offset + 6, true),
       method = view.getUint16(entry.offset + 8, true),
       nameLength = view.getUint16(entry.offset + 26, true),
       extraLength = view.getUint16(entry.offset + 28, true)
-    if (flags & 1 || method !== entry.method) throw new Error('Skill 包文件头不匹配。')
+    if (flags & 1 || method !== entry.method) throw new Error(t('Skill 包文件头不匹配。'))
     const localName = new TextDecoder('utf-8', { fatal: true }).decode(
       bytes.subarray(entry.offset + 30, entry.offset + 30 + nameLength),
     )
-    if (localName !== name) throw new Error('Skill 包文件头名称不匹配。')
+    if (localName !== name) throw new Error(t('Skill 包文件头名称不匹配。'))
     const start = entry.offset + 30 + nameLength + extraLength
-    if (start + entry.compressed > bytes.length) throw new Error('Skill 包数据损坏。')
+    if (start + entry.compressed > bytes.length) throw new Error(t('Skill 包数据损坏。'))
     const compressed = bytes.subarray(start, start + entry.compressed)
     const value =
       entry.method === 0
         ? Buffer.from(compressed)
         : inflateRawSync(compressed, { maxOutputLength: Math.max(1, entry.uncompressed + 1) })
     if (value.length !== entry.uncompressed || crc32(value) !== entry.crc)
-      throw new Error('Skill 包内容校验失败。')
+      throw new Error(t('Skill 包内容校验失败。'))
     total += value.length
     if (total > MAX_SKILL_BYTES || Object.keys(output).length >= MAX_FILES)
-      throw new Error('Skill 包文件数量或解压大小超过上限。')
+      throw new Error(t('Skill 包文件数量或解压大小超过上限。'))
     output[name] = new Uint8Array(value)
   }
   return output
@@ -374,7 +375,7 @@ export function inspectSkillArchive(
   choice?: SkillMarketChoice,
 ): SkillMarketInspection {
   const revision = createHash('sha256').update(bytes).digest('hex')
-  if (choice && choice.revision !== revision) throw new Error('市场包版本已改变，请重新打开条目。')
+  if (choice && choice.revision !== revision) throw new Error(t('市场包版本已改变，请重新打开条目。'))
   const entries = inspectZip(bytes)
   const skillPaths = [...entries.keys()]
     .filter(
@@ -393,7 +394,7 @@ export function inspectSkillArchive(
         const meta = entries.get(path)!
         if (meta.unavailable || meta.uncompressed > 512 * 1024) continue
         inspectedBytes += meta.uncompressed
-        if (inspectedBytes > 16 * 1024 * 1024) throw new Error('正文目录过大，请从 GitHub 仓库中选择 Skill。')
+        if (inspectedBytes > 16 * 1024 * 1024) throw new Error(t('正文目录过大，请从 GitHub 仓库中选择 Skill。'))
         const raw = safeArchive(bytes, entries, new Set([path]))[path]!
         try {
           const data = skillMetadata(new TextDecoder('utf-8', { fatal: true }).decode(raw))
@@ -404,9 +405,9 @@ export function inspectSkillArchive(
       }
     }
   }
-  if (!paths.length) throw new Error('市场包中找不到所选的 SKILL.md。')
+  if (!paths.length) throw new Error(t('市场包中找不到所选的 SKILL.md。'))
   const selected = choice?.path ?? paths[0]!
-  if (!paths.includes(selected)) throw new Error('所选文件不属于这个市场条目。')
+  if (!paths.includes(selected)) throw new Error(t('所选文件不属于这个市场条目。'))
   const variants = paths.map((path) => {
     const folder = folderOf(path)
     const label = item.source === 'skillhub' ? folder : folder.split('/').slice(1).join('/')
@@ -432,7 +433,7 @@ export function inspectSkillArchive(
       selectedFiles.size > MAX_FILES ||
       (path === selected && meta.uncompressed > 512 * 1024)
     ) {
-      return { ...listing, bundle: null, issue: '这个 Skill 含链接、特殊文件或超出导入上限。' }
+      return { ...listing, bundle: null, issue: t('这个 Skill 含链接、特殊文件或超出导入上限。') }
     }
   }
   const files = safeArchive(bytes, entries, selectedFiles)
@@ -441,7 +442,7 @@ export function inspectSkillArchive(
     text = new TextDecoder('utf-8', { fatal: true }).decode(files[selected])
     metadata = skillMetadata(text)
   } catch {
-    return { ...listing, bundle: null, issue: 'SKILL.md 的编码或 YAML 无法解析。' }
+    return { ...listing, bundle: null, issue: t('SKILL.md 的编码或 YAML 无法解析。') }
   }
   const dirName = root.split('/').at(-1) || item.id
   const suggested = [metadata.name, dirName, item.id].find(
@@ -464,7 +465,7 @@ export async function inspectMarketSkill(
   let url: URL
   if (item.source === 'skillhub') {
     if (!safeSlug.test(item.slug ?? '') || !safeNamespace.test(item.namespace ?? ''))
-      throw new Error('市场条目标识无效。')
+      throw new Error(t('市场条目标识无效。'))
     url = new URL('https://api.skillhub.cn/api/v1/download')
     url.searchParams.set('slug', item.slug!)
     if (item.namespace) url.searchParams.set('namespace', item.namespace)
@@ -473,7 +474,7 @@ export async function inspectMarketSkill(
       !safeRepo.test(item.repository) ||
       item.repository.split('/').some((part) => part === '.' || part === '..')
     )
-      throw new Error('市场仓库标识无效。')
+      throw new Error(t('市场仓库标识无效。'))
     url = new URL('https://codeload.github.com/' + item.repository + '/zip/HEAD')
   }
   return inspectSkillArchive(
@@ -518,14 +519,14 @@ export async function searchMcpMarket(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ search: term, page_number: pageNumber, page_size: 24 }),
   })
-  if (!response.ok) throw new Error('MCP 市场搜索失败（' + response.status + '）。')
+  if (!response.ok) throw new Error(t('MCP 市场搜索失败（') + response.status + '）。')
   const payload = (await marketJson(response)) as {
     success?: boolean
     message?: string
     data?: { total_count?: number; mcp_server_list?: Array<Record<string, unknown>> }
   }
   if (payload.success === false || !Array.isArray(payload.data?.mcp_server_list))
-    throw new Error('MCP 市场返回格式无法识别。')
+    throw new Error(t('MCP 市场返回格式无法识别。'))
   const items = payload.data.mcp_server_list.slice(0, 24).flatMap((row): McpMarketItem[] => {
     const id = cleanText(row.id, 242),
       name = cleanText(row.name, 200) || id
@@ -604,7 +605,7 @@ function marketDefinition(
 export async function fetchMcpMarketCandidates(item: McpMarketItem): Promise<McpMarketCandidate[]> {
   if (item.source === 'mcpso') {
     if (!/^[\w.~-]{1,200}$/.test(item.id) || item.id === '.' || item.id === '..')
-      throw new Error('mcp.so 条目标识无效。')
+      throw new Error(t('mcp.so 条目标识无效。'))
     const html = await directoryHtml(new URL('https://mcp.so/servers/' + encodeURIComponent(item.id)))
     return extractMcpCandidates(parseMcpSoConfigs(html))
       .map(marketDefinition)
@@ -612,10 +613,10 @@ export async function fetchMcpMarketCandidates(item: McpMarketItem): Promise<Mcp
       .slice(0, 32)
   }
   if (!safeMcpId.test(item.id) || item.id.split('/').some((part) => part === '.' || part === '..'))
-    throw new Error('MCP 市场条目标识无效。')
+    throw new Error(t('MCP 市场条目标识无效。'))
   const path = item.id.split('/').map(encodeURIComponent).join('/')
   const response = await fetchPublic(new URL('https://modelscope.cn/openapi/v1/mcp/servers/' + path), 15000)
-  if (!response.ok) throw new Error('MCP 市场详情读取失败（' + response.status + '）。')
+  if (!response.ok) throw new Error(t('MCP 市场详情读取失败（') + response.status + '）。')
   const payload = (await marketJson(response)) as {
     success?: boolean
     message?: string
@@ -627,7 +628,7 @@ export async function fetchMcpMarketCandidates(item: McpMarketItem): Promise<Mcp
     payload.data.id !== item.id ||
     !Array.isArray(payload.data.server_config)
   )
-    throw new Error('MCP 市场未提供可导入配置。')
+    throw new Error(t('MCP 市场未提供可导入配置。'))
   const envSchema =
     payload.data.env_schema &&
     typeof payload.data.env_schema === 'object' &&

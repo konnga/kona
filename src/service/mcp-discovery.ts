@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { scanMcpPackages } from '../../../../konnga/skill-buddy/apps/desktop/src/main/mcp/packages/scanner'
 import {
   parseMcpSoCards,
@@ -10,7 +11,7 @@ export async function discoverMcpPackages(projectRoots: string[]) {
   const candidates: McpMarketCandidate[] = result.candidates.flatMap((hit) => {
     const transport = hit.definition.transport
     if (transport.kind !== 'stdio') return []
-    const origin = { global: '全局 npm', npx: 'npx 缓存', project: '项目依赖' }[hit.source]
+    const origin = { global: t('全局 npm'), npx: t('npx 缓存'), project: t('项目依赖') }[hit.source]
     return [
       {
         input: {
@@ -31,11 +32,11 @@ export async function discoverMcpPackages(projectRoots: string[]) {
     ]
   })
   const messages = {
-    'npm-unavailable': '未找到 npm，已检查可用缓存。',
-    'npm-query-failed': '未能读取部分 npm 目录。',
-    'read-failed': '部分包无法读取。',
-    'invalid-manifest': '部分 package.json 无效。',
-    'file-too-large': '部分包清单超过读取上限。',
+    'npm-unavailable': t('未找到 npm，已检查可用缓存。'),
+    'npm-query-failed': t('未能读取部分 npm 目录。'),
+    'read-failed': t('部分包无法读取。'),
+    'invalid-manifest': t('部分 package.json 无效。'),
+    'file-too-large': t('部分包清单超过读取上限。'),
   }
   return {
     candidates,

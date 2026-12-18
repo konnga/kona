@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import type { AgentId, AgentModelCheck } from '../../shared/protocol'
 import { createDriver } from './factory'
@@ -12,7 +13,7 @@ export async function checkDefaultModel(id: AgentId, launch: Launch, signal: Abo
   signal.addEventListener('abort', abort, { once: true })
   const result = (status: AgentModelCheck['status'], detail: string): AgentModelCheck => ({ status, detail, checkedAt: Date.now() })
   try {
-    if (signal.aborted) return result('cancelled', '模型验证已取消。')
+    if (signal.aborted) return result('cancelled', t('模型验证已取消。'))
     driver = createDriver(id, { ...launch, nativeId: null, probe: true }, (event: DriverEvent) => {
       if (event.type !== 'item') return
       const item = event.item
@@ -29,16 +30,16 @@ export async function checkDefaultModel(id: AgentId, launch: Launch, signal: Abo
     await driver.ready(); ready = true
     if (signal.aborted || timedOut) throw new Error('Check cancelled')
     await driver.prompt(`This is a connection check. Reply with exactly ${marker} and nothing else. Do not call tools, read files, run commands, or ask questions.`)
-    if (signal.aborted) return result('cancelled', '模型验证已取消。')
-    if (timedOut) return result('failed', '模型验证超时，请检查该 Agent 的网络、登录与额度。')
-    if (interaction) return result('failed', 'Agent 请求了工具或补充信息，验证已停止，请在原客户端检查配置。')
-    if (oversized || [...output.values()].join('').trim() !== marker) return result('failed', '模型没有返回预期测试回复，本次未通过。')
-    return result('passed', '默认模型已完成一次测试回复；不代表所有工具或其他模型均可用。')
+    if (signal.aborted) return result('cancelled', t('模型验证已取消。'))
+    if (timedOut) return result('failed', t('模型验证超时，请检查该 Agent 的网络、登录与额度。'))
+    if (interaction) return result('failed', t('Agent 请求了工具或补充信息，验证已停止，请在原客户端检查配置。'))
+    if (oversized || [...output.values()].join('').trim() !== marker) return result('failed', t('模型没有返回预期测试回复，本次未通过。'))
+    return result('passed', t('默认模型已完成一次测试回复；不代表所有工具或其他模型均可用。'))
   } catch {
-    if (signal.aborted) return result('cancelled', '模型验证已取消。')
-    if (timedOut) return result('failed', '模型验证超时，请检查该 Agent 的网络、登录与额度。')
-    if (interaction) return result('failed', 'Agent 请求了工具或补充信息，验证已停止，请在原客户端检查配置。')
-    return result('failed', ready ? '模型调用未完成，请检查该 Agent 的登录、网络与额度。' : '协议初始化未完成，请先检查连接与执行路径。')
+    if (signal.aborted) return result('cancelled', t('模型验证已取消。'))
+    if (timedOut) return result('failed', t('模型验证超时，请检查该 Agent 的网络、登录与额度。'))
+    if (interaction) return result('failed', t('Agent 请求了工具或补充信息，验证已停止，请在原客户端检查配置。'))
+    return result('failed', ready ? t('模型调用未完成，请检查该 Agent 的登录、网络与额度。') : t('协议初始化未完成，请先检查连接与执行路径。'))
   } finally {
     clearTimeout(timer); signal.removeEventListener('abort', abort)
     driver?.dispose(); await driver?.process.closed

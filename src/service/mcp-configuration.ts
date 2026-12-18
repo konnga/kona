@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
 import { z } from 'zod'
@@ -29,17 +30,17 @@ export class McpConfiguration {
   constructor(private home: string, private capabilities: AgentCapabilities) {}
   activeCount() { return this.jobs.size }
   private async snapshot(session: Session): Promise<WritableFile & { cwd: string; full: string; mode: number }> {
-    if (session.agentId !== 'codex' || session.archived) throw new Error('仅支持未归档的 Codex 会话。')
+    if (session.agentId !== 'codex' || session.archived) throw new Error(t('仅支持未归档的 Codex 会话。'))
     const cwd = await realpath(session.cwd)
-    if (!await gitRoot(cwd)) throw new Error('仅支持 Git 项目配置。')
+    if (!await gitRoot(cwd)) throw new Error(t('仅支持 Git 项目配置。'))
     const file = await readWorkspaceFile(cwd, relativePath)
-    if (file.kind !== 'text' || !file.saveRevision || file.size > limit) throw new Error('配置不是可安全修改的 UTF-8 普通文件。')
+    if (file.kind !== 'text' || !file.saveRevision || file.size > limit) throw new Error(t('配置不是可安全修改的 UTF-8 普通文件。'))
     return { ...file, cwd, full: join(cwd, relativePath), mode: (await lstat(join(cwd, relativePath))).mode & 0o777 }
   }
   private prepare(session: Session, requestId: string, action: (pending: Pending) => Promise<ConfigurationPlan>): Promise<McpConfigurationPlan> {
-    if (this.closed || !uuid.test(requestId)) return Promise.reject(new Error('预览请求无效。'))
+    if (this.closed || !uuid.test(requestId)) return Promise.reject(new Error(t('预览请求无效。')))
     for (const [id, old] of this.pending) if (old.expires < Date.now()) this.discard(old.sessionId, id)
-    if (this.pending.has(requestId) || this.pending.size >= 16 || this.jobs.size >= 2) return Promise.reject(new Error('请先关闭已有配置预览。'))
+    if (this.pending.has(requestId) || this.pending.size >= 16 || this.jobs.size >= 2) return Promise.reject(new Error(t('请先关闭已有配置预览。')))
     for (const [id, old] of this.pending) if (old.sessionId === session.id) this.discard(session.id, id)
     const pending: Pending = { sessionId: session.id, cancelled: false, expires: Date.now() + 120000 }
     this.pending.set(requestId, pending)
@@ -48,7 +49,7 @@ export class McpConfiguration {
         const plan = await action(pending)
         if (this.closed || pending.cancelled || pending.expires <= Date.now()) throw new Error('expired')
         plan.view.id = requestId; plan.view.expiresAt = pending.expires; pending.plan = plan; return plan.view
-      } catch { if (this.pending.get(requestId) === pending) this.pending.delete(requestId); throw new Error('配置预览已取消、文件已变化或不支持此修改，请刷新后重试。') }
+      } catch { if (this.pending.get(requestId) === pending) this.pending.delete(requestId); throw new Error(t('配置预览已取消、文件已变化或不支持此修改，请刷新后重试。')) }
       finally { pending.worker?.kill(); await pending.worker?.closed }
     })().finally(() => this.jobs.delete(job))
     this.jobs.add(job); return job
@@ -75,16 +76,16 @@ export class McpConfiguration {
   }
   take(session: Session, id: string): ConfigurationPlan {
     const pending = this.pending.get(id)
-    if (!pending || pending.sessionId !== session.id) throw new Error('配置预览已失效，请重新检查。')
+    if (!pending || pending.sessionId !== session.id) throw new Error(t('配置预览已失效，请重新检查。'))
     this.pending.delete(id)
-    if (!pending.plan || pending.cancelled || pending.expires <= Date.now() || this.closed) throw new Error('配置预览已失效，请重新检查。')
+    if (!pending.plan || pending.cancelled || pending.expires <= Date.now() || this.closed) throw new Error(t('配置预览已失效，请重新检查。'))
     return pending.plan
   }
   private async directory(create = false) {
     const root = await realpath(this.home), directory = join(root, 'mcp-recovery')
     if (create) await mkdir(directory, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error })
     const stat = await lstat(directory)
-    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.mode & 0o077 || typeof process.getuid === 'function' && stat.uid !== process.getuid()) throw new Error('恢复目录不可用。')
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.mode & 0o077 || typeof process.getuid === 'function' && stat.uid !== process.getuid()) throw new Error(t('恢复目录不可用。'))
     return directory
   }
   private async privateRead(directory: string, name: string, max: number) {
@@ -114,7 +115,7 @@ export class McpConfiguration {
   async recoveries(session: Session): Promise<McpConfigurationRecovery[]> {
     if (session.agentId !== 'codex') return []
     let directory: string
-    try { directory = await this.directory() } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw new Error('恢复目录不可读取。') }
+    try { directory = await this.directory() } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw new Error(t('恢复目录不可读取。')) }
     const entries = (await readdir(directory)).filter(name => name.endsWith('.json')).slice(0, 100), items: McpConfigurationRecovery[] = []
     for (const file of entries) {
       try { const { value } = await this.receipt(session, file.slice(0, -5)); items.push({ id: value.id, name: value.name, path: value.path, createdAt: value.createdAt, status: value.status }) } catch {}
@@ -156,13 +157,13 @@ export class McpConfiguration {
       receipt.status = plan.view.action === 'restore' ? 'restored' : 'applied'; receipt.afterRevision = saved.kind === 'text' ? saved.saveRevision : null
       await this.privateWrite(directory, `${receipt.id}.json`, JSON.stringify(receipt), true)
       this.capabilities.invalidatePath(current.full)
-      return { status: plan.view.action === 'restore' ? 'restored' : 'applied', path: current.full, recoveryId: receipt.id, recoveryPath: join(directory, `${receipt.id}.toml`), message: plan.view.action === 'restore' ? '已恢复修改前的配置文件。' : '已修改项目配置。运行时加载仍待核验，已有进程会在下一次发送时重新启动。' }
+      return { status: plan.view.action === 'restore' ? 'restored' : 'applied', path: current.full, recoveryId: receipt.id, recoveryPath: join(directory, `${receipt.id}.toml`), message: plan.view.action === 'restore' ? t('已恢复修改前的配置文件。') : t('已修改项目配置。运行时加载仍待核验，已有进程会在下一次发送时重新启动。') }
     } catch {
       if (attempted && receipt) {
         this.capabilities.invalidatePath(plan.view.path)
-        return { status: 'uncertain', path: plan.view.path, recoveryId: receipt.id, recoveryPath: join(directory, `${receipt.id}.toml`), message: '写入或结果核对未完成，请刷新并核对磁盘状态；恢复副本已保留，不要重复应用旧预览。' }
+        return { status: 'uncertain', path: plan.view.path, recoveryId: receipt.id, recoveryPath: join(directory, `${receipt.id}.toml`), message: t('写入或结果核对未完成，请刷新并核对磁盘状态；恢复副本已保留，不要重复应用旧预览。') }
       }
-      throw new Error('配置已变化、恢复目录不可用或达到 100 份备份上限；本次未修改配置。请刷新后重试。')
+      throw new Error(t('配置已变化、恢复目录不可用或达到 100 份备份上限；本次未修改配置。请刷新后重试。'))
     }
   }
   async close() { this.closed = true; for (const [id, pending] of this.pending) this.discard(pending.sessionId, id); await Promise.allSettled(this.jobs) }

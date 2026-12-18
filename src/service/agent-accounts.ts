@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import type { AgentId } from '../shared/protocol'
 import type { NativeAccountAgent, NativeAccountStatus } from '../shared/agent-setup'
@@ -58,13 +59,13 @@ export class AgentAccounts {
     return this.profiles.selected(selection.agentId) === selection.profileId && this.revision(selection.agentId) === selection.revision
   }
   assertCurrent(selection: AccountSelection) {
-    if (!this.isCurrent(selection)) throw new Error('账号配置已变化，请重新操作。')
+    if (!this.isCurrent(selection)) throw new Error(t('账号配置已变化，请重新操作。'))
   }
   invalidate(id: AgentId) {
     this.revisions.set(id, randomUUID())
     this.host.invalidateChecks(id)
   }
-  private assertOpen() { if (this.stopping) throw new Error('后台正在退出') }
+  private assertOpen() { if (this.stopping) throw new Error(t('后台正在退出')) }
   private update(id: NativeAccountAgent, status: NativeAccountStatus) {
     this.statuses.set(id, status)
     this.host.changed()
@@ -72,7 +73,7 @@ export class AgentAccounts {
 
   read(id: NativeAccountAgent, command: string): Promise<NativeAccountStatus> {
     this.assertOpen()
-    if (this.signingIn(id)) return Promise.resolve(this.status(id) ?? { state: 'signing-in', detail: '正在启动登录。', checkedAt: Date.now() })
+    if (this.signingIn(id)) return Promise.resolve(this.status(id) ?? { state: 'signing-in', detail: t('正在启动登录。'), checkedAt: Date.now() })
     const pending = this.reads.get(id)
     if (pending) return pending.done
     const selection = this.selection(id), abort = new AbortController()
@@ -90,13 +91,13 @@ export class AgentAccounts {
 
   signIn(id: NativeAccountAgent, command: string): Promise<void> {
     this.assertOpen()
-    if (this.signingIn(id)) throw new Error('此 Agent 正在登录，请完成或取消后继续。')
+    if (this.signingIn(id)) throw new Error(t('此 Agent 正在登录，请完成或取消后继续。'))
     this.invalidate(id)
     const selection = this.selection(id)
     const start: LoginStart = { cancelled: false, done: Promise.resolve() }
     // Reserve the slot before the first await so cancellation includes environment preparation.
     this.starting.set(id, start)
-    this.update(id, { state: 'signing-in', detail: '等待原生登录完成。', checkedAt: Date.now() })
+    this.update(id, { state: 'signing-in', detail: t('等待原生登录完成。'), checkedAt: Date.now() })
     start.done = Promise.resolve().then(async () => {
       const env = await this.profiles.environment(selection.profileId)
       if (this.stopping || start.cancelled) return
@@ -112,7 +113,7 @@ export class AgentAccounts {
       }).finally(() => { this.logins.delete(id); this.host.changed() })
       this.logins.set(id, { login, done })
     }).catch(error => {
-      if (!this.stopping && !start.cancelled && this.isCurrent(selection)) this.update(id, { state: 'error', detail: '无法启动登录，请检查账号配置后重试。', checkedAt: Date.now() })
+      if (!this.stopping && !start.cancelled && this.isCurrent(selection)) this.update(id, { state: 'error', detail: t('无法启动登录，请检查账号配置后重试。'), checkedAt: Date.now() })
       throw error
     }).finally(() => { this.starting.delete(id); this.host.changed() })
     return start.done
@@ -124,14 +125,14 @@ export class AgentAccounts {
     if (start) start.cancelled = true
     if (job) await job.login.cancel()
     await Promise.allSettled([...(start ? [start.done] : []), ...(job ? [job.done] : [])])
-    if (this.revision(id) === revision && this.status(id)?.state === 'signing-in') this.update(id, { state: 'unknown', detail: '登录已取消。', checkedAt: Date.now() })
+    if (this.revision(id) === revision && this.status(id)?.state === 'signing-in') this.update(id, { state: 'unknown', detail: t('登录已取消。'), checkedAt: Date.now() })
   }
 
   private workbuddyKey(id: WorkbuddyAgent, profileId: string) { return profileId ? `${id}:${profileId}` : id }
   workbuddyCredential(id: WorkbuddyAgent, profileId: string) { return this.workbuddy.get(this.workbuddyKey(id, profileId)) }
   async setWorkbuddyCredential(id: WorkbuddyAgent, value: unknown, profileId: string): Promise<void> {
     this.assertOpen()
-    if (profileId && this.profiles.get(profileId).agentId !== id) throw new Error('账号不属于此 Agent。')
+    if (profileId && this.profiles.get(profileId).agentId !== id) throw new Error(t('账号不属于此 Agent。'))
     const key = this.workbuddyKey(id, profileId)
     const auth = value === null ? null : workbuddyCredentialSchema.parse(value)
     const previous = this.workbuddy.get(key)
@@ -147,11 +148,11 @@ export class AgentAccounts {
     this.assertOpen()
     const { agentId, profileId, command, cwd, model = '', nativeId = null, probe = false } = input
     const profile = profileId ? this.profiles.get(profileId) : null
-    if (profile && profile.agentId !== agentId) throw new Error('账号与 Agent 不匹配。')
+    if (profile && profile.agentId !== agentId) throw new Error(t('账号与 Agent 不匹配。'))
     const launch: Launch = { command, cwd, nativeId, model: model || this.profiles.model(profileId), env: await this.profiles.environment(profileId, true), ...(probe ? { probe: true } : {}) }
     if (isWorkbuddyAgent(agentId) && profile?.kind !== 'api') {
       const auth = this.workbuddyCredential(agentId, profileId)
-      if (!auth) throw new Error('请先登录对应版本的 WorkBuddy 账号。')
+      if (!auth) throw new Error(t('请先登录对应版本的 WorkBuddy 账号。'))
       const home = profile ? this.profiles.home(profile) : undefined
       launch.env = workbuddyEnvironment(agentId, await prepareWorkbuddyRuntime(home ?? this.home, agentId, home), auth)
     }

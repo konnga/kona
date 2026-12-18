@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
 import { prepareMcpToggleText } from './mcp-toggle'
@@ -21,7 +22,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     const output = JSON.stringify({ id, result })
     if (Buffer.byteLength(output) > (request.method === 'market-bundle' ? 14 : 4) * 1024 * 1024) throw new Error('limit')
     process.stdout.write(output + '\n')
-  } catch (cause) { process.stdout.write(JSON.stringify({ id, error: { message: cause instanceof TransferConflict ? cause.message : '配置读取或预览未完成；文件可能不兼容或超过限制。' } }) + '\n') }
+  } catch (cause) { process.stdout.write(JSON.stringify({ id, error: { message: cause instanceof TransferConflict ? cause.message : t('配置读取或预览未完成；文件可能不兼容或超过限制。') } }) + '\n') }
 }
 
 function manageCapability(p: Record<string, any>) {

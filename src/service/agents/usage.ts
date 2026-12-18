@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -12,9 +13,9 @@ import { readWorkbuddyCredits } from './workbuddy-credits'
 
 const exec = promisify(execFile)
 export type UsageResult = Pick<AgentUsage, 'state' | 'detail' | 'windows' | 'balance' | 'credits' | 'failureKind' | 'retryAt' | 'automaticPaused'>
-const unavailable = (failureKind: AgentUsage['failureKind'] = 'network'): UsageResult => ({ state: 'unavailable', detail: '暂时无法读取额度，请检查原客户端后刷新。', windows: [], ...(failureKind ? { failureKind } : {}) })
-const signedOut = (): UsageResult => ({ state: 'signed-out', detail: '需要在原客户端登录后刷新额度；自动读取已暂停。', windows: [], failureKind: 'login-required', automaticPaused: true })
-const unsupported = (detail = '此 Agent 暂未提供可读取的额度接口。'): UsageResult => ({ state: 'unsupported', detail, windows: [] })
+const unavailable = (failureKind: AgentUsage['failureKind'] = 'network'): UsageResult => ({ state: 'unavailable', detail: t('暂时无法读取额度，请检查原客户端后刷新。'), windows: [], ...(failureKind ? { failureKind } : {}) })
+const signedOut = (): UsageResult => ({ state: 'signed-out', detail: t('需要在原客户端登录后刷新额度；自动读取已暂停。'), windows: [], failureKind: 'login-required', automaticPaused: true })
+const unsupported = (detail = t('此 Agent 暂未提供可读取的额度接口。')): UsageResult => ({ state: 'unsupported', detail, windows: [] })
 function percent(value: unknown): value is number { return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 }
 function text(value: unknown, fallback: string) { return typeof value === 'string' && value.trim() ? value.trim().slice(0, 120) : fallback }
 function instant(value: unknown, seconds = false): number | null {
@@ -45,7 +46,7 @@ export function antigravityUsageWindows(value: unknown): AgentUsageWindow[] {
       const bucket = record(rawBucket), remaining = bucket.remaining_fraction
       if (bucket.disabled === true || typeof remaining !== 'number' || !percent(remaining * 100)) continue
       const minutes = bucket.window === '5h' ? 300 : bucket.window === 'weekly' ? 10080 : null
-      windows.push({ id: text(bucket.id, `${text(group.name, '额度')}:${bucket.window}`), group: text(group.name, '额度'), label: minutes === null ? text(bucket.name, '额度') : usageWindowLabel(minutes), durationMinutes: minutes, usedPercent: 100 - remaining * 100, resetsAt: instant(bucket.reset_time) })
+      windows.push({ id: text(bucket.id, `${text(group.name, t('额度'))}:${bucket.window}`), group: text(group.name, t('额度')), label: minutes === null ? text(bucket.name, t('额度')) : usageWindowLabel(minutes), durationMinutes: minutes, usedPercent: 100 - remaining * 100, resetsAt: instant(bucket.reset_time) })
     }
   }
   return windows
@@ -62,7 +63,7 @@ export function claudeUsageWindows(value: unknown): AgentUsageWindow[] {
   }
   return windows
 }
-function ready(windows: AgentUsageWindow[]): UsageResult { return windows.length ? { state: 'ready', detail: '原生账号额度', windows } : unavailable() }
+function ready(windows: AgentUsageWindow[]): UsageResult { return windows.length ? { state: 'ready', detail: t('原生账号额度'), windows } : unavailable() }
 export function usageRetryAt(value: string | null, now = Date.now()): number | undefined {
   if (!value?.trim()) return
   const seconds = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : NaN
@@ -80,7 +81,7 @@ export function antigravityUsageFailure(output: string, error: string, timedOut 
   const text = `${output}\n${error}`
   if (/Authentication required\. Please visit the URL|not (?:logged|signed) in|not authenticated|unauthenticated|please (?:sign|log) in|no credentials|authentication required/i.test(text)) return signedOut()
   if (/\b429\b|rate.?limit|too many requests|RESOURCE_EXHAUSTED/i.test(text)) {
-    return { state: 'unavailable', detail: '额度接口暂时限流，稍后会重试。', failureKind: 'rate-limited', retryAt: diagnosticRetryAt(text) ?? Date.now() + 15 * 60 * 1000, windows: [] }
+    return { state: 'unavailable', detail: t('额度接口暂时限流，稍后会重试。'), failureKind: 'rate-limited', retryAt: diagnosticRetryAt(text) ?? Date.now() + 15 * 60 * 1000, windows: [] }
   }
   return unavailable(timedOut ? 'timeout' : 'parse')
 }
@@ -95,7 +96,7 @@ async function codexUsage(command: string, cwd: string, env: NodeJS.ProcessEnv, 
     await process.request('initialize', { clientInfo: { name: 'kona-usage', title: 'Kona', version: '0.1.0' } }, 'rpc', 10000)
     process.send({ jsonrpc: '2.0', method: 'initialized', params: {} })
     const account = await process.request('account/read', { refreshToken: false }, 'rpc', 10000)
-    if (record(account.account).type !== 'chatgpt') return account.requiresOpenaiAuth === false || record(account.account).type === 'apiKey' ? unsupported('当前使用 API 配置，没有 ChatGPT 的 5h / 1w 订阅额度。') : signedOut()
+    if (record(account.account).type !== 'chatgpt') return account.requiresOpenaiAuth === false || record(account.account).type === 'apiKey' ? unsupported(t('当前使用 API 配置，没有 ChatGPT 的 5h / 1w 订阅额度。')) : signedOut()
     return ready(codexUsageWindows(await process.request('account/rateLimits/read', {}, 'rpc', 10000)))
   } catch (error) {
     const text = error instanceof Error ? error.message : ''
@@ -124,13 +125,13 @@ async function antigravityUsage(command: string, env: NodeJS.ProcessEnv, signal:
     const version = await captureUsageCommand(command, ['--version'], env, signal, 5000)
     if (signal.aborted) return unavailable('cancelled')
     if (version.timedOut) return unavailable('timeout')
-    if (version.code !== 0 || !antigravityUsageVersion(version.stdout || version.stderr)) return { ...unsupported('需要 agy 1.1.11 或更新版本才能安全读取额度，请更新后重试。'), failureKind: 'version' }
+    if (version.code !== 0 || !antigravityUsageVersion(version.stdout || version.stderr)) return { ...unsupported(t('需要 agy 1.1.11 或更新版本才能安全读取额度，请更新后重试。')), failureKind: 'version' }
     const result = await captureUsageCommand(command, ['-p', '/usage', '--output-format', 'json', '--print-timeout', '20s'], env, signal, 30000)
     if (signal.aborted) return unavailable('cancelled')
     if (result.exceeded) return unavailable('parse')
     let value: Record<string, unknown> = {}
     try { value = record(JSON.parse(result.stdout.slice(result.stdout.indexOf('{')))) } catch {}
-    if (typeof value.num_turns === 'number' && value.num_turns > 0) return { ...unsupported('此版本没有将 /usage 识别为额度命令，已停止额度读取。'), failureKind: 'command-unsupported', automaticPaused: true }
+    if (typeof value.num_turns === 'number' && value.num_turns > 0) return { ...unsupported(t('此版本没有将 /usage 识别为额度命令，已停止额度读取。')), failureKind: 'command-unsupported', automaticPaused: true }
     const windows = antigravityUsageWindows(value)
     return windows.length ? ready(windows) : antigravityUsageFailure(result.stdout, result.stderr, result.timedOut)
   } catch { return unavailable(signal.aborted ? 'cancelled' : 'network') }
@@ -142,7 +143,7 @@ async function claudeUsage(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise
     let settings: Record<string, unknown> = {}
     try { settings = record(record(JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8'))).env) } catch {}
     const configured = { ...merged, ...settings }
-    if (configured.ANTHROPIC_API_KEY || configured.ANTHROPIC_AUTH_TOKEN || configured.ANTHROPIC_BASE_URL) return unsupported('当前使用 API 配置，没有 Claude 的 5h / 1w 订阅额度。')
+    if (configured.ANTHROPIC_API_KEY || configured.ANTHROPIC_AUTH_TOKEN || configured.ANTHROPIC_BASE_URL) return unsupported(t('当前使用 API 配置，没有 Claude 的 5h / 1w 订阅额度。'))
     token = typeof configured.CLAUDE_CODE_OAUTH_TOKEN === 'string' ? configured.CLAUDE_CODE_OAUTH_TOKEN : ''
     if (!token) {
       try { credential = await readFile(join(directory, '.credentials.json'), 'utf8') } catch {}
@@ -165,7 +166,7 @@ async function claudeUsage(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise
   finally { token = ''; credential = '' }
 }
 export async function readAgentUsage(id: AgentId, command: string | null, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, workbuddyCredential?: WorkbuddyRuntimeCredential): Promise<UsageResult> {
-  if (!command) return { state: 'not-installed', detail: '本机尚未安装此 Agent。', windows: [] }
+  if (!command) return { state: 'not-installed', detail: t('本机尚未安装此 Agent。'), windows: [] }
   if (signal.aborted) return unavailable()
   if (id === 'codex') return codexUsage(command, cwd, env, signal)
   if (id === 'antigravity') return antigravityUsage(command, env, signal)

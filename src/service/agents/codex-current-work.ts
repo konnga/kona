@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { ChatItem } from '../../shared/protocol'
 import type { NativeCurrentWork } from '../../shared/native-history'
 import type { ConversationQuestionReply } from '../../shared/conversation-questions'
@@ -68,7 +69,7 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
     }
     // Never turn an observed historical question into an actionable request.
     if ((item.questionSet || item.questionReplies?.length) && (state.questions.size > 100 || state.replies.size > 3000
-      || JSON.stringify([...state.questions.values()]).length + JSON.stringify([...state.replies.values()]).length > 2 * 1024 * 1024)) throw new Error('当前轮次问题超过读取上限。')
+      || JSON.stringify([...state.questions.values()]).length + JSON.stringify([...state.replies.values()]).length > 2 * 1024 * 1024)) throw new Error(t('当前轮次问题超过读取上限。'))
   }
   try {
     let cursor: unknown = state.cursor ?? (state.lastId ? { type: 'item', itemId: state.lastId } : undefined)
@@ -77,9 +78,9 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
     for (let page = 0; page < 20; page++) {
       const raw = await request('thread/items/list', { threadId, turnId, limit: 100, sortDirection: 'asc',
         deferOutput: { commandExecution: true, mcpToolCall: true }, ...(cursor ? { cursor } : {}) })
-      if (!Array.isArray(raw.data) || raw.data.length > 100 || raw.nextCursor != null && typeof raw.nextCursor !== 'string') throw new Error('当前轮次条目格式不兼容。')
+      if (!Array.isArray(raw.data) || raw.data.length > 100 || raw.nextCursor != null && typeof raw.nextCursor !== 'string') throw new Error(t('当前轮次条目格式不兼容。'))
       for (const entry of raw.data) {
-        if (entry.turnId !== turnId || typeof record(entry.item).id !== 'string') throw new Error('当前轮次条目身份不一致。')
+        if (entry.turnId !== turnId || typeof record(entry.item).id !== 'string') throw new Error(t('当前轮次条目身份不一致。'))
         const unfinished = turnRunning && entry.completedAtMs == null
         const item = codexHistoryItem(threadId, turnId, { ...entry.item,
           startedAtMs: entry.startedAtMs ?? entry.item.startedAtMs,
@@ -97,7 +98,7 @@ export async function readCodexCurrentWork(key: string, threadId: string, turnId
       state.cursor = raw.nextCursor ?? undefined
       state.complete = !state.cursor
       if (state.complete || Date.now() - now > 6000) break
-      if (seen.has(state.cursor!)) throw new Error('当前轮次分页位置重复。')
+      if (seen.has(state.cursor!)) throw new Error(t('当前轮次分页位置重复。'))
       seen.add(state.cursor!); cursor = state.cursor
     }
     for (const item of visibleCurrent) observe(item, false)

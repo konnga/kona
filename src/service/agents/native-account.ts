@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { NativeAccountAgent, NativeAccountStatus } from '../../shared/agent-setup'
@@ -34,8 +35,8 @@ export async function readNativeAccount(id: NativeAccountAgent, command: string,
       if (typeof value.loggedIn !== 'boolean') throw new Error('incompatible')
       connected = value.loggedIn
     }
-    return { state: connected ? 'signed-in' : 'signed-out', detail: connected ? '已识别原生登录或接口配置。' : '原生 Agent 尚未登录。', checkedAt: Date.now() }
-  } catch { return { state: 'unknown', detail: '无法确认原生登录；仍可沿用已有配置尝试任务，或检查原客户端。', checkedAt: Date.now() } }
+    return { state: connected ? 'signed-in' : 'signed-out', detail: connected ? t('已识别原生登录或接口配置。') : t('原生 Agent 尚未登录。'), checkedAt: Date.now() }
+  } catch { return { state: 'unknown', detail: t('无法确认原生登录；仍可沿用已有配置尝试任务，或检查原客户端。'), checkedAt: Date.now() } }
   finally { signal?.removeEventListener('abort', cancel); process?.kill(); await process?.closed; if (process) process.stderr = '' }
 }
 export class NativeAccountLogin {
@@ -55,7 +56,7 @@ export class NativeAccountLogin {
         text = (text + String(chunk)).replace(/\x1b\[[0-9;]*m/g, '').slice(-16384)
         for (const match of text.matchAll(/https:\/\/[^\s<>"']+(?=[\s<>"'])/g)) {
           const url = nativeLoginUrl(match[0])
-          if (url) { shown = true; text = ''; update({ state: 'signing-in', detail: '在原生登录页面完成授权后返回。', checkedAt: Date.now(), url }); break }
+          if (url) { shown = true; text = ''; update({ state: 'signing-in', detail: t('在原生登录页面完成授权后返回。'), checkedAt: Date.now(), url }); break }
         }
       }
       native.child.stdout.on('data', link); native.child.stderr.on('data', link)
@@ -81,17 +82,17 @@ export class NativeAccountLogin {
           this.loginId = typeof value.loginId === 'string' ? value.loginId : undefined
           const url = nativeLoginUrl(value.authUrl)
           if (!url || !this.loginId) throw new Error('incompatible')
-          if (!this.cancelled) update({ state: 'signing-in', detail: '在浏览器完成登录后返回此处。', checkedAt: Date.now(), url })
+          if (!this.cancelled) update({ state: 'signing-in', detail: t('在浏览器完成登录后返回此处。'), checkedAt: Date.now(), url })
           if (completed?.loginId === this.loginId) this.settle(completed.success)
         }
         const success = await ended
         native.kill(); await native.closed
-        if (this.cancelled) return { state: 'unknown' as const, detail: '登录已取消；需要时可重新检查原生账号。', checkedAt: Date.now() }
+        if (this.cancelled) return { state: 'unknown' as const, detail: t('登录已取消；需要时可重新检查原生账号。'), checkedAt: Date.now() }
         if (!success) throw new Error('login failed')
         const status = await readNativeAccount(id, command, cwd, env, this.readAbort.signal)
-        if (this.cancelled) return { state: 'unknown' as const, detail: '登录流程已停止，可重新检查原生账号。', checkedAt: Date.now() }
-        return status.state === 'signed-in' ? status : { state: 'error' as const, detail: '登录进程已结束，但尚未确认账号，请重新检查。', checkedAt: Date.now() }
-      } catch { return { state: this.cancelled ? 'unknown' as const : 'error' as const, detail: this.cancelled ? '登录已取消。' : '登录未完成，请检查原客户端或重试。', checkedAt: Date.now() } }
+        if (this.cancelled) return { state: 'unknown' as const, detail: t('登录流程已停止，可重新检查原生账号。'), checkedAt: Date.now() }
+        return status.state === 'signed-in' ? status : { state: 'error' as const, detail: t('登录进程已结束，但尚未确认账号，请重新检查。'), checkedAt: Date.now() }
+      } catch { return { state: this.cancelled ? 'unknown' as const : 'error' as const, detail: this.cancelled ? t('登录已取消。') : t('登录未完成，请检查原客户端或重试。'), checkedAt: Date.now() } }
       finally { clearTimeout(timer); native.kill(); await native.closed; native.stderr = '' }
     })()
   }

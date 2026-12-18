@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
@@ -42,10 +43,10 @@ function hashBytes(content: Uint8Array): string {
 
 function validateContent(content: string | Buffer): void {
   if (typeof content === 'string' && content.includes('\0')) {
-    throw new Error('指令内容不能包含 NUL 字符。')
+    throw new Error(t('指令内容不能包含 NUL 字符。'))
   }
   if (Buffer.byteLength(content) > MAX_INSTRUCTION_FILE_BYTES) {
-    throw new Error('指令内容超过 1 MiB 上限。')
+    throw new Error(t('指令内容超过 1 MiB 上限。'))
   }
 }
 
@@ -104,7 +105,7 @@ async function readSnapshot(path: string): Promise<FileSnapshot | null> {
         linkTarget,
       }
     }
-    if (!entry.isFile()) throw new Error('目标不是普通文件。')
+    if (!entry.isFile()) throw new Error(t('目标不是普通文件。'))
     const content = await fs.readFile(path)
     return { kind: 'file', content, mode: entry.mode, identity: hashBytes(content) }
   } catch (error) {
@@ -115,7 +116,7 @@ async function readSnapshot(path: string): Promise<FileSnapshot | null> {
 
 function assertIdentity(actual: string | null, expected: string | null): void {
   if (actual !== expected) {
-    throw new Error('指令文件在计划生成后已被外部修改，请刷新后重试。')
+    throw new Error(t('指令文件在计划生成后已被外部修改，请刷新后重试。'))
   }
 }
 
@@ -139,7 +140,7 @@ async function transactionalWrite(input: {
   const content = typeof input.content === 'string' ? Buffer.from(input.content) : input.content
   const dir = dirname(input.path)
   const initial = await readSnapshot(input.path)
-  if (initial?.kind === 'symlink') throw new Error('链接型指令文件不可直接编辑。')
+  if (initial?.kind === 'symlink') throw new Error(t('链接型指令文件不可直接编辑。'))
   assertIdentity(initial?.identity ?? null, input.expectedIdentity)
   if (initial) await fs.access(input.path, constants.W_OK)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
@@ -179,7 +180,7 @@ async function transactionalDelete(input: {
   beforeCommit?: (snapshot: FileSnapshot) => Promise<void>
 }): Promise<FileSnapshot> {
   const initial = await readSnapshot(input.path)
-  if (!initial) throw new Error('待删除指令文件不存在。')
+  if (!initial) throw new Error(t('待删除指令文件不存在。'))
   assertIdentity(initial.identity, input.expectedIdentity)
   await input.beforeCommit?.(initial)
   const latest = await readSnapshot(input.path)
@@ -229,8 +230,8 @@ class PathPolicy {
     const target = this.assertPathShape(path)
     const document = this.documents.get(target)
     if (document) {
-      if (document.linked) throw new Error('链接型指令文件不可直接编辑，请编辑其源文件。')
-      if (document.readOnly || document.contentTruncated) throw new Error('该指令文件为只读状态。')
+      if (document.linked) throw new Error(t('链接型指令文件不可直接编辑，请编辑其源文件。'))
+      if (document.readOnly || document.contentTruncated) throw new Error(t('该指令文件为只读状态。'))
       return {
         path: target,
         scope: document.scope,
@@ -244,8 +245,8 @@ class PathPolicy {
   async assertDeleteTarget(path: string): Promise<ManagedTarget> {
     const target = this.assertPathShape(path)
     const document = this.documents.get(target)
-    if (!document) throw new Error('待删除文件不在当前指令扫描结果中。')
-    if (document.scope === 'user' && document.linked) throw new Error('全局链接型指令文件不允许删除。')
+    if (!document) throw new Error(t('待删除文件不在当前指令扫描结果中。'))
+    if (document.scope === 'user' && document.linked) throw new Error(t('全局链接型指令文件不允许删除。'))
     return {
       path: target,
       scope: document.scope,
@@ -257,9 +258,9 @@ class PathPolicy {
   async assertBridgeTarget(sourcePath: string): Promise<{ source: InstructionDocument; target: ManagedTarget }> {
     const source = this.documents.get(this.assertPathShape(sourcePath))
     if (!source || source.scope !== 'project' || source.fileName !== 'AGENTS.md') {
-      throw new Error('桥接源必须是当前扫描结果中的项目级 AGENTS.md。')
+      throw new Error(t('桥接源必须是当前扫描结果中的项目级 AGENTS.md。'))
     }
-    if (!source.projectRoot || source.linkBroken) throw new Error('桥接源文件无效。')
+    if (!source.projectRoot || source.linkBroken) throw new Error(t('桥接源文件无效。'))
     const targetPath = resolve(dirname(source.path), 'CLAUDE.md')
     const existing = this.documents.get(targetPath)
     const target: ManagedTarget = existing
@@ -271,42 +272,42 @@ class PathPolicy {
         }
       : await this.assertCreateTarget(targetPath)
     if (target.scope !== 'project' || target.projectRoot !== source.projectRoot) {
-      throw new Error('桥接目标必须与 AGENTS.md 位于同一项目目录。')
+      throw new Error(t('桥接目标必须与 AGENTS.md 位于同一项目目录。'))
     }
     return { source, target }
   }
 
   async assertRestoreTarget(target: ManagedTarget): Promise<void> {
     if (target.scope === 'user') {
-      if (!this.globalPaths.has(resolve(target.path))) throw new Error('全局恢复目标不在规则注册表中。')
+      if (!this.globalPaths.has(resolve(target.path))) throw new Error(t('全局恢复目标不在规则注册表中。'))
       return
     }
     const projectRoot = target.projectRoot ? resolve(target.projectRoot) : null
-    if (!projectRoot || !this.projectRoots.includes(projectRoot)) throw new Error('恢复目标项目未登记。')
+    if (!projectRoot || !this.projectRoots.includes(projectRoot)) throw new Error(t('恢复目标项目未登记。'))
     const parent = await fs.realpath(dirname(target.path)).catch(() => null)
-    if (!parent || !isWithin(projectRoot, parent)) throw new Error('恢复目标越出项目目录。')
+    if (!parent || !isWithin(projectRoot, parent)) throw new Error(t('恢复目标越出项目目录。'))
   }
 
   private async assertCreateTarget(target: string): Promise<ManagedTarget> {
     if (this.globalPaths.has(target)) return { path: target, scope: 'user' }
     const fileName = basename(target)
     const parent = await fs.realpath(dirname(target)).catch(() => null)
-    if (!parent) throw new Error('目标目录不存在或不可访问。')
+    if (!parent) throw new Error(t('目标目录不存在或不可访问。'))
     const projectRoot = this.projectRoots.find(root => isWithin(root, parent))
-    if (!projectRoot) throw new Error('创建目标不在已登记项目中。')
+    if (!projectRoot) throw new Error(t('创建目标不在已登记项目中。'))
     const relDir = normalizeSlash(relative(projectRoot, parent))
     const inRulesDir = this.rulesDirs.some(candidate => relDir === candidate || relDir.endsWith(`/${candidate}`))
     if (!this.projectFileNames.has(fileName) && !(inRulesDir && /\.(?:md|mdc)$/i.test(fileName))) {
-      throw new Error('不支持创建该指令文件名。')
+      throw new Error(t('不支持创建该指令文件名。'))
     }
     return { path: target, scope: 'project', projectRoot }
   }
 
   private assertPathShape(path: string): string {
     if (typeof path !== 'string' || !path.trim() || hasControlChars(path)) {
-      throw new Error('指令文件路径无效。')
+      throw new Error(t('指令文件路径无效。'))
     }
-    if (!isAbsolute(path)) throw new Error('指令文件路径必须是绝对路径。')
+    if (!isAbsolute(path)) throw new Error(t('指令文件路径必须是绝对路径。'))
     return resolve(path)
   }
 }
@@ -422,7 +423,7 @@ class BackupStore {
         const current = await readSnapshot(record.target.path)
         if (record.intent === 'write') {
           if ((current?.identity ?? null) !== record.afterIdentity) {
-            throw new Error('文件在操作后再次变化，无法撤销。')
+            throw new Error(t('文件在操作后再次变化，无法撤销。'))
           }
           if (!record.original) {
             await fs.unlink(record.target.path)
@@ -435,8 +436,8 @@ class BackupStore {
             })
           }
         } else {
-          if (current) throw new Error('删除位置已出现新文件，无法恢复。')
-          if (!record.original) throw new Error('删除备份不存在。')
+          if (current) throw new Error(t('删除位置已出现新文件，无法恢复。'))
+          if (!record.original) throw new Error(t('删除备份不存在。'))
           if (record.tombstonePath && await fs.lstat(record.tombstonePath).then(() => true, () => false)) {
             await fs.rename(record.tombstonePath, record.target.path)
           } else if (record.original.kind === 'symlink') {
@@ -509,7 +510,7 @@ export class AgentInstructions {
   }
 
   async scan(projectRoots: readonly string[]): Promise<InstructionScanReport> {
-    if (this.closed) throw new Error('后台正在退出。')
+    if (this.closed) throw new Error(t('后台正在退出。'))
     this.inflight++
     try {
       const roots = await sanitizeProjectRoots(projectRoots)
@@ -536,11 +537,11 @@ export class AgentInstructions {
   async read(path: string, projectRoots: readonly string[]): Promise<InstructionReadResult> {
     const report = this.lastScan ?? await this.scan(projectRoots)
     const document = report.documents.find(item => item.path === resolve(path))
-    if (!document) throw new Error('指令文件不在当前扫描结果中，请刷新后重试。')
-    if (document.linkBroken) throw new Error('链接目标无效或已越出允许范围。')
+    if (!document) throw new Error(t('指令文件不在当前扫描结果中，请刷新后重试。'))
+    if (document.linkBroken) throw new Error(t('链接目标无效或已越出允许范围。'))
     const source = await fs.realpath(document.path)
     const allowedRoot = await fs.realpath(resolve(document.projectRoot ?? homedir())).catch(() => resolve(document.projectRoot ?? homedir()))
-    if (!isWithin(allowedRoot, source)) throw new Error('指令文件已越出允许范围。')
+    if (!isWithin(allowedRoot, source)) throw new Error(t('指令文件已越出允许范围。'))
     const handle = await fs.open(document.path, 'r')
     try {
       const stat = await handle.stat()
@@ -595,20 +596,20 @@ export class AgentInstructions {
     const snapshot = await readSnapshot(target.path)
     let beforeText = ''
     if (snapshot?.kind === 'symlink') {
-      blockers.push({ code: 'link-read-only', message: '链接型指令文件不可直接编辑。' })
+      blockers.push({ code: 'link-read-only', message: t('链接型指令文件不可直接编辑。') })
     } else if (snapshot) {
       try {
         beforeText = new TextDecoder('utf-8', { fatal: true }).decode(snapshot.content)
       } catch {
-        blockers.push({ code: 'invalid-encoding', message: '现有文件不是有效 UTF-8，禁止直接保存。' })
+        blockers.push({ code: 'invalid-encoding', message: t('现有文件不是有效 UTF-8，禁止直接保存。') })
       }
     }
     const actualIdentity = snapshot?.identity ?? null
     if (actualIdentity !== expectedHash) {
       blockers.push(
         expectedHash === null
-          ? { code: 'already-exists', message: '目标文件已存在，请改为编辑现有指令文件。' }
-          : { code: 'externally-changed', message: '文件在编辑期间已发生外部变化，请刷新后再试。' },
+          ? { code: 'already-exists', message: t('目标文件已存在，请改为编辑现有指令文件。') }
+          : { code: 'externally-changed', message: t('文件在编辑期间已发生外部变化，请刷新后再试。') },
       )
     }
     const view = this.makePlanView({
@@ -638,7 +639,7 @@ export class AgentInstructions {
       return this.makeBlockedPlan('delete', path, '', '', error)
     }
     const snapshot = await readSnapshot(target.path)
-    if (!snapshot) return this.makeBlockedPlan('delete', target.path, '', '', new Error('待删除文件不存在。'))
+    if (!snapshot) return this.makeBlockedPlan('delete', target.path, '', '', new Error(t('待删除文件不存在。')))
     const blockers: InstructionOperationPlan['blockers'] = []
     const warnings: InstructionOperationPlan['warnings'] = []
     let invalidEncoding = false
@@ -649,12 +650,12 @@ export class AgentInstructions {
           catch { invalidEncoding = true; return '[non-UTF-8 content]' }
         })()
     if (target.document?.contentHash !== expectedHash) {
-      blockers.push({ code: 'externally-changed', message: '文件已在操作前发生外部变化，请刷新后重试。' })
+      blockers.push({ code: 'externally-changed', message: t('文件已在操作前发生外部变化，请刷新后重试。') })
     }
     if (snapshot.kind === 'symlink') {
-      warnings.push({ code: 'delete-link-only', message: '只会删除符号链接本身，不会修改源文件。' })
+      warnings.push({ code: 'delete-link-only', message: t('只会删除符号链接本身，不会修改源文件。') })
     } else if (invalidEncoding) {
-      warnings.push({ code: 'invalid-encoding', message: '文件不是有效 UTF-8，删除前仍会按原始字节备份。' })
+      warnings.push({ code: 'invalid-encoding', message: t('文件不是有效 UTF-8，删除前仍会按原始字节备份。') })
     }
     const view = this.makePlanView({
       intent: 'delete',
@@ -686,7 +687,7 @@ export class AgentInstructions {
     const blockers: InstructionOperationPlan['blockers'] = []
     const warnings: InstructionOperationPlan['warnings'] = []
     if (bridge.source.contentHash !== expectedHash) {
-      blockers.push({ code: 'externally-changed', message: 'AGENTS.md 已发生外部变化，请刷新后重试。' })
+      blockers.push({ code: 'externally-changed', message: t('AGENTS.md 已发生外部变化，请刷新后重试。') })
     }
     const snapshot = await readSnapshot(bridge.target.path)
     let beforeText = ''
@@ -695,23 +696,23 @@ export class AgentInstructions {
       if (snapshot.kind === 'symlink') {
         beforeText = `symlink -> ${snapshot.linkTarget ?? ''}`
         if (bridge.target.document?.bindings.some(binding => binding.status === 'bridged')) {
-          warnings.push({ code: 'bridge-already-exists', message: 'CLAUDE.md 已经桥接到 AGENTS.md。' })
+          warnings.push({ code: 'bridge-already-exists', message: t('CLAUDE.md 已经桥接到 AGENTS.md。') })
           afterText = beforeText
         } else {
-          blockers.push({ code: 'bridge-conflict', message: 'CLAUDE.md 已存在，不会自动替换现有文件。' })
+          blockers.push({ code: 'bridge-conflict', message: t('CLAUDE.md 已存在，不会自动替换现有文件。') })
         }
       } else {
         try {
           beforeText = new TextDecoder('utf-8', { fatal: true }).decode(snapshot.content)
           if (hasAgentsImport(beforeText)) {
-            warnings.push({ code: 'bridge-already-exists', message: 'CLAUDE.md 已包含 @AGENTS.md 导入。' })
+            warnings.push({ code: 'bridge-already-exists', message: t('CLAUDE.md 已包含 @AGENTS.md 导入。') })
             afterText = beforeText
           } else {
-            blockers.push({ code: 'bridge-conflict', message: 'CLAUDE.md 已存在独立内容，不会自动覆盖。' })
+            blockers.push({ code: 'bridge-conflict', message: t('CLAUDE.md 已存在独立内容，不会自动覆盖。') })
           }
         } catch {
           beforeText = '[non-UTF-8 content]'
-          blockers.push({ code: 'invalid-encoding', message: '现有 CLAUDE.md 不是有效 UTF-8，禁止自动桥接。' })
+          blockers.push({ code: 'invalid-encoding', message: t('现有 CLAUDE.md 不是有效 UTF-8，禁止自动桥接。') })
         }
       }
     }
@@ -739,23 +740,23 @@ export class AgentInstructions {
   }
 
   async applyPlan(planId: string, projectRoots: readonly string[]): Promise<InstructionOperationResult> {
-    if (this.closed) throw new Error('后台正在退出。')
+    if (this.closed) throw new Error(t('后台正在退出。'))
     const stored = this.plans.get(planId)
     if (!stored || stored.view.expiresAt < Date.now()) {
       this.plans.delete(planId)
-      throw new Error('指令操作计划已过期，请重新预览。')
+      throw new Error(t('指令操作计划已过期，请重新预览。'))
     }
-    if (!stored.view.canApply) throw new Error('当前操作计划存在阻塞项，不可执行。')
+    if (!stored.view.canApply) throw new Error(t('当前操作计划存在阻塞项，不可执行。'))
     this.inflight++
     const operationId = randomUUID()
     let backup: BackupRecord | undefined
     try {
       if (stored.view.intent === 'write' || stored.view.intent === 'bridge') {
         if (stored.view.intent === 'bridge') {
-          if (!stored.mutation.bridgeSourcePath) throw new Error('桥接计划缺少源文件。')
+          if (!stored.mutation.bridgeSourcePath) throw new Error(t('桥接计划缺少源文件。'))
           await this.scan(projectRoots)
           const bridge = await this.policy.assertBridgeTarget(stored.mutation.bridgeSourcePath)
-          if (bridge.target.document) throw new Error('CLAUDE.md 已存在，桥接计划不再有效。')
+          if (bridge.target.document) throw new Error(t('CLAUDE.md 已存在，桥接计划不再有效。'))
         }
         await this.policy.assertWriteTarget(stored.mutation.target.path)
         const content = stored.mutation.content ?? ''
@@ -800,7 +801,7 @@ export class AgentInstructions {
   }
 
   async restore(operationId: string, projectRoots: readonly string[]): Promise<InstructionRestoreItem[]> {
-    if (this.closed) throw new Error('后台正在退出。')
+    if (this.closed) throw new Error(t('后台正在退出。'))
     this.inflight++
     try {
       const results = await this.backups.restore(operationId, this.policy)

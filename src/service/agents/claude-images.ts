@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { artifactPreview, readWorkspaceFile, verifiedImagePath } from '../files'
 import { record } from './json-process'
@@ -76,32 +77,32 @@ export function claudeImagesFromBlocks(blocks: readonly unknown[], labels?: read
     index,
     name: source.kind === 'file'
       ? basename(source.path)
-      : labels?.[index] || `图片 ${index + 1}`,
+      : labels?.[index] || t('图片 {0}', { 0: index + 1 }),
   }))
 }
 
 /** Only verified Claude JSONL blocks reach here; the renderer never supplies image paths or raw bytes. */
 export async function readClaudeBlockImage(blocks: readonly unknown[], index: number): Promise<NativeImagePreview> {
   const source = extractSources(blocks)[index]
-  if (!source) throw new Error('原生记录未提供可读取的图片。')
+  if (!source) throw new Error(t('原生记录未提供可读取的图片。'))
   if (source.kind === 'file') {
     const value = await readWorkspaceFile(dirname(source.path), basename(source.path))
-    if (value.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
+    if (value.kind !== 'image') throw new Error(t('原生图片不是支持的栅格格式。'))
     return { ...value, fileBacked: true }
   }
-  if (!BASE64_RE.test(source.data)) throw new Error('图片编码无效。')
+  if (!BASE64_RE.test(source.data)) throw new Error(t('图片编码无效。'))
   if (source.data.length > Math.ceil(MAX_PREVIEW_IMAGE_BYTES / 3) * 4) {
-    throw new Error('图片超过 5 MB 预览上限。')
+    throw new Error(t('图片超过 5 MB 预览上限。'))
   }
   const bytes = Buffer.from(source.data, 'base64')
-  if (bytes.toString('base64') !== source.data) throw new Error('图片编码无效。')
-  const preview = artifactPreview(`图片 ${index + 1}`, bytes)
-  if (preview.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
+  if (bytes.toString('base64') !== source.data) throw new Error(t('图片编码无效。'))
+  const preview = artifactPreview(t('图片 {0}', { 0: index + 1 }), bytes)
+  if (preview.kind !== 'image') throw new Error(t('原生图片不是支持的栅格格式。'))
   return { ...preview, fileBacked: false }
 }
 
 export function claudeBlockImagePath(blocks: readonly unknown[], index: number, revision: string): Promise<string> {
   const source = extractSources(blocks)[index]
-  if (!source || source.kind !== 'file') throw new Error('这张图片没有本地文件。')
+  if (!source || source.kind !== 'file') throw new Error(t('这张图片没有本地文件。'))
   return verifiedImagePath(dirname(source.path), basename(source.path), revision)
 }

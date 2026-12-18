@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { artifactPreview, readWorkspaceFile, verifiedImagePath } from '../files'
 import { record } from './json-process'
@@ -22,7 +23,7 @@ function sources(raw: unknown): unknown[] {
 }
 export function codexImages(raw: unknown): ChatImage[] {
   return sources(raw).slice(0, 20).map((source, index) => ({ index,
-    name: typeof source === 'string' && isAbsolute(source) ? basename(source) : `图片 ${index + 1}`,
+    name: typeof source === 'string' && isAbsolute(source) ? basename(source) : t('图片 {0}', { 0: index + 1 }),
   }))
 }
 
@@ -31,24 +32,24 @@ function localImageSource(source: string) { return isAbsolute(source) && !source
 /** Only a source from a verified native item reaches here; the renderer never supplies a path or URL. */
 export async function readCodexImage(raw: unknown, index: number): Promise<NativeImagePreview> {
   const source = sources(raw)[index]
-  if (typeof source !== 'string') throw new Error('原生记录未提供可读取的图片。')
+  if (typeof source !== 'string') throw new Error(t('原生记录未提供可读取的图片。'))
   if (localImageSource(source)) {
     const value = await readWorkspaceFile(dirname(source), basename(source))
-    if (value.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
+    if (value.kind !== 'image') throw new Error(t('原生图片不是支持的栅格格式。'))
     return { ...value, fileBacked: true }
   }
   const data = source.match(/^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/]*={0,2})$/)
-  if (!data) throw new Error('此图片由远程服务保存，当前无法在本地预览。')
-  if (data[1]!.length > Math.ceil(MAX_PREVIEW_IMAGE_BYTES / 3) * 4) throw new Error('图片超过 5 MB 预览上限。')
+  if (!data) throw new Error(t('此图片由远程服务保存，当前无法在本地预览。'))
+  if (data[1]!.length > Math.ceil(MAX_PREVIEW_IMAGE_BYTES / 3) * 4) throw new Error(t('图片超过 5 MB 预览上限。'))
   const bytes = Buffer.from(data[1]!, 'base64')
-  if (bytes.toString('base64') !== data[1]) throw new Error('图片编码无效。')
-  const preview = artifactPreview(`图片 ${index + 1}`, bytes)
-  if (preview.kind !== 'image') throw new Error('原生图片不是支持的栅格格式。')
+  if (bytes.toString('base64') !== data[1]) throw new Error(t('图片编码无效。'))
+  const preview = artifactPreview(t('图片 {0}', { 0: index + 1 }), bytes)
+  if (preview.kind !== 'image') throw new Error(t('原生图片不是支持的栅格格式。'))
   return { ...preview, fileBacked: false }
 }
 
 export function codexImagePath(raw: unknown, index: number, revision: string): Promise<string> {
   const source = sources(raw)[index]
-  if (typeof source !== 'string' || !localImageSource(source)) throw new Error('这张图片没有本地文件。')
+  if (typeof source !== 'string' || !localImageSource(source)) throw new Error(t('这张图片没有本地文件。'))
   return verifiedImagePath(dirname(source), basename(source), revision)
 }

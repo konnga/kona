@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { ChatItem } from '../../shared/protocol'
 import type { ConversationAgent, ConversationDiff, ConversationLink } from '../../shared/conversation-details'
 import type { NativeThread } from '../../shared/native-history'
@@ -148,8 +149,8 @@ export function parseLocalCommandText(text: string): { title: string; body: stri
   if (stdout) parts.push(stripAnsi(stdout))
   if (stderr) parts.push(stripAnsi(stderr))
   const body = parts.filter(Boolean).join('\n\n')
-  if (!body) return { title: '本地命令', body: '', empty: true }
-  return { title: cmdName ? `本地命令 · ${cmdName}` : '本地命令输出', body }
+  if (!body) return { title: t('本地命令'), body: '', empty: true }
+  return { title: cmdName ? t('本地命令 · {0}', { 0: cmdName }) : t('本地命令输出'), body }
 }
 
 function classifyBashActions(command: string): CommandAction[] {
@@ -276,7 +277,7 @@ export function claudeToolPresentation(
     ...(options.durationMs !== undefined && options.durationMs >= 0 ? { durationMs: options.durationMs } : {}),
   }
 
-  let title = name || '工具调用'
+  let title = name || t('工具调用')
   let nativeType: string | undefined
   let formattedInput = rawInput !== undefined ? JSON.stringify(rawInput ?? {}, null, 2) : undefined
 
@@ -289,7 +290,7 @@ export function claudeToolPresentation(
     const range = offset !== undefined && limit !== undefined ? `:${offset}-${offset + limit - 1}` : offset !== undefined ? `:${offset}+` : pages
     tool.category = 'file'
     tool.commandActions = ['read']
-    tool.summary = label ? `读取 ${label}${range}` : '读取文件'
+    tool.summary = label ? t('读取 {0}{1}', { 0: label, 1: range }) : t('读取文件')
     if (filePath) tool.files = [{ path: filePath }]
     title = tool.summary
   } else if (name === 'Edit' || name === 'MultiEdit') {
@@ -297,7 +298,7 @@ export function claudeToolPresentation(
     const label = fileLabel(filePath)
     nativeType = 'fileChange'
     tool.category = 'file'
-    tool.summary = label ? `修改 ${label}` : '修改文件'
+    tool.summary = label ? t('修改 {0}', { 0: label }) : t('修改文件')
     title = tool.summary
     if (filePath) {
       tool.files = [{ path: filePath, change: 'update' }]
@@ -314,7 +315,7 @@ export function claudeToolPresentation(
     const change: 'add' | 'update' = isCreate ? 'add' : 'update'
     nativeType = 'fileChange'
     tool.category = 'file'
-    tool.summary = label ? `${isCreate ? '新建' : '写入'} ${label}` : '写入文件'
+    tool.summary = label ? `${isCreate ? t('新建') : t('写入')} ${label}` : t('写入文件')
     title = tool.summary
     if (filePath) {
       tool.files = [{ path: filePath, change }]
@@ -327,7 +328,7 @@ export function claudeToolPresentation(
     const label = fileLabel(filePath)
     nativeType = 'fileChange'
     tool.category = 'file'
-    tool.summary = label ? `编辑 Notebook ${label}` : '编辑 Notebook'
+    tool.summary = label ? t('编辑 Notebook {0}', { 0: label }) : t('编辑 Notebook')
     title = tool.summary
     if (filePath) tool.files = [{ path: filePath, change: 'update' }]
   } else if (name === 'Bash') {
@@ -336,7 +337,7 @@ export function claudeToolPresentation(
     nativeType = 'commandExecution'
     tool.category = 'command'
     tool.commandActions = command ? classifyBashActions(command) : ['unknown']
-    tool.summary = desc && desc.length <= 120 && !desc.includes('\n') ? desc : (command ? compactLine(command, 120) : '执行命令')
+    tool.summary = desc && desc.length <= 120 && !desc.includes('\n') ? desc : (command ? compactLine(command, 120) : t('执行命令'))
     formattedInput = command || formattedInput
     title = tool.summary
   } else if (name === 'Glob') {
@@ -344,27 +345,27 @@ export function claudeToolPresentation(
     const dir = fileLabel(input.path)
     tool.category = 'search'
     tool.commandActions = ['listFiles']
-    tool.summary = pattern ? `查找文件 ${pattern}${dir ? ` (${dir})` : ''}` : '查找文件'
+    tool.summary = pattern ? t('查找文件 {0}{1}', { 0: pattern, 1: dir ? ` (${dir})` : '' }) : t('查找文件')
     title = tool.summary
   } else if (name === 'Grep') {
     const pattern = typeof input.pattern === 'string' ? input.pattern : ''
     const dir = fileLabel(input.path)
     tool.category = 'search'
     tool.commandActions = ['search']
-    tool.summary = pattern ? `搜索 ${compactLine(pattern, 80)}${dir ? ` (${dir})` : ''}` : '搜索内容'
+    tool.summary = pattern ? t('搜索 {0}{1}', { 0: compactLine(pattern, 80), 1: dir ? ` (${dir})` : '' }) : t('搜索内容')
     title = tool.summary
   } else if (name === 'WebFetch') {
     const url = typeof input.url === 'string' ? input.url.trim() : ''
     nativeType = 'webSearch'
     tool.category = 'web'
-    tool.summary = url ? `获取网页 ${url.slice(0, 120)}${url.length > 120 ? '…' : ''}` : '获取网页'
+    tool.summary = url ? t('获取网页 {0}{1}', { 0: url.slice(0, 120), 1: url.length > 120 ? '…' : '' }) : t('获取网页')
     title = tool.summary
     if (url && /^https?:\/\//i.test(url)) tool.links = [{ title: url, url }]
   } else if (name === 'WebSearch') {
     const query = typeof input.query === 'string' ? input.query.trim() : ''
     nativeType = 'webSearch'
     tool.category = 'web'
-    tool.summary = query ? `搜索网页 · ${query.slice(0, 100)}` : '搜索网页'
+    tool.summary = query ? t('搜索网页 · {0}', { 0: query.slice(0, 100) }) : t('搜索网页')
     title = tool.summary
     const links = extractUrlsFromResult(extra, outputText ?? '')
     if (links.length) tool.links = links
@@ -372,60 +373,60 @@ export function claudeToolPresentation(
     const skill = typeof input.skill === 'string' ? input.skill : ''
     const args = typeof input.args === 'string' && input.args.trim() ? ` ${compactLine(input.args, 60)}` : ''
     tool.category = 'function'
-    tool.summary = skill ? `调用技能 ${skill}${args}` : '调用技能'
+    tool.summary = skill ? t('调用技能 {0}{1}', { 0: skill, 1: args }) : t('调用技能')
     title = tool.summary
   } else if (name === 'ToolSearch') {
     const query = typeof input.query === 'string' ? input.query.trim() : ''
     tool.category = 'search'
-    tool.summary = query ? `加载工具 · ${compactLine(query, 80)}` : '加载工具'
+    tool.summary = query ? t('加载工具 · {0}', { 0: compactLine(query, 80) }) : t('加载工具')
     title = tool.summary
   } else if (name === 'TaskCreate') {
     const subject = typeof input.subject === 'string' ? input.subject.trim() : ''
     tool.category = 'function'
-    tool.summary = subject ? `创建任务 · ${compactLine(subject, 90)}` : '创建任务'
+    tool.summary = subject ? t('创建任务 · {0}', { 0: compactLine(subject, 90) }) : t('创建任务')
     title = tool.summary
   } else if (name === 'TaskUpdate') {
     const taskId = typeof input.taskId === 'string' ? input.taskId : ''
     const nextStatus = typeof input.status === 'string' ? input.status : ''
     tool.category = 'function'
-    tool.summary = `更新任务${taskId ? ` #${taskId}` : ''}${nextStatus ? ` (${nextStatus})` : ''}`
+    tool.summary = t('更新任务{0}{1}', { 0: taskId ? ` #${taskId}` : '', 1: nextStatus ? ` (${nextStatus})` : '' })
     title = tool.summary
   } else if (name === 'TaskStop') {
     const taskId = typeof input.task_id === 'string' ? input.task_id : ''
     tool.category = 'function'
-    tool.summary = taskId ? `停止任务 ${taskId}` : '停止任务'
+    tool.summary = taskId ? t('停止任务 {0}', { 0: taskId }) : t('停止任务')
     title = tool.summary
   } else if (name === 'TaskOutput') {
     const taskId = typeof input.task_id === 'string' ? input.task_id : ''
     tool.category = 'function'
-    tool.summary = taskId ? `读取任务输出 ${taskId}` : '读取任务输出'
+    tool.summary = taskId ? t('读取任务输出 {0}', { 0: taskId }) : t('读取任务输出')
     title = tool.summary
   } else if (name === 'AskUserQuestion') {
     const questions = Array.isArray(input.questions) ? input.questions.map(record) : []
     const first = typeof questions[0]?.question === 'string' ? compactLine(questions[0]!.question as string, 90) : ''
     tool.category = 'function'
-    tool.summary = first ? `询问用户 · ${first}` : '询问用户'
+    tool.summary = first ? t('询问用户 · {0}', { 0: first }) : t('询问用户')
     title = tool.summary
   } else if (name === 'EnterPlanMode') {
     tool.category = 'function'
-    tool.summary = '进入规划模式'
+    tool.summary = t('进入规划模式')
     title = tool.summary
   } else if (name === 'ExitPlanMode') {
     tool.category = 'function'
-    tool.summary = '退出规划模式'
+    tool.summary = t('退出规划模式')
     title = tool.summary
   } else if (name === 'EnterWorktree') {
     tool.category = 'function'
-    tool.summary = typeof input.name === 'string' && input.name ? `进入工作树 ${input.name}` : '进入工作树'
+    tool.summary = typeof input.name === 'string' && input.name ? t('进入工作树 {0}', { 0: input.name }) : t('进入工作树')
     title = tool.summary
   } else if (name === 'ExitWorktree') {
     tool.category = 'function'
-    tool.summary = '退出工作树'
+    tool.summary = t('退出工作树')
     title = tool.summary
   } else if (name.startsWith('mcp__')) {
     const parts = name.slice(5).split('__')
     const server = parts[0] || 'MCP'
-    const method = parts.slice(1).join('__') || '工具'
+    const method = parts.slice(1).join('__') || t('工具')
     tool.category = 'mcp'
     tool.summary = `${server} / ${method}`
     title = tool.summary
@@ -566,8 +567,8 @@ export function buildClaudeSubagentChatItem(params: {
 }): ChatItem {
   const { agent } = params
   const prefix = params.kindLabel === 'completion'
-    ? (agent.status === 'errored' ? '子代理失败' : agent.status === 'interrupted' ? '子代理已停止' : '子代理已完成')
-    : (agent.agentType || '子代理')
+    ? (agent.status === 'errored' ? t('子代理失败') : agent.status === 'interrupted' ? t('子代理已停止') : t('子代理已完成'))
+    : (agent.agentType || t('子代理'))
   const title = agent.description ? `${prefix} · ${agent.description}` : prefix
   return {
     id: params.id,
@@ -616,7 +617,7 @@ export function claudeHistoryItems(
         nativeType: 'turnEnd',
         kind: 'notice',
         presentation: 'turn-end',
-        title: '本轮完成',
+        title: t('本轮完成'),
         text: '',
         turn: {
           status: 'completed',
@@ -626,15 +627,15 @@ export function claudeHistoryItems(
       }]
     }
     const text = textOf(message.content) || subtype
-    return text ? [{ ...base, id: `native:${input.uuid}`, kind: 'notice', title: '原生系统记录', text }] : []
+    return text ? [{ ...base, id: `native:${input.uuid}`, kind: 'notice', title: t('原生系统记录'), text }] : []
   }
   const role = input.type
   return content.map((raw, index) => {
     const block = record(raw), item: ChatItem = { ...base, id: `native:${input.uuid}:${index}`, kind: role, title: '', text: '' }
     if (block.type === 'text') item.text = String(block.text ?? '')
-    else if (block.type === 'thinking') { item.kind = 'thinking'; item.title = '思考过程'; item.text = String(block.thinking ?? '') }
+    else if (block.type === 'thinking') { item.kind = 'thinking'; item.title = t('思考过程'); item.text = String(block.thinking ?? '') }
     else if (block.type === 'tool_use') {
-      const presented = claudeToolPresentation(String(block.name ?? '工具调用'), block.input, {
+      const presented = claudeToolPresentation(String(block.name ?? t('工具调用')), block.input, {
         ...(typeof block.id === 'string' && block.id ? { id: block.id } : {}),
         phase: 'call',
       })
@@ -646,7 +647,7 @@ export function claudeHistoryItems(
       item.tool = presented.tool
     } else if (block.type === 'tool_result') {
       item.kind = 'tool'
-      item.title = '工具结果'
+      item.title = t('工具结果')
       item.text = textOf(block.content)
       item.state = block.is_error ? 'error' : 'done'
       item.tool = { phase: 'result', ...(typeof block.tool_use_id === 'string' && block.tool_use_id ? { id: block.tool_use_id } : {}) }
@@ -656,10 +657,10 @@ export function claudeHistoryItems(
         item.presentation = 'image'
         item.images = images
       } else {
-        item.kind = 'notice'; item.title = '图片'; item.text = '此图片暂时无法预览。'
+        item.kind = 'notice'; item.title = t('图片'); item.text = t('此图片暂时无法预览。')
       }
     } else {
-      item.kind = 'notice'; item.title = String(block.type ?? '原生内容'); item.text = '此类型的原生内容暂未提供专用展示。'
+      item.kind = 'notice'; item.title = String(block.type ?? t('原生内容')); item.text = t('此类型的原生内容暂未提供专用展示。')
     }
     return item
   })
@@ -695,7 +696,7 @@ function todoPlanItem(params: {
     runId: params.turnId,
     turnId: params.turnId,
     kind: 'notice',
-    title: `任务清单 · ${completed}/${steps.length}`,
+    title: t('任务清单 · {0}/{1}', { 0: completed, 1: steps.length }),
     text: '',
     state: params.state,
     createdAt: params.createdAt,
@@ -792,7 +793,7 @@ export function claudeTranscriptItems(
           turnId: activeTurnId,
           kind: 'notice',
           presentation: 'turn-end',
-          title: '本轮完成',
+          title: t('本轮完成'),
           text: '',
           state: 'done',
           createdAt,
@@ -811,10 +812,10 @@ export function claudeTranscriptItems(
       if (subtype === 'compact_boundary') {
         const meta = record(entry.compactMetadata)
         const entries: { label: string; value: string }[] = []
-        if (typeof meta.trigger === 'string') entries.push({ label: '触发方式', value: meta.trigger === 'auto' ? '自动压缩' : meta.trigger === 'manual' ? '手动压缩' : meta.trigger })
-        if (typeof meta.preTokens === 'number') entries.push({ label: '压缩前', value: `${formatTokenShort(meta.preTokens)} tok` })
-        if (typeof meta.postTokens === 'number') entries.push({ label: '压缩后', value: `${formatTokenShort(meta.postTokens)} tok` })
-        if (typeof meta.durationMs === 'number' && meta.durationMs >= 0) entries.push({ label: '耗时', value: `${Math.ceil(meta.durationMs / 1000)}s` })
+        if (typeof meta.trigger === 'string') entries.push({ label: t('触发方式'), value: meta.trigger === 'auto' ? t('自动压缩') : meta.trigger === 'manual' ? t('手动压缩') : meta.trigger })
+        if (typeof meta.preTokens === 'number') entries.push({ label: t('压缩前'), value: `${formatTokenShort(meta.preTokens)} tok` })
+        if (typeof meta.postTokens === 'number') entries.push({ label: t('压缩后'), value: `${formatTokenShort(meta.postTokens)} tok` })
+        if (typeof meta.durationMs === 'number' && meta.durationMs >= 0) entries.push({ label: t('耗时'), value: `${Math.ceil(meta.durationMs / 1000)}s` })
         items.push({
           id: `native:${uuid}`,
           nativeItemId: uuid,
@@ -823,7 +824,7 @@ export function claudeTranscriptItems(
           runId: turnId,
           ...(turnId ? { turnId } : {}),
           kind: 'notice',
-          title: '上下文已整理',
+          title: t('上下文已整理'),
           text: '',
           state: 'done',
           createdAt,
@@ -844,7 +845,7 @@ export function claudeTranscriptItems(
           ...(turnId ? { turnId } : {}),
           kind: 'notice',
           presentation: 'context',
-          title: '阶段摘要',
+          title: t('阶段摘要'),
           text,
           state: 'done',
           createdAt,
@@ -857,7 +858,7 @@ export function claudeTranscriptItems(
         const text = (typeof entry.content === 'string' && entry.content)
           || (typeof err.message === 'string' && err.message)
           || textOf(entry.message?.content)
-          || 'API 请求失败'
+          || t('API 请求失败')
         items.push({
           id: `native:${uuid}`,
           nativeItemId: uuid,
@@ -866,7 +867,7 @@ export function claudeTranscriptItems(
           runId: turnId,
           ...(turnId ? { turnId } : {}),
           kind: 'notice',
-          title: 'API 请求错误',
+          title: t('API 请求错误'),
           text,
           state: 'error',
           createdAt,
@@ -885,7 +886,7 @@ export function claudeTranscriptItems(
         ...(turnId ? { turnId } : {}),
         kind: 'notice',
         ...(subtype === 'local_command' ? { presentation: 'context' as const } : {}),
-        title: subtype === 'local_command' ? '本地命令' : '系统记录',
+        title: subtype === 'local_command' ? t('本地命令') : t('系统记录'),
         text: contentText,
         state: 'done',
         createdAt,
@@ -932,7 +933,7 @@ export function claudeTranscriptItems(
             ...(turnId ? { turnId } : {}),
             kind: 'notice',
             presentation: 'context',
-            title: '压缩后的会话摘要',
+            title: t('压缩后的会话摘要'),
             text,
             state: 'done',
             createdAt,
@@ -972,7 +973,7 @@ export function claudeTranscriptItems(
             ...(turnId ? { turnId } : {}),
             kind: 'notice',
             presentation: 'context',
-            title: '环境上下文',
+            title: t('环境上下文'),
             text,
             state: 'done',
             createdAt,
@@ -1014,7 +1015,7 @@ export function claudeTranscriptItems(
             ...(turnId ? { turnId } : {}),
             kind: 'notice',
             presentation: 'context',
-            title: entry.isCompactSummary ? '压缩后的会话摘要' : '环境上下文',
+            title: entry.isCompactSummary ? t('压缩后的会话摘要') : t('环境上下文'),
             text,
             state: 'done',
             createdAt,
@@ -1039,7 +1040,7 @@ export function claudeTranscriptItems(
         }
         const rawText = textParts.join('\n').trim()
         const images = claudeImagesFromBlocks(nonResultBlocks, claudeImagePlaceholders(rawText))
-        const combined = rawText || (images.length ? '' : imageCount ? `[${imageCount} 张图片]` : '')
+        const combined = rawText || (images.length ? '' : imageCount ? t('[{0} 张图片]', { 0: imageCount }) : '')
         if (!combined && !images.length) continue
         turnId = `turn-${uuid}`
         turnTokensByMsg = new Map()
@@ -1086,7 +1087,7 @@ export function claudeTranscriptItems(
             runId: activeTurnId,
             turnId: activeTurnId,
             kind: 'thinking',
-            title: '思考过程',
+            title: t('思考过程'),
             text,
             state: 'done',
             createdAt,
@@ -1114,7 +1115,7 @@ export function claudeTranscriptItems(
         }
 
         if (block.type === 'tool_use') {
-          const name = String(block.name ?? '工具调用')
+          const name = String(block.name ?? t('工具调用'))
           const toolUseId = typeof block.id === 'string' && block.id ? block.id : `${uuid}:${index}`
           const paired = resultsByToolId.get(toolUseId)
           const durationMs = paired && paired.timestamp >= createdAt ? paired.timestamp - createdAt : undefined

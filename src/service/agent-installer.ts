@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -35,9 +36,9 @@ const runtime: InstallRuntime = {
     const response = await fetch(`https://registry.npmjs.org/${packageName}/latest`, {
       redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     })
-    if (!response.ok) throw new Error('无法读取官方发布版本。')
+    if (!response.ok) throw new Error(t('无法读取官方发布版本。'))
     const raw = await response.text()
-    if (raw.length > 2 * 1024 * 1024) throw new Error('发布信息过大。')
+    if (raw.length > 2 * 1024 * 1024) throw new Error(t('发布信息过大。'))
     return JSON.parse(raw)
   },
   findNpm: () => findExecutable('npm'),
@@ -56,7 +57,7 @@ const runtime: InstallRuntime = {
     try {
       await proc.closed
       signal.throwIfAborted()
-      if (code !== 0) throw new InstallFailure('安装未完成，请检查网络、磁盘空间和 Node.js 版本后重试。')
+      if (code !== 0) throw new InstallFailure(t('安装未完成，请检查网络、磁盘空间和 Node.js 版本后重试。'))
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
@@ -88,8 +89,8 @@ export class AgentInstaller {
   activeCount() { return this.jobs.size + Number(!!this.preparation) }
   prepare(id: AgentId): Promise<AgentInstallPlan> {
     const entry = packages[id]
-    if (!entry) return Promise.reject(new Error('此 Agent 尚无已核实的自动安装来源，请选择已有程序。'))
-    if (this.closing || this.activeCount()) return Promise.reject(new Error('请等待当前安装结束。'))
+    if (!entry) return Promise.reject(new Error(t('此 Agent 尚无已核实的自动安装来源，请选择已有程序。')))
+    if (this.closing || this.activeCount()) return Promise.reject(new Error(t('请等待当前安装结束。')))
     this.plans.clear()
     const abort = new AbortController()
     const done = Promise.resolve().then(async () => {
@@ -100,7 +101,7 @@ export class AgentInstaller {
       if (!data || data.name !== entry.name || typeof data.version !== 'string'
         || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(data.version)
         || typeof data.dist?.integrity !== 'string' || !data.dist.integrity.startsWith('sha512-')) {
-        throw new Error('官方发布信息无效。')
+        throw new Error(t('官方发布信息无效。'))
       }
       const plan = { id: randomUUID(), agentId: id, packageName: entry.name, version: data.version,
         source: `https://registry.npmjs.org/${entry.name}`, expiresAt: Date.now() + 300000 }
@@ -114,13 +115,13 @@ export class AgentInstaller {
   start(id: AgentId, planId: string): void {
     const plan = this.plans.get(planId)
     this.plans.delete(planId)
-    if (!plan || plan.agentId !== id || plan.expiresAt < Date.now()) throw new Error('安装版本已过期，请重新检查。')
-    if (this.closing || this.activeCount()) throw new Error('请等待当前安装结束。')
+    if (!plan || plan.agentId !== id || plan.expiresAt < Date.now()) throw new Error(t('安装版本已过期，请重新检查。'))
+    if (this.closing || this.activeCount()) throw new Error(t('请等待当前安装结束。'))
     const job: InstallJob = { phase: 'preparing', abort: new AbortController(), done: Promise.resolve() }
     // Register before publishing status or starting asynchronous work.
     this.jobs.set(id, job)
     job.done = Promise.resolve().then(() => this.run(plan, job))
-    this.update(plan, 'installing', '正在下载并安装到 Kona 独立目录。')
+    this.update(plan, 'installing', t('正在下载并安装到 Kona 独立目录。'))
   }
   private update(plan: AgentInstallPlan, state: AgentInstallStatus['state'], detail: string) {
     this.states.set(plan.agentId, { state, detail, version: plan.version })
@@ -129,11 +130,11 @@ export class AgentInstaller {
   private async verifyEntry(plan: AgentInstallPlan, staging: string, signal: AbortSignal): Promise<string> {
     const pkg = join(staging, 'node_modules', plan.packageName)
     const manifest = JSON.parse(await readFile(join(pkg, 'package.json'), 'utf8'))
-    if (manifest.name !== plan.packageName || manifest.version !== plan.version) throw new InstallFailure('安装版本校验失败。')
+    if (manifest.name !== plan.packageName || manifest.version !== plan.version) throw new InstallFailure(t('安装版本校验失败。'))
     const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[packages[plan.agentId]!.bin]
-    if (typeof bin !== 'string') throw new InstallFailure('安装包没有预期的程序入口。')
+    if (typeof bin !== 'string') throw new InstallFailure(t('安装包没有预期的程序入口。'))
     const command = await realpath(join(pkg, bin)), offset = relative(staging, command)
-    if (isAbsolute(offset) || offset === '..' || offset.startsWith('../') || offset.startsWith('..\\')) throw new InstallFailure('程序入口超出安装目录。')
+    if (isAbsolute(offset) || offset === '..' || offset.startsWith('../') || offset.startsWith('..\\')) throw new InstallFailure(t('程序入口超出安装目录。'))
     signal.throwIfAborted()
     await this.runtime.verify(command, signal)
     return offset
@@ -148,12 +149,12 @@ export class AgentInstaller {
   }
   private async run(plan: AgentInstallPlan, job: InstallJob): Promise<void> {
     let staging: string | undefined
-    let state: AgentInstallStatus['state'] = 'completed', detail = '安装完成，可继续配置账号。'
+    let state: AgentInstallStatus['state'] = 'completed', detail = t('安装完成，可继续配置账号。')
     try {
       job.abort.signal.throwIfAborted()
       const npm = await this.runtime.findNpm()
       job.abort.signal.throwIfAborted()
-      if (!npm) throw new InstallFailure('需要先安装 Node.js 与 npm，再使用自动安装。')
+      if (!npm) throw new InstallFailure(t('需要先安装 Node.js 与 npm，再使用自动安装。'))
       const root = join(this.home, 'agent-installs')
       await mkdir(root, { recursive: true, mode: 0o700 })
       staging = await mkdtemp(join(root, '.install-'))
@@ -172,16 +173,16 @@ export class AgentInstaller {
       await this.activated(plan.agentId, command)
     } catch (error) {
       state = job.abort.signal.aborted ? 'cancelled' : 'failed'
-      if (state === 'cancelled') detail = '安装已取消，原有程序保持不变。'
-      else if (job.phase === 'activating') detail = '程序已校验，但启用未完成，请检查当前执行路径后重试。'
-      else detail = error instanceof InstallFailure ? error.message : '安装未完成，请检查网络和运行环境。'
+      if (state === 'cancelled') detail = t('安装已取消，原有程序保持不变。')
+      else if (job.phase === 'activating') detail = t('程序已校验，但启用未完成，请检查当前执行路径后重试。')
+      else detail = error instanceof InstallFailure ? error.message : t('安装未完成，请检查网络和运行环境。')
     } finally {
       job.phase = 'cleaning'
       try {
         if (staging) await this.runtime.remove(staging)
       } catch {
         state = 'failed'
-        detail = '安装临时目录清理失败，请检查磁盘权限后重试。'
+        detail = t('安装临时目录清理失败，请检查磁盘权限后重试。')
       } finally {
         this.jobs.delete(plan.agentId)
         this.update(plan, state, detail)

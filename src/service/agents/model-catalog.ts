@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { z } from 'zod'
 import { REASONING_EFFORT_PATTERN, type AgentModel } from '../../shared/agent-models'
 import { record, type Frame } from './json-process'
@@ -11,11 +12,11 @@ const modelsSchema = z.array(z.object({
 })).max(500)
 export function modelCatalog(input: unknown): AgentModel[] {
   const parsed = modelsSchema.safeParse(input)
-  if (!parsed.success) throw new Error('Agent 模型目录格式不兼容或超过 500 个模型。')
+  if (!parsed.success) throw new Error(t('Agent 模型目录格式不兼容或超过 500 个模型。'))
   const result = new Map<string, AgentModel>()
   for (const item of parsed.data) {
     const previous = result.get(item.id)
-    if (previous && JSON.stringify(previous) !== JSON.stringify(item)) throw new Error('Agent 返回了含义不一致的重复模型标识。')
+    if (previous && JSON.stringify(previous) !== JSON.stringify(item)) throw new Error(t('Agent 返回了含义不一致的重复模型标识。'))
     result.set(item.id, item)
   }
   return [...result.values()]
@@ -40,7 +41,7 @@ function concreteClaudeName(value: string, displayName: string, description: str
       const head = desc.split(/\s*[·—|]\s*|\s+-\s+/)[0]?.trim() ?? ''
       if (head && head.length <= 64) return head
     }
-    return '默认模型'
+    return t('默认模型')
   }
   if (desc) {
     const head = desc.split(/\s*[·—|]\s*|\s+-\s+/)[0]?.trim() ?? ''
@@ -80,7 +81,7 @@ export function acpModels(opened: Frame): AgentModel[] {
   const configs = (Array.isArray(opened.configOptions) ? opened.configOptions : []).map(record).filter(option => option.category === 'model' || (!option.category && option.id === 'model'))
   if (configs.length) {
     const config = configs[0]!
-    if (configs.length !== 1 || config.type !== 'select' || !Array.isArray(config.options)) throw new Error('Agent 返回了不明确的模型配置。')
+    if (configs.length !== 1 || config.type !== 'select' || !Array.isArray(config.options)) throw new Error(t('Agent 返回了不明确的模型配置。'))
     const currentValue = typeof config.currentValue === 'string' ? config.currentValue : ''
     return modelCatalog(config.options.flatMap((option: Frame) =>
       Array.isArray(option.options)
@@ -88,7 +89,7 @@ export function acpModels(opened: Frame): AgentModel[] {
         : [{ id: option.value, name: option.name, ...(currentValue && option.value === currentValue ? { isDefault: true as const } : {}) }],
     ))
   }
-  if (!Array.isArray(opened.models?.availableModels)) throw new Error('Agent 未提供模型列表，可手动填写或沿用默认模型。')
+  if (!Array.isArray(opened.models?.availableModels)) throw new Error(t('Agent 未提供模型列表，可手动填写或沿用默认模型。'))
   const currentId = typeof opened.models?.currentModelId === 'string' ? opened.models.currentModelId : ''
   return modelCatalog(opened.models.availableModels.map((option: Frame) => ({
     id: option.modelId, name: option.name,
@@ -98,12 +99,12 @@ export function acpModels(opened: Frame): AgentModel[] {
 export function zcodeModels(settings: unknown): AgentModel[] {
   const model = record(record(settings).model)
   const options = model.available
-  if (!Array.isArray(options)) throw new Error('此 ZCode 未返回模型目录，可手动填写或沿用默认模型。')
+  if (!Array.isArray(options)) throw new Error(t('此 ZCode 未返回模型目录，可手动填写或沿用默认模型。'))
   const current = record(model.current)
   const currentId = typeof current.providerId === 'string' && typeof current.modelId === 'string' ? `${current.providerId}/${current.modelId}` : ''
   return modelCatalog(options.filter((value: Frame) => !value.disabledReason).map((value: Frame) => {
     const ref = record(value.ref)
-    if (typeof ref.providerId !== 'string' || !ref.providerId || ref.providerId.includes('/') || typeof ref.modelId !== 'string' || !ref.modelId || typeof value.label !== 'string') throw new Error('ZCode 模型标识格式不兼容。')
+    if (typeof ref.providerId !== 'string' || !ref.providerId || ref.providerId.includes('/') || typeof ref.modelId !== 'string' || !ref.modelId || typeof value.label !== 'string') throw new Error(t('ZCode 模型标识格式不兼容。'))
     const id = `${ref.providerId}/${ref.modelId}`
     return {
       id, name: `${value.providerLabel ?? ref.providerId} · ${value.label}`,
@@ -114,11 +115,11 @@ export function zcodeModels(settings: unknown): AgentModel[] {
 export function zcodeModelSelection(settings: unknown, requested: string): Frame {
   const model = record(record(settings).model), options = Array.isArray(model.available) ? model.available.map(record) : []
   const choices = options.filter(value => `${value.ref?.providerId}/${value.ref?.modelId}` === requested)
-  if (choices.length !== 1 || choices[0]!.disabledReason) throw new Error('ZCode 未提供可用的指定模型，请刷新目录或沿用默认模型。')
+  if (choices.length !== 1 || choices[0]!.disabledReason) throw new Error(t('ZCode 未提供可用的指定模型，请刷新目录或沿用默认模型。'))
   const choice = choices[0]!, ref = record(choice.ref), reasoning = record(choice.reasoning)
   const levels = Array.isArray(reasoning.levels) ? reasoning.levels.map(record) : []
   const current = record(model.current), same = current.providerId === ref.providerId && current.modelId === ref.modelId
   const effort = (same ? current.options?.reasoningLevel : undefined) ?? ref.options?.reasoningLevel ?? reasoning.defaultLevel
-  if (levels.length && (typeof effort !== 'string' || !levels.some(value => value.value === effort))) throw new Error('ZCode 未提供该模型的有效默认推理等级，请在原客户端配置后重试。')
+  if (levels.length && (typeof effort !== 'string' || !levels.some(value => value.value === effort))) throw new Error(t('ZCode 未提供该模型的有效默认推理等级，请在原客户端配置后重试。'))
   return { providerId: ref.providerId, modelId: ref.modelId, ...(effort !== undefined ? { options: { reasoningLevel: effort } } : {}) }
 }

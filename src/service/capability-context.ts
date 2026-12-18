@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { homedir } from 'node:os'
 import type { CapabilityContext } from '../shared/agent-capabilities'
 import type { AgentId, Project } from '../shared/protocol'
@@ -9,7 +10,7 @@ export function capabilityContext(id: string, projects: Project[]): CapabilityCo
   const agent = agentId(match[2]!),
     project = match[1] === 'project' ? projects.find((item) => item.id === match[3]) : null
   if ((match[1] === 'project' && !project) || (match[1] === 'user' && match[3]))
-    throw new Error('管理项目已不存在。')
+    throw new Error(t('管理项目已不存在。'))
   return {
     id,
     projectId: project?.id ?? '',

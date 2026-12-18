@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { AgentId } from '../../shared/protocol'
 import { type DriverEvent, type Launch } from './driver'
 import { ClaudeDriver } from './claude'
@@ -25,7 +26,7 @@ export function createDriver(id: AgentId, launch: Launch, emit: (event: DriverEv
         }
         return new AcpDriver(launch, emit, { args })
       }
-      throw new Error('此 Agent 的运行接口尚未接入')
+      throw new Error(t('此 Agent 的运行接口尚未接入'))
     }
   }
 }

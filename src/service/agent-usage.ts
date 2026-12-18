@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { AgentInfo } from '../shared/protocol'
 import type { WorkbuddyRuntimeCredential } from '../shared/workbuddy-runtime'
 import { USAGE_FRESH_MS, USAGE_POLL_MS, USAGE_STALE_MS, USAGE_LIMITED_STALE_MS, visibleAgentUsage, type AgentUsage, type AgentUsageReadMode } from '../shared/agent-usage'
@@ -7,7 +8,7 @@ import { usageCredentialStamp } from './usage-credential-stamp'
 export interface UsageContext { agent: AgentInfo; profileId: string; profileKind?: 'native' | 'api'; revision: string; cwd: string; environment: () => Promise<NodeJS.ProcessEnv>; workbuddyCredential?: () => WorkbuddyRuntimeCredential | undefined }
 interface Sample { value: AgentUsage; failures: number; credentialStamp?: string }
 interface Job { agentId: string; abort: AbortController; done: Promise<AgentUsage> }
-const cancelled = (): UsageResult => ({ state: 'unavailable', detail: '额度读取已取消，请刷新。', windows: [], failureKind: 'cancelled' })
+const cancelled = (): UsageResult => ({ state: 'unavailable', detail: t('额度读取已取消，请刷新。'), windows: [], failureKind: 'cancelled' })
 
 export class AgentUsageReader {
   private cache = new Map<string, Sample>()
@@ -18,7 +19,7 @@ export class AgentUsageReader {
   constructor(private read = readAgentUsage, private credentialStamp = usageCredentialStamp) {}
   activeCount() { return this.jobs.size }
   async get(context: UsageContext, trigger: AgentUsageReadMode | boolean = 'activation'): Promise<AgentUsage> {
-    if (this.closed) throw new Error('后台正在退出')
+    if (this.closed) throw new Error(t('后台正在退出'))
     const mode = typeof trigger === 'boolean' ? trigger ? 'manual' : 'activation' : trigger
     const { agent, profileId } = context
     const key = JSON.stringify([agent.id, agent.command, agent.version, profileId, context.revision])
@@ -30,18 +31,18 @@ export class AgentUsageReader {
       if (stamp !== undefined && old.credentialStamp !== undefined && stamp !== old.credentialStamp) { this.cache.delete(key); old = undefined }
     }
     const now = Date.now()
-    const base: AgentUsage = { agentId: agent.id, profileId, state: 'idle', detail: '等待窗口激活后读取额度。', checkedAt: 0, updatedAt: null, windows: [] }
+    const base: AgentUsage = { agentId: agent.id, profileId, state: 'idle', detail: t('等待窗口激活后读取额度。'), checkedAt: 0, updatedAt: null, windows: [] }
     if (!agent.installed || !agent.command || !['codex', 'claude', 'antigravity', 'dsh', 'workbuddy', 'workbuddy-ai'].includes(agent.id) || context.profileKind === 'api' && agent.id !== 'dsh') {
-      const value: AgentUsage = { ...base, checkedAt: now, state: !agent.installed ? 'not-installed' : 'unsupported', detail: !agent.installed ? '本机尚未安装此 Agent。' : context.profileKind === 'api' ? 'API 配置没有 5h / 1w 订阅额度。' : '此 Agent 暂未提供可读取的额度接口。' }
+      const value: AgentUsage = { ...base, checkedAt: now, state: !agent.installed ? 'not-installed' : 'unsupported', detail: !agent.installed ? t('本机尚未安装此 Agent。') : context.profileKind === 'api' ? t('API 配置没有 5h / 1w 订阅额度。') : t('此 Agent 暂未提供可读取的额度接口。') }
       this.save(key, { value, failures: 0 }); return value
     }
     if (mode === 'cached') return old ? visibleAgentUsage(old.value, now) : base
     const pending = this.jobs.get(key); if (pending) return pending.done
-    if (this.blockedCommands.has(commandKey)) return { ...base, state: 'unsupported', detail: '此程序将 /usage 当作模型请求，已停止额度读取；请更新 Agent 后重新检测。', automaticPaused: true, failureKind: 'command-unsupported', checkedAt: now }
+    if (this.blockedCommands.has(commandKey)) return { ...base, state: 'unsupported', detail: t('此程序将 /usage 当作模型请求，已停止额度读取；请更新 Agent 后重新检测。'), automaticPaused: true, failureKind: 'command-unsupported', checkedAt: now }
     if (old?.value.automaticPaused && old.value.failureKind === 'login-required' && mode !== 'manual') {
       const stamp = await this.credentialStamp(context).catch(() => old?.credentialStamp)
       if (stamp !== undefined && old.credentialStamp !== undefined && stamp !== old.credentialStamp) { this.cache.delete(key); old = undefined }
-      if (this.closed) throw new Error('后台正在退出')
+      if (this.closed) throw new Error(t('后台正在退出'))
       const pending = this.jobs.get(key); if (pending) return pending.done
     }
     if (old && mode !== 'manual') {
@@ -49,7 +50,7 @@ export class AgentUsageReader {
       if (old.value.automaticPaused || age >= 0 && old.value.retryAt !== undefined && now < old.value.retryAt) return visibleAgentUsage(old.value, now)
       if (!old.failures && mode === 'activation' && age >= 0 && age < USAGE_FRESH_MS) return visibleAgentUsage(old.value, now)
     }
-    if (this.jobs.size >= 120) return { ...base, state: 'unavailable', detail: '额度读取请求过多，请稍后刷新。', checkedAt: now }
+    if (this.jobs.size >= 120) return { ...base, state: 'unavailable', detail: t('额度读取请求过多，请稍后刷新。'), checkedAt: now }
     const abort = new AbortController()
     const done = (async () => {
       let result: UsageResult
@@ -58,7 +59,7 @@ export class AgentUsageReader {
           const env = await context.environment()
           return abort.signal.aborted ? cancelled() : this.read(agent.id, agent.command, context.cwd, env, abort.signal, context.workbuddyCredential?.())
         })
-      } catch { result = { state: 'unavailable', detail: '暂时无法读取额度，请稍后刷新。', windows: [], failureKind: 'network' } }
+      } catch { result = { state: 'unavailable', detail: t('暂时无法读取额度，请稍后刷新。'), windows: [], failureKind: 'network' } }
       if (abort.signal.aborted || this.closed) return { ...base, ...cancelled(), checkedAt: Date.now() }
       const checkedAt = Date.now(), failed = result.state === 'unavailable'
       const failures = failed ? Math.min((old?.failures ?? 0) + 1, 8) : 0
@@ -73,7 +74,7 @@ export class AgentUsageReader {
       const stamp = agent.id === 'dsh' || result.automaticPaused && result.failureKind === 'login-required' ? await this.credentialStamp(context).catch(() => undefined) : undefined
       if (agent.id === 'dsh' && credentialRevision !== undefined && stamp !== credentialRevision) {
         this.cache.delete(key)
-        return { ...base, state: 'unavailable' as const, detail: '账号凭据在读取期间变化，请刷新余额。', checkedAt: Date.now(), failureKind: 'cancelled' as const }
+        return { ...base, state: 'unavailable' as const, detail: t('账号凭据在读取期间变化，请刷新余额。'), checkedAt: Date.now(), failureKind: 'cancelled' as const }
       }
       if (abort.signal.aborted || this.closed) return { ...base, ...cancelled(), checkedAt: Date.now() }
       this.save(key, { value, failures, ...(stamp !== undefined ? { credentialStamp: stamp } : {}) }); return value

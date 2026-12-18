@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexResumeMessages, type CodexResumeBlock } from '../../shared/codex-resume'
 import { record, type Frame } from './json-process'
@@ -20,7 +21,7 @@ function rejection(error: unknown, id: string): CodexResumeBlock | undefined {
 
 export async function resumeCodexThread(id: string, request: () => Promise<Frame>, stopped: () => boolean): Promise<Frame> {
   for (let attempt = 0; ; attempt++) {
-    if (stopped()) throw new Error('已停止恢复 Codex 会话。')
+    if (stopped()) throw new Error(t('已停止恢复 Codex 会话。'))
     try { return await request() }
     catch (error) {
       const reason = rejection(error, id)

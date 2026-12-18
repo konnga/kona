@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, readlink, realpath, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -21,7 +22,7 @@ export async function prepareWorkbuddyRuntime(home: string, id: WorkbuddyAgent, 
     const canonical = await realpath(target)
     try {
       const entry = await lstat(link)
-      if (!entry.isSymbolicLink() || await realpath(resolve(dirname(link), await readlink(link))) !== canonical) throw new Error('WorkBuddy 会话目录关联已变化，请检查 Kona 数据目录；原文件未修改。')
+      if (!entry.isSymbolicLink() || await realpath(resolve(dirname(link), await readlink(link))) !== canonical) throw new Error(t('WorkBuddy 会话目录关联已变化，请检查 Kona 数据目录；原文件未修改。'))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       // An existing broken link must not be silently replaced.
@@ -32,7 +33,7 @@ export async function prepareWorkbuddyRuntime(home: string, id: WorkbuddyAgent, 
 }
 export function workbuddyEnvironment(id: WorkbuddyAgent, config: string, raw: WorkbuddyRuntimeCredential): NodeJS.ProcessEnv {
   const auth = workbuddyCredentialSchema.parse(raw)
-  if (auth.expiresAt <= Date.now()) throw new Error('WorkBuddy 登录已过期，请重新登录。')
+  if (auth.expiresAt <= Date.now()) throw new Error(t('WorkBuddy 登录已过期，请重新登录。'))
   const env: NodeJS.ProcessEnv = {}
   for (const key of Object.keys(process.env)) if (key.startsWith('CODEBUDDY_')) env[key] = ''
   for (const key of ['ACC_PRODUCT_CONFIG_V2', 'ACC_PRODUCT_CONFIG_V3', 'ACC_PRODUCT_CONFIG_PATH', 'ACC_USER_ID', 'ACC_USER_NICKNAME']) env[key] = ''
@@ -64,7 +65,7 @@ export class WorkbuddyDriver extends AcpDriver {
       && launch.env.CODEBUDDY_CONFIG_DIR
       && launch.env.WORKBUDDY_CONFIG_DIR,
     )
-    if (!launch.env || (!hasNativeAuth && !hasCustomProvider)) throw new Error('请先登录对应版本的 WorkBuddy，或配置自定义模型供应商，不能沿用 CodeBuddy 默认登录。')
+    if (!launch.env || (!hasNativeAuth && !hasCustomProvider)) throw new Error(t('请先登录对应版本的 WorkBuddy，或配置自定义模型供应商，不能沿用 CodeBuddy 默认登录。'))
     const desktopLite = isWorkbuddyDesktopCli(launch.command)
     const args = [
       ...(desktopLite ? ['--serve', '--port', '0', '--host', '127.0.0.1'] : []),

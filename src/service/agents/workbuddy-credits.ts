@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { WorkbuddyAgent } from '../../shared/workbuddy-account'
 import type { WorkbuddyRuntimeCredential } from '../../shared/workbuddy-runtime'
 import type { AgentCreditBucket, AgentCredits } from '../../shared/agent-usage'
@@ -287,23 +288,23 @@ export function parseWorkbuddyCredits(
 
   if (plan.total > 0 && extraPool && extraPool.total > 0) {
     const planExpiry = soonestExpiry(summary, packages, now, ofPlan, null)
-    const planBucket = makeBucket('plan', '套餐基础积分', plan.used, plan.total, resetsAt, planExpiry)
-    const extraBucket = makeBucket('extra', '额外积分', extraPool.used, extraPool.total, null, extraPool.expiry)
+    const planBucket = makeBucket('plan', t('套餐基础积分'), plan.used, plan.total, resetsAt, planExpiry)
+    const extraBucket = makeBucket('extra', t('额外积分'), extraPool.used, extraPool.total, null, extraPool.expiry)
     const totalExpiry = pickSoonest(planExpiry, extraPool.expiry)
-    const totalBucket = makeBucket('total', '总积分', planBucket.used + extraBucket.used, (planBucket.total ?? 0) + (extraBucket.total ?? 0), resetsAt, totalExpiry)
+    const totalBucket = makeBucket('total', t('总积分'), planBucket.used + extraBucket.used, (planBucket.total ?? 0) + (extraBucket.total ?? 0), resetsAt, totalExpiry)
     buckets.push(totalBucket, planBucket, extraBucket)
   } else {
     const total = plan.total + (extraPool?.total ?? 0)
     const used = plan.used + (extraPool?.used ?? 0)
     if (total > 0) {
       const expiry = soonestExpiry(summary, packages, now, () => true, ai)
-      buckets.push(makeBucket('plan', '积分额度', used, total, resetsAt, expiry))
+      buckets.push(makeBucket('plan', t('积分额度'), used, total, resetsAt, expiry))
     }
   }
 
   const totalCounted = plan.total + (extraPool?.total ?? 0)
   if (bags > 0 && (totalCounted === 0 || prepaid > 0)) {
-    buckets.push({ id: 'prepaid', label: '预付积分', used: 0, total: null, remaining: prepaid, resetsAt: null })
+    buckets.push({ id: 'prepaid', label: t('预付积分'), used: 0, total: null, remaining: prepaid, resetsAt: null })
   }
 
   if (!buckets.length && enterpriseRaw) {
@@ -314,9 +315,9 @@ export function parseWorkbuddyCredits(
       const entReset = parseWorkbuddyTime(ent.cycleResetTime)
       return {
         provider: id,
-        plan: '企业版',
+        plan: t('企业版'),
         unit: 'credits',
-        buckets: [makeBucket('enterprise', '企业周期积分', used, limit, entReset)],
+        buckets: [makeBucket('enterprise', t('企业周期积分'), used, limit, entReset)],
       }
     }
   }
@@ -324,7 +325,7 @@ export function parseWorkbuddyCredits(
   if (!buckets.length) return null
   return {
     provider: id,
-    plan: summary.IsPaidUser ? 'Pro' : '免费版',
+    plan: summary.IsPaidUser ? 'Pro' : t('免费版'),
     unit: 'credits',
     buckets,
   }
@@ -430,7 +431,7 @@ async function fetchPackages(
 
 const signedOut = (id: WorkbuddyAgent): UsageResult => ({
   state: 'signed-out',
-  detail: `请先在设置中登录 ${id === 'workbuddy-ai' ? 'WorkBuddy AI' : 'WorkBuddy'} 账号后刷新积分。`,
+  detail: t('请先在设置中登录 {0} 账号后刷新积分。', { 0: id === 'workbuddy-ai' ? 'WorkBuddy AI' : 'WorkBuddy' }),
   windows: [],
   failureKind: 'login-required',
   automaticPaused: true,
@@ -469,20 +470,20 @@ export async function readWorkbuddyCredits(
     }
 
     const credits = parseWorkbuddyCredits(id, summary, packages, enterprise, now)
-    if (!credits) return failed('parse', 'WorkBuddy 暂未返回可用积分信息。')
+    if (!credits) return failed('parse', t('WorkBuddy 暂未返回可用积分信息。'))
     return {
       state: 'ready',
       windows: [],
       credits,
-      detail: `${id === 'workbuddy-ai' ? 'WorkBuddy AI' : 'WorkBuddy'} ${credits.plan}积分`,
+      detail: t('{0} {1}积分', { 0: id === 'workbuddy-ai' ? 'WorkBuddy AI' : 'WorkBuddy', 1: credits.plan }),
     }
   } catch (error) {
-    if (signal.aborted) return failed('cancelled', '积分读取已取消，请刷新。')
+    if (signal.aborted) return failed('cancelled', t('积分读取已取消，请刷新。'))
     if (error instanceof MeterError) {
       if (error.status === 401 || error.invalidToken) return signedOut(id)
-      if (error.status === 429) return failed('rate-limited', 'WorkBuddy 积分接口暂时限流，请稍后刷新。', error.retryAt)
-      return failed('network', 'WorkBuddy 积分服务暂时不可用，请稍后刷新。')
+      if (error.status === 429) return failed('rate-limited', t('WorkBuddy 积分接口暂时限流，请稍后刷新。'), error.retryAt)
+      return failed('network', t('WorkBuddy 积分服务暂时不可用，请稍后刷新。'))
     }
-    return failed('network', '暂时无法读取 WorkBuddy 积分，请稍后刷新。')
+    return failed('network', t('暂时无法读取 WorkBuddy 积分，请稍后刷新。'))
   }
 }

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { z } from 'zod'
 import {
   PROVIDER_CAPABLE_AGENTS,
@@ -23,7 +24,7 @@ export { isAllowedCustomEnvKey }
 const CONTROL_CHARS = /[\p{Cc}\p{Cf}]/u
 
 export const modelProviderModelSchema = z.object({
-  id: z.string().trim().min(1).max(200).refine(v => !CONTROL_CHARS.test(v), '模型 ID 含有无效字符。'),
+  id: z.string().trim().min(1).max(200).refine(v => !CONTROL_CHARS.test(v), t('模型 ID 含有无效字符。')),
   name: z.string().trim().max(200).optional(),
   enabled: z.boolean().default(true),
   reasoning: z.boolean().optional(),
@@ -104,7 +105,7 @@ export function validateStoredModelProvider(input: unknown, options: { strict?: 
   }
 
   if (value.defaultModel && CONTROL_CHARS.test(value.defaultModel)) {
-    throw new Error('默认模型名称含有无效字符。')
+    throw new Error(t('默认模型名称含有无效字符。'))
   }
 
   const seen = new Set<string>()
@@ -129,13 +130,13 @@ export function validateStoredModelProvider(input: unknown, options: { strict?: 
   }
   const hasEnabledModel = models.some(m => m.enabled)
   if (options.strict && !hasEnabledModel) {
-    throw new Error('请至少启用一个模型。')
+    throw new Error(t('请至少启用一个模型。'))
   }
   if (!defaultModel || (hasEnabledModel && !models.some(m => m.id === defaultModel && m.enabled))) {
     defaultModel = models.find(m => m.enabled)?.id ?? models[0]?.id ?? ''
   }
   if (!defaultModel || !models.length) {
-    throw new Error('请至少填写一个模型名称。')
+    throw new Error(t('请至少填写一个模型名称。'))
   }
 
   const compatible = compatibleAgentsForProtocol(value.protocol)
@@ -143,7 +144,7 @@ export function validateStoredModelProvider(input: unknown, options: { strict?: 
     ? [...compatible]
     : [...new Set(value.targetAgents.filter(agent => compatible.includes(agent)))]
   if (options.strict && !targetAgents.length) {
-    throw new Error('请至少选择一个适用 Agent。')
+    throw new Error(t('请至少选择一个适用 Agent。'))
   }
 
   let modelMapping: ClaudeModelMapping | undefined
@@ -152,7 +153,7 @@ export function validateStoredModelProvider(input: unknown, options: { strict?: 
     for (const slot of ['haiku', 'sonnet', 'opus', 'smallFast'] as const) {
       const val = value.modelMapping[slot]?.trim()
       if (!val) continue
-      if (CONTROL_CHARS.test(val)) throw new Error('模型映射名称含有无效字符。')
+      if (CONTROL_CHARS.test(val)) throw new Error(t('模型映射名称含有无效字符。'))
       clean[slot] = val
     }
     if (Object.keys(clean).length) modelMapping = clean
@@ -161,15 +162,15 @@ export function validateStoredModelProvider(input: unknown, options: { strict?: 
   let customEnv: Record<string, string> | undefined
   if (value.customEnv) {
     const entries = Object.entries(value.customEnv)
-    if (entries.length > 32) throw new Error('自定义环境变量最多支持 32 项。')
+    if (entries.length > 32) throw new Error(t('自定义环境变量最多支持 32 项。'))
     const cleanEnv: Record<string, string> = {}
     for (const [rawKey, rawVal] of entries) {
       const k = rawKey.trim()
       if (!isAllowedCustomEnvKey(k)) {
-        throw new Error(`环境变量名「${k}」不合法或属于受保护系统变量。`)
+        throw new Error(t('环境变量名「{0}」不合法或属于受保护系统变量。', { 0: k }))
       }
       if (/[\r\n\0]/.test(rawVal)) {
-        throw new Error(`环境变量「${k}」的值不能包含换行符。`)
+        throw new Error(t('环境变量「{0}」的值不能包含换行符。', { 0: k }))
       }
       cleanEnv[k] = rawVal
     }
@@ -288,7 +289,7 @@ export class ModelProviders {
 
   get(id: string): ModelProvider {
     const found = this.rawAll().find(item => item.id === id)
-    if (!found) throw new Error('模型供应商不存在。')
+    if (!found) throw new Error(t('模型供应商不存在。'))
     return this.toPublic(found)
   }
 
@@ -312,12 +313,12 @@ export class ModelProviders {
     const all = this.rawAll()
     const index = all.findIndex(item => item.id === candidate.id)
     if (index === -1 && all.length >= 100) {
-      throw new Error('模型供应商数量已达到上限（100）。')
+      throw new Error(t('模型供应商数量已达到上限（100）。'))
     }
     if (index !== -1 && all[index]!.protocol !== candidate.protocol) {
       const bound = this.boundCounts().get(candidate.id) ?? 0
       if (bound > 0) {
-        throw new Error('此模型供应商已被历史会话使用，无法修改接口协议。')
+        throw new Error(t('此模型供应商已被历史会话使用，无法修改接口协议。'))
       }
     }
     const next = index === -1
@@ -330,7 +331,7 @@ export class ModelProviders {
   toggle(id: string, enabled: boolean): ModelProvider {
     const all = this.rawAll()
     const index = all.findIndex(item => item.id === id)
-    if (index === -1) throw new Error('模型供应商不存在。')
+    if (index === -1) throw new Error(t('模型供应商不存在。'))
     const updated: StoredModelProvider = { ...all[index]!, enabled, updatedAt: Date.now() }
     const next = all.map((item, i) => i === index ? updated : item)
     this.store.setSetting('model-providers', JSON.stringify(next))
@@ -340,13 +341,13 @@ export class ModelProviders {
   remove(id: string): void {
     const all = this.rawAll()
     const target = all.find(item => item.id === id)
-    if (!target) throw new Error('模型供应商不存在。')
+    if (!target) throw new Error(t('模型供应商不存在。'))
     const boundSession = this.store.sessions().some(session => {
       const parsed = parseProviderProfileId(session.profileId ?? '')
       return parsed?.providerId === id
     })
     if (boundSession) {
-      throw new Error('此模型供应商仍被历史会话使用，无法删除；可以先关闭启用开关。')
+      throw new Error(t('此模型供应商仍被历史会话使用，无法删除；可以先关闭启用开关。'))
     }
     this.store.setSetting('model-providers', JSON.stringify(all.filter(item => item.id !== id)))
     for (const agentId of PROVIDER_CAPABLE_AGENTS) {
@@ -394,7 +395,7 @@ export class ModelProviders {
     const baseUrl = normalizeProviderBaseUrl(parsed.baseUrl)
     const key = parsed.apiKey?.trim() || undefined
     if (this.requiresApiKey({ baseUrl }) && !key) {
-      throw new Error('请先填写 API Key。')
+      throw new Error(t('请先填写 API Key。'))
     }
     const urls = modelsUrls(parsed.protocol, baseUrl)
     const headers = authHeaders(parsed.protocol, key)
@@ -407,16 +408,16 @@ export class ModelProviders {
         lastStatus = response.status
         if (response.ok) {
           const text = await response.text()
-          if (text.length > 4 * 1024 * 1024) throw new Error('模型列表响应过大。')
+          if (text.length > 4 * 1024 * 1024) throw new Error(t('模型列表响应过大。'))
           const models = parseModelsPayload(JSON.parse(text))
-          if (!models.length) throw new Error('接口未返回可识别的模型列表，请手动添加模型。')
+          if (!models.length) throw new Error(t('接口未返回可识别的模型列表，请手动添加模型。'))
           return { models }
         }
         if (response.status === 401 || response.status === 403) {
-          throw new Error(`认证失败（HTTP ${response.status}），请检查 API Key。`)
+          throw new Error(t('认证失败（HTTP {0}），请检查 API Key。', { 0: response.status }))
         }
         if (response.status !== 404) {
-          lastError = `接口返回 HTTP ${response.status}。`
+          lastError = t('接口返回 HTTP {0}。', { 0: response.status })
           break
         }
       } catch (cause) {
@@ -424,18 +425,18 @@ export class ModelProviders {
           throw cause
         }
         lastError = cause instanceof Error && cause.name === 'TimeoutError'
-          ? '请求超时，请检查服务地址与网络连通性。'
+          ? t('请求超时，请检查服务地址与网络连通性。')
           : cause instanceof Error
             ? cause.message
-            : '无法连接到模型供应商。'
+            : t('无法连接到模型供应商。')
         break
       }
     }
 
     if (lastStatus === 404) {
-      throw new Error('该服务未提供 /models 接口，请手动添加模型名称。')
+      throw new Error(t('该服务未提供 /models 接口，请手动添加模型名称。'))
     }
-    throw new Error(lastError || '无法拉取模型列表，请检查服务地址。')
+    throw new Error(lastError || t('无法拉取模型列表，请检查服务地址。'))
   }
 
   async testConnection(id: string): Promise<ModelProviderTestResult> {
@@ -454,11 +455,11 @@ export class ModelProviders {
     try {
       baseUrl = normalizeProviderBaseUrl(parsed.baseUrl)
     } catch (cause) {
-      return { ok: false, status: null, latencyMs: 0, detail: cause instanceof Error ? cause.message : '服务地址无效。' }
+      return { ok: false, status: null, latencyMs: 0, detail: cause instanceof Error ? cause.message : t('服务地址无效。') }
     }
     const key = parsed.apiKey?.trim() || undefined
     if (this.requiresApiKey({ baseUrl }) && !key) {
-      return { ok: false, status: null, latencyMs: 0, detail: '请先填写 API Key。' }
+      return { ok: false, status: null, latencyMs: 0, detail: t('请先填写 API Key。') }
     }
     const urls = modelsUrls(parsed.protocol, baseUrl)
     const headers = authHeaders(parsed.protocol, key)
@@ -484,31 +485,31 @@ export class ModelProviders {
             status: response.status,
             latencyMs,
             ...(modelCount !== undefined ? { modelCount } : {}),
-            detail: modelCount !== undefined ? `连接成功，发现 ${modelCount} 个模型（${latencyMs} ms）。` : `连接成功（${latencyMs} ms）。`,
+            detail: modelCount !== undefined ? t('连接成功，发现 {0} 个模型（{1} ms）。', { 0: modelCount, 1: latencyMs }) : t('连接成功（{0} ms）。', { 0: latencyMs }),
           }
         }
         if (response.status === 401 || response.status === 403) {
-          return { ok: false, status: response.status, latencyMs, detail: `认证失败（HTTP ${response.status}），请检查 API Key。` }
+          return { ok: false, status: response.status, latencyMs, detail: t('认证失败（HTTP {0}），请检查 API Key。', { 0: response.status }) }
         }
         if (response.status !== 404) {
-          return { ok: false, status: response.status, latencyMs, detail: `服务返回 HTTP ${response.status}。` }
+          return { ok: false, status: response.status, latencyMs, detail: t('服务返回 HTTP {0}。', { 0: response.status }) }
         }
       } catch (cause) {
         const latencyMs = Date.now() - started
         const message = cause instanceof Error && cause.name === 'TimeoutError'
-          ? '连接超时，请检查地址或网络代理。'
+          ? t('连接超时，请检查地址或网络代理。')
           : cause instanceof Error
-            ? `连接失败：${cause.message}`
-            : '连接失败。'
+            ? t('连接失败：{0}', { 0: cause.message })
+            : t('连接失败。')
         return { ok: false, status: null, latencyMs, detail: message }
       }
     }
 
     const latencyMs = Date.now() - started
     if (lastStatus === 404) {
-      return { ok: true, status: 404, latencyMs, detail: `服务可达（${latencyMs} ms），但未提供 /models 列表接口。` }
+      return { ok: true, status: 404, latencyMs, detail: t('服务可达（{0} ms），但未提供 /models 列表接口。', { 0: latencyMs }) }
     }
-    return { ok: false, status: lastStatus, latencyMs, detail: '无法连接到模型供应商。' }
+    return { ok: false, status: lastStatus, latencyMs, detail: t('无法连接到模型供应商。') }
   }
 
   close(): void {

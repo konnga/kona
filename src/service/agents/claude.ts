@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { claudeModelTokens, claudeTokens, context, count } from '../session-usage'
 import { randomUUID } from 'node:crypto'
 import { Driver, type DriverEvent, type Launch } from './driver'
@@ -42,11 +43,11 @@ export class ClaudeDriver extends Driver {
   }
   async ready(): Promise<void> { const result = await this.process.request('initialize', {}, 'claude'); this.modelOptions = result.models }
   override async models(): Promise<AgentModel[]> {
-    if (!Array.isArray(this.modelOptions)) throw new Error('此 Claude Code 未返回模型目录，可手动填写或沿用默认模型。')
+    if (!Array.isArray(this.modelOptions)) throw new Error(t('此 Claude Code 未返回模型目录，可手动填写或沿用默认模型。'))
     return claudeModels(this.modelOptions, this.envModel || undefined)
   }
   prompt(text: string, images?: readonly PromptImage[]): Promise<void> {
-    if (this.waiting) return Promise.reject(new Error('Claude 正在处理另一条消息'))
+    if (this.waiting) return Promise.reject(new Error(t('Claude 正在处理另一条消息')))
     this.expire(); this.requests.clear(); this.content = new ClaudeContent(item => this.item(item))
     this.lastInput = null
     const content = images?.length
@@ -61,13 +62,13 @@ export class ClaudeDriver extends Driver {
     return this.begin(() => this.process.send({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }))
   }
   override async steer(text: string): Promise<void> {
-    if (!this.waiting) throw new Error('当前没有正在进行的 Claude 轮次。')
+    if (!this.waiting) throw new Error(t('当前没有正在进行的 Claude 轮次。'))
     this.process.send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null })
   }
   async stop(): Promise<void> { await this.process.request('interrupt', {}, 'claude', 5000) }
   protected frame(frame: Frame): void {
     if (typeof frame.session_id === 'string' && !frame.parent_tool_use_id) {
-      if (this.nativeId && this.nativeId !== frame.session_id) throw new Error('Claude 返回了不同的原生会话，已停止运行并保留原关联。')
+      if (this.nativeId && this.nativeId !== frame.session_id) throw new Error(t('Claude 返回了不同的原生会话，已停止运行并保留原关联。'))
       this.nativeId = frame.session_id; this.emit({ type: 'native', id: frame.session_id })
     }
     if (frame.type === 'system' && this.waiting) {
@@ -75,7 +76,7 @@ export class ClaudeDriver extends Driver {
         if (frame.model !== this.turnModel) this.contextWindow = null
         this.turnModel = frame.model
       }
-      if (frame.subtype === 'api_retry') this.item({ key: 'api-retry', kind: 'notice', title: '正在重试模型请求', text: claudeRetryDetail(frame), state: 'done' })
+      if (frame.subtype === 'api_retry') this.item({ key: 'api-retry', kind: 'notice', title: t('正在重试模型请求'), text: claudeRetryDetail(frame), state: 'done' })
       else this.content.system(frame)
     }
     if (frame.type === 'control_cancel_request') {
@@ -86,11 +87,11 @@ export class ClaudeDriver extends Driver {
     if (frame.type === 'control_request') {
       const request = record(frame.request), input = record(request.input)
       const nativeId = String(frame.request_id ?? '')
-      if (!nativeId) throw new Error('Claude 审批请求缺少标识')
+      if (!nativeId) throw new Error(t('Claude 审批请求缺少标识'))
       const previous = this.requests.get(nativeId), signature = JSON.stringify(request)
       if (previous) {
         if (previous.withdrawn) return
-        if (previous.signature !== signature) { this.withdraw(previous.localId); this.requests.delete(nativeId); throw new Error('Claude 重复审批 ID 对应的参数已改变，已停止运行。') }
+        if (previous.signature !== signature) { this.withdraw(previous.localId); this.requests.delete(nativeId); throw new Error(t('Claude 重复审批 ID 对应的参数已改变，已停止运行。')) }
         if (previous.response) this.process.send(previous.response)
         return
       }
@@ -103,8 +104,8 @@ export class ClaudeDriver extends Driver {
       const questions = request.tool_name === 'AskUserQuestion' && Array.isArray(input.questions) ? input.questions.map((q: Frame) => ({ id: String(q.question), text: String(q.question), options: Array.isArray(q.options) ? q.options.map((o: Frame) => String(o.label)) : [] })) : undefined
       const entry: { localId: string; signature: string; response?: Frame; withdrawn?: boolean } = { localId: '', signature }
       this.requests.set(nativeId, entry)
-      entry.localId = this.ask({ key: '', kind: questions ? 'question' : 'approval', title: questions ? '需要你补充' : String(request.tool_name ?? '工具调用'), text: JSON.stringify(input, null, 2), state: 'pending', ...(questions ? { questions } : fileToolTarget(request.tool_name, input, this.cwd)) }, answer => {
-        const response = answer.allowed ? { behavior: 'allow', updatedInput: questions ? { ...input, answers: answer.answers ?? {} } : input } : { behavior: 'deny', message: '用户拒绝了此次操作。' }
+      entry.localId = this.ask({ key: '', kind: questions ? 'question' : 'approval', title: questions ? t('需要你补充') : String(request.tool_name ?? t('工具调用')), text: JSON.stringify(input, null, 2), state: 'pending', ...(questions ? { questions } : fileToolTarget(request.tool_name, input, this.cwd)) }, answer => {
+        const response = answer.allowed ? { behavior: 'allow', updatedInput: questions ? { ...input, answers: answer.answers ?? {} } : input } : { behavior: 'deny', message: t('用户拒绝了此次操作。') }
         const reply = { type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response } }
         this.process.send(reply)
         const saved = this.requests.get(nativeId)
@@ -146,7 +147,7 @@ export class ClaudeDriver extends Driver {
       this.emit({ type: 'usage', usage: { ...(usage ? { tokens: usage, scope: 'session' as const } : {}), ...(value ? { context: value } : {}) } })
       if (!this.content.sawText && frame.result) this.item({ key: 'result', kind: 'assistant', title: '', text: String(frame.result), state: frame.is_error ? 'error' : 'done' })
       this.expire(); this.requests.clear()
-      this.finish(frame.is_error ? new Error(textOf(frame.result) || (Array.isArray(frame.errors) ? frame.errors.join('\n') : String(frame.subtype ?? 'Claude 执行失败'))) : undefined)
+      this.finish(frame.is_error ? new Error(textOf(frame.result) || (Array.isArray(frame.errors) ? frame.errors.join('\n') : String(frame.subtype ?? t('Claude 执行失败')))) : undefined)
     }
   }
 }

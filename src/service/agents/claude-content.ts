@@ -1,3 +1,4 @@
+import { t, intlLocale } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { record, textOf, type Frame } from './json-process'
 import type { DriverItem } from './driver'
@@ -31,7 +32,7 @@ export class ClaudeContent {
       key: kind === 'tool' ? `tool:${String(value.id)}` : `${id}:${index}`,
       type: String(value.type),
       kind,
-      title: kind === 'tool' ? String(value.name ?? '工具') : kind === 'thinking' ? '思考过程' : '',
+      title: kind === 'tool' ? String(value.name ?? t('工具')) : kind === 'thinking' ? t('思考过程') : '',
       text: kind === 'tool' ? '' : textOf(value.text ?? value.thinking),
       final: false,
       stopped: false,
@@ -61,7 +62,7 @@ export class ClaudeContent {
     try { return JSON.parse(block.text) } catch { return this.parsePartialToolInput(block.text) }
   }
   private emitSubagent(toolId: string, agent: ConversationAgent, isError = false): void {
-    const prefix = agent.agentType || '子代理'
+    const prefix = agent.agentType || t('子代理')
     const title = agent.description ? `${prefix} · ${agent.description}` : prefix
     this.emit({
       key: `tool:${toolId}`,
@@ -84,7 +85,7 @@ export class ClaudeContent {
     const parsed = this.parseToolInput(block)
     const existing = this.tools.get(toolId)
     const tracked: TrackedTool = {
-      name: block.title || existing?.name || '工具',
+      name: block.title || existing?.name || t('工具'),
       ...(parsed !== undefined ? { rawInput: parsed } : existing?.rawInput !== undefined ? { rawInput: existing.rawInput } : {}),
       startedAt: existing?.startedAt ?? Date.now(),
       ...(existing?.agent ? { agent: existing.agent } : {}),
@@ -115,7 +116,7 @@ export class ClaudeContent {
           nativeItemId: toolId,
           nativeType: 'plan',
           kind: 'notice',
-          title: `任务清单 · ${completed}/${steps.length}`,
+          title: t('任务清单 · {0}/{1}', { 0: completed, 1: steps.length }),
           text: '',
           state: 'running',
           details: { type: 'plan', steps },
@@ -140,7 +141,7 @@ export class ClaudeContent {
     const tracked = this.tools.get(toolUseId)
     const output = textOf(content)
     const durationMs = tracked ? Math.max(0, Date.now() - tracked.startedAt) : undefined
-    const name = tracked?.name || '工具调用'
+    const name = tracked?.name || t('工具调用')
 
     if (name === 'Agent' || name === 'Task') {
       const extra = record(toolUseResult)
@@ -171,7 +172,7 @@ export class ClaudeContent {
           nativeItemId: toolUseId,
           nativeType: 'plan',
           kind: 'notice',
-          title: `任务清单 · ${completed}/${steps.length}`,
+          title: t('任务清单 · {0}/{1}', { 0: completed, 1: steps.length }),
           text: '',
           state: isError ? 'error' : 'done',
           details: { type: 'plan', steps },
@@ -204,13 +205,13 @@ export class ClaudeContent {
     if (subtype === 'compact_boundary') {
       const meta = record(frame.compact_metadata)
       const entries: { label: string; value: string }[] = []
-      if (typeof meta.trigger === 'string') entries.push({ label: '触发方式', value: meta.trigger === 'auto' ? '自动压缩' : '手动压缩' })
-      if (typeof meta.pre_tokens === 'number') entries.push({ label: '压缩前', value: `${meta.pre_tokens.toLocaleString('zh-CN')} tok` })
+      if (typeof meta.trigger === 'string') entries.push({ label: t('触发方式'), value: meta.trigger === 'auto' ? t('自动压缩') : t('手动压缩') })
+      if (typeof meta.pre_tokens === 'number') entries.push({ label: t('压缩前'), value: `${meta.pre_tokens.toLocaleString(intlLocale())} tok` })
       this.emit({
         key: `compact:${String(frame.uuid ?? randomUUID())}`,
         nativeType: 'contextCompaction',
         kind: 'notice',
-        title: '上下文已整理',
+        title: t('上下文已整理'),
         text: '',
         state: 'done',
         details: { type: 'context', ...(entries.length ? { entries } : {}) },
@@ -300,9 +301,9 @@ export class ClaudeContent {
 }
 
 export function claudeRetryDetail(frame: Frame): string {
-  const parts = [Number.isSafeInteger(frame.attempt) ? `第 ${frame.attempt} 次重试` : '模型请求正在重试']
+  const parts = [Number.isSafeInteger(frame.attempt) ? t('第 {0} 次重试', { 0: frame.attempt }) : t('模型请求正在重试')]
   if (Number.isInteger(frame.error_status) && frame.error_status >= 100 && frame.error_status <= 599) parts.push(`HTTP ${frame.error_status}`)
-  else if (frame.error_status === null) parts.push('未收到 HTTP 响应')
-  if (Number.isFinite(frame.retry_delay_ms) && frame.retry_delay_ms >= 0 && frame.retry_delay_ms < 3600000) parts.push(`约 ${Math.ceil(frame.retry_delay_ms / 1000)} 秒后重试`)
-  return parts.join('；') + '。可停止本次运行。'
+  else if (frame.error_status === null) parts.push(t('未收到 HTTP 响应'))
+  if (Number.isFinite(frame.retry_delay_ms) && frame.retry_delay_ms >= 0 && frame.retry_delay_ms < 3600000) parts.push(t('约 {0} 秒后重试', { 0: Math.ceil(frame.retry_delay_ms / 1000) }))
+  return parts.join('；') + t('。可停止本次运行。')
 }

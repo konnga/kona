@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { mkdir, writeFile, readFile, realpath, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -40,12 +41,12 @@ function workbuddyChatUrl(endpoint: string): string {
 export const profileSchema = z.object({ id: z.string().uuid(), agentId: z.enum(['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai']), name: z.string().trim().min(1).max(80), kind: z.enum(['native','api']), endpoint: z.string().max(2000), model: z.string().max(200), createdAt: z.number().finite() }).strict()
 export function validateProfile(input: unknown): AgentProfile {
   const value = profileSchema.parse(input)
-  if (value.kind === 'native' && !['codex','claude','workbuddy','workbuddy-ai'].includes(value.agentId)) throw new Error('此 Agent 请使用 API 配置或原生环境。')
+  if (value.kind === 'native' && !['codex','claude','workbuddy','workbuddy-ai'].includes(value.agentId)) throw new Error(t('此 Agent 请使用 API 配置或原生环境。'))
   if (value.kind === 'api') {
-    if (value.agentId === 'workbuddy' || value.agentId === 'workbuddy-ai') throw new Error('WorkBuddy 请选择独立登录账号。')
+    if (value.agentId === 'workbuddy' || value.agentId === 'workbuddy-ai') throw new Error(t('WorkBuddy 请选择独立登录账号。'))
     const url = new URL(value.endpoint)
-    if (url.username || url.password || url.search || url.hash || !['https:','http:'].includes(url.protocol) || url.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname)) throw new Error('服务地址须为 HTTPS，或本机 HTTP，且不能包含凭据或查询参数。')
-    if (!value.model.trim() || /[\p{Cc}\p{Cf}]/u.test(value.model)) throw new Error('请填写有效模型名称。')
+    if (url.username || url.password || url.search || url.hash || !['https:','http:'].includes(url.protocol) || url.protocol === 'http:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname)) throw new Error(t('服务地址须为 HTTPS，或本机 HTTP，且不能包含凭据或查询参数。'))
+    if (!value.model.trim() || /[\p{Cc}\p{Cf}]/u.test(value.model)) throw new Error(t('请填写有效模型名称。'))
     value.endpoint = url.href.replace(/\/$/, '')
   } else { value.endpoint = ''; value.model = '' }
   return value
@@ -98,7 +99,7 @@ export class AgentProfiles {
     const providerProfile = this.resolveProviderProfile(id)
     if (providerProfile) return providerProfile
     const profile = this.all().find(profile => profile.id === id)
-    if (!profile) throw new Error('账号配置不存在。')
+    if (!profile) throw new Error(t('账号配置不存在。'))
     return profile
   }
   add(input: unknown): Promise<AgentProfile> {
@@ -107,7 +108,7 @@ export class AgentProfiles {
   }
   private async addOne(input: unknown) {
     const profile = validateProfile(input), all = this.all()
-    if (all.length >= 100 || all.some(p => p.id === profile.id)) throw new Error('账号配置已存在或数量达到上限。')
+    if (all.length >= 100 || all.some(p => p.id === profile.id)) throw new Error(t('账号配置已存在或数量达到上限。'))
     await this.prepare(profile)
     this.store.setSetting('agent-profiles', JSON.stringify([...this.all(), profile])); return profile
   }
@@ -115,30 +116,30 @@ export class AgentProfiles {
     if (profileId) {
       const parsed = parseProviderProfileId(profileId)
       if (parsed) {
-        if (parsed.agentId !== id) throw new Error('模型供应商配置与当前 Agent 不匹配。')
+        if (parsed.agentId !== id) throw new Error(t('模型供应商配置与当前 Agent 不匹配。'))
         const provider = this.providers?.find(parsed.providerId)
-        if (!provider || !providerAppliesToAgent(provider, id)) throw new Error('此模型供应商未启用或未分配给当前 Agent。')
+        if (!provider || !providerAppliesToAgent(provider, id)) throw new Error(t('此模型供应商未启用或未分配给当前 Agent。'))
       } else if (this.get(profileId).agentId !== id) {
-        throw new Error('账号不属于此 Agent。')
+        throw new Error(t('账号不属于此 Agent。'))
       }
     }
     this.store.setSetting(`agent.${id}.profile`, profileId)
   }
   bind(sessionId: string, profileId?: string) {
     const session = this.store.session(sessionId), id = profileId ?? this.selected(session.agentId)
-    if (id && this.get(id).agentId !== session.agentId) throw new Error('账号与会话不匹配。')
+    if (id && this.get(id).agentId !== session.agentId) throw new Error(t('账号与会话不匹配。'))
     this.store.setSetting(`session.${sessionId}.profile`, id)
   }
   bound(sessionId: string) { return this.store.setting(`session.${sessionId}.profile`) ?? '' }
   remove(agentId: AgentId, id: string) {
-    if (parseProviderProfileId(id)) throw new Error('请在「模型供应商」设置中管理此配置。')
-    if (this.get(id).agentId !== agentId) throw new Error('账号不属于此 Agent。')
-    if (this.store.sessions().some(s => this.bound(s.id) === id)) throw new Error('此账号仍被会话使用，请保留它以继续读取原生历史。')
+    if (parseProviderProfileId(id)) throw new Error(t('请在「模型供应商」设置中管理此配置。'))
+    if (this.get(id).agentId !== agentId) throw new Error(t('账号不属于此 Agent。'))
+    if (this.store.sessions().some(s => this.bound(s.id) === id)) throw new Error(t('此账号仍被会话使用，请保留它以继续读取原生历史。'))
     this.store.setSetting('agent-profiles', JSON.stringify(this.all().filter(p => p.id !== id)))
     if (this.selected(agentId) === id) this.select(agentId, '')
     this.secrets.delete(id)
   }
-  secret(id: string, value: string) { if (this.get(id).kind !== 'api' || !value || value.length > 32768 || /[\r\n\0]/.test(value)) throw new Error('模型密钥无效。'); this.secrets.set(id, value) }
+  secret(id: string, value: string) { if (this.get(id).kind !== 'api' || !value || value.length > 32768 || /[\r\n\0]/.test(value)) throw new Error(t('模型密钥无效。')); this.secrets.set(id, value) }
   private dirName(profile: AgentProfile) {
     const parsed = parseProviderProfileId(profile.id)
     return parsed ? `provider-${parsed.providerId}-${parsed.agentId}` : profile.id
@@ -147,9 +148,9 @@ export class AgentProfiles {
   async prepare(profile: AgentProfile) {
     const root = join(this.store.home, 'accounts'), dirName = this.dirName(profile), home = join(root, dirName)
     await mkdir(root, { recursive: true, mode: 0o700 })
-    if ((await lstat(root)).isSymbolicLink()) throw new Error('账号目录不能是软链接。')
+    if ((await lstat(root)).isSymbolicLink()) throw new Error(t('账号目录不能是软链接。'))
     await mkdir(home, { recursive: true, mode: 0o700 })
-    if ((await lstat(home)).isSymbolicLink() || await realpath(home) !== join(await realpath(root), dirName)) throw new Error('账号目录已变化。')
+    if ((await lstat(home)).isSymbolicLink() || await realpath(home) !== join(await realpath(root), dirName)) throw new Error(t('账号目录已变化。'))
     if (profile.kind !== 'api') return
 
     const parsed = parseProviderProfileId(profile.id)
@@ -159,14 +160,14 @@ export class AgentProfiles {
       if (parsed) {
         try {
           const stat = await lstat(path)
-          if (stat.isSymbolicLink()) throw new Error('账号配置文件不能是软链接。')
+          if (stat.isSymbolicLink()) throw new Error(t('账号配置文件不能是软链接。'))
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
         }
         await writeFile(path, data, { mode: 0o600 })
         return
       }
-      try { const old = await readFile(path, 'utf8'); if (old !== data) throw new Error('账号配置文件发生变化，请新增配置。') }
+      try { const old = await readFile(path, 'utf8'); if (old !== data) throw new Error(t('账号配置文件发生变化，请新增配置。')) }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; await writeFile(path, data, { flag: 'wx', mode: 0o600 }) }
     }
     if (profile.agentId === 'codex') {
@@ -271,7 +272,7 @@ export class AgentProfiles {
     let key = parsed ? this.providers?.secret(parsed.providerId) : this.secrets.get(id)
     if (needSecret && !key) {
       if (parsed && isLocalProviderEndpoint(profile.endpoint)) key = 'local'
-      else throw new Error(parsed ? '此模型供应商尚未配置 API Key，请前往「设置 → 模型供应商」填写。' : '此配置的加密密钥尚未连接，请重新打开 Kona 设置。')
+      else throw new Error(parsed ? t('此模型供应商尚未配置 API Key，请前往「设置 → 模型供应商」填写。') : t('此配置的加密密钥尚未连接，请重新打开 Kona 设置。'))
     }
     const result: NodeJS.ProcessEnv = { ...(provider?.customEnv ?? {}), ...env }
     if (profile.agentId === 'codex' || profile.agentId === 'pi') result.KONA_MODEL_KEY = key ?? ''

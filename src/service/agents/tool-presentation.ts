@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { ChatItem } from '../../shared/protocol'
 import { record, textOf } from './json-process'
 
@@ -8,8 +9,8 @@ function contentText(value: unknown): string {
   return value.map(raw => {
     const item = record(raw)
     if (typeof item.text === 'string') return item.text
-    if (['image', 'inputImage', 'input_image'].includes(item.type)) return '[图片]'
-    if (['audio', 'inputAudio', 'input_audio'].includes(item.type)) return '[音频记录]'
+    if (['image', 'inputImage', 'input_image'].includes(item.type)) return t('[图片]')
+    if (['audio', 'inputAudio', 'input_audio'].includes(item.type)) return t('[音频记录]')
     if (typeof record(item.resource).text === 'string') return record(item.resource).text
     if (item.type === 'resource_link' && typeof item.uri === 'string') return [item.name, item.uri].filter(Boolean).join(' · ')
     return printed(item)
@@ -28,7 +29,7 @@ function commandPreview(command: string, actions: Record<string, any>[]): string
     }
   }
   const first = text.split(/\r?\n/).find(line => line.trim())?.trim() ?? ''
-  return first ? first.slice(0, 120) + (first.length > 120 || text.includes('\n') ? '…' : '') : '执行命令'
+  return first ? first.slice(0, 120) + (first.length > 120 || text.includes('\n') ? '…' : '') : t('执行命令')
 }
 
 /** Only present fields replace earlier facts; empty output is a real result. */
@@ -76,12 +77,12 @@ export function codexToolDetails(raw: unknown, previous?: Tool): Tool {
       return 'unknown' as const
     }))]
     const labels = actions.flatMap(action => {
-      if (action.type === 'read' && typeof action.name === 'string') return [`读取 ${action.name}`]
-      if (action.type === 'listFiles') return [typeof action.path === 'string' ? `浏览 ${action.path}` : '浏览文件']
-      if (action.type === 'search') return [typeof action.query === 'string' ? `搜索 ${action.query}` : '搜索文件']
+      if (action.type === 'read' && typeof action.name === 'string') return [t('读取 {0}', { 0: action.name })]
+      if (action.type === 'listFiles') return [typeof action.path === 'string' ? t('浏览 {0}', { 0: action.path }) : t('浏览文件')]
+      if (action.type === 'search') return [typeof action.query === 'string' ? t('搜索 {0}', { 0: action.query }) : t('搜索文件')]
       return []
     })
-    if (labels.length) tool.summary = [...new Set(labels)].slice(0, 3).join(' · ') + (labels.length > 3 ? ` 等 ${labels.length} 项` : '')
+    if (labels.length) tool.summary = [...new Set(labels)].slice(0, 3).join(' · ') + (labels.length > 3 ? t(' 等 {0} 项', { 0: labels.length }) : '')
     else if (typeof value.command === 'string') tool.summary = commandPreview(value.command, actions)
   } else if (value.type === 'fileChange') {
     tool.category = 'file'
@@ -91,7 +92,7 @@ export function codexToolDetails(raw: unknown, previous?: Tool): Tool {
         if (typeof entry.path !== 'string' || typeof entry.diff !== 'string') return []
         return [{ path: entry.path, diff: entry.diff, ...(['add', 'update', 'delete'].includes(change) ? { change } : {}) }]
       }).slice(0, 100)
-      tool.summary = tool.files?.length === 1 ? `修改 ${tool.files[0]!.path.split('/').at(-1)}` : `修改 ${tool.files?.length ?? 0} 个文件`
+      tool.summary = tool.files?.length === 1 ? t('修改 {0}', { 0: tool.files[0]!.path.split('/').at(-1) }) : t('修改 {0} 个文件', { 0: tool.files?.length ?? 0 })
     }
   } else {
     tool.category = value.type === 'mcpToolCall' ? 'mcp' : 'function'

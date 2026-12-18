@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { EventEmitter } from 'node:events'
 import { lstat, realpath } from 'node:fs/promises'
 import { connect } from 'node:net'
@@ -33,17 +34,17 @@ export class CodexControlConnection extends EventEmitter implements AgentConnect
     this.socket = new WebSocket('ws://localhost/', { createConnection: () => connect(path), handshakeTimeout: timeout, maxPayload: 16 * 1024 * 1024 })
     this.opening = new Promise((resolve, reject) => {
       this.socket.once('open', resolve)
-      this.socket.once('close', () => reject(new Error('无法连接 Codex App Server。')))
+      this.socket.once('close', () => reject(new Error(t('无法连接 Codex App Server。'))))
     })
     void this.opening.catch(() => {})
     this.closed = new Promise(resolve => this.socket.once('close', () => {
-      const error = new Error('Codex App Server 连接已关闭。')
+      const error = new Error(t('Codex App Server 连接已关闭。'))
       for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(error) }
       this.pending.clear()
       this.emit('exit', null)
       resolve()
     }))
-    this.socket.on('error', () => { this.stderr = 'Codex App Server 连接失败。' })
+    this.socket.on('error', () => { this.stderr = t('Codex App Server 连接失败。') })
     this.socket.on('message', (data, binary) => {
       if (binary) return
       let frame: Frame
@@ -58,7 +59,7 @@ export class CodexControlConnection extends EventEmitter implements AgentConnect
   }
 
   send(frame: Frame): void {
-    if (!this.alive) throw new Error('Codex App Server 连接已关闭。')
+    if (!this.alive) throw new Error(t('Codex App Server 连接已关闭。'))
     this.socket.send(JSON.stringify(frame))
   }
 
@@ -66,7 +67,7 @@ export class CodexControlConnection extends EventEmitter implements AgentConnect
     await this.opening
     const id = `kona-control-${++this.counter}`
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Codex 请求超时：${method}`)) }, wait)
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(t('Codex 请求超时：{0}', { 0: method }))) }, wait)
       this.pending.set(id, { resolve, reject, timer })
       try { this.send({ jsonrpc: '2.0', id, method, params }) }
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error) }

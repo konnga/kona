@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { ChatItem } from '../../shared/protocol'
@@ -32,8 +33,8 @@ export function historyPage(thread: NativeThread, items: ChatItem[], cursor?: st
   if (cursor) {
     let parsed
     try { parsed = z.object({ id: z.string(), revision: z.string(), end: z.number().int().nonnegative() }).strict().parse(JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))) }
-    catch { throw new Error('历史分页位置无效，请重新打开会话。') }
-    if (parsed.id !== thread.id || parsed.revision !== revision || parsed.end > items.length) throw new Error('原生历史已变化，请刷新后重新加载。')
+    catch { throw new Error(t('历史分页位置无效，请重新打开会话。')) }
+    if (parsed.id !== thread.id || parsed.revision !== revision || parsed.end > items.length) throw new Error(t('原生历史已变化，请刷新后重新加载。'))
     end = parsed.end
   }
   const start = Math.max(0, end - 50)
@@ -42,6 +43,6 @@ export function historyPage(thread: NativeThread, items: ChatItem[], cursor?: st
 
 export function listOffset(cursor?: string): number {
   if (!cursor) return 0
-  if (!/^(0|[1-9]\d{0,6})$/.test(cursor)) throw new Error('会话分页位置无效。')
+  if (!/^(0|[1-9]\d{0,6})$/.test(cursor)) throw new Error(t('会话分页位置无效。'))
   return Number(cursor)
 }

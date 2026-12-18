@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { z } from 'zod'
 import { SKILL_IMPORT_LIMITS } from '../shared/capability-management'
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
@@ -13,7 +14,7 @@ export const skillImportSchema = z.array(z.object({
     if (total > SKILL_IMPORT_LIMITS.bytes) return false
   }
   return true
-}, '一次最多导入 8 MiB，请分批选择。')
+}, t('一次最多导入 8 MiB，请分批选择。'))
 export const capabilityBatchSchema = z.object({
   kind: z.enum(['skill','mcp']),
   action: z.enum(['copy','sync','enable','disable','remove']),

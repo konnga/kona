@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PROCESS_HOST_SOURCE } from './process-host'
@@ -33,7 +34,7 @@ export class JsonProcess extends EventEmitter {
     this.child.on('error', error => this.emit('fault', error))
     this.closed = new Promise(resolve => this.child.on('close', code => {
       this.alive = false
-      for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new Error(this.stderr || `Agent 进程退出（${code}）`)) }
+      for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(new Error(this.stderr || t('Agent 进程退出（{0}）', { 0: code }))) }
       this.pending.clear()
       this.emit('exit', code)
       resolve()
@@ -41,13 +42,13 @@ export class JsonProcess extends EventEmitter {
     host.send({ command, args, cwd, env }, error => { if (error) this.emit('fault', error) })
   }
   send(frame: Frame): void {
-    if (!this.alive || !this.child.stdin.writable) throw new Error('Agent 进程已关闭')
+    if (!this.alive || !this.child.stdin.writable) throw new Error(t('Agent 进程已关闭'))
     this.child.stdin.write(JSON.stringify(frame) + '\n')
   }
   request(method: string, params: Frame = {}, style: 'rpc' | 'pi' | 'claude' | 'zcode' = 'rpc', timeout = 30000): Promise<Frame> {
     const id = `kona-${++this.counter}`
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Agent 请求超时：${method}`)) }, timeout)
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(t('Agent 请求超时：{0}', { 0: method }))) }, timeout)
       this.pending.set(id, { resolve, reject, timer })
       try {
         this.send(style === 'pi' ? { id, type: method, ...params } : style === 'claude' ? { type: 'control_request', request_id: id, request: { subtype: method, ...params } } : style === 'zcode' ? { id, method, params } : { jsonrpc: '2.0', id, method, params })
@@ -56,7 +57,7 @@ export class JsonProcess extends EventEmitter {
   }
   private receive(chunk: string): void {
     this.buffer += chunk
-    if (this.buffer.length > 16 * 1024 * 1024) { this.emit('fault', new Error('Agent 输出超出单帧限制')); this.kill(); return }
+    if (this.buffer.length > 16 * 1024 * 1024) { this.emit('fault', new Error(t('Agent 输出超出单帧限制'))); this.kill(); return }
     let newline: number
     while ((newline = this.buffer.indexOf('\n')) >= 0) {
       const line = this.buffer.slice(0, newline).trim(); this.buffer = this.buffer.slice(newline + 1)
@@ -70,7 +71,7 @@ export class JsonProcess extends EventEmitter {
       if (request && response) {
         clearTimeout(request.timer); this.pending.delete(id)
         const error = frame.error ?? control.error
-        if (error || frame.success === false || control.subtype === 'error') request.reject(new Error(typeof error === 'string' ? error : JSON.stringify(error ?? 'Agent 拒绝请求')))
+        if (error || frame.success === false || control.subtype === 'error') request.reject(new Error(typeof error === 'string' ? error : JSON.stringify(error ?? t('Agent 拒绝请求'))))
         else request.resolve(record(frame.result ?? frame.data ?? control.response))
       } else this.emit('frame', frame)
     }

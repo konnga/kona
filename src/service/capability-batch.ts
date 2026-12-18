@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { readSkillDirectory, scannedSkillBody } from './installed-skill'
 import { isDeepStrictEqual } from 'node:util'
 import { realpath } from 'node:fs/promises'
@@ -62,22 +63,22 @@ async function skillCopy(
   target: CapabilityTarget,
   sync: boolean,
 ) {
-  if (!item.hash || !item.target || item.problem) return conflict('源 Skill 无法稳定读取')
+  if (!item.hash || !item.target || item.problem) return conflict(t('源 Skill 无法稳定读取'))
   const { path: sourcePath, actual, snapshot: source, body } = await readSkillDirectory(item)
   const directoryName = basename(sourcePath)
-  if (!portableName.test(directoryName)) return conflict('目录名不适合安装到目标')
+  if (!portableName.test(directoryName)) return conflict(t('目录名不适合安装到目标'))
   const path = installation ? dirname(installation.path) : join(target.path, directoryName)
   if (path === actual || path === sourcePath || installation?.target === item.target)
-    return { path, note: '共享同一份安装' }
-  if (contained(actual, path) || contained(path, actual)) return conflict('来源与目标目录重叠')
+    return { path, note: t('共享同一份安装') }
+  if (contained(actual, path) || contained(path, actual)) return conflict(t('来源与目标目录重叠'))
   const before = await snapshotResource(path)
-  if (before.entries && !sync) return { path, note: '目标已安装' }
+  if (before.entries && !sync) return { path, note: t('目标已安装') }
   if (before.entries && (!installation || before.entries[0]?.kind === 'link'))
-    return conflict('无法覆盖未识别的目录或来源维护的链接')
+    return conflict(t('无法覆盖未识别的目录或来源维护的链接'))
   if (installation && !scannedSkillBody(installation, before.entries))
-    return conflict('目标 Skill 已变化，请刷新后重新预览')
+    return conflict(t('目标 Skill 已变化，请刷新后重新预览'))
   const enabled = installation?.enabled ?? item.enabled
-  if (!enabled && !target.toggle) return conflict('目标无法保留停用状态')
+  if (!enabled && !target.toggle) return conflict(t('目标无法保留停用状态'))
   const after = source
     .entries!.map((entry) => ({
       ...entry,
@@ -88,7 +89,7 @@ async function skillCopy(
     }))
     .sort((a, b) => a.path.localeCompare(b.path, 'en'))
   if (new Set(after.map((entry) => entry.path)).size !== after.length)
-    return conflict('来源同时包含启用与停用正文')
+    return conflict(t('来源同时包含启用与停用正文'))
   const changed = after.filter(
     (entry) => entry.kind === 'file' && !before.entries?.some((old) => same(old, entry)),
   ).length
@@ -99,8 +100,8 @@ async function skillCopy(
   return {
     path,
     note: before.entries
-      ? '更新 ' + changed + ' 个文件，移除 ' + removed + ' 个旧文件'
-      : '安装 ' + after.filter((entry) => entry.kind === 'file').length + ' 个文件',
+      ? t('更新 ') + changed + t(' 个文件，移除 ') + removed + t(' 个旧文件')
+      : t('安装 ') + after.filter((entry) => entry.kind === 'file').length + t(' 个文件'),
     change: { before, after },
     dependency: { path: sourcePath, realPath: actual, signature: source.signature },
   }
@@ -120,12 +121,12 @@ export async function buildCapabilityBatch(
   function stage(change: Change) {
     const previous = changes.get(change.before.path)
     if (previous && input.kind === 'skill' && !same(previous.after, change.after))
-      throw new Error('多个条目写入同一目录，请分别选择基准版本。')
+      throw new Error(t('多个条目写入同一目录，请分别选择基准版本。'))
     if (previous && previous.before.signature !== change.before.signature)
-      throw new Error('目标在准备期间已变化')
+      throw new Error(t('目标在准备期间已变化'))
     heldBytes += JSON.stringify(change.after).length - (previous ? JSON.stringify(previous.after).length : 0)
     if (!previous) heldBytes += JSON.stringify(change.before.entries).length
-    if (heldBytes > 19 * 1024 * 1024) throw new Error('批量超出恢复记录上限，请分批操作')
+    if (heldBytes > 19 * 1024 * 1024) throw new Error(t('批量超出恢复记录上限，请分批操作'))
     changes.set(change.before.path, change)
   }
   function priorText(path: string) {
@@ -135,7 +136,7 @@ export async function buildCapabilityBatch(
   const transfer = input.action === 'copy' || input.action === 'sync'
   const destinations = [...new Set(input.targetIds)].map((id) => {
     const target = destination.targets.find((t) => t.kind === input.kind && t.id === id)
-    if (!target) throw new Error('目标已过期')
+    if (!target) throw new Error(t('目标已过期'))
     return target
   })
   for (const selection of input.sources) {
@@ -144,12 +145,12 @@ export async function buildCapabilityBatch(
     const item = (input.kind === 'skill' ? origin.skills : origin.mcp).find(
       (row) => row.id === selection.itemId,
     )
-    if (!item) throw new Error('源条目已过期')
+    if (!item) throw new Error(t('源条目已过期'))
     if (!transfer) {
       if (origin.sessionId !== destination.sessionId || origin.revision !== destination.revision)
-        throw new Error('来源不匹配')
+        throw new Error(t('来源不匹配'))
       const target = origin.targets.find((target) => target.id === item.targetId)
-      if (!target) return conflict('选择包含只读安装')
+      if (!target) return conflict(t('选择包含只读安装'))
       targets.push(target)
       const key = target.path + ':' + item.id
       if (visited.has(key)) continue
@@ -157,8 +158,8 @@ export async function buildCapabilityBatch(
       const enabled = input.action === 'enable',
         action = input.action === 'remove' ? 'remove' : 'toggle'
       const row = { name: item.name, path: item.path, summary: '', changed: false }
-      if (action === 'toggle' && !target.toggle) row.summary = '平台不支持启停'
-      else if (action === 'toggle' && enabled === (item.enabled !== false)) row.summary = '状态已一致'
+      if (action === 'toggle' && !target.toggle) row.summary = t('平台不支持启停')
+      else if (action === 'toggle' && enabled === (item.enabled !== false)) row.summary = t('状态已一致')
       else {
         const common = { targetId: target.id, itemId: item.id, action, enabled } as const
         const mutation: CapabilityMutation =
@@ -168,7 +169,7 @@ export async function buildCapabilityBatch(
         const plan = await host.describe(mutation, input.kind === 'mcp' ? priorText(target.path) : undefined)
         plan.changes.forEach(stage)
         row.changed = true
-        row.summary = action === 'remove' ? '移除并保留恢复副本' : enabled ? '启用' : '停用'
+        row.summary = action === 'remove' ? t('移除并保留恢复副本') : enabled ? t('启用') : t('停用')
       }
       entries.push(row)
       continue
@@ -179,14 +180,14 @@ export async function buildCapabilityBatch(
       targets.push(target)
       const row = { name: item.name, path: target.path, summary: '', changed: false }
       const key = JSON.stringify([target.path, target.nodePath, item.name])
-      if (visited.has(key)) return conflict('同一目标的同名安装只能选择一个基准版本')
+      if (visited.has(key)) return conflict(t('同一目标的同名安装只能选择一个基准版本'))
       visited.add(key)
       try {
         if (input.kind === 'skill') {
           const matches = destination.skills.filter(
             (row) => row.targetId === target.id && row.name === item.name,
           )
-          if (matches.length > 1) conflict('目标有多个同名安装，无法确定同步位置')
+          if (matches.length > 1) conflict(t('目标有多个同名安装，无法确定同步位置'))
           const result = await skillCopy(item as CapabilitySkill, matches[0], target, input.action === 'sync')
           row.path = result.path
           row.summary = result.note
@@ -195,25 +196,25 @@ export async function buildCapabilityBatch(
             if (row.changed) {
               stage(result.change)
               dependencies.set(result.dependency.path, result.dependency)
-            } else row.summary = '内容已一致'
+            } else row.summary = t('内容已一致')
           }
         } else {
           const server = item as CapabilityMcp
           const source = (origin.mcpLocations ?? origin.targets).find(
             (t) => t.id === (server.sourceId ?? server.targetId),
           )
-          if (!source) conflict('来源格式不支持同步')
+          if (!source) conflict(t('来源格式不支持同步'))
           const actual = await realpath(server.path)
           if (actual === target.path && same(source!.nodePath, target.nodePath))
-            row.summary = '共享同一份配置'
+            row.summary = t('共享同一份配置')
           else {
             const read = await snapshotResource(actual, true),
               sourceText = resourceText(read)
-            if (capabilityHash(sourceText) !== server.sourceHash) conflict('源配置已变化，请刷新')
+            if (capabilityHash(sourceText) !== server.sourceHash) conflict(t('源配置已变化，请刷新'))
             const before = changes.get(target.path)?.before ?? (await snapshotResource(target.path))
             const existing = destination.mcp.find((m) => m.name === item.name && m.targetId === target.id)
             if (existing && capabilityHash(resourceText(before)) !== existing.sourceHash)
-              conflict('目标配置已变化，请刷新')
+              conflict(t('目标配置已变化，请刷新'))
             const text = priorText(target.path) ?? resourceText(before)
             const result = await host
               .project({
@@ -224,10 +225,10 @@ export async function buildCapabilityBatch(
                 text,
                 sync: input.action === 'sync',
               })
-              .catch(() => conflict('所选定义含不兼容的连接方式、原生选项或凭据，请核对后手动配置'))
-            if (typeof result.text !== 'string') conflict('无法生成目标配置')
+              .catch(() => conflict(t('所选定义含不兼容的连接方式、原生选项或凭据，请核对后手动配置')))
+            if (typeof result.text !== 'string') conflict(t('无法生成目标配置'))
             row.changed = result.text !== text
-            row.summary = !row.changed ? '目标已安装，配置未修改' : (result.summary ?? '同步 MCP')
+            row.summary = !row.changed ? t('目标已安装，配置未修改') : (result.summary ?? t('同步 MCP'))
             if (row.changed) {
               stage({ before, after: textResource(result.text!, before.entries?.[0]?.mode ?? 0o600) })
               dependencies.set(server.path, {
@@ -248,6 +249,6 @@ export async function buildCapabilityBatch(
     }
   }
   const target = targets.find((item) => item.scope === 'user') ?? targets[0]
-  if (!target) throw new Error('未选择目标')
+  if (!target) throw new Error(t('未选择目标'))
   return { target, entries, changes: [...changes.values()], dependencies: [...dependencies.values()] }
 }

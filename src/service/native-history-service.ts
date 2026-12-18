@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { AgentId, AgentInfo } from '../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../shared/native-history'
 import { acpArgs, agentId, catalog } from './agents/catalog'
@@ -60,26 +61,26 @@ export class NativeHistoryService {
   activeCount() { return this.jobs.size }
   hasAgent(id: string) { return [...this.jobs.values()].includes(id as AgentId) }
   use<T>(context: HistoryReadContext, action: (reader: NativeHistoryReader) => Promise<T>): Promise<T> {
-    if (this.stopped) return Promise.reject(new Error('后台正在退出'))
+    if (this.stopped) return Promise.reject(new Error(t('后台正在退出')))
     const job = this.read(context, action).finally(() => { this.jobs.delete(job) })
     this.jobs.set(job, context.agentId)
     return job
   }
-  private assertActive() { if (this.stopped) throw new Error('后台正在退出') }
+  private assertActive() { if (this.stopped) throw new Error(t('后台正在退出')) }
   private async read<T>(context: HistoryReadContext, action: (reader: NativeHistoryReader) => Promise<T>): Promise<T> {
     const release = await this.queue.acquire(context.priority ?? true)
     try {
       this.assertActive()
       const id = agentId(context.agentId)
       this.host.guard(id)
-      if (!NATIVE_HISTORY_AGENTS.includes(id)) throw new Error('此 Agent 的原生历史接口尚未接入')
+      if (!NATIVE_HISTORY_AGENTS.includes(id)) throw new Error(t('此 Agent 的原生历史接口尚未接入'))
       const command = this.host.agent(id)?.command
-      if (!command) throw new Error('请先配置该 Agent 的执行路径')
+      if (!command) throw new Error(t('请先配置该 Agent 的执行路径'))
       const project = this.host.store.project(context.projectId)
       const env = await this.host.profiles.environment(context.profileId)
       this.assertActive()
       this.host.guard(id)
-      if (this.host.agent(id)?.command !== command) throw new Error('Agent 执行路径已变化，请重新读取历史。')
+      if (this.host.agent(id)?.command !== command) throw new Error(t('Agent 执行路径已变化，请重新读取历史。'))
       const reader = (this.host.createReader ?? createReader)({ agentId: id, command, cwd: context.cwd ?? project.path, env,
         nativeHome: context.profileId ? this.host.profiles.home(this.host.profiles.get(context.profileId)) : undefined })
       let closing: Promise<void> | undefined

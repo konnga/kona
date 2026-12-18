@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { isDeepStrictEqual } from 'node:util'
 import {
   defaultMcpProfiles,
@@ -20,7 +21,7 @@ function profile(target: CapabilityTarget) {
     (item) =>
       item.agent === target.platform && item.surface === target.surface && item.schema === target.schema,
   )
-  if (!result) throw new TransferConflict('找不到对应的平台格式')
+  if (!result) throw new TransferConflict(t('找不到对应的平台格式'))
   return result
 }
 const endpoint = (def: McpServerDefinition) =>
@@ -65,13 +66,13 @@ export function transferMcp(
 ) {
   const name = nativeMcpName(source, sourceText, itemId)
   if (!name || ['__proto__', 'prototype', 'constructor'].includes(name))
-    throw new TransferConflict('找不到可复制的 MCP')
+    throw new TransferConflict(t('找不到可复制的 MCP'))
   const codec = codecFor(destination),
     servers = codec.readServers(destText, destination.nodePath)
   const raw = codecFor(source).readServers(sourceText, source.nodePath)[name]
   const old = Object.hasOwn(servers, name) ? servers[name] : undefined
-  if (!record(raw) || (old !== undefined && !record(old))) throw new TransferConflict('MCP 配置无效')
-  if (old && !sync) return { text: destText, name, summary: '目标已安装' }
+  if (!record(raw) || (old !== undefined && !record(old))) throw new TransferConflict(t('MCP 配置无效'))
+  if (old && !sync) return { text: destText, name, summary: t('目标已安装') }
   const src = normalizeNativeMcpServer(name, raw, profile(source).schema)
   const destProfile = profile(destination)
   const previous = old && normalizeNativeMcpServer(name, old, destProfile.schema)
@@ -82,7 +83,7 @@ export function transferMcp(
       : ['url', 'httpUrl', 'serverUrl', 'headers', 'http_headers', 'env_http_headers']
   const transferFields = new Set(['type', 'enabled', 'disabled', ...fields])
   if (Object.keys(raw).some((key) => !transferFields.has(key)) || def.metadata?.nonExportableFields) {
-    throw new TransferConflict('源配置含专属选项或内嵌凭据，请手动添加')
+    throw new TransferConflict(t('源配置含专属选项或内嵌凭据，请手动添加'))
   }
   const portable = projectMcpDefinition(
     def,
@@ -90,7 +91,7 @@ export function transferMcp(
     destProfile,
   )
   if (!portable.nativeValue || portable.blockers.length)
-    throw new TransferConflict('目标不支持此连接方式或变量引用')
+    throw new TransferConflict(t('目标不支持此连接方式或变量引用'))
   const native = { ...portable.nativeValue }
   const sameEndpoint = previous && isDeepStrictEqual(endpoint(previous.definition), endpoint(def))
   if (
@@ -99,10 +100,10 @@ export function transferMcp(
     (credentialMaps.some((key) => localValues(old, key).length > 0) ||
       Object.keys(old).some((k) => !configurationFields.has(k) && k !== 'enabled' && k !== 'disabled'))
   ) {
-    throw new TransferConflict('目标含本地凭据或专属选项，不能随启动命令或地址一起替换')
+    throw new TransferConflict(t('目标含本地凭据或专属选项，不能随启动命令或地址一起替换'))
   }
   if (previous?.definition.metadata?.nonExportableFields)
-    throw new TransferConflict('目标含内嵌凭据，请在编辑表单中核对')
+    throw new TransferConflict(t('目标含内嵌凭据，请在编辑表单中核对'))
   if (old) {
     // Keep unrelated knobs (including OAuth and tool restrictions) at their original destination.
     for (const [key, value] of Object.entries(old))
@@ -134,18 +135,18 @@ export function transferMcp(
       }
     }
   } else if (src.enabled === false) {
-    if (!destination.toggle) throw new TransferConflict('此目标无法保留停用状态')
+    if (!destination.toggle) throw new TransferConflict(t('此目标无法保留停用状态'))
     native.enabled = false
   }
   validateMcpDefinition(def, { source: 'scan' })
   const round = normalizeNativeMcpServer(name, native, destProfile.schema)
   if (!isDeepStrictEqual(endpoint(round.definition), endpoint(def)))
-    throw new TransferConflict('目标格式无法完整保留命令或地址')
-  if (previous && previous.enabled !== round.enabled) throw new TransferConflict('目标启停状态无法保留')
+    throw new TransferConflict(t('目标格式无法完整保留命令或地址'))
+  if (previous && previous.enabled !== round.enabled) throw new TransferConflict(t('目标启停状态无法保留'))
   const text = isDeepStrictEqual(native, old)
     ? destText
     : codec.upsertServer(destText, destination.nodePath, name, native)
   verifyServerPatch(destination, codec.parse(destText), name, native, text)
-  const envNote = portable.warnings.length ? '；源私密值按目标平台转为环境变量引用' : ''
-  return { text, name, summary: (old ? '同步定义，保留目标启停状态' : '安装 MCP') + envNote }
+  const envNote = portable.warnings.length ? t('；源私密值按目标平台转为环境变量引用') : ''
+  return { text, name, summary: (old ? t('同步定义，保留目标启停状态') : t('安装 MCP')) + envNote }
 }

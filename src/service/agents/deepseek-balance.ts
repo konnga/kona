@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { open, lstat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,7 +12,7 @@ interface Credentials { token: string; kind: 'harness-account' | 'api-key' }
 const safeToken = (value: unknown): value is string => typeof value === 'string' && value.length > 12 && value.length <= 16384 && /^[\x21-\x7e]+$/.test(value)
 const expand = (value: string) => value.startsWith('~/') ? join(homedir(), value.slice(2)) : resolve(value)
 const failed = (failureKind: NonNullable<UsageResult['failureKind']>, detail: string): UsageResult => ({ state: 'unavailable', windows: [], failureKind, detail })
-const signedOut = (): UsageResult => ({ state: 'signed-out', detail: '请在 DeepSeek Harness 登录账号或配置官方 API Key 后刷新余额。', windows: [], failureKind: 'login-required', automaticPaused: true })
+const signedOut = (): UsageResult => ({ state: 'signed-out', detail: t('请在 DeepSeek Harness 登录账号或配置官方 API Key 后刷新余额。'), windows: [], failureKind: 'login-required', automaticPaused: true })
 export function officialDeepSeekEndpoint(value: string | undefined) {
   if (!value?.trim()) return true
   try { const url = new URL(value); return url.origin === 'https://api.deepseek.com' && !url.username && !url.password && !url.search && !url.hash && ['', '/', '/v1', '/v1/', '/anthropic', '/anthropic/'].includes(url.pathname) } catch { return false }
@@ -75,7 +76,7 @@ export function deepseekHarnessBalance(value: unknown): AgentBalance['amounts'] 
 }
 export async function readDeepseekBalance(environment: NodeJS.ProcessEnv, signal: AbortSignal, fetcher = fetch): Promise<UsageResult> {
   const isolated = environment.KONA_USAGE_PROFILE === '1', env = isolated ? environment : { ...process.env, ...environment }
-  if (!officialDeepSeekEndpoint(env.DEEPSEEK_BASE_URL)) return { state: 'unsupported', windows: [], detail: '当前使用自定义服务，不能读取 DeepSeek 官方余额。' }
+  if (!officialDeepSeekEndpoint(env.DEEPSEEK_BASE_URL)) return { state: 'unsupported', windows: [], detail: t('当前使用自定义服务，不能读取 DeepSeek 官方余额。') }
   let auth: Credentials | null = null
   try {
     auth = await credentials(env); if (!auth) return signedOut()
@@ -88,18 +89,18 @@ export async function readDeepseekBalance(environment: NodeJS.ProcessEnv, signal
     if (response.status === 429) {
       const header = response.headers.get('retry-after'), seconds = header ? Number(header) : NaN, date = header ? Date.parse(header) : NaN
       const retryAt = Number.isFinite(seconds) && seconds > 0 ? Date.now() + Math.min(seconds, 86400) * 1000 : Number.isFinite(date) && date > Date.now() ? Math.min(date, Date.now() + 86400000) : Date.now() + 900000
-      return { ...failed('rate-limited', 'DeepSeek 余额读取暂时限流，请稍后刷新。'), retryAt }
+      return { ...failed('rate-limited', t('DeepSeek 余额读取暂时限流，请稍后刷新。')), retryAt }
     }
-    if (!response.ok || Number(response.headers.get('content-length')) > 128 * 1024) return failed('network', 'DeepSeek 余额服务暂时不可用。')
-    const reader = response.body?.getReader(); if (!reader) return failed('parse', 'DeepSeek 未返回余额。')
+    if (!response.ok || Number(response.headers.get('content-length')) > 128 * 1024) return failed('network', t('DeepSeek 余额服务暂时不可用。'))
+    const reader = response.body?.getReader(); if (!reader) return failed('parse', t('DeepSeek 未返回余额。'))
     let size = 0; const chunks: Uint8Array[] = []
-    try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 128 * 1024) return failed('parse', '余额响应格式不兼容。'); chunks.push(part.value) } } finally { await reader.cancel().catch(() => {}) }
+    try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 128 * 1024) return failed('parse', t('余额响应格式不兼容。')); chunks.push(part.value) } } finally { await reader.cancel().catch(() => {}) }
     const value = JSON.parse(Buffer.concat(chunks).toString('utf8')), data = record(record(value).data)
     if (account && (value.code === 40003 || data.biz_code === 40003)) return signedOut()
-    if (account && (value.code !== 0 || data.biz_code !== 0)) return failed('parse', 'DeepSeek 账号暂未返回可用余额。')
+    if (account && (value.code !== 0 || data.biz_code !== 0)) return failed('parse', t('DeepSeek 账号暂未返回可用余额。'))
     const amounts = account ? deepseekHarnessBalance(data.biz_data) : deepseekApiBalance(value)
-    if (!amounts.length) return failed('parse', 'DeepSeek 暂未返回可用余额。')
-    return { state: 'ready', windows: [], detail: account ? 'DeepSeek Harness 账号余额' : 'DeepSeek API 余额', balance: { provider: 'deepseek', source: auth.kind, amounts } }
-  } catch { return failed(signal.aborted ? 'cancelled' : 'network', signal.aborted ? '余额读取已取消。' : '暂时无法读取 DeepSeek 余额，请稍后刷新。') }
+    if (!amounts.length) return failed('parse', t('DeepSeek 暂未返回可用余额。'))
+    return { state: 'ready', windows: [], detail: account ? t('DeepSeek Harness 账号余额') : t('DeepSeek API 余额'), balance: { provider: 'deepseek', source: auth.kind, amounts } }
+  } catch { return failed(signal.aborted ? 'cancelled' : 'network', signal.aborted ? t('余额读取已取消。') : t('暂时无法读取 DeepSeek 余额，请稍后刷新。')) }
   finally { auth = null }
 }

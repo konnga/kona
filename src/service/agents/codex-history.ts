@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { readCodexRolloutActivity } from './codex-rollout-state'
 import { codexImagePath, readCodexImage } from './codex-images'
 import { readCodexRolloutUsage } from './codex-rollout-usage'
@@ -19,7 +20,7 @@ const itemSchema = z.object({ type: z.string(), id: z.string() }).passthrough()
 const turnStartMs = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value * 1000 : 0
 function threadOf(raw: unknown): NativeThread {
   const value = threadSchema.parse(raw)
-  return { id: value.id, agentId: 'codex', title: (value.name || value.preview || '未命名会话').slice(0, 200), cwd: value.cwd, createdAt: value.createdAt * 1000, updatedAt: value.updatedAt * 1000, active: value.status.type === 'active', linkedSessionId: null, model: value.model ?? null, reasoningEffort: value.reasoningEffort ?? null }
+  return { id: value.id, agentId: 'codex', title: (value.name || value.preview || t('未命名会话')).slice(0, 200), cwd: value.cwd, createdAt: value.createdAt * 1000, updatedAt: value.updatedAt * 1000, active: value.status.type === 'active', linkedSessionId: null, model: value.model ?? null, reasoningEffort: value.reasoningEffort ?? null }
 }
 
 /** Reads the vendor-owned transcript. It never resumes, starts or prompts a thread. */
@@ -64,7 +65,7 @@ export class CodexHistory {
     await this.ready()
     const raw = await this.process.request('thread/read', { threadId: id, includeTurns: false })
     const thread = threadOf(raw.thread)
-    if (thread.id !== id || !await this.matchesCwd(thread.cwd)) throw new Error('原生会话不属于所选项目，无法关联。')
+    if (thread.id !== id || !await this.matchesCwd(thread.cwd)) throw new Error(t('原生会话不属于所选项目，无法关联。'))
     this.rolloutPath = record(raw.thread).path
     const activity = await readCodexRolloutActivity(this.rolloutPath, id, this.cwd, undefined, this.env, true).catch(() => null)
     return activity ? { ...thread, activity, active: activity.state === 'running' } : thread
@@ -73,7 +74,7 @@ export class CodexHistory {
     await this.ready()
     const raw = await this.process.request('thread/read', { threadId: id, includeTurns: false })
     const source = threadOf(raw.thread)
-    if (source.id !== id || !await this.matchesCwd(source.cwd)) throw new Error('原生会话不属于所选项目，无法读取统计。')
+    if (source.id !== id || !await this.matchesCwd(source.cwd)) throw new Error(t('原生会话不属于所选项目，无法读取统计。'))
     return readCodexRolloutUsage(record(raw.thread).path, id, this.cwd, this.env)
   }
   async read(id: string, cursor?: string, observeRollout?: (path: string) => void): Promise<NativeHistoryPage> {
@@ -159,7 +160,7 @@ export class CodexHistory {
         if (error instanceof Error && /-32601|method not found|unknown method|unexpected method|unsupported method|请求超时：thread\/turns\/list/i.test(error.message)) return []
         throw error
       }
-      if (!Array.isArray(response.data)) throw new Error('Codex 轮次接口返回了不兼容的数据。')
+      if (!Array.isArray(response.data)) throw new Error(t('Codex 轮次接口返回了不兼容的数据。'))
       for (const raw of response.data) {
         const turn = record(raw)
         if (typeof turn.id !== 'string' || !turn.id || turns.has(turn.id)) continue
@@ -176,7 +177,7 @@ export class CodexHistory {
     const response = await this.process.request('thread/items/read', { threadId: id, turnId, itemIds: [itemId] })
     const entries = Array.isArray(response.data) ? response.data : []
     const entry = entries.find(value => record(value).turnId === turnId && record(record(value).item).id === itemId)
-    if (!entry) throw new Error('原生条目已不存在，请刷新会话。')
+    if (!entry) throw new Error(t('原生条目已不存在，请刷新会话。'))
     return codexHistoryItem(id, turnId, record(entry).item, record(entry).startedAtMs ?? thread.updatedAt)
   }
   private async imageItem(id: string, turnId: string, itemId: string) {
@@ -184,7 +185,7 @@ export class CodexHistory {
     const response = await this.process.request('thread/items/read', { threadId: id, turnId, itemIds: [itemId] })
     const entries = Array.isArray(response.data) ? response.data : []
     const entry = entries.find(value => record(value).turnId === turnId && record(record(value).item).id === itemId)
-    if (!entry) throw new Error('原生图片记录已不存在，请刷新会话。')
+    if (!entry) throw new Error(t('原生图片记录已不存在，请刷新会话。'))
     return record(entry).item
   }
   async image(id: string, turnId: string, itemId: string, index: number) {
@@ -197,8 +198,8 @@ export class CodexHistory {
   async close(): Promise<void> { this.process.kill(); await this.process.closed }
   error(error: unknown): Error {
     if (this.fault) return this.fault
-    if (error instanceof z.ZodError) return new Error('Codex 历史接口返回了不兼容的数据，请检查 CLI 版本。')
-    return error instanceof Error ? error : new Error('读取 Codex 历史失败。')
+    if (error instanceof z.ZodError) return new Error(t('Codex 历史接口返回了不兼容的数据，请检查 CLI 版本。'))
+    return error instanceof Error ? error : new Error(t('读取 Codex 历史失败。'))
   }
 }
 
@@ -217,7 +218,7 @@ export function withCodexTurnEnds(items: ChatItem[], turns: Record<string, any>[
     const status = turn.status === 'completed' ? 'completed' : turn.status === 'failed' ? 'failed' : 'cancelled'
     endings.set(last.id, { id: `native:turn-end:${turn.id}`, nativeItemId: `turn-end:${turn.id}`, nativeType: 'turnEnd',
       sessionId: last.sessionId, runId: turn.id, turnId: turn.id, kind: 'notice', presentation: 'turn-end',
-      title: status === 'completed' ? '本轮完成' : status === 'failed' ? '运行失败' : '已停止',
+      title: status === 'completed' ? t('本轮完成') : status === 'failed' ? t('运行失败') : t('已停止'),
       text: typeof record(turn.error).message === 'string' ? record(turn.error).message : '',
       state: status === 'failed' ? 'error' : 'done', createdAt: turn.completedAt * 1000,
       turn: { status, partial: !loaded.some(item => item.kind === 'user'), endedAt: turn.completedAt * 1000,

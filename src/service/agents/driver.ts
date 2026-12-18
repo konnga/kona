@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import type { ChatItem, ExecutionMode, PermissionAnswer } from '../../shared/protocol'
 import { JsonProcess, type AgentConnection, type Frame } from './json-process'
@@ -20,16 +21,16 @@ export abstract class Driver {
     this.process = connection ?? new JsonProcess(command, args, cwd, env)
     this.process.on('frame', frame => { try { this.frame(frame) } catch (error) { this.finish(error instanceof Error ? error : new Error(String(error))); this.dispose() } })
     this.process.on('fault', error => this.finish(error))
-    this.process.on('exit', code => this.finish(new Error(this.process.stderr || `Agent 进程退出（${code}）`)))
+    this.process.on('exit', code => this.finish(new Error(this.process.stderr || t('Agent 进程退出（{0}）', { 0: code }))))
   }
   abstract ready(): Promise<void>
-  models(): Promise<AgentModel[]> { return Promise.reject(new Error('此 Agent 尚未提供模型目录。')) }
+  models(): Promise<AgentModel[]> { return Promise.reject(new Error(t('此 Agent 尚未提供模型目录。'))) }
   abstract prompt(text: string): Promise<void>
-  steer(_text: string): Promise<void> { return Promise.reject(new Error('当前 Agent 暂不支持回合中插话，请等待本轮结束或停止后发送。')) }
+  steer(_text: string): Promise<void> { return Promise.reject(new Error(t('当前 Agent 暂不支持回合中插话，请等待本轮结束或停止后发送。'))) }
   abstract stop(): Promise<void>
   protected abstract frame(frame: Frame): void
   protected begin(send: () => void): Promise<void> {
-    if (this.waiting) return Promise.reject(new Error('Agent 正在处理另一条消息'))
+    if (this.waiting) return Promise.reject(new Error(t('Agent 正在处理另一条消息')))
     this.emittedItems.clear()
     return new Promise((resolve, reject) => {
       this.waiting = { resolve, reject }
@@ -57,7 +58,7 @@ export abstract class Driver {
   }
   answer(input: PermissionAnswer): void | Promise<void> {
     const request = this.permissions.get(input.requestId)
-    if (!request) throw new Error('请求已过期或已处理')
+    if (!request) throw new Error(t('请求已过期或已处理'))
     request.answer(input)
     this.permissions.delete(input.requestId)
     this.item({ ...request.item, state: input.allowed ? 'approved' : 'denied' })

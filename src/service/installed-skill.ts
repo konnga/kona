@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { basename, dirname } from 'node:path'
 import { realpath } from 'node:fs/promises'
 import type { CapabilitySkill } from '../shared/agent-capabilities'
@@ -29,15 +30,15 @@ export function scannedSkillBody(item: CapabilitySkill, entries: ResourceEntry[]
 }
 
 export async function readSkillDirectory(item: CapabilitySkill) {
-  if (!item.hash || !item.target || item.problem) throw new Error('Skill 正文无法读取。')
+  if (!item.hash || !item.target || item.problem) throw new Error(t('Skill 正文无法读取。'))
   const path = dirname(item.path),
     actual = await realpath(path)
   if (dirname(item.target) !== actual || (await realpath(item.path)) !== item.target)
-    throw new Error('Skill 链接已经变化。')
+    throw new Error(t('Skill 链接已经变化。'))
   const snapshot = await snapshotResource(actual, true)
   const body = scannedSkillBody(item, snapshot.entries)
   if (!body || (await realpath(path)) !== actual || (await realpath(item.path)) !== item.target) {
-    throw new Error('Skill 已变化，请刷新。')
+    throw new Error(t('Skill 已变化，请刷新。'))
   }
   return { path, actual, snapshot, body }
 }

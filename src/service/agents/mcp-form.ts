@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { z } from 'zod'
 import { validateFormValues, type FormField, type InputForm } from '../../shared/input-form'
 
@@ -17,37 +18,37 @@ const key = z.string().min(1).max(128).refine(value => !['__proto__', 'construct
 const schema = z.object({ $schema: z.string().max(1024).optional(), type: z.literal('object'), properties: z.record(key, primitive), required: z.array(key).max(30).optional() }).strict()
 
 export function parseMcpForm(server: unknown, raw: unknown): InputForm {
-  if (typeof server !== 'string' || !server || server.length > 200) throw new Error('MCP 表单缺少有效的来源标识。')
+  if (typeof server !== 'string' || !server || server.length > 200) throw new Error(t('MCP 表单缺少有效的来源标识。'))
   const properties = raw && typeof raw === 'object' ? (raw as { properties?: unknown }).properties : undefined
-  if (properties && typeof properties === 'object' && Object.keys(properties).some(id => ['__proto__', 'constructor', 'prototype'].includes(id))) throw new Error('MCP 表单字段标识无效。')
+  if (properties && typeof properties === 'object' && Object.keys(properties).some(id => ['__proto__', 'constructor', 'prototype'].includes(id))) throw new Error(t('MCP 表单字段标识无效。'))
   const result = schema.safeParse(raw)
-  if (!result.success) throw new Error('此 MCP 表单包含不支持的字段或约束，已取消。')
+  if (!result.success) throw new Error(t('此 MCP 表单包含不支持的字段或约束，已取消。'))
   const data = result.data, entries = Object.entries(data.properties), required = data.required ?? []
-  if (entries.length > 30 || new Set(required).size !== required.length || required.some(id => !Object.hasOwn(data.properties, id))) throw new Error('MCP 表单字段数量或必填声明无效。')
+  if (entries.length > 30 || new Set(required).size !== required.length || required.some(id => !Object.hasOwn(data.properties, id))) throw new Error(t('MCP 表单字段数量或必填声明无效。'))
   const fields = entries.map(([id, source]): FormField => {
     const field: FormField = { id, label: source.title || id, description: source.description ?? '', required: required.includes(id), type: source.type === 'array' ? 'multiselect' : source.type, ...(source.default !== undefined ? { default: source.default } : {}) }
     if (source.type === 'string' && 'enum' in source) {
-      if (source.enumNames && source.enumNames.length !== source.enum.length) throw new Error('MCP 选项标签与值不匹配。')
-      field.type = 'select'; field.options = source.enum.map((value, index) => ({ value, label: source.enumNames?.[index] || value || '（空值）' }))
+      if (source.enumNames && source.enumNames.length !== source.enum.length) throw new Error(t('MCP 选项标签与值不匹配。'))
+      field.type = 'select'; field.options = source.enum.map((value, index) => ({ value, label: source.enumNames?.[index] || value || t('（空值）') }))
     } else if (source.type === 'string' && 'oneOf' in source) {
-      field.type = 'select'; field.options = source.oneOf.map(value => ({ value: value.const, label: value.title || value.const || '（空值）' }))
+      field.type = 'select'; field.options = source.oneOf.map(value => ({ value: value.const, label: value.title || value.const || t('（空值）') }))
     } else if (source.type === 'array') {
-      field.options = 'enum' in source.items ? source.items.enum.map(value => ({ value, label: value || '（空值）' })) : source.items.anyOf.map(value => ({ value: value.const, label: value.title || value.const || '（空值）' }))
+      field.options = 'enum' in source.items ? source.items.enum.map(value => ({ value, label: value || t('（空值）') })) : source.items.anyOf.map(value => ({ value: value.const, label: value.title || value.const || t('（空值）') }))
       if (source.minItems !== undefined) field.minItems = source.minItems
       if (source.maxItems !== undefined) field.maxItems = source.maxItems
-      if ((field.minItems ?? 0) > (field.maxItems ?? 100)) throw new Error('MCP 多选数量范围无效。')
+      if ((field.minItems ?? 0) > (field.maxItems ?? 100)) throw new Error(t('MCP 多选数量范围无效。'))
     } else if (source.type === 'number' || source.type === 'integer') {
       if (source.minimum !== undefined) field.minimum = source.minimum
       if (source.maximum !== undefined) field.maximum = source.maximum
-      if (field.minimum !== undefined && field.maximum !== undefined && field.minimum > field.maximum) throw new Error('MCP 数值范围无效。')
+      if (field.minimum !== undefined && field.maximum !== undefined && field.minimum > field.maximum) throw new Error(t('MCP 数值范围无效。'))
     } else if (source.type === 'string') {
       if (source.minLength !== undefined) field.minLength = source.minLength
       if (source.maxLength !== undefined) field.maxLength = source.maxLength
       if (source.format !== undefined) field.format = source.format
-      if ((field.minLength ?? 0) > (field.maxLength ?? 20000)) throw new Error('MCP 文本长度范围无效。')
+      if ((field.minLength ?? 0) > (field.maxLength ?? 20000)) throw new Error(t('MCP 文本长度范围无效。'))
     }
-    if (field.options && new Set(field.options.map(option => option.value)).size !== field.options.length) throw new Error('MCP 表单包含重复选项。')
-    if (field.default !== undefined && Object.keys(validateFormValues({ server, fields: [field] }, { [id]: field.default }).errors).length) throw new Error('MCP 表单默认值不符合声明约束。')
+    if (field.options && new Set(field.options.map(option => option.value)).size !== field.options.length) throw new Error(t('MCP 表单包含重复选项。'))
+    if (field.default !== undefined && Object.keys(validateFormValues({ server, fields: [field] }, { [id]: field.default }).errors).length) throw new Error(t('MCP 表单默认值不符合声明约束。'))
     return field
   })
   return { server, fields }
@@ -55,6 +56,6 @@ export function parseMcpForm(server: unknown, raw: unknown): InputForm {
 
 export function mcpFormAnswers(form: InputForm, input: unknown) {
   const result = validateFormValues(form, input)
-  if (Object.keys(result.errors).length) throw new Error('表单回答不符合当前请求，请检查必填字段、格式与取值范围。')
+  if (Object.keys(result.errors).length) throw new Error(t('表单回答不符合当前请求，请检查必填字段、格式与取值范围。'))
   return result.values
 }
