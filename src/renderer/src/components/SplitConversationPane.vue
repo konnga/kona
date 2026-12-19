@@ -14,7 +14,7 @@ import WorkspaceToggle from './WorkspaceToggle.vue'
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { openBrowserKey } from '../browser-context'
 import { AgentComposer, BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
-import { Columns2, Folder, Globe, Maximize2, Minimize2, X } from '@lucide/vue'
+import { Columns2, Folder, Globe, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, Snapshot } from '../../../shared/protocol'
 import type { RuntimeStatus } from '../../../shared/runtime'
 import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
@@ -456,10 +456,44 @@ defineExpose({
           <BButton v-if="transcript.source === 'native'" size="sm" @click="native.showRuntime()">{{ t('查看运行记录') }}</BButton>
           <BButton v-else size="sm" @click="native.showNative()">{{ t('重试读取历史') }}</BButton>
         </div>
-        <div v-if="!displayedItems.length && !loading && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome split-pane-welcome">
-          <EmptyStateIllustration v-if="!sessionId" scene="newConversation" />
-          <h2>{{ session ? t('继续当前对话') : t('在此分屏开始新会话') }}</h2>
-          <p v-if="!session" class="muted">{{ t('直接输入任务，或在左侧点击任意会话加载到此分屏') }}</p>
+        <div v-if="!displayedItems.length && !loading && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome split-pane-welcome" :class="{ 'welcome-session': !!session }">
+          <template v-if="session">
+            <div class="welcome-session-card">
+              <div class="welcome-session-emblem">
+                <AgentIcon :agent="session.agentId" />
+              </div>
+              <div class="welcome-session-meta">
+                <span>{{ activeAgent?.name ?? session.agentId }}</span>
+                <code v-if="session.nativeLinked && session.nativeId" class="welcome-session-id">{{ session.nativeId.slice(0, 8) }}</code>
+              </div>
+              <h2>{{ session.nativeLinked ? (transcript.source === 'native' ? t('暂无可显示的原生消息') : t('继续原会话')) : t('开始当前对话') }}</h2>
+              <p>
+                {{
+                  session.nativeLinked
+                    ? (transcript.source === 'native'
+                        ? t('可直接发送消息继续上下文，或重新读取原生记录。')
+                        : t('继续使用 {0} 的原生上下文。', { 0: activeAgent?.name ?? session.agentId }))
+                    : t('在下方输入目标即可开始本次会话。')
+                }}
+              </p>
+              <div v-if="session.nativeLinked" class="welcome-session-actions">
+                <BButton v-if="transcript.source === 'native' && nativeHistoryAvailable" size="sm" variant="secondary" :disabled="transcript.loading" @click="native.refresh()">
+                  <RefreshCw aria-hidden="true" />{{ t('重新读取') }}
+                </BButton>
+                <BButton v-else-if="transcript.source !== 'native' && nativeHistoryAvailable" size="sm" variant="secondary" :disabled="transcript.loading" @click="native.showNative()">
+                  {{ t('查看原生历史') }}
+                </BButton>
+                <BButton v-if="transcript.source === 'native' && detail?.items?.length" size="sm" variant="ghost" @click="native.showRuntime()">
+                  {{ t('查看运行记录') }}
+                </BButton>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <EmptyStateIllustration scene="newConversation" />
+            <h2>{{ t('在此分屏开始新会话') }}</h2>
+            <p class="muted">{{ t('直接输入任务，或在左侧点击任意会话加载到此分屏') }}</p>
+          </template>
         </div>
         <div v-if="displayedItems.length" class="transcript">
           <ConversationTimeline

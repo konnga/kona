@@ -283,11 +283,73 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .conversation-scroll::after { content: ''; position: absolute; left: 0; right: var(--au-scrollbar-size, 10px); bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--au-surface)); z-index: 1; }
 .conversation-scroll > .au-scroll-area-viewport > .au-scroll-area-content { width: 100%; padding-inline: var(--conversation-inset, 28px); }
 .conversation-scroll[data-following-live]::after { display: none; }
-.welcome { min-height: 240px; height: calc(100dvh - 340px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 36px 20px; text-align: center; }
+.conversation-scroll:has(.welcome)::after { display: none; }
+.conversation-scroll:has(.welcome) > .au-scroll-area-viewport { height: 100%; -webkit-mask-image: none; mask-image: none; }
+.conversation-scroll:has(.welcome) > .au-scroll-area-viewport > .au-scroll-area-content { display: flex; flex-direction: column; min-height: 100%; }
+.welcome { flex: 1 0 auto; min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px 20px; text-align: center; }
 .welcome > .empty-state-illustration { --empty-state-illustration-width: clamp(108px, 20dvh, 176px); margin-block-end: 14px; }
 .welcome > .welcome-project-action { margin-block-start: 16px; }
 .welcome h2 { font-size: 28px; letter-spacing: -.8px; font-weight: 550; margin: 0 0 14px; }
 .welcome p { font-size: 14px; color: var(--au-text-secondary); margin: 0 0 24px; }
+.welcome-session-card {
+  width: min(100%, 400px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 24px 24px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-card);
+  background: color-mix(in srgb, var(--au-bg) 55%, var(--au-surface));
+}
+.welcome-session-emblem {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--au-line);
+  border-radius: 13px;
+  background: var(--au-surface);
+  margin-bottom: 4px;
+  --au-icon-size: 22px;
+}
+.welcome-session-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--au-text-secondary);
+}
+.welcome-session-id {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--au-surface-muted);
+  color: var(--au-text-secondary);
+  font: 11px/1.4 var(--au-font-mono);
+}
+.welcome-session h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  margin: 2px 0 0;
+  color: var(--au-text);
+}
+.welcome-session p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--au-text-secondary);
+  margin: 0;
+  max-width: 310px;
+}
+.welcome-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.welcome-session-actions .lucide { width: 13.5px; height: 13.5px; }
 .illustrated-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px 12px; color: var(--au-text-secondary); text-align: center; }
 .illustrated-empty-state > p { margin: 0; }
 .transcript { width: min(100%, var(--conversation-content-width, 816px)); margin: 0 auto; padding: 20px 0 24px; display: flex; flex-direction: column; gap: 16px; --au-body-leading: 1.75; --conversation-assistant-indent: 0px; }

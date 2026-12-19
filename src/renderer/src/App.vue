@@ -9,8 +9,8 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
+import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
@@ -2502,11 +2502,44 @@ useWorkbenchShortcuts({
         </div>
         <div v-if="transcript.source === 'runtime' && !running && session?.nativeId && nativeHistoryAvailable" class="native-transcript-actions"><BButton variant="ghost" size="sm" :disabled="transcript.loading" @click="work.showNative">{{ t('查看原生历史') }}</BButton><BSpinner v-if="transcript.loading" :label="t('正在读取原生历史')" size="sm" /></div>
         <div v-if="transcript.error" class="native-transcript-error" role="alert"><p>{{ transcript.error }}</p><p v-if="transcript.hasSnapshot && transcript.source === 'native'" class="muted">{{ t('下方保留上次读取的历史。') }}</p><BButton v-if="transcript.source === 'native'" size="sm" @click="work.showRuntime">{{ session?.historyMode === 'native' ? t('查看临时运行记录') : t('查看 Kona 运行记录') }}</BButton><BButton v-else size="sm" @click="work.showNative">{{ t('重试读取历史') }}</BButton></div>
-        <div v-if="!hasCollaboration && !displayedItems.length && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome">
-          <EmptyStateIllustration v-if="!activeId" scene="newConversation" />
-          <h2>{{ session?.nativeLinked ? t('继续原来的任务') : t('今天想完成什么？') }}</h2>
-          <template v-if="session?.nativeLinked"><p>{{ transcript.source === 'native' ? t('原生会话尚无可显示的消息。') : t('继续使用 {0} 的原生上下文。', { 0: activeAgent?.name }) }}</p><BButton v-if="transcript.source !== 'native'" @click="work.showNative">{{ t('查看原生历史') }}</BButton></template>
-          <BButton v-if="!snapshot.projects.length" class="welcome-project-action" :disabled="!connected" @click="work.addProject">{{ t('选择项目') }}</BButton>
+        <div v-if="!hasCollaboration && !displayedItems.length && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))" class="welcome" :class="{ 'welcome-session': !!session }">
+          <template v-if="session">
+            <div class="welcome-session-card">
+              <div class="welcome-session-emblem">
+                <AgentIcon :agent="session.agentId" />
+              </div>
+              <div class="welcome-session-meta">
+                <span>{{ activeAgent?.name ?? session.agentId }}</span>
+                <code v-if="session.nativeLinked && session.nativeId" class="welcome-session-id">{{ session.nativeId.slice(0, 8) }}</code>
+              </div>
+              <h2>{{ session.nativeLinked ? (transcript.source === 'native' ? t('暂无可显示的原生消息') : t('继续原会话')) : t('开始当前对话') }}</h2>
+              <p>
+                {{
+                  session.nativeLinked
+                    ? (transcript.source === 'native'
+                        ? t('可直接发送消息继续上下文，或重新读取原生记录。')
+                        : t('继续使用 {0} 的原生上下文。', { 0: activeAgent?.name ?? session.agentId }))
+                    : t('在下方输入目标即可开始本次会话。')
+                }}
+              </p>
+              <div v-if="session.nativeLinked" class="welcome-session-actions">
+                <BButton v-if="transcript.source === 'native' && nativeHistoryAvailable" size="sm" variant="secondary" :disabled="transcript.loading" @click="work.refreshNative">
+                  <RefreshCw aria-hidden="true" />{{ t('重新读取') }}
+                </BButton>
+                <BButton v-else-if="transcript.source !== 'native' && nativeHistoryAvailable" size="sm" variant="secondary" :disabled="transcript.loading" @click="work.showNative">
+                  {{ t('查看原生历史') }}
+                </BButton>
+                <BButton v-if="transcript.source === 'native' && detail?.items?.length" size="sm" variant="ghost" @click="work.showRuntime">
+                  {{ session.historyMode === 'native' ? t('查看临时运行记录') : t('查看 Kona 运行记录') }}
+                </BButton>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <EmptyStateIllustration scene="newConversation" />
+            <h2>{{ t('今天想完成什么？') }}</h2>
+            <BButton v-if="!snapshot.projects.length" class="welcome-project-action" :disabled="!connected" @click="work.addProject">{{ t('选择项目') }}</BButton>
+          </template>
         </div>
         <div v-if="displayedItems.length" ref="conversationContent" class="transcript">
           <p v-if="!filteredItems.length" class="muted">{{ t('已加载消息中没有匹配结果。') }}</p>
