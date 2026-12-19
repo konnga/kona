@@ -139,7 +139,11 @@ export function registerTerminalLinks(terminal: Terminal, handlers: TerminalLink
             start: { x: toCol(start), y: bufferLineNumber },
             end: { x: toEndCol(end), y: bufferLineNumber },
           },
-          activate: () => handlers.openFile({ path: resolvedPath, line: lineNum, column: colNum }),
+          activate: () => handlers.openFile({
+            path: resolvedPath,
+            ...(lineNum !== undefined ? { line: lineNum } : {}),
+            ...(colNum !== undefined ? { column: colNum } : {}),
+          }),
         })
       }
 

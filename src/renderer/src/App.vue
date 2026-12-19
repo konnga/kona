@@ -117,7 +117,7 @@ const NativeSessionsPanel = defineAsyncComponent(() => import('./components/Nati
 import ModelPicker from './components/ModelPicker.vue'
 const AgentSetupPanel = defineAsyncComponent(() => import('./components/AgentSetupPanel.vue'))
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '../../shared/agent-setup'
-import type { AgentId, Session } from '../../shared/protocol'
+import type { AgentId, Project, Session } from '../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
 import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '../../shared/agent-models'
 

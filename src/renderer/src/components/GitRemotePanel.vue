@@ -157,8 +157,8 @@ onUnmounted(() => { generation++; readGeneration++; if (timer) clearInterval(tim
             <p v-if="page.reason" class="git-remote-notice-card" role="status">{{ page.reason }}</p>
             <template v-else>
               <div class="git-outgoing-counts">
-                <span class="git-outgoing-pill" :data-active="page.ahead > 0 || undefined">{{ t('待推送') }} {{ page.ahead }}</span>
-                <span class="git-outgoing-pill" :data-warn="page.behind > 0 || undefined">{{ t('本机目标独有') }} {{ page.behind }}</span>
+                <span class="git-outgoing-pill" :data-active="(page.ahead ?? 0) > 0 || undefined">{{ t('待推送') }} {{ page.ahead ?? 0 }}</span>
+                <span class="git-outgoing-pill" :data-warn="(page.behind ?? 0) > 0 || undefined">{{ t('本机目标独有') }} {{ page.behind ?? 0 }}</span>
               </div>
               <p v-if="page.status === 'diverged'" class="git-remote-banner">{{ t('双方都有独有提交，当前本机比较不是快进关系。') }}</p>
               <BScrollArea :label="t('待推送提交')" class="git-outgoing-commits">

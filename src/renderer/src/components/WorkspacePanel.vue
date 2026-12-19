@@ -203,7 +203,7 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
 <template>
   <ChangeWorkspaceLayout v-model:tree-open="treeOpen" scope="session" :files="treeFiles" :selected="selected" :loading="loading" :turn-available="turnAvailable"
     :totals="changes?.totals" :summary-hint="changes?.note" :refresh-disabled="loading"
-    @scope="emit('scope', $event)" @select="selectFile" @open-file="emit('openFile', $event)" @refresh="refresh">
+    @scope="emit('scope', $event)" @select="path => selectFile(path)" @open-file="emit('openFile', $event)" @refresh="refresh">
     <div ref="inspector" class="workspace-inspector">
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
       <ChangeDiffSkeleton v-if="loading" variant="panel" :label="t('读取工作目录')" />

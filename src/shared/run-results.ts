@@ -6,8 +6,9 @@ export interface FileVersion { path: string; hash: string; size: number; mode?: 
 export interface WorkspaceSample {
   files: FileVersion[]; sampledAt: number; complete: boolean; notices: string[]
 }
+export type RunArtifactChange = 'added' | 'modified' | 'deleted' | 'reported'
 export interface RunArtifact {
-  path: string; change: 'added' | 'modified' | 'deleted' | 'reported'
+  path: string; change: RunArtifactChange
   before: FileVersion | null; after: FileVersion | null; snapshot: boolean
   source: 'observed' | 'agent'; current: 'same' | 'changed' | 'missing' | 'unchecked'
 }

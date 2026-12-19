@@ -82,7 +82,14 @@ function editorAccess() {
   ]
 }
 function revealLine(number: number, column?: number, endColumn?: number) {
-  if (!editor) { pendingReveal = { line: number, column, endColumn }; return }
+  if (!editor) {
+    pendingReveal = {
+      line: number,
+      ...(column !== undefined ? { column } : {}),
+      ...(endColumn !== undefined ? { endColumn } : {}),
+    }
+    return
+  }
   const line = editor.state.doc.line(Math.max(1, Math.min(editor.state.doc.lines, number)))
   const anchor = column !== undefined ? Math.min(line.to, line.from + Math.max(0, column - 1)) : line.from
   const head = endColumn !== undefined ? Math.min(line.to, Math.max(anchor, line.from + Math.max(0, endColumn - 1))) : anchor
