@@ -50,7 +50,7 @@ try {
   await expect.poll(async()=> (await terminalData(session.id,info.id)).data).toContain('KONA_PTY_READY')
   await type('for n in $(seq 1 180); do printf "KONA_SCROLLBACK_%s\\n" "$n"; done')
   const terminalScreen = page.locator('.terminal-screen')
-  const renderedRows = terminalScreen.locator('.xterm-accessibility-tree')
+  const renderedRows = terminalScreen.locator('.xterm-rows')
   const track = terminalScreen.locator(':scope > .au-scroll-area-bar[data-orientation="vertical"]')
   const thumb = track.locator('.au-scroll-area-thumb')
   await expect(renderedRows).toContainText('KONA_SCROLLBACK_180')

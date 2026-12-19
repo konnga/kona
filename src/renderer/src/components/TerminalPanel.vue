@@ -246,6 +246,12 @@ function handleStream(event: TerminalStreamEvent) {
   if (event.sessionId !== props.session.id || event.terminalId !== selected.value) return
   if (event.terminal) applyTerminalInfo(event.terminal)
   if (!event.data) return
+  if (!props.active || document.hidden) {
+    after = undefined
+    pendingStream = ''
+    if (streamFrame !== undefined) { cancelAnimationFrame(streamFrame); streamFrame = undefined }
+    return
+  }
   if (after === undefined) {
     if (!polling) void poll()
     return
@@ -291,8 +297,12 @@ async function poll() {
   } catch (value) { if (seq === generation) { error.value = failure(value); inputFailed.value = true; if (terminal) terminal.options.disableStdin = true } }
   finally {
     polling = false
-    const hasStream = typeof window.desktop?.onTerminalData === 'function'
-    schedulePoll(error.value ? 1000 : hasStream ? 2000 : 125)
+    if (props.active && !document.hidden && !props.closing) {
+      const hasStream = typeof window.desktop?.onTerminalData === 'function'
+      schedulePoll(error.value ? 1000 : hasStream ? 2000 : 125)
+    } else if (timer) {
+      clearTimeout(timer); timer = undefined
+    }
   }
 }
 async function flush() {
@@ -314,7 +324,19 @@ watch(selected, () => {
   if (props.active) terminal?.focus()
 })
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
-watch(() => props.active, async active => { if (active) { await nextTick(); scheduleScrollSync(); void poll(); await resize(); terminal?.focus() } })
+watch(() => props.active, async active => {
+  if (active) {
+    await nextTick(); scheduleScrollSync(); void poll(); await resize(); terminal?.focus()
+  } else {
+    if (timer) { clearTimeout(timer); timer = undefined }
+    pendingStream = ''
+    if (streamFrame !== undefined) { cancelAnimationFrame(streamFrame); streamFrame = undefined }
+  }
+})
+function onDocumentVisibility() {
+  if (!document.hidden && props.active) void poll()
+  else if (document.hidden && timer) { clearTimeout(timer); timer = undefined }
+}
 watch(searchQuery, () => { if (searchOpen.value) runSearch(false) })
 watch([
   () => props.effectiveTheme,
@@ -327,7 +349,7 @@ watch([
 ], () => { theme() })
 onMounted(async () => {
   await nextTick(); if (!mount.value) return
-  terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000, fontSize: 13, lineHeight: 1.4, fontWeight: 450, fontWeightBold: 600, drawBoldTextInBrightColors: true, rescaleOverlappingGlyphs: true, minimumContrastRatio: 4.5, cursorBlink: !workbenchPreferences.reducedMotion, cursorInactiveStyle: 'outline', fontFamily: "'SF Mono', Menlo, Monaco, monospace", allowProposedApi: true, screenReaderMode: true, disableStdin: true, linkHandler: { activate: (_event, text) => { try { const url = new URL(text); if (['https:', 'http:'].includes(url.protocol)) void (openBrowser ? openBrowser(url.href) : api().openExternal(url.href)) } catch {} } } })
+  terminal = new Terminal({ cols: 80, rows: 24, scrollback: 1000, fontSize: 13, lineHeight: 1.4, fontWeight: 450, fontWeightBold: 600, drawBoldTextInBrightColors: true, rescaleOverlappingGlyphs: true, minimumContrastRatio: 4.5, cursorBlink: !workbenchPreferences.reducedMotion, cursorInactiveStyle: 'outline', fontFamily: "'SF Mono', Menlo, Monaco, monospace", allowProposedApi: true, screenReaderMode: false, disableStdin: true, linkHandler: { activate: (_event, text) => { try { const url = new URL(text); if (['https:', 'http:'].includes(url.protocol)) void (openBrowser ? openBrowser(url.href) : api().openExternal(url.href)) } catch {} } } })
   fit = new FitAddon(); terminal.loadAddon(fit)
   // Headless backend answers terminal queries. The display must not echo these
   // replies a second time or allow output to change the system clipboard.
@@ -391,7 +413,8 @@ onMounted(async () => {
   if (workspace) themeObserver.observe(workspace, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   media.addEventListener('change', theme)
-  void poll(); if (props.active) terminal.focus()
+  document.addEventListener('visibilitychange', onDocumentVisibility)
+  if (props.active) { void poll(); terminal.focus() }
 })
 onUnmounted(() => {
   disposed = true; generation++
@@ -401,7 +424,7 @@ onUnmounted(() => {
   if (streamFrame !== undefined) cancelAnimationFrame(streamFrame)
   unsubscribeStream?.()
   linkDisposable?.dispose()
-  observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); terminal?.dispose()
+  observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); document.removeEventListener('visibilitychange', onDocumentVisibility); terminal?.dispose()
 })
 defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
 </script>

@@ -16,7 +16,8 @@ import serialize from '@xterm/addon-serialize'
 const ptyRequire = createRequire(import.meta.url)
 const MAX_BUFFER = 512 * 1024
 interface Entry {
-  info: TerminalInfo; scope: string; child: ChildProcess; terminal: HeadlessTerminal; serializer: Serializer
+  info: TerminalInfo; scope: string; child: ChildProcess; terminal: HeadlessTerminal | null; serializer: Serializer | null
+  snapshot: string | null; explicitlyClosed: boolean
   ready: Promise<void>; closed: Promise<void>; sequence: number; resetAfter: number
   chunks: { sequence: number; data: string }[]; chars: number; parsed: Promise<void>
   pending: Map<string, { resolve: () => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>
@@ -54,7 +55,7 @@ export class Terminals {
     if (previous) { const entry = this.entry(sessionId, previous); await entry.ready; return { ...entry.info } }
     if (this.stopping) throw new Error(t('后台正在退出。'))
     if (this.activeCount() >= 8 || (sessionId !== GLOBAL_TERMINAL_SESSION_ID && this.list(sessionId).filter(info => info.state !== 'exited').length >= 3)) throw new Error(t('最多同时打开 8 个终端，每个会话最多 3 个。'))
-    for (const [id, entry] of this.entries) if (this.entries.size >= 32 && entry.info.state === 'exited') { entry.terminal.dispose(); this.entries.delete(id) }
+    for (const [id, entry] of this.entries) if (this.entries.size >= 16 && entry.info.state === 'exited') { entry.terminal?.dispose(); entry.terminal = null; entry.serializer = null; entry.snapshot = null; this.entries.delete(id) }
     const resolvedShell = resolveTerminalShell(customShell)
     const id = randomUUID(), info: TerminalInfo = { id, sessionId, cwd, shell: basename(resolvedShell.shell.replace(/\\/g, '/')), cols, rows, state: 'running', exitCode: null, createdAt: Date.now() }
     const terminal = new headless.Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true }), serializer = new serialize.SerializeAddon()
@@ -64,15 +65,31 @@ export class Terminals {
     const child = spawn(process.execPath, ['-e', TERMINAL_HOST_SOURCE], { env: hostEnv, cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
     let readyResolve!: () => void, readyReject!: (error: Error) => void, closeResolve!: () => void
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject }), closed = new Promise<void>(resolve => { closeResolve = resolve })
-    const entry: Entry = { info, scope, child, terminal, serializer, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
+    const entry: Entry = { info, scope, child, terminal, serializer, snapshot: null, explicitlyClosed: false, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
     this.entries.set(id, entry); this.requests.set(requestId, id)
     if (this.requests.size > 200) this.requests.delete(this.requests.keys().next().value!)
     const timer = setTimeout(() => { readyReject(new Error(t('终端启动超时。'))); void this.close(sessionId, id) }, 10000)
+    const releaseBuffers = (keepSnapshot: boolean) => {
+      if (keepSnapshot && entry.terminal && entry.serializer && entry.snapshot === null) {
+        try { entry.snapshot = entry.serializer.serialize() } catch { entry.snapshot = '' }
+      }
+      if (!keepSnapshot) entry.snapshot = null
+      if (entry.terminal) { entry.terminal.dispose(); entry.terminal = null }
+      entry.serializer = null
+      entry.chunks = []
+      entry.chars = 0
+      entry.inputs.clear()
+      entry.inputChars = 0
+    }
     const finish = (code: number | null) => {
       clearTimeout(timer); readyReject(new Error(t('终端启动失败或已退出。')))
       entry.info.state = 'exited'; entry.info.exitCode ??= code
       for (const pending of entry.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(t('终端已经结束。'))) }
-      entry.pending.clear(); closeResolve(); this.changed()
+      entry.pending.clear()
+      entry.parsed = entry.parsed.catch(() => {}).then(() => {
+        releaseBuffers(!entry.explicitlyClosed)
+      })
+      closeResolve(); this.changed()
       this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data: '', terminal: { ...entry.info } })
     }
     child.on('error', () => finish(null)); child.on('close', code => finish(code))
@@ -122,6 +139,10 @@ export class Terminals {
   }
   async read(sessionId: string, id: string, after?: number): Promise<TerminalFrame> {
     const entry = this.entry(sessionId, id); await entry.parsed
+    if (!entry.terminal || !entry.serializer) {
+      const reset = after === undefined || after > entry.sequence || after < entry.sequence
+      return { terminal: { ...entry.info }, sequence: entry.sequence, reset, data: reset ? (entry.snapshot ?? '') : '' }
+    }
     const reset = after === undefined || after > entry.sequence || after < entry.resetAfter || after < (entry.chunks[0]?.sequence ?? 1) - 1
     return { terminal: { ...entry.info }, sequence: entry.sequence, reset, data: reset ? entry.serializer.serialize() : entry.chunks.filter(chunk => chunk.sequence > after!).map(chunk => chunk.data).join('') }
   }
@@ -138,17 +159,26 @@ export class Terminals {
     const entry = this.entry(sessionId, id)
     if (entry.info.cols === cols && entry.info.rows === rows) return
     await entry.parsed; await this.command(entry, { type: 'resize', cols, rows })
-    entry.terminal.resize(cols, rows); entry.info.cols = cols; entry.info.rows = rows
+    entry.terminal?.resize(cols, rows); entry.info.cols = cols; entry.info.rows = rows
     entry.resetAfter = ++entry.sequence
   }
   async close(sessionId: string, id: string): Promise<void> {
     const entry = this.entry(sessionId, id)
-    if (entry.info.state === 'exited') return
+    entry.explicitlyClosed = true
+    if (entry.info.state === 'exited') {
+      await entry.parsed
+      entry.snapshot = null
+      if (entry.terminal) { entry.terminal.dispose(); entry.terminal = null }
+      entry.serializer = null
+      entry.chunks = []; entry.chars = 0; entry.inputs.clear(); entry.inputChars = 0
+      return
+    }
     entry.info.state = 'closing'; this.changed()
     if (entry.child.connected) entry.child.send({ type: 'close' }, () => {})
     else entry.child.kill('SIGTERM')
     const timer = setTimeout(() => entry.child.kill('SIGTERM'), 3000)
-    try { await entry.closed } finally { clearTimeout(timer) }
+    try { await entry.closed; await entry.parsed } finally { clearTimeout(timer) }
+    entry.snapshot = null
   }
-  async dispose(): Promise<void> { this.stopping = true; await Promise.allSettled([...this.entries.values()].map(entry => this.close(entry.info.sessionId, entry.info.id))); for (const entry of this.entries.values()) entry.terminal.dispose(); this.entries.clear() }
+  async dispose(): Promise<void> { this.stopping = true; await Promise.allSettled([...this.entries.values()].map(entry => this.close(entry.info.sessionId, entry.info.id))); for (const entry of this.entries.values()) { entry.terminal?.dispose(); entry.terminal = null; entry.serializer = null; entry.snapshot = null } this.entries.clear() }
 }
