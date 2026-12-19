@@ -96,7 +96,15 @@ export function useSessionNavigation() {
       }
     }
   }
-  return { preferences, limits, setExpanded, reveal, setSort, showMore, togglePinned, forgetProject }
+  function forgetSession(id: string) {
+    preferences.pinned = preferences.pinned.filter(key => key !== id && key !== `session:${id}`)
+    preferences.completedUnread = preferences.completedUnread.filter(key => key !== id)
+    for (const scope of Object.keys(preferences.sessionOrders)) {
+      const list = preferences.sessionOrders[scope]
+      if (list) preferences.sessionOrders[scope] = list.filter(key => key !== id)
+    }
+  }
+  return { preferences, limits, setExpanded, reveal, setSort, showMore, togglePinned, forgetProject, forgetSession }
 }
 
 export const sessionScope = (projectId: string, archived: boolean, agentId?: AgentId) =>

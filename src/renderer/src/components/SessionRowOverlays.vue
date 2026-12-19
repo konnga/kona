@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { BMenu, BTooltip, type MenuEntry } from '@buddy-ui/vue'
-import { Archive, ArchiveRestore, Columns2, Copy, Eye, EyeOff, Folder, GitFork, Monitor, Pencil, Pin, PinOff } from '@lucide/vue'
+import { Archive, ArchiveRestore, Columns2, Copy, Eye, EyeOff, Folder, GitFork, Monitor, Pencil, Pin, PinOff, Trash2 } from '@lucide/vue'
 import { sessionActive } from '../../../shared/tasks'
 import { formatRelativeTime } from '../relative-time'
 import type { NavigationTreeNode, SessionNode, SessionRowAction } from '../session-navigation'
@@ -109,7 +109,7 @@ function menuKey(event: KeyboardEvent) {
 
 const icons: Record<string, typeof Pin> = {
   rename: Pencil, pin: Pin, unread: Eye, read: EyeOff, split: Columns2, fork: GitFork,
-  copy: Copy, archive: Archive, restore: ArchiveRestore,
+  copy: Copy, archive: Archive, restore: ArchiveRestore, delete: Trash2,
 }
 const items = computed<MenuEntry[]>(() => {
   const node = target.value
@@ -138,6 +138,7 @@ const items = computed<MenuEntry[]>(() => {
   entries.push(session?.archived
     ? { id: 'restore', label: t('恢复会话'), shortcut: 'A', separatorBefore: true, disabled: unavailable }
     : { id: 'archive', label: t('归档'), shortcut: 'A', separatorBefore: true, disabled: unavailable || busy })
+  entries.push({ id: 'delete', label: t('删除'), shortcut: 'D', danger: true, disabled: unavailable || busy })
   return entries
 })
 async function select(action: string) {

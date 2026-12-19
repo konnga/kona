@@ -470,6 +470,7 @@ export class Manager {
     const pendingSessions = sessions.map(session => this.codexTurns.has(session.id) && requests.has(session.id) ? { ...session, state: 'running' as const } : session)
     return {
       projects: this.store.projects(), sessions, tasks,
+      hiddenNativeThreads: this.store.hiddenNativeThreads(),
       latestRuns, queueWork: this.store.taskQueue.overview(), workActivities,
       agents: this.agents.map(agent => ({ ...agent, modelCheckRunning: this.modelChecks.has(agent.id), nativeAccount: this.accounts.status(agent.id), accountRevision: `${this.profiles.selected(agent.id)}:${this.accounts.revision(agent.id)}`, selectedProfile: this.profiles.selected(agent.id) ? this.profiles.get(this.profiles.selected(agent.id)) : undefined, installation: this.installer.status(agent.id) })),
       pending: pendingWork(tasks, pendingSessions, requests, this.store.codeReviews.pending()),
@@ -1706,6 +1707,37 @@ export class Manager {
     this.drivers.get(id)?.dispose(); this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id)
     this.codexTurns.detach(id)
     this.store.archive(id, archived); this.changed({ sessionId: id })
+  }
+  async deleteSession(id: string): Promise<void> {
+    if (this.closing) throw new Error(t('后台正在退出'))
+    if (this.gitWrites.size) throw new Error(t('请等待 Git 操作完成。'))
+    if (this.fileWrites.size) throw new Error(t('请等待文件保存完成。'))
+    if (this.resultJobs.size) throw new Error(t('结果仍在处理，请完成后再操作。'))
+    if (this.runs.has(id) || this.codexTurns.has(id)) throw new Error(t('请先停止正在运行的会话，再删除。'))
+    this.store.session(id)
+    this.drivers.get(id)?.dispose()
+    this.drivers.delete(id)
+    this.driverModes.delete(id)
+    this.driverLastActive.delete(id)
+    this.staleDrivers.delete(id)
+    this.activityFailures.delete(id)
+    this.codexTurns.detach(id)
+    for (const [key, value] of this.branchPlans) if (value.sessionId === id) this.branchPlans.delete(key)
+    for (const [key, value] of this.operationPlans) if (value.sessionId === id) this.operationPlans.delete(key)
+    for (const [key, value] of this.pushPlans) if (value.sessionId === id) { value.abort.abort(); this.pushPlans.delete(key) }
+    const terminals = this.terminalManager.list(id)
+    await Promise.allSettled(terminals.map(info => this.terminalManager.close(info.sessionId, info.id)))
+    if (this.closing) throw new Error(t('后台正在退出'))
+    if (this.runs.has(id) || this.codexTurns.has(id)) throw new Error(t('请先停止正在运行的会话，再删除。'))
+    const { attachmentPaths } = this.store.deleteSession(id)
+    this.orchestration.removeSessionReferences(id)
+    await Promise.allSettled(attachmentPaths.map(path => rm(path, { force: true })))
+    this.changed({})
+  }
+  hideNativeThread(projectId: string, id: import('../shared/protocol').AgentId, profileId: string, nativeId: string): void {
+    const key = `native:${JSON.stringify([projectId, id, profileId, nativeId])}`
+    this.store.hideNativeThread(key)
+    this.changed({})
   }
   private async checkProjectTasks(id: string, cwd: string, root: string | null) {
     if (workspaceProjectId(id) === null) return

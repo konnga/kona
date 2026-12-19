@@ -220,6 +220,8 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('sessions.stop'), id: short }),
   z.object({ method: z.literal('sessions.rename'), id: short, title: z.string().trim().min(1).max(200) }),
   z.object({ method: z.literal('sessions.archive'), id: short, archived: z.boolean() }),
+  z.object({ method: z.literal('sessions.delete'), id: short }),
+  z.object({ method: z.literal('native.hide'), projectId: short, agentId: short, profileId: z.string().max(256), nativeId: short }),
   z.object({ method: z.literal('sessions.changes'), id: short }),
   z.object({ method: z.literal('sessions.metrics'), id: short, refresh: z.boolean().optional() }),
   z.object({ method: z.literal('sessions.gitSummary'), id: short, refresh: z.boolean().optional() }),
@@ -494,6 +496,8 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'sessions.stop': return manager.stop(p.id)
     case 'sessions.rename': return manager.rename(p.id, p.title)
     case 'sessions.archive': return manager.archive(p.id, p.archived)
+    case 'sessions.delete': return manager.deleteSession(p.id)
+    case 'native.hide': return manager.hideNativeThread(p.projectId, agentId(p.agentId), p.profileId, p.nativeId)
     case 'usage.dashboard': return manager.usageDashboard(p.query, p.refresh)
     case 'usage.details': return manager.usageDetails(p.input)
     case 'usage.price-settings': return manager.usagePriceSettings()

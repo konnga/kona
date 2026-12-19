@@ -256,13 +256,87 @@ export class Store {
     try {
       const session = this.createSession(projectId, agentId, '', undefined, 'native')
       this.db.prepare('UPDATE sessions SET native_id=?,native_linked=1,title=? WHERE id=?').run(nativeId, title.slice(0, 200), session.id)
-      this.db.exec('COMMIT'); return this.session(session.id)
+      this.db.exec('COMMIT')
+      const profileId = this.setting(`agent.${agentId}.profile`) ?? ''
+      this.unhideNativeThread(`native:${JSON.stringify([projectId, agentId, profileId, nativeId])}`)
+      return this.session(session.id)
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
   nativeId(id: string, nativeId: string): void { this.db.prepare('UPDATE sessions SET native_id=? WHERE id=?').run(nativeId, id) }
   setModel(id: string, model: string): void { this.db.prepare('UPDATE sessions SET model=?,updated_at=? WHERE id=?').run(model, Date.now(), id) }
   rename(id: string, title: string): void { this.session(id); this.db.prepare('UPDATE sessions SET title=?,updated_at=? WHERE id=?').run(title, Date.now(), id) }
   archive(id: string, archived: boolean): void { this.session(id); this.db.prepare('UPDATE sessions SET archived=?,updated_at=? WHERE id=?').run(archived ? 1 : 0, Date.now(), id) }
+  hiddenNativeThreads(): string[] {
+    try {
+      const raw = this.setting('native-threads.hidden')
+      if (!raw) return []
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? [...new Set(parsed.filter((item): item is string => typeof item === 'string' && !!item))] : []
+    } catch { return [] }
+  }
+  hideNativeThread(key: string): void {
+    const set = new Set(this.hiddenNativeThreads())
+    if (set.has(key)) return
+    set.add(key)
+    this.setSetting('native-threads.hidden', JSON.stringify([...set]))
+  }
+  unhideNativeThread(key: string): void {
+    const set = new Set(this.hiddenNativeThreads())
+    if (!set.delete(key)) return
+    this.setSetting('native-threads.hidden', JSON.stringify([...set]))
+  }
+  deleteSession(id: string): { session: Session; attachmentPaths: string[] } {
+    const session = this.session(id)
+    const runIds = (this.db.prepare('SELECT id FROM runs WHERE session_id=?').all(id) as { id: string }[]).map(row => String(row.id))
+    const taskRows = this.db.prepare('SELECT task_id FROM task_sessions WHERE session_id=? UNION SELECT id AS task_id FROM tasks WHERE current_session_id=?').all(id, id) as { task_id: string }[]
+    const taskIds = [...new Set(taskRows.map(row => String(row.task_id)))]
+    const attachmentPaths = (this.db.prepare('SELECT path FROM attachments WHERE session_id=?').all(id) as { path: string }[]).map(row => String(row.path))
+
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const taskId of taskIds) {
+        this.db.prepare('DELETE FROM task_queue_entries WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_queue_entries WHERE batch_id IN (SELECT id FROM task_queue_batches WHERE parent_id=?)').run(taskId)
+        this.db.prepare('DELETE FROM task_queue_batches WHERE parent_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_dependencies WHERE task_id=? OR dependency_id=?').run(taskId, taskId)
+        this.db.prepare('DELETE FROM task_dependency_inputs WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_delegations WHERE child_id=? OR parent_id=?').run(taskId, taskId)
+        this.db.prepare('DELETE FROM task_results WHERE child_id=? OR parent_id=?').run(taskId, taskId)
+        this.db.prepare('DELETE FROM task_result_receipts WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_preset_snapshots WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_pull_requests WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_events WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM task_sessions WHERE task_id=?').run(taskId)
+        this.db.prepare('DELETE FROM tasks WHERE id=?').run(taskId)
+      }
+      this.db.prepare('DELETE FROM task_delegations WHERE source_session_id=?').run(id)
+      this.db.prepare('DELETE FROM task_queue_entries WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM task_sessions WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM pull_request_attempts WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM code_reviews WHERE session_id=?').run(id)
+      for (const runId of runIds) {
+        this.db.prepare('DELETE FROM task_dependency_inputs WHERE run_id=?').run(runId)
+        this.db.prepare('DELETE FROM task_result_receipts WHERE run_id=?').run(runId)
+        this.db.prepare('DELETE FROM run_evidence WHERE run_id=?').run(runId)
+        this.db.prepare('DELETE FROM run_reports WHERE run_id=?').run(runId)
+      }
+      this.db.prepare('DELETE FROM items WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM runs WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM attachments WHERE session_id=?').run(id)
+      this.db.prepare('DELETE FROM settings WHERE key LIKE ?').run(`session.${id}.%`)
+      this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    this.transient.delete(id)
+    if (session.nativeId) {
+      const nativeKey = `native:${JSON.stringify([session.projectId, session.agentId, session.profileId ?? '', session.nativeId])}`
+      this.hideNativeThread(nativeKey)
+    }
+    return { session, attachmentPaths }
+  }
   items(sessionId: string): ChatItem[] {
     const session = this.session(sessionId)
     if (session.historyMode === 'native') {

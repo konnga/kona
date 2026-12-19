@@ -800,6 +800,16 @@ export class OrchestrationService {
     }
   }
 
+  removeSessionReferences(sessionId: string): void {
+    const beforeWorkers = this.workers.length
+    this.workers = this.workers.filter(w => w.parentSessionId !== sessionId && w.childSessionId !== sessionId)
+    if (this.workers.length !== beforeWorkers) this.saveWorkers()
+    if (sessionId in this.sessionPresets) {
+      delete this.sessionPresets[sessionId]
+      this.saveSessionPresets()
+    }
+  }
+
   listWorkers(parentSessionId?: string): OrchestrationWorker[] {
     const filtered = parentSessionId
       ? this.workers.filter(w => w.parentSessionId === parentSessionId)

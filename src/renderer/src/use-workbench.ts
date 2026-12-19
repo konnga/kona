@@ -494,6 +494,36 @@ export function useWorkbench() {
   async function archive(id: string, archived: boolean) {
     return attempt(async () => { await api().archive(id, archived); await refresh(); return true })
   }
+  async function deleteSession(id: string): Promise<boolean> {
+    const ok = await attempt(async () => {
+      await api().deleteSession(id)
+      if (activeId.value === id) {
+        activeId.value = ''
+        detail.value = null
+        void native.select(null)
+      }
+      delete drafts[id]
+      delete attachmentsBySession[id]
+      delete executionModesBySession[id]
+      delete queuedBySession[id]
+      delete referencesBySession[id]
+      codexDrafts.delete(id)
+      pendingCodex.delete(id)
+      unsent.delete(id)
+      userStoppedSessions.delete(id)
+      await refresh()
+      return true
+    })
+    return ok === true
+  }
+  async function hideNativeThread(projectId: string, agentId: AgentId, profileId: string, nativeId: string): Promise<boolean> {
+    const ok = await attempt(async () => {
+      await api().hideNativeThread(projectId, agentId, profileId, nativeId)
+      await refresh()
+      return true
+    })
+    return ok === true
+  }
   async function rename(target: string | Omit<NativeReadInput, 'cursor'>, title: string) {
     await attempt(async () => {
       const id = typeof target === 'string' ? target : (await api().linkNativeSession(target)).id
@@ -550,5 +580,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, deleteSession, hideNativeThread, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

@@ -72,6 +72,7 @@ export interface Attachment { id: string; name: string; size: number }
 export interface AttachmentInput { name: string; data: string }
 export interface Snapshot {
   projects: Project[]; sessions: Session[]; agents: AgentInfo[]
+  hiddenNativeThreads?: string[]
   tasks?: import('./tasks').Task[]; pending?: import('./tasks').PendingWork[]
   latestRuns?: import('./tasks').TaskRun[]
   queueWork?: import('./work-overview').QueueWork[]
@@ -122,6 +123,8 @@ export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, Platfo
   answer(input: PermissionAnswer): Promise<void>
   rename(id: string, title: string): Promise<void>
   archive(id: string, archived: boolean): Promise<void>
+  deleteSession(id: string): Promise<void>
+  hideNativeThread(projectId: string, agentId: AgentId, profileId: string, nativeId: string): Promise<void>
   changes(id: string): Promise<WorkspaceChanges>
   diff(id: string, path: string): Promise<string>
   handoff(id: string, agentId: AgentId, instruction: string): Promise<Session>

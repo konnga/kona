@@ -1065,7 +1065,7 @@ const composerProjectOptions = computed(() => [
   { value: SCRATCH_PROJECT_ID, label: t('不在项目中工作') },
   ...snapshot.value.projects.map(project => ({ value: project.id, label: project.name })),
 ])
-const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? t('查看临时记录') : t('查看运行记录')) : t('查看原生历史'), disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? t('返回精简会话') : t('查看逐条记录') }, { id: 'search', label: t('搜索已加载消息'), shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: t('附加多仓库 / 只读参考目录'), disabled: !!session.value?.archived || !connected.value }, ...(session.value?.worktree ? [{ id: 'merge-worktree', label: t('合并 Worktree 到主分支'), disabled: running.value || !!session.value?.archived || !connected.value }] : []), { id: 'promote-task', label: t('转为任务（启用计划与验收）'), disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: t('重命名') }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? t('取消置顶') : t('置顶会话'), disabled: !!session.value?.archived }, { id: 'handoff', label: t('移交给其他 Agent'), disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? t('恢复会话') : t('归档会话'), disabled: running.value }])
+const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? t('查看临时记录') : t('查看运行记录')) : t('查看原生历史'), disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? t('返回精简会话') : t('查看逐条记录') }, { id: 'search', label: t('搜索已加载消息'), shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: t('附加多仓库 / 只读参考目录'), disabled: !!session.value?.archived || !connected.value }, ...(session.value?.worktree ? [{ id: 'merge-worktree', label: t('合并 Worktree 到主分支'), disabled: running.value || !!session.value?.archived || !connected.value }] : []), { id: 'promote-task', label: t('转为任务（启用计划与验收）'), disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: t('重命名') }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? t('取消置顶') : t('置顶会话'), disabled: !!session.value?.archived }, { id: 'handoff', label: t('移交给其他 Agent'), disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? t('恢复会话') : t('归档会话'), disabled: running.value }, { id: 'delete', label: t('删除会话'), danger: true, separatorBefore: true, disabled: running.value }])
 const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!activeAgent.value?.supported))
 const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value && !nativeTurnControl.value)
 const composerMedia = useComposerMediaDrop({
@@ -1218,6 +1218,22 @@ async function collaborationFeedback(value: { sessionId: string; text: string })
 async function onSessionAction(node: SessionNode, action: SessionRowAction) {
   const { row, projectId } = node
   if (action === 'read') return clearCompletedUnread(node.id)
+  if (action === 'delete') {
+    if (row.session) {
+      requestDeleteSession({ kind: 'session', session: row.session })
+    } else if (row.thread) {
+      const scan = discovery.state[discoveryKey(projectId, row.agentId)]
+      requestDeleteSession({
+        kind: 'native',
+        projectId,
+        agentId: row.agentId,
+        profileId: scan?.profileId ?? '',
+        nativeId: row.thread.id,
+        title: row.title,
+      })
+    }
+    return
+  }
   if (typeof action === 'object') {
     const target = row.session?.id ?? (row.thread && { projectId, agentId: row.agentId, nativeId: row.thread.id })
     if (target) await work.rename(target, action.rename)
@@ -1256,6 +1272,7 @@ async function menu(id: string): Promise<void> {
   else if (id === 'merge-worktree') sessionMergeOpen.value = true
   else if (id === 'attached-projects') void openAttachedProjects()
   else if (id === 'promote-task') await promoteCurrentSession()
+  else if (id === 'delete' && session.value) requestDeleteSession({ kind: 'session', session: session.value })
 }
 
 const sessionMergeOpen = ref(false)
@@ -1473,6 +1490,63 @@ async function confirmRemoveProject() {
     removeProjectBusy.value = false
     removeProjectOpen.value = false
     removeProjectTarget.value = null
+  }
+}
+
+type DeleteSessionTarget =
+  | { kind: 'session'; session: Session }
+  | { kind: 'native'; projectId: string; agentId: AgentId; profileId: string; nativeId: string; title: string }
+
+const deleteSessionTarget = ref<DeleteSessionTarget | null>(null)
+const deleteSessionOpen = ref(false)
+const deleteSessionBusy = ref(false)
+const deleteSessionTitle = computed(() => {
+  const target = deleteSessionTarget.value
+  if (!target) return ''
+  return target.kind === 'session' ? target.session.title : target.title
+})
+const deleteSessionDescription = computed(() => {
+  const target = deleteSessionTarget.value
+  if (!target) return ''
+  if (target.kind === 'native' || target.session.nativeLinked) {
+    return t('将从 Kona 中删除此会话记录并从列表隐藏该原生会话；不会删除 Agent 原生客户端里的原始历史文件，也不会删除本地代码文件。')
+  }
+  return t('将永久删除此会话在 Kona 中保存的聊天记录与附件，无法恢复；不会删除本地项目代码文件。')
+})
+function requestDeleteSession(target: DeleteSessionTarget) {
+  deleteSessionTarget.value = target
+  deleteSessionOpen.value = true
+}
+async function confirmDeleteSession() {
+  const target = deleteSessionTarget.value
+  if (!target || deleteSessionBusy.value) return
+  deleteSessionBusy.value = true
+  const title = target.kind === 'session' ? target.session.title : target.title
+  try {
+    if (target.kind === 'session') {
+      const id = target.session.id
+      const ok = await work.deleteSession(id)
+      if (!ok) {
+        appMessage.error(work.error.value || t('删除会话失败'), { duration: 4500, closable: true })
+        return
+      }
+      sessionNavigation.forgetSession(id)
+      manualUnread.delete(id)
+      for (const pane of [...secondaryPanes.value]) {
+        if (pane.sessionId === id) await closePane(pane.id)
+      }
+    } else {
+      const ok = await work.hideNativeThread(target.projectId, target.agentId, target.profileId, target.nativeId)
+      if (!ok) {
+        appMessage.error(work.error.value || t('删除会话失败'), { duration: 4500, closable: true })
+        return
+      }
+    }
+    appMessage.success(t('已删除会话「{0}」', { 0: title }), { duration: 2800 })
+  } finally {
+    deleteSessionBusy.value = false
+    deleteSessionOpen.value = false
+    deleteSessionTarget.value = null
   }
 }
 async function selectNative(session: Session): Promise<void> {
@@ -2839,6 +2913,17 @@ useWorkbenchShortcuts({
       danger
       @confirm="confirmRemoveProject"
       @cancel="removeProjectTarget = null"
+    />
+    <BAlertDialog
+      v-model:open="deleteSessionOpen"
+      :title="t('删除会话「{0}」？', { 0: deleteSessionTitle })"
+      :description="deleteSessionDescription"
+      :confirm-label="deleteSessionBusy ? t('正在删除…') : t('删除会话')"
+      :cancel-label="t('取消')"
+      :confirm-disabled="deleteSessionBusy"
+      danger
+      @confirm="confirmDeleteSession"
+      @cancel="deleteSessionTarget = null"
     />
     <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" @action="appMessage.triggerAction" />
   </BProvider>

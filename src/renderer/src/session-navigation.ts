@@ -28,7 +28,7 @@ export type NavigationTreeNode = TreeNode & (
   | { kind: 'scan-error'; projectId: string; agent: NavigationAgent }
 );
 export type SessionNode = Extract<NavigationTreeNode, { kind: 'session' }>;
-export type SessionRowAction = { rename: string } | 'pin' | 'unread' | 'read' | 'archive' | 'restore' | 'fork' | 'split';
+export type SessionRowAction = { rename: string } | 'pin' | 'unread' | 'read' | 'archive' | 'restore' | 'delete' | 'fork' | 'split';
 
 export const recentSessionLimit = 5;
 export const additionalSessionLimit = 10;
@@ -136,7 +136,8 @@ export function navigationGroups(
               updatedAt: session.updatedAt || session.createdAt,
               session,
             }));
-          if (scan)
+          if (scan) {
+            const hiddenNative = new Set(snapshot.hiddenNativeThreads ?? []);
             for (const thread of scan.threads) {
               // A native identity is scoped to the configured profile. Archived references stay archived.
               const linked = local.find(
@@ -157,6 +158,7 @@ export function navigationGroups(
                 continue;
               }
               const key = nativeNavigationKey(project.id, id, scan.profileId, thread.id);
+              if (hiddenNative.has(key)) continue;
               rows.push({
                 key,
                 orderKey: key,
@@ -168,6 +170,7 @@ export function navigationGroups(
                 thread,
               });
             }
+          }
           const matches = rows.filter(
             (row) =>
               !query ||
