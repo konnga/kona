@@ -18,6 +18,10 @@ const address = ref(''), error = ref(''), working = ref(false)
 const addressPlaceholder = computed(() => t('输入网址、localhost:端口 或 file:// 本地文件'))
 const field = ref<InstanceType<typeof BTextField>>(), host = ref<HTMLElement>()
 let stop: (() => void) | undefined, stopDesign: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
+let heartbeat: ReturnType<typeof setInterval> | undefined
+let resizeObserver: ResizeObserver | undefined
+let overlayObserver: MutationObserver | undefined
+let listeningLayout = false
 function api() { if (!window.desktop) throw new Error(t('请在桌面应用中使用浏览器。')); return window.desktop }
 function accept(next: BrowserState) { if (!disposed && next.revision >= state.value.revision) state.value = next }
 watch(() => [tab.value?.id, tab.value?.url], () => { address.value = tab.value?.url ?? '' })
@@ -114,22 +118,60 @@ function frame(forceHide = false) {
     }
   }
   const value = { tabId: props.tabId, bounds }
-  const key = JSON.stringify(value), now = performance.now()
+  const key = bounds
+    ? `${props.tabId ?? ''}:${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.width)},${Math.round(bounds.height)}`
+    : `${props.tabId ?? ''}:null`
+  const now = performance.now()
   if (key === lastSent && (bounds === null || now - sentAt < 500)) return
   lastSent = key; sentAt = now
   void window.desktop.browserViewport({ ...value, sequence: ++viewportSequence }).catch(() => {})
 }
+function scheduleFrame() {
+  if (!shouldPoll() || animation) return
+  animation = requestAnimationFrame(() => {
+    animation = 0
+    frame()
+  })
+}
 function stopTick() {
   if (animation) { cancelAnimationFrame(animation); animation = 0 }
+  if (heartbeat !== undefined) { clearInterval(heartbeat); heartbeat = undefined }
+  resizeObserver?.disconnect(); resizeObserver = undefined
+  overlayObserver?.disconnect(); overlayObserver = undefined
+  if (listeningLayout) {
+    window.removeEventListener('resize', scheduleFrame)
+    window.removeEventListener('scroll', scheduleFrame, true)
+    listeningLayout = false
+  }
 }
 function syncTick() {
   if (!shouldPoll()) { stopTick(); frame(true); return }
-  if (!animation) animation = requestAnimationFrame(tick)
-}
-function tick() {
-  animation = 0
-  frame()
-  if (shouldPoll()) animation = requestAnimationFrame(tick)
+  scheduleFrame()
+  if (!resizeObserver) {
+    resizeObserver = new ResizeObserver(scheduleFrame)
+    if (host.value) resizeObserver.observe(host.value)
+    resizeObserver.observe(document.documentElement)
+  }
+  if (!overlayObserver) {
+    overlayObserver = new MutationObserver(scheduleFrame)
+    overlayObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'data-state', 'hidden', 'aria-hidden'],
+    })
+  }
+  if (!listeningLayout) {
+    window.addEventListener('resize', scheduleFrame, { passive: true })
+    window.addEventListener('scroll', scheduleFrame, { capture: true, passive: true })
+    listeningLayout = true
+  }
+  if (heartbeat === undefined) {
+    heartbeat = setInterval(() => {
+      if (shouldPoll()) frame()
+      else stopTick()
+    }, 1000)
+  }
 }
 watch(() => [props.active, props.tabId] as const, async ([active]) => {
   if (!active) { stopTick(); frame(true) }
