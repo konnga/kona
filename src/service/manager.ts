@@ -1984,6 +1984,7 @@ export class Manager {
   gitStage(id: string, path: string, revision: string, unstage = false) { return this.gitWrite(id, cwd => gitWorkspace.gitStage(cwd, path, revision, unstage)) }
   gitStageAll(id: string, side: GitSide, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitStageAll(cwd, side, revision)) }
   gitRestoreUnstaged(id: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitRestoreUnstaged(cwd, revision)) }
+  gitRestoreFile(id: string, path: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitRestoreFile(cwd, path, revision)) }
   gitApplyHunk(id: string, path: string, side: GitSide, revision: string, hunkId: string) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyHunk(cwd, path, side, revision, hunkId)) }
   gitApplyLines(id: string, path: string, side: GitSide, revision: string, lineIds: string[]) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyLines(cwd, path, side, revision, lineIds)) }
   gitCommit(id: string, message: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitCommit(cwd, message, revision)) }

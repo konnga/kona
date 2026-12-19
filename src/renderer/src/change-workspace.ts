@@ -1,9 +1,10 @@
 import { t, liveI18n } from './i18n'
 import { reactive } from 'vue'
-import type { GitLineStats, GitLineTotals, GitSide } from '../../shared/git'
+import type { GitLineStats, GitLineTotals } from '../../shared/git'
 
-export type ChangeScope = GitSide | 'session' | 'conflict' | 'branch' | 'history' | 'turn'
+export type ChangeScope = 'working' | 'session' | 'conflict' | 'branch' | 'history' | 'turn'
 export interface ChangeFile { path: string; status: string; stats?: GitLineStats | undefined }
+export interface ChangeFileGroup { id: string; label: string; files: readonly ChangeFile[] }
 
 export const changeDiffDisplay = reactive({ wrap: false, hideContext: false, split: false })
 
@@ -19,8 +20,7 @@ export function changeFileTotals(files: readonly ChangeFile[]): GitLineTotals | 
 }
 
 export const changeScopes: readonly { value: ChangeScope; label: string }[] = liveI18n(() => ([
-  { value: 'unstaged', label: t('未暂存') },
-  { value: 'staged', label: t('已暂存') },
+  { value: 'working', label: t('更改') },
   { value: 'session', label: t('会话变更') },
   { value: 'branch', label: t('分支对比') },
   { value: 'history', label: t('提交历史') },
@@ -39,4 +39,4 @@ export function changeScopeOptions(
   ]
 }
 
-export function gitChangeScope(scope: ChangeScope): scope is GitSide | 'conflict' { return scope === 'unstaged' || scope === 'staged' || scope === 'conflict' }
+export function gitChangeScope(scope: ChangeScope): scope is 'working' | 'conflict' { return scope === 'working' || scope === 'conflict' }

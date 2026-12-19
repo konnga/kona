@@ -2,8 +2,9 @@
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, onUnmounted, ref, shallowReactive, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSpinner, BTextArea } from '@buddy-ui/vue'
+import { BButton, BDisclosureGroup, BTextArea } from '@buddy-ui/vue'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import type { ChangeScope } from '../change-workspace'
 import CodeReviews from './CodeReviews.vue'
@@ -200,12 +201,12 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
 </script>
 
 <template>
-  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" scope="session" :files="treeFiles" :selected="selected" :turn-available="turnAvailable"
+  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" scope="session" :files="treeFiles" :selected="selected" :loading="loading" :turn-available="turnAvailable"
     :totals="changes?.totals" :summary-hint="changes?.note" :refresh-disabled="loading"
-    @scope="emit('scope', $event)" @select="selectFile" @open-file="emit('openFile', $event)" @refresh="refresh" @history="emit('history')">
+    @scope="emit('scope', $event)" @select="selectFile" @open-file="emit('openFile', $event)" @refresh="refresh">
     <div ref="inspector" class="workspace-inspector">
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-      <BSpinner v-if="loading" :label="t('读取工作目录')" />
+      <ChangeDiffSkeleton v-if="loading" variant="panel" :label="t('读取工作目录')" />
       <template v-else-if="changes">
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
         <p v-else-if="!changes.files.length" class="muted">{{ t('没有文件改动。') }}</p>
@@ -228,7 +229,7 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
               </template>
             </header>
             <div class="review-file-body">
-              <BSpinner v-if="!file.diff || file.diff.state === 'loading'" :label="t('读取差异')" />
+              <ChangeDiffSkeleton v-if="!file.diff || file.diff.state === 'loading'" variant="diff" :label="t('读取差异')" />
               <div v-else-if="file.diff.state === 'error'" class="review-file-error">
                 <p role="alert" class="inspection-error">{{ file.diff.message }}</p>
                 <BButton size="sm" @click="diffs.delete(file.path); loadDiff(file.path)">{{ t('重试') }}</BButton>

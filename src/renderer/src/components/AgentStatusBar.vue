@@ -2,7 +2,7 @@
 import { t, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, reactive, watch } from 'vue'
-import { Blocks, PictureInPicture2, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
+import { Blocks, GitBranch, PictureInPicture2, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
@@ -16,7 +16,7 @@ import { workbenchPreferences } from '../workbench-preferences'
 import { platformSettingsState } from '../platform-governance'
 
 const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ settings: []; floating: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const emit = defineEmits<{ settings: []; floating: []; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const disabled = new Set(platformSettingsState.value.disabledAgents)
   const agents = props.agents.filter(agent =>
@@ -235,6 +235,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
         <span class="agent-status-floating-title">{{ floatingTitle || t('悬浮窗') }}</span>
         <span v-if="floatingCount > 1" class="agent-status-count">{{ floatingCount }}</span>
       </ActionButton>
+      <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'history' ? 'page' : undefined" label="Git" :hint="t('提交历史')" @click="emit('git')"><GitBranch aria-hidden="true" /><span>Git</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" :label="t('终端')" :hint="terminalOpen ? t('隐藏终端') : t('打开终端')" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>{{ t('终端') }}</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" :hint="t('管理 Skills、MCP 与 AI 指令')" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
     </div>

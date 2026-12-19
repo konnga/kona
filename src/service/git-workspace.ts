@@ -261,6 +261,30 @@ export async function gitRestoreUnstaged(cwd: string, revision: string): Promise
   return recovery
 }
 
+export async function gitRestoreFile(cwd: string, path: string, revision: string): Promise<void> {
+  const ctx = await context(cwd)
+  if (!ctx) throw new Error(t('当前目录不属于 Git 仓库。'))
+  const before = await snapshot(ctx)
+  changed(before, revision)
+  if (before.blocked) throw new Error(before.blocked)
+  const file = before.files.find(item => item.path === path)
+  if (!file || file.conflict || file.submodule || file.worktree === ' ') {
+    throw new Error(t('当前文件没有可放弃的未暂存更改。'))
+  }
+  if (file.untracked) {
+    const full = join(ctx.root, path)
+    const parent = await realpath(dirname(full)), rel = relative(ctx.root, parent)
+    if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error(t('改动文件的父目录位于工作副本之外，无法操作。'))
+    const meta = await lstat(full)
+    if (meta.isDirectory()) throw new Error(t('暂不支持直接放弃目录，请在 Git 工具中处理。'))
+    changed(await snapshot(ctx), revision)
+    await unlink(full)
+    return
+  }
+  changed(await snapshot(ctx), revision)
+  await git(ctx.root, ['restore', '--worktree', '--', path])
+}
+
 export async function gitApplyHunk(cwd: string, path: string, side: GitSide, revision: string, hunkId: string): Promise<void> {
   await transaction(cwd, revision, async (ctx, index, state) => {
     // The caller supplies a handle, never patch text. Rebuild from the real index

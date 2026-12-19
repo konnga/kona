@@ -286,6 +286,7 @@ const desktop: DesktopBridge = {
   gitUnstage: (id, path, revision) => runtimeCall({ method: 'git.unstage', id, path, revision }),
   gitStageAll: (id, side, revision) => runtimeCall({ method: 'git.stage-all', id, side, revision }),
   gitRestoreUnstaged: (id, revision) => runtimeCall({ method: 'git.restore-unstaged', id, revision }),
+  gitRestoreFile: (id, path, revision) => runtimeCall({ method: 'git.restore-file', id, path, revision }),
   gitApplyHunk: (id, path, side, revision, hunkId) => runtimeCall({ method: 'git.hunk', id, path, side, revision, hunkId }),
   gitApplyLines: (id, path, side, revision, lineIds) => runtimeCall({ method: 'git.lines', id, path, side, revision, lineIds }),
   gitCommit: (id, message, revision) => runtimeCall({ method: 'git.commit', id, message, revision }),

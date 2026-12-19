@@ -308,7 +308,7 @@ function content(view: string, target?: WorkspaceTab, path?: string, source?: 'r
     const separate = tabs.value.some(item => item.id !== empty.id && item.scope === empty.scope && item.kind === 'files')
     value = { ...base, kind, title: workspaceFolderName(originDirectory!.cwd), fileTarget: path ? { path, source } : null, storageKey: separate ? `${empty.scope}:${empty.id}` : empty.scope }
   } else if (kind === 'browser') value = { ...base, kind, browserId: null }
-  else if (kind === 'changes') value = { ...base, kind, mode: view === 'history' ? 'history' : view === 'commit' ? 'unstaged' : 'session', treeOpen: true, changeTarget: null }
+  else if (kind === 'changes') value = { ...base, kind, mode: view === 'history' ? 'history' : view === 'commit' ? 'working' : 'session', treeOpen: true, changeTarget: null }
   else if (kind === 'skills' || kind === 'mcp') value = { ...base, kind }
   else value = { ...base, kind }
   const tab = replaceTab(empty, value)
@@ -396,7 +396,7 @@ function openView(view: string, fromTab?: WorkspaceTab) {
   }
   const existing = lastTab(kind, inFloating, fromTab?.scope ?? scope.value)
   if (existing) {
-    if (existing.kind === 'changes') existing.mode = view === 'history' ? 'history' : view === 'commit' ? 'unstaged' : 'session'
+    if (existing.kind === 'changes') existing.mode = view === 'history' ? 'history' : view === 'commit' ? 'working' : 'session'
     if (inFloating) selectFloating(existing)
     else select(existing)
     return
@@ -789,7 +789,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
               </div>
               <div v-show="gitChangeScope(tab.mode)" class="workspace-changes-pane">
                 <GitPanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :sessions="directories"
-                  :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="gitChangeScope(tab.mode) ? tab.mode : 'unstaged'"
+                  :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="tab.mode"
                   :turn-available="tab.scope === scope && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" @open-file="openFile($event, 'changes', undefined, tab)"
                   @review-file="openChanges($event, tab)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />

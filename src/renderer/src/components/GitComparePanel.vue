@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, ref, watch, onUnmounted } from 'vue'
-import { BButton, BSelectButton, BSpinner } from '@buddy-ui/vue'
+import { BButton, BSelectButton } from '@buddy-ui/vue'
 import type { GitComparison, GitRepository } from '../../../shared/git-history'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
 import { splitSourceLines } from '../diff-highlight'
 import { parseUnifiedDiff, unifiedDiffLineCounts } from '../diff-review'
+import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
@@ -102,9 +103,9 @@ onUnmounted(() => { generation++; fileGeneration++ })
 </script>
 
 <template>
-  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" :scope="scope" :files="comparison?.files ?? []" :selected="path" :turn-available="turnAvailable"
+  <ChangeWorkspaceLayout v-model:tree-open="treeOpen" :scope="scope" :files="comparison?.files ?? []" :selected="path" :loading="loading" :turn-available="turnAvailable"
     :totals="comparison?.totals" :refresh-disabled="loading"
-    @scope="emit('scope', $event)" @select="select" @open-file="openFile" @refresh="refresh" @history="emit('history')">
+    @scope="emit('scope', $event)" @select="select" @open-file="openFile" @refresh="refresh">
     <template #status>
       <div v-if="options.length" class="change-compare-selector">
         <BSelectButton :model-value="choice" :options="options" :label="t('基准分支')"
@@ -112,7 +113,7 @@ onUnmounted(() => { generation++; fileGeneration++ })
       </div>
     </template>
     <p v-if="error" role="alert" class="change-empty inspection-error">{{ error }}</p>
-    <BSpinner v-else-if="loading" :label="t('读取版本比较')" />
+    <ChangeDiffSkeleton v-else-if="loading" variant="panel" :label="t('读取版本比较')" />
     <p v-else-if="!repo?.head" class="change-empty">{{ t('当前仓库没有可比较的提交。') }}</p>
     <p v-else-if="!options.length" class="change-empty">{{ t('没有其他可比较的分支。') }}</p>
     <p v-else-if="!path" class="change-empty">{{ t('所选版本没有文件变更。') }}</p>
@@ -122,7 +123,7 @@ onUnmounted(() => { generation++; fileGeneration++ })
         <template v-if="counts"><span class="git-additions">+{{ counts.additions }}</span><span class="git-deletions">−{{ counts.deletions }}</span></template>
       </header>
       <p v-if="fileError" role="alert" class="change-empty inspection-error">{{ fileError }}</p>
-      <BSpinner v-else-if="reading" :label="t('读取版本差异')" />
+      <ChangeDiffSkeleton v-else-if="reading" variant="diff" :label="t('读取版本差异')" />
       <WorkspaceReviewDiff v-else :rows="rows" :file-path="path" :selection="null" :reference-rows="[]" :reviewable="false" :load-context="loadBranchContext" />
       <p v-if="truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
     </template>

@@ -285,6 +285,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.enum(['git.stage', 'git.unstage']), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.stage-all'), id: short, side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.restore-unstaged'), id: short, revision: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ method: z.literal('git.restore-file'), id: short, path: z.string().min(1).max(4096), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.hunk'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), hunkId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ method: z.literal('git.lines'), id: short, path: z.string().min(1).max(4096), side: z.enum(['unstaged', 'staged']), revision: z.string().regex(/^[a-f0-9]{64}$/), lineIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(2000) }),
   z.object({ method: z.literal('git.commit'), id: short, message: z.string().min(1).max(10000), revision: z.string().regex(/^[a-f0-9]{64}$/) }),
@@ -567,6 +568,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.stage': case 'git.unstage': return manager.gitStage(p.id, p.path, p.revision, p.method === 'git.unstage')
     case 'git.stage-all': return manager.gitStageAll(p.id, p.side, p.revision)
     case 'git.restore-unstaged': return manager.gitRestoreUnstaged(p.id, p.revision)
+    case 'git.restore-file': return manager.gitRestoreFile(p.id, p.path, p.revision)
     case 'git.hunk': return manager.gitApplyHunk(p.id, p.path, p.side, p.revision, p.hunkId)
     case 'git.lines': return manager.gitApplyLines(p.id, p.path, p.side, p.revision, p.lineIds)
     case 'git.commit': return manager.gitCommit(p.id, p.message, p.revision)

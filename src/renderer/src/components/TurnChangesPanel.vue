@@ -24,7 +24,7 @@ watch(() => props.files, files => {
 <template>
   <ChangeWorkspaceLayout v-model:tree-open="treeOpen" scope="turn" :files="files" :selected="path"
     :turn-available="!!files.length" :totals="totals" :refresh-disabled="refreshing"
-    @scope="emit('scope', $event)" @select="path = $event" @open-file="emit('openFile', $event)" @refresh="emit('refresh')" @history="emit('history')">
+    @scope="emit('scope', $event)" @select="path = $event" @open-file="emit('openFile', $event)" @refresh="emit('refresh')">
     <template v-if="file">
       <header class="change-diff-heading">
         <BButton variant="ghost" size="sm" class="change-diff-name" :title="file.path" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><FileEntryIcon :path="file.path" /><span>{{ file.path }}</span></BButton>

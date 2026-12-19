@@ -17,6 +17,7 @@ export interface GitBridge {
   gitUnstage(sessionId: string, path: string, revision: string): Promise<void>
   gitStageAll(sessionId: string, side: GitSide, revision: string): Promise<void>
   gitRestoreUnstaged(sessionId: string, revision: string): Promise<string>
+  gitRestoreFile(sessionId: string, path: string, revision: string): Promise<void>
   gitApplyHunk(sessionId: string, path: string, side: GitSide, revision: string, hunkId: string): Promise<void>
   gitApplyLines(sessionId: string, path: string, side: GitSide, revision: string, lineIds: string[]): Promise<void>
   gitCommit(sessionId: string, message: string, revision: string): Promise<GitCommitResult>

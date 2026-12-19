@@ -1,29 +1,30 @@
 <script setup lang="ts">
 import { t, liveI18n } from '../i18n'
-import { BButton, BPopover, BSelectButton, BSplitView } from '@buddy-ui/vue'
-import { ChevronsDownUp, ChevronsUpDown, Columns2, FileSearch, Folders, GitCommitHorizontal, RefreshCw, TextWrap } from '@lucide/vue'
+import { BSelectButton, BSplitView } from '@buddy-ui/vue'
+import { ChevronsDownUp, ChevronsUpDown, Columns2, FileSearch, Folders, RefreshCw, TextWrap } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import type { GitLineTotals } from '../../../shared/git'
-import { changeDiffDisplay, changeScopeOptions, type ChangeFile, type ChangeScope } from '../change-workspace'
+import { changeDiffDisplay, changeScopeOptions, type ChangeFile, type ChangeFileGroup, type ChangeScope } from '../change-workspace'
 import ActionButton from './ActionButton.vue'
 import ChangeFileTree from './ChangeFileTree.vue'
 
 const props = defineProps<{
   scope: ChangeScope
   files: readonly ChangeFile[]
+  groups?: readonly ChangeFileGroup[] | undefined
   selected: string
   totals?: GitLineTotals | undefined
   summaryHint?: string | undefined
   disabled?: boolean
+  loading?: boolean
   conflicts?: boolean
   turnAvailable?: boolean
   refreshDisabled?: boolean | undefined
 }>()
 const treeOpen = defineModel<boolean>('treeOpen', { required: true })
-const emit = defineEmits<{ scope: [scope: ChangeScope]; select: [path: string]; openFile: [path: string]; refresh: []; history: [] }>()
+const emit = defineEmits<{ scope: [scope: ChangeScope]; select: [path: string, group?: string]; openFile: [path: string, group?: string]; refresh: [] }>()
 const detailWidth = ref(68)
 const fileTree = ref<InstanceType<typeof ChangeFileTree>>()
-const menuOpen = ref(false)
 const textToolsDisabled = computed(() => props.scope === 'conflict' || !props.selected)
 const options = computed(() => changeScopeOptions(props.scope, { turnAvailable: props.turnAvailable, conflicts: props.conflicts }))
 const statusMeta = liveI18n(() => ([
@@ -65,7 +66,6 @@ function changeScope(value: string) {
   const option = options.value.find(scope => scope.value === value)
   if (option) emit('scope', option.value)
 }
-function closeMenu() { menuOpen.value = false }
 async function searchFiles() {
   treeOpen.value = true
   await nextTick()
@@ -94,16 +94,8 @@ async function searchFiles() {
         </div>
       </div>
       <div class="change-toolbar-actions">
+        <slot name="primary" />
         <div class="change-tools-pill" role="group" :aria-label="t('变更操作')">
-          <BPopover v-model:open="menuOpen" :label="t('Git 操作')" side="bottom" align="end">
-            <template #trigger>
-              <ActionButton variant="ghost" size="sm" icon-only :label="t('Git 操作')" :tooltip-disabled="menuOpen" :aria-pressed="menuOpen || undefined"><GitCommitHorizontal aria-hidden="true" /></ActionButton>
-            </template>
-            <div class="change-toolbar-menu">
-              <slot name="menu" :close="closeMenu" />
-              <BButton variant="ghost" size="sm" @click="closeMenu(); emit('history')">{{ t('分支与提交历史') }}</BButton>
-            </div>
-          </BPopover>
           <slot name="tools" />
           <ActionButton v-if="!treeOpen" variant="ghost" size="sm" icon-only :label="t('筛选变更文件')" @click="searchFiles"><FileSearch aria-hidden="true" /></ActionButton>
           <ActionButton variant="ghost" size="sm" icon-only :label="t('刷新变更')" :disabled="refreshDisabled ?? false" @click="emit('refresh')"><RefreshCw aria-hidden="true" /></ActionButton>
@@ -130,7 +122,11 @@ async function searchFiles() {
       :min="44" :max="76" :responsive="false" :disabled="!treeOpen" class="change-split">
       <template #primary><slot /></template>
       <template #secondary>
-        <ChangeFileTree ref="fileTree" :files="files" :selected="selected" :disabled="disabled ?? false" @select="emit('select', $event)" @open-file="emit('openFile', $event)" />
+        <ChangeFileTree ref="fileTree" :files="files" :groups="groups" :selected="selected" :disabled="disabled ?? false" :loading="loading ?? false"
+          @select="(path, group) => emit('select', path, group)" @open-file="(path, group) => emit('openFile', path, group)">
+          <template v-if="$slots.groupActions" #groupActions="slotProps"><slot name="groupActions" v-bind="slotProps" /></template>
+          <template v-if="$slots.fileActions" #fileActions="slotProps"><slot name="fileActions" v-bind="slotProps" /></template>
+        </ChangeFileTree>
       </template>
     </BSplitView>
     <footer v-if="$slots.footer" class="change-footer"><slot name="footer" /></footer>
@@ -166,6 +162,14 @@ async function searchFiles() {
 .change-tools-pill { padding: 2px 3px; gap: 1px; }
 .change-tools-divider { width: 1px; height: 14px; margin-inline: 3px; background: var(--au-line); flex: none; }
 .change-toolbar-actions :deep(.au-button) { width: 28px; min-width: 28px; min-height: 28px; height: 28px; padding: 0; gap: 0; border: 0; border-radius: 999px; box-shadow: none; background: transparent; color: var(--au-text-secondary); }
+.change-toolbar-actions :deep(.change-commit-button.au-button) {
+  width: auto; min-width: 0; min-height: 32px; height: 32px; padding: 0 11px; gap: 5px;
+  border: 1px solid var(--au-line); border-radius: 999px;
+  background: var(--au-surface); color: var(--au-text);
+  font-size: 12.5px; font-weight: 500;
+}
+.change-toolbar-actions :deep(.change-commit-button.au-button:not(:disabled):hover) { background: var(--au-bg); border-color: var(--au-control-hover-border); color: var(--au-text); }
+.change-toolbar-actions :deep(.change-commit-button.au-button .lucide) { width: 14px; height: 14px; }
 .change-toolbar-actions :deep(.change-tree-button.au-button) { width: 32px; min-width: 32px; min-height: 32px; height: 32px; border: 1px solid var(--au-line); background: var(--au-surface); color: var(--au-text-secondary); }
 .change-toolbar-actions :deep(.au-button:not(:disabled):hover) { background: var(--au-bg); color: var(--au-text); }
 .change-tools-pill :deep(.au-button[aria-pressed='true']) { background: var(--au-selection-surface); color: var(--au-text); }
@@ -180,8 +184,6 @@ async function searchFiles() {
 }
 .change-toolbar :deep(.au-button:focus-visible) { outline: 2px solid var(--au-focus); outline-offset: -2px; }
 .change-toolbar-actions :deep(.au-button .lucide) { width: 15px; height: 15px; stroke-width: 1.7; }
-.change-toolbar-menu { display: grid; gap: 4px; }
-.change-toolbar-menu > :deep(.au-button) { justify-content: flex-start; }
 .change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }
 .change-split > :deep(.au-split-primary) { min-width: 0; }
 .change-split > :deep(.au-split-secondary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
