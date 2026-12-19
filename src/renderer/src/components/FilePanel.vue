@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
-import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen } from '@lucide/vue'
+import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen, GitCompare } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
-import { BAlertDialog, BBreadcrumb, BButton, BCheckbox, BContextMenu, BPopover, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
+import { BAlertDialog, BBreadcrumb, BButton, BContextMenu, BMenu, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
 import FileExplorer from './FileExplorer.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import ImageViewer from './ImageViewer.vue'
@@ -19,9 +19,21 @@ import { useAppMessage } from '../message'
 import { workbenchPreferences } from '../workbench-preferences'
 const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; hideHeading?: boolean; returnLabel?: string; fileTarget?: { path: string; line?: number } | null; storageKey?: string }>()
-const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: [] }>()
+const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: []; openChanges: [] }>()
 const message = useAppMessage()
-const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap), optionsOpen = ref(false)
+const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap)
+const fileOptionsMenu = computed<MenuEntry[]>(() => [
+  { id: 'hidden', label: t('显示隐藏文件'), checked: hidden.value },
+  { id: 'wrap', label: t('自动换行'), checked: wrap.value },
+  { id: 'refresh', label: t('刷新目录'), separatorBefore: true },
+])
+function onOptionCheck(id: string, value: boolean) {
+  if (id === 'hidden') hidden.value = value
+  else if (id === 'wrap') wrap.value = value
+}
+function onOptionSelect(id: string) {
+  if (id === 'refresh') explorer.value?.refresh()
+}
 const tabs = shallowRef<FilePreview[]>([]), activePath = ref('')
 const explorerOpen = ref(true), treeWidth = ref(32), tablist = ref<HTMLElement>()
 const previewWidth = computed({
@@ -538,14 +550,10 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
         <BButton v-if="!embedded" size="sm" @click="emit('dock')">{{ t('分屏查看') }}</BButton>
         <ActionButton v-if="active && embedded" variant="ghost" size="sm" icon-only :label="range && active.kind === 'text' ? t('引用选中代码') : t('引用文件路径')" :disabled="loading || busy || dirty || !!fileDraft?.saving || !!session?.archived" @click="reference"><Link aria-hidden="true" /></ActionButton>
         <ActionButton variant="ghost" size="sm" icon-only :label="t('查找')" :hint="t('搜索文件名或内容')" shortcut="findInFile" @click="openProjectSearch()"><Search aria-hidden="true" /></ActionButton>
-        <BPopover v-model:open="optionsOpen" :label="t('文件选项')" align="end" :width="180">
-          <template #trigger><ActionButton variant="ghost" size="sm" icon-only :label="t('文件选项')"><Ellipsis aria-hidden="true" /></ActionButton></template>
-          <div class="file-options">
-            <BCheckbox v-model="hidden" :label="t('显示隐藏文件')" size="sm" />
-            <BCheckbox v-model="wrap" :label="t('自动换行')" size="sm" />
-            <BButton variant="ghost" size="sm" @click="optionsOpen = false; explorer?.refresh()"><RefreshCw aria-hidden="true" />{{ t('刷新目录') }}</BButton>
-          </div>
-        </BPopover>
+        <ActionButton v-if="embedded" variant="ghost" size="sm" icon-only :label="t('查看变更')" :hint="t('查看工作区变更')" :disabled="!session" @click="emit('openChanges')"><GitCompare aria-hidden="true" /></ActionButton>
+        <BMenu :items="fileOptionsMenu" @check="onOptionCheck" @select="onOptionSelect">
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('文件选项')"><Ellipsis aria-hidden="true" /></ActionButton>
+        </BMenu>
         <ActionButton variant="ghost" size="sm" icon-only :label="t('切换文件目录')" :hint="t('显示或隐藏文件目录')" :aria-expanded="explorerOpen" @click="explorerOpen = !explorerOpen"><PanelRight aria-hidden="true" /></ActionButton>
       </div>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p><p v-if="notice" role="status" class="muted">{{ notice }}</p>
