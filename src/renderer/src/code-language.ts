@@ -1,56 +1,4 @@
-import { LanguageSupport, StreamLanguage, type StreamParser } from '@codemirror/language'
-import { javascript } from '@codemirror/lang-javascript'
-import { json } from '@codemirror/lang-json'
-import { html } from '@codemirror/lang-html'
-import { css } from '@codemirror/lang-css'
-import { markdown } from '@codemirror/lang-markdown'
-import { python } from '@codemirror/lang-python'
-import { rust } from '@codemirror/lang-rust'
-import { yaml } from '@codemirror/lang-yaml'
-import { php } from '@codemirror/lang-php'
-import { vue } from '@codemirror/lang-vue'
-import { shell } from '@codemirror/legacy-modes/mode/shell'
-import { toml } from '@codemirror/legacy-modes/mode/toml'
-import { go } from '@codemirror/legacy-modes/mode/go'
-import { c, cpp, java, csharp, scala, kotlin, objectiveC, objectiveCpp, dart, shader } from '@codemirror/legacy-modes/mode/clike'
-import { standardSQL, mySQL, pgSQL, sqlite, msSQL, plSQL, gql } from '@codemirror/legacy-modes/mode/sql'
-import { swift } from '@codemirror/legacy-modes/mode/swift'
-import { ruby } from '@codemirror/legacy-modes/mode/ruby'
-import { lua } from '@codemirror/legacy-modes/mode/lua'
-import { perl } from '@codemirror/legacy-modes/mode/perl'
-import { groovy } from '@codemirror/legacy-modes/mode/groovy'
-import { haskell } from '@codemirror/legacy-modes/mode/haskell'
-import { erlang } from '@codemirror/legacy-modes/mode/erlang'
-import { clojure } from '@codemirror/legacy-modes/mode/clojure'
-import { r } from '@codemirror/legacy-modes/mode/r'
-import { julia } from '@codemirror/legacy-modes/mode/julia'
-import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
-import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile'
-import { properties } from '@codemirror/legacy-modes/mode/properties'
-import { diff } from '@codemirror/legacy-modes/mode/diff'
-import { cmake } from '@codemirror/legacy-modes/mode/cmake'
-import { nginx } from '@codemirror/legacy-modes/mode/nginx'
-import { protobuf } from '@codemirror/legacy-modes/mode/protobuf'
-import { xml } from '@codemirror/legacy-modes/mode/xml'
-import { sCSS, less } from '@codemirror/legacy-modes/mode/css'
-import { sass } from '@codemirror/legacy-modes/mode/sass'
-import { stylus } from '@codemirror/legacy-modes/mode/stylus'
-import { pug } from '@codemirror/legacy-modes/mode/pug'
-import { jinja2 } from '@codemirror/legacy-modes/mode/jinja2'
-import { http } from '@codemirror/legacy-modes/mode/http'
-import { verilog } from '@codemirror/legacy-modes/mode/verilog'
-import { vhdl } from '@codemirror/legacy-modes/mode/vhdl'
-import { fortran } from '@codemirror/legacy-modes/mode/fortran'
-import { pascal } from '@codemirror/legacy-modes/mode/pascal'
-import { elm } from '@codemirror/legacy-modes/mode/elm'
-import { scheme } from '@codemirror/legacy-modes/mode/scheme'
-import { commonLisp } from '@codemirror/legacy-modes/mode/commonlisp'
-import { d } from '@codemirror/legacy-modes/mode/d'
-import { coffeeScript } from '@codemirror/legacy-modes/mode/coffeescript'
-import { crystal } from '@codemirror/legacy-modes/mode/crystal'
-import { haxe } from '@codemirror/legacy-modes/mode/haxe'
-import { tcl } from '@codemirror/legacy-modes/mode/tcl'
-import { stex } from '@codemirror/legacy-modes/mode/stex'
+import type { LanguageSupport, StreamParser } from '@codemirror/language'
 
 const LANGUAGE_LABELS: Record<string, string> = {
   js: 'JavaScript', javascript: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
@@ -95,15 +43,100 @@ export function formatCodeLanguage(language: string): string {
   return LANGUAGE_LABELS[token.toLowerCase()] ?? trimmed.slice(0, 60)
 }
 
-const legacyCache = new WeakMap<StreamParser<unknown>, LanguageSupport>()
-function legacy(parser: StreamParser<unknown>): LanguageSupport {
-  let cached = legacyCache.get(parser)
-  if (!cached) {
-    cached = new LanguageSupport(StreamLanguage.define(parser))
-    legacyCache.set(parser, cached)
-  }
-  return cached
+export type CodeLanguageKey =
+  | 'js' | 'jsx' | 'ts' | 'tsx'
+  | 'json' | 'vue' | 'html' | 'xml' | 'css' | 'scss' | 'sass' | 'less' | 'stylus' | 'pug' | 'jinja2'
+  | 'markdown' | 'yaml' | 'toml' | 'properties'
+  | 'shell' | 'powershell' | 'python' | 'ruby' | 'php' | 'lua' | 'perl' | 'tcl'
+  | 'rust' | 'go' | 'c' | 'cpp' | 'objc' | 'objcpp' | 'java' | 'csharp' | 'kotlin' | 'scala' | 'groovy' | 'swift' | 'dart' | 'd' | 'shader'
+  | 'sql' | 'mysql' | 'pgsql' | 'sqlite' | 'mssql' | 'plsql' | 'gql'
+  | 'dockerfile' | 'cmake' | 'nginx' | 'protobuf' | 'diff' | 'http'
+  | 'haskell' | 'erlang' | 'clojure' | 'r' | 'julia' | 'elm' | 'scheme' | 'commonlisp' | 'coffeescript' | 'crystal' | 'haxe' | 'fortran' | 'pascal' | 'verilog' | 'vhdl' | 'stex'
+
+async function wrapLegacy(load: () => Promise<StreamParser<unknown>>): Promise<LanguageSupport> {
+  const [{ LanguageSupport, StreamLanguage }, parser] = await Promise.all([
+    import('@codemirror/language'),
+    load(),
+  ])
+  return new LanguageSupport(StreamLanguage.define(parser))
 }
+
+const LANGUAGE_LOADERS: Record<CodeLanguageKey, () => Promise<LanguageSupport>> = {
+  js: () => import('@codemirror/lang-javascript').then(m => m.javascript()),
+  jsx: () => import('@codemirror/lang-javascript').then(m => m.javascript({ jsx: true })),
+  ts: () => import('@codemirror/lang-javascript').then(m => m.javascript({ typescript: true })),
+  tsx: () => import('@codemirror/lang-javascript').then(m => m.javascript({ typescript: true, jsx: true })),
+  json: () => import('@codemirror/lang-json').then(m => m.json()),
+  vue: () => import('@codemirror/lang-vue').then(m => m.vue()),
+  html: () => import('@codemirror/lang-html').then(m => m.html()),
+  xml: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/xml').then(m => m.xml)),
+  css: () => import('@codemirror/lang-css').then(m => m.css()),
+  scss: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/css').then(m => m.sCSS)),
+  sass: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sass').then(m => m.sass)),
+  less: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/css').then(m => m.less)),
+  stylus: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/stylus').then(m => m.stylus)),
+  pug: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/pug').then(m => m.pug)),
+  jinja2: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/jinja2').then(m => m.jinja2)),
+  markdown: () => import('@codemirror/lang-markdown').then(m => m.markdown()),
+  yaml: () => import('@codemirror/lang-yaml').then(m => m.yaml()),
+  toml: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/toml').then(m => m.toml)),
+  properties: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/properties').then(m => m.properties)),
+  shell: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/shell').then(m => m.shell)),
+  powershell: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/powershell').then(m => m.powerShell)),
+  python: () => import('@codemirror/lang-python').then(m => m.python()),
+  ruby: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/ruby').then(m => m.ruby)),
+  php: () => import('@codemirror/lang-php').then(m => m.php()),
+  lua: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/lua').then(m => m.lua)),
+  perl: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/perl').then(m => m.perl)),
+  tcl: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/tcl').then(m => m.tcl)),
+  rust: () => import('@codemirror/lang-rust').then(m => m.rust()),
+  go: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/go').then(m => m.go)),
+  c: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.c)),
+  cpp: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.cpp)),
+  objc: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.objectiveC)),
+  objcpp: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.objectiveCpp)),
+  java: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.java)),
+  csharp: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.csharp)),
+  kotlin: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.kotlin)),
+  scala: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.scala)),
+  groovy: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/groovy').then(m => m.groovy)),
+  swift: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/swift').then(m => m.swift)),
+  dart: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.dart)),
+  d: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/d').then(m => m.d)),
+  shader: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clike').then(m => m.shader)),
+  sql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.standardSQL)),
+  mysql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.mySQL)),
+  pgsql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.pgSQL)),
+  sqlite: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.sqlite)),
+  mssql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.msSQL)),
+  plsql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.plSQL)),
+  gql: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/sql').then(m => m.gql)),
+  dockerfile: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/dockerfile').then(m => m.dockerFile)),
+  cmake: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/cmake').then(m => m.cmake)),
+  nginx: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/nginx').then(m => m.nginx)),
+  protobuf: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/protobuf').then(m => m.protobuf)),
+  diff: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/diff').then(m => m.diff)),
+  http: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/http').then(m => m.http)),
+  haskell: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/haskell').then(m => m.haskell)),
+  erlang: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/erlang').then(m => m.erlang)),
+  clojure: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/clojure').then(m => m.clojure)),
+  r: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/r').then(m => m.r)),
+  julia: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/julia').then(m => m.julia)),
+  elm: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/elm').then(m => m.elm)),
+  scheme: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/scheme').then(m => m.scheme)),
+  commonlisp: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/commonlisp').then(m => m.commonLisp)),
+  coffeescript: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/coffeescript').then(m => m.coffeeScript)),
+  crystal: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/crystal').then(m => m.crystal)),
+  haxe: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/haxe').then(m => m.haxe)),
+  fortran: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/fortran').then(m => m.fortran)),
+  pascal: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/pascal').then(m => m.pascal)),
+  verilog: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/verilog').then(m => m.verilog)),
+  vhdl: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/vhdl').then(m => m.vhdl)),
+  stex: () => wrapLegacy(() => import('@codemirror/legacy-modes/mode/stex').then(m => m.stex)),
+}
+
+const loadedLanguages = new Map<CodeLanguageKey, LanguageSupport>()
+const loadingLanguages = new Map<CodeLanguageKey, Promise<LanguageSupport | undefined>>()
 
 const SHELL_BASENAMES = new Set([
   '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.bash_aliases',
@@ -126,206 +159,148 @@ const RUBY_BASENAMES = new Set([
 
 const GROOVY_BASENAMES = new Set(['jenkinsfile'])
 
-function detectShebangLanguage(text?: string): LanguageSupport | undefined {
+function detectShebangLanguageKey(text?: string): CodeLanguageKey | undefined {
   if (!text) return undefined
   const firstLine = text.slice(0, 200).split(/\r?\n/, 1)[0]?.trim() ?? ''
   if (!firstLine.startsWith('#!')) return undefined
   const lower = firstLine.toLowerCase()
-  if (/\b(?:ba|z|k|da|a|c|tc|fi)?sh\b/.test(lower)) return legacy(shell)
-  if (/\bpython\d*(?:\.\d+)?\b/.test(lower)) return python()
-  if (/\b(?:node|nodejs|deno|bun|tsx|ts-node)\b/.test(lower)) return javascript({ typescript: /\b(?:tsx|ts-node|deno|bun)\b/.test(lower) })
-  if (/\bruby\b/.test(lower)) return legacy(ruby)
-  if (/\bperl\b/.test(lower)) return legacy(perl)
-  if (/\bphp\b/.test(lower)) return php()
-  if (/\blua\b/.test(lower)) return legacy(lua)
-  if (/\bpwsh\b|\bpowershell\b/.test(lower)) return legacy(powerShell)
+  if (/\b(?:ba|z|k|da|a|c|tc|fi)?sh\b/.test(lower)) return 'shell'
+  if (/\bpython\d*(?:\.\d+)?\b/.test(lower)) return 'python'
+  if (/\b(?:node|nodejs|deno|bun|tsx|ts-node)\b/.test(lower)) return /\b(?:tsx|ts-node|deno|bun)\b/.test(lower) ? 'ts' : 'js'
+  if (/\bruby\b/.test(lower)) return 'ruby'
+  if (/\bperl\b/.test(lower)) return 'perl'
+  if (/\bphp\b/.test(lower)) return 'php'
+  if (/\blua\b/.test(lower)) return 'lua'
+  if (/\bpwsh\b|\bpowershell\b/.test(lower)) return 'powershell'
   return undefined
 }
 
-export function codeLanguage(name: string, content?: string): LanguageSupport | undefined {
+export function resolveCodeLanguageKey(name: string, content?: string): CodeLanguageKey | undefined {
   const trimmed = name.trim()
-  if (!trimmed) return detectShebangLanguage(content)
+  if (!trimmed) return detectShebangLanguageKey(content)
 
   const base = (trimmed.split(/[\\/]/).at(-1) ?? trimmed).toLowerCase()
 
-  // Exact filename or prefix matches (extensionless / dotfile / special filenames)
   if (base === 'dockerfile' || base === 'containerfile' || base.startsWith('dockerfile.') || base.endsWith('.dockerfile')) {
-    return legacy(dockerFile)
+    return 'dockerfile'
   }
-  if (base === 'cmakelists.txt') return legacy(cmake)
-  if (base === 'makefile' || base === 'gnumakefile' || base.startsWith('makefile.')) return legacy(shell)
-  if (base === 'nginx.conf') return legacy(nginx)
-  if (base.startsWith('.env.') || PROPERTIES_BASENAMES.has(base)) return legacy(properties)
-  if (SHELL_BASENAMES.has(base)) return legacy(shell)
-  if (RUBY_BASENAMES.has(base)) return legacy(ruby)
-  if (GROOVY_BASENAMES.has(base)) return legacy(groovy)
+  if (base === 'cmakelists.txt') return 'cmake'
+  if (base === 'makefile' || base === 'gnumakefile' || base.startsWith('makefile.')) return 'shell'
+  if (base === 'nginx.conf') return 'nginx'
+  if (base.startsWith('.env.') || PROPERTIES_BASENAMES.has(base)) return 'properties'
+  if (SHELL_BASENAMES.has(base)) return 'shell'
+  if (RUBY_BASENAMES.has(base)) return 'ruby'
+  if (GROOVY_BASENAMES.has(base)) return 'groovy'
 
   const dotIndex = base.lastIndexOf('.')
-  // When called with a bare language token (e.g. "sh", "typescript", "bash"), dotIndex is -1.
-  // When called with a dotfile (e.g. ".eslintrc"), dotIndex is 0.
   const extension = dotIndex > 0 ? base.slice(dotIndex + 1) : (dotIndex === -1 ? base : '')
 
   switch (extension) {
-    // JavaScript / TypeScript
-    case 'js': case 'javascript': case 'mjs': case 'cjs':
-      return javascript()
-    case 'jsx':
-      return javascript({ jsx: true })
-    case 'ts': case 'typescript': case 'mts': case 'cts':
-      return javascript({ typescript: true })
-    case 'tsx':
-      return javascript({ typescript: true, jsx: true })
-
-    // JSON / JSON-like
-    case 'json': case 'jsonc': case 'json5': case 'jsonl': case 'ndjson': case 'webmanifest': case 'ipynb':
-      return json()
-
-    // Web / Templates
-    case 'vue':
-      return vue()
-    case 'html': case 'htm': case 'xhtml': case 'svelte': case 'astro': case 'ejs': case 'hbs': case 'handlebars':
-      return html()
-    case 'xml': case 'svg': case 'xsl': case 'xslt': case 'xsd': case 'plist': case 'csproj': case 'fsproj': case 'vbproj': case 'vcxproj': case 'xaml': case 'pom': case 'rss': case 'atom':
-      return legacy(xml)
-    case 'css':
-      return css()
-    case 'scss':
-      return legacy(sCSS)
-    case 'sass':
-      return legacy(sass)
-    case 'less':
-      return legacy(less)
-    case 'styl': case 'stylus':
-      return legacy(stylus)
-    case 'pug': case 'jade':
-      return legacy(pug)
-    case 'jinja': case 'jinja2': case 'j2': case 'njk': case 'twig':
-      return legacy(jinja2)
-
-    // Docs & Data
-    case 'md': case 'markdown': case 'mdx': case 'mkd':
-      return markdown()
-    case 'yaml': case 'yml':
-      return yaml()
-    case 'toml': case 'lock':
-      return legacy(toml)
-    case 'ini': case 'cfg': case 'conf': case 'properties': case 'prop': case 'env': case 'dotenv': case 'editorconfig': case 'gitignore': case 'gitattributes': case 'npmrc':
-      return legacy(properties)
-
-    // Shell & Scripting
-    case 'sh': case 'bash': case 'zsh': case 'ksh': case 'csh': case 'tcsh': case 'fish': case 'shell': case 'shellscript': case 'command': case 'bats': case 'mk': case 'make': case 'makefile':
-      return legacy(shell)
-    case 'ps1': case 'psm1': case 'psd1': case 'powershell': case 'pwsh':
-      return legacy(powerShell)
-    case 'py': case 'pyw': case 'pyi': case 'python': case 'py3': case 'bzl': case 'bazel': case 'star':
-      return python()
-    case 'rb': case 'ruby': case 'gemspec': case 'rake': case 'podspec':
-      return legacy(ruby)
-    case 'php': case 'phtml':
-      return php()
-    case 'lua':
-      return legacy(lua)
-    case 'pl': case 'pm': case 'perl': case 't':
-      return legacy(perl)
-    case 'tcl':
-      return legacy(tcl)
-
-    // Systems & Compiled
-    case 'rs': case 'rust':
-      return rust()
-    case 'go': case 'golang':
-      return legacy(go)
-    case 'c':
-      return legacy(c)
-    case 'cpp': case 'c++': case 'cc': case 'cxx': case 'h': case 'hpp': case 'hh': case 'hxx': case 'ino':
-      return legacy(cpp)
-    case 'm': case 'objc': case 'objective-c': case 'objectivec':
-      return legacy(objectiveC)
-    case 'mm': case 'objcpp': case 'objective-cpp':
-      return legacy(objectiveCpp)
-    case 'java':
-      return legacy(java)
-    case 'cs': case 'csharp': case 'c#':
-      return legacy(csharp)
-    case 'kt': case 'kts': case 'kotlin':
-      return legacy(kotlin)
-    case 'scala': case 'sc': case 'sbt':
-      return legacy(scala)
-    case 'groovy': case 'gradle': case 'gvy':
-      return legacy(groovy)
-    case 'swift':
-      return legacy(swift)
-    case 'dart':
-      return legacy(dart)
-    case 'd':
-      return legacy(d)
-    case 'glsl': case 'hlsl': case 'wgsl': case 'frag': case 'vert': case 'geom': case 'comp': case 'shader':
-      return legacy(shader)
-
-    // SQL & Query
-    case 'sql': case 'ddl': case 'dml':
-      return legacy(standardSQL)
-    case 'mysql':
-      return legacy(mySQL)
-    case 'pgsql': case 'postgres': case 'postgresql':
-      return legacy(pgSQL)
-    case 'sqlite':
-      return legacy(sqlite)
-    case 'mssql': case 'tsql':
-      return legacy(msSQL)
-    case 'plsql':
-      return legacy(plSQL)
-    case 'gql': case 'graphql':
-      return legacy(gql)
-
-    // DevOps / Infra / Formats
-    case 'dockerfile': case 'docker': case 'containerfile':
-      return legacy(dockerFile)
-    case 'cmake':
-      return legacy(cmake)
-    case 'nginx':
-      return legacy(nginx)
-    case 'proto': case 'protobuf':
-      return legacy(protobuf)
-    case 'diff': case 'patch':
-      return legacy(diff)
-    case 'http': case 'rest':
-      return legacy(http)
-
-    // Functional / Scientific / Other
-    case 'hs': case 'lhs': case 'haskell':
-      return legacy(haskell)
-    case 'erl': case 'hrl': case 'erlang':
-      return legacy(erlang)
-    case 'clj': case 'cljs': case 'cljc': case 'edn': case 'clojure':
-      return legacy(clojure)
-    case 'r':
-      return legacy(r)
-    case 'jl': case 'julia':
-      return legacy(julia)
-    case 'elm':
-      return legacy(elm)
-    case 'scm': case 'ss': case 'rkt': case 'scheme':
-      return legacy(scheme)
-    case 'lisp': case 'lsp': case 'cl': case 'el': case 'commonlisp':
-      return legacy(commonLisp)
-    case 'coffee': case 'coffeescript':
-      return legacy(coffeeScript)
-    case 'cr': case 'crystal':
-      return legacy(crystal)
-    case 'hx': case 'haxe':
-      return legacy(haxe)
-    case 'f': case 'for': case 'f90': case 'f95': case 'fortran':
-      return legacy(fortran)
-    case 'pas': case 'pp': case 'pascal':
-      return legacy(pascal)
-    case 'v': case 'sv': case 'svh': case 'verilog':
-      return legacy(verilog)
-    case 'vhd': case 'vhdl':
-      return legacy(vhdl)
-    case 'tex': case 'sty': case 'cls': case 'latex':
-      return legacy(stex)
+    case 'js': case 'javascript': case 'mjs': case 'cjs': return 'js'
+    case 'jsx': return 'jsx'
+    case 'ts': case 'typescript': case 'mts': case 'cts': return 'ts'
+    case 'tsx': return 'tsx'
+    case 'json': case 'jsonc': case 'json5': case 'jsonl': case 'ndjson': case 'webmanifest': case 'ipynb': return 'json'
+    case 'vue': return 'vue'
+    case 'html': case 'htm': case 'xhtml': case 'svelte': case 'astro': case 'ejs': case 'hbs': case 'handlebars': return 'html'
+    case 'xml': case 'svg': case 'xsl': case 'xslt': case 'xsd': case 'plist': case 'csproj': case 'fsproj': case 'vbproj': case 'vcxproj': case 'xaml': case 'pom': case 'rss': case 'atom': return 'xml'
+    case 'css': return 'css'
+    case 'scss': return 'scss'
+    case 'sass': return 'sass'
+    case 'less': return 'less'
+    case 'styl': case 'stylus': return 'stylus'
+    case 'pug': case 'jade': return 'pug'
+    case 'jinja': case 'jinja2': case 'j2': case 'njk': case 'twig': return 'jinja2'
+    case 'md': case 'markdown': case 'mdx': case 'mkd': return 'markdown'
+    case 'yaml': case 'yml': return 'yaml'
+    case 'toml': case 'lock': return 'toml'
+    case 'ini': case 'cfg': case 'conf': case 'properties': case 'prop': case 'env': case 'dotenv': case 'editorconfig': case 'gitignore': case 'gitattributes': case 'npmrc': return 'properties'
+    case 'sh': case 'bash': case 'zsh': case 'ksh': case 'csh': case 'tcsh': case 'fish': case 'shell': case 'shellscript': case 'command': case 'bats': case 'mk': case 'make': case 'makefile': return 'shell'
+    case 'ps1': case 'psm1': case 'psd1': case 'powershell': case 'pwsh': return 'powershell'
+    case 'py': case 'pyw': case 'pyi': case 'python': case 'py3': case 'bzl': case 'bazel': case 'star': return 'python'
+    case 'rb': case 'ruby': case 'gemspec': case 'rake': case 'podspec': return 'ruby'
+    case 'php': case 'phtml': return 'php'
+    case 'lua': return 'lua'
+    case 'pl': case 'pm': case 'perl': case 't': return 'perl'
+    case 'tcl': return 'tcl'
+    case 'rs': case 'rust': return 'rust'
+    case 'go': case 'golang': return 'go'
+    case 'c': return 'c'
+    case 'cpp': case 'c++': case 'cc': case 'cxx': case 'h': case 'hpp': case 'hh': case 'hxx': case 'ino': return 'cpp'
+    case 'm': case 'objc': case 'objective-c': case 'objectivec': return 'objc'
+    case 'mm': case 'objcpp': case 'objective-cpp': return 'objcpp'
+    case 'java': return 'java'
+    case 'cs': case 'csharp': case 'c#': return 'csharp'
+    case 'kt': case 'kts': case 'kotlin': return 'kotlin'
+    case 'scala': case 'sc': case 'sbt': return 'scala'
+    case 'groovy': case 'gradle': case 'gvy': return 'groovy'
+    case 'swift': return 'swift'
+    case 'dart': return 'dart'
+    case 'd': return 'd'
+    case 'glsl': case 'hlsl': case 'wgsl': case 'frag': case 'vert': case 'geom': case 'comp': case 'shader': return 'shader'
+    case 'sql': case 'ddl': case 'dml': return 'sql'
+    case 'mysql': return 'mysql'
+    case 'pgsql': case 'postgres': case 'postgresql': return 'pgsql'
+    case 'sqlite': return 'sqlite'
+    case 'mssql': case 'tsql': return 'mssql'
+    case 'plsql': return 'plsql'
+    case 'gql': case 'graphql': return 'gql'
+    case 'dockerfile': case 'docker': case 'containerfile': return 'dockerfile'
+    case 'cmake': return 'cmake'
+    case 'nginx': return 'nginx'
+    case 'proto': case 'protobuf': return 'protobuf'
+    case 'diff': case 'patch': return 'diff'
+    case 'http': case 'rest': return 'http'
+    case 'hs': case 'lhs': case 'haskell': return 'haskell'
+    case 'erl': case 'hrl': case 'erlang': return 'erlang'
+    case 'clj': case 'cljs': case 'cljc': case 'edn': case 'clojure': return 'clojure'
+    case 'r': return 'r'
+    case 'jl': case 'julia': return 'julia'
+    case 'elm': return 'elm'
+    case 'scm': case 'ss': case 'rkt': case 'scheme': return 'scheme'
+    case 'lisp': case 'lsp': case 'cl': case 'el': case 'commonlisp': return 'commonlisp'
+    case 'coffee': case 'coffeescript': return 'coffeescript'
+    case 'cr': case 'crystal': return 'crystal'
+    case 'hx': case 'haxe': return 'haxe'
+    case 'f': case 'for': case 'f90': case 'f95': case 'fortran': return 'fortran'
+    case 'pas': case 'pp': case 'pascal': return 'pascal'
+    case 'v': case 'sv': case 'svh': case 'verilog': return 'verilog'
+    case 'vhd': case 'vhdl': return 'vhdl'
+    case 'tex': case 'sty': case 'cls': case 'latex': return 'stex'
   }
 
-  return detectShebangLanguage(content)
+  return detectShebangLanguageKey(content)
+}
+
+export function getLoadedCodeLanguage(key: CodeLanguageKey): LanguageSupport | undefined {
+  return loadedLanguages.get(key)
+}
+
+export function loadCodeLanguageByKey(key: CodeLanguageKey): Promise<LanguageSupport | undefined> {
+  const cached = loadedLanguages.get(key)
+  if (cached) return Promise.resolve(cached)
+  const pending = loadingLanguages.get(key)
+  if (pending) return pending
+  const job = LANGUAGE_LOADERS[key]()
+    .then(support => {
+      loadedLanguages.set(key, support)
+      loadingLanguages.delete(key)
+      return support
+    })
+    .catch(() => {
+      loadingLanguages.delete(key)
+      return undefined
+    })
+  loadingLanguages.set(key, job)
+  return job
+}
+
+export function codeLanguage(name: string, content?: string): LanguageSupport | undefined {
+  const key = resolveCodeLanguageKey(name, content)
+  return key ? loadedLanguages.get(key) : undefined
+}
+
+export function loadCodeLanguage(name: string, content?: string): Promise<LanguageSupport | undefined> {
+  const key = resolveCodeLanguageKey(name, content)
+  return key ? loadCodeLanguageByKey(key) : Promise.resolve(undefined)
 }

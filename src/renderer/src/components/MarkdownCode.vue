@@ -3,26 +3,36 @@ import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import { Check, Copy } from '@lucide/vue'
-import { codePreview, highlightCode } from '../code-highlight'
+import { codePreview, ensureCodeLanguage, highlightCode } from '../code-highlight'
 import { formatCodeLanguage } from '../code-language'
 
 const props = withDefaults(defineProps<{ text: string; language: string; streaming?: boolean }>(), { streaming: false })
-const expanded = ref(false), copied = ref(false), copying = ref(false), error = ref('')
-let generation = 0
+const expanded = ref(false), copied = ref(false), copying = ref(false), error = ref(''), languageTick = ref(0)
+let generation = 0, languageGeneration = 0
 let reset: ReturnType<typeof setTimeout> | undefined
 function clearCopyState() {
   generation++; copied.value = false; copying.value = false; error.value = ''
   clearTimeout(reset)
 }
 watch(() => props.text, () => { if (copied.value || error.value) clearCopyState() })
-onBeforeUnmount(clearCopyState)
+onBeforeUnmount(() => { languageGeneration++; clearCopyState() })
 
 const languageLabel = computed(() => formatCodeLanguage(props.language))
 const preview = computed(() => codePreview(props.text))
 const folded = computed(() => preview.value.length < props.text.length)
 const displayed = computed(() => folded.value && !expanded.value ? preview.value : props.text)
 const lineCount = computed(() => props.text.split('\n').length)
-const parts = computed(() => props.streaming ? [{ text: displayed.value }] : highlightCode(displayed.value, props.language))
+watch(() => [props.streaming, props.language, displayed.value] as const, ([streaming, language, text]) => {
+  if (streaming) return
+  const seq = ++languageGeneration
+  void ensureCodeLanguage(text, language).then(loaded => {
+    if (loaded && seq === languageGeneration) languageTick.value++
+  })
+}, { immediate: true })
+const parts = computed(() => {
+  void languageTick.value
+  return props.streaming ? [{ text: displayed.value }] : highlightCode(displayed.value, props.language)
+})
 
 async function copy() {
   if (copying.value) return

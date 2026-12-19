@@ -1,10 +1,7 @@
 import { t } from './i18n'
-import { css } from '@codemirror/lang-css'
-import { html } from '@codemirror/lang-html'
-import { javascript } from '@codemirror/lang-javascript'
 import type { LanguageSupport } from '@codemirror/language'
 import { classHighlighter, highlightTree } from '@lezer/highlight'
-import { codeLanguage } from './code-language'
+import { codeLanguage, getLoadedCodeLanguage, loadCodeLanguage, loadCodeLanguageByKey, type CodeLanguageKey } from './code-language'
 import type { DiffRow } from './diff-review'
 
 export interface DiffSegment {
@@ -346,24 +343,40 @@ export function computeInlineChanges(rows: readonly DiffRow[]): Map<number, Text
   return result
 }
 
-function detectVueHunkLanguage(lines: string[]): LanguageSupport {
+function detectVueHunkLanguageKey(lines: string[]): CodeLanguageKey {
   const joined = lines.join('\n')
-  if (/<(?:template|script|style)\b/i.test(joined)) return html()
+  if (/<(?:template|script|style)\b/i.test(joined)) return 'html'
   const hasHtmlTag = /<[a-zA-Z][\w-]*[\s>/]|<\/[a-zA-Z]/.test(joined)
   if (!hasHtmlTag) {
     const looksJs = /\b(?:import|export|const|let|var|function|return|async|await|interface|type)\b|=>|\b(?:computed|ref|watch|defineProps|defineEmits)\s*\(/.test(joined)
-    if (looksJs) return javascript({ typescript: true })
+    if (looksJs) return 'ts'
     const looksCss = /(?:^|\n)\s*(?:\.[\w-]+|#[\w-]+|@(?:media|container|keyframes)|[a-z-]+\s*:\s*[^;]+;)/m.test(joined)
-    if (looksCss) return css()
+    if (looksCss) return 'css'
   }
-  return html()
+  return 'html'
 }
 
 function resolveHunkLanguage(filePath: string | undefined, lines: string[]): LanguageSupport | undefined {
   if (!filePath) return undefined
   const ext = filePath.toLowerCase().split('.').at(-1) ?? ''
-  if (ext === 'vue') return detectVueHunkLanguage(lines)
+  if (ext === 'vue') return getLoadedCodeLanguage(detectVueHunkLanguageKey(lines))
   return codeLanguage(filePath, lines[0])
+}
+
+export async function ensureDiffLanguage(filePath: string | undefined, rows: readonly DiffRow[]): Promise<boolean> {
+  if (!filePath) return false
+  const ext = filePath.toLowerCase().split('.').at(-1) ?? ''
+  if (ext === 'vue') {
+    const keys: CodeLanguageKey[] = ['html', 'ts', 'css']
+    const missing = keys.filter(key => !getLoadedCodeLanguage(key))
+    if (!missing.length) return false
+    await Promise.all(missing.map(key => loadCodeLanguageByKey(key)))
+    return true
+  }
+  const firstCodeRow = rows.find(row => row.kind === 'context' || row.kind === 'add' || row.kind === 'remove')
+  const firstLine = firstCodeRow ? diffLineCode(firstCodeRow) : undefined
+  if (codeLanguage(filePath, firstLine)) return false
+  return Boolean(await loadCodeLanguage(filePath, firstLine))
 }
 
 function highlightSideBlock(

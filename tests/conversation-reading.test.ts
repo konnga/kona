@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { conversationFile } from '../src/renderer/src/conversation-workspace.ts'
-import { highlightCode, codePreview } from '../src/renderer/src/code-highlight.ts'
+import { highlightCode, ensureCodeLanguage, codePreview } from '../src/renderer/src/code-highlight.ts'
 import { acpToolDetails, codexToolDetails } from '../src/service/agents/tool-presentation.ts'
 import { conversationLayout, conversationSlots, conversationWindow } from '../src/renderer/src/conversation-window.ts'
 import { restoreConversationScroll } from '../src/renderer/src/conversation-scroll.ts'
@@ -30,8 +30,9 @@ test('explicit conversation paths remain in the current workspace and preserve a
   assert.deepEqual(conversationFile('docs/a%20b.md', cwd), { path: 'docs/a b.md' })
   for (const path of ['/project/kona-other/a', '/etc/passwd', '../secret', 'src/../secret', '%2e%2e/secret', '//remote/file', 'javascript:alert(1)', 'https://example.com/file', 'data:text/plain,hello', 'file://host/project/kona/a', '.git/config', 'src/.GIT/config', 'C:\\secret', 'a%00.txt', 'x?query', 'x#arbitrary', 'a%ZZ']) assert.equal(conversationFile(path, cwd), null, path)
 })
-test('highlighting preserves every character, stays inert and bounds expensive parsing', () => {
+test('highlighting preserves every character, stays inert and bounds expensive parsing', async () => {
   const source = 'const x = "<script>alert(1)</script>";\n// hello\nconsole.log(x)'
+  await ensureCodeLanguage(source, 'typescript')
   const parts = highlightCode(source, 'typescript')
   assert.equal(parts.map(part => part.text).join(''), source)
   assert(parts.some(part => part.class?.includes('tok-keyword')))
@@ -43,6 +44,7 @@ test('highlighting preserves every character, stays inert and bounds expensive p
 
   // Extended languages: shell (.sh), dockerfile, toml, go, sql, env, shebang fallback
   const shSource = '#!/usr/bin/env bash\nif [ -f "$HOME/.zshrc" ]; then\n  echo "ok"\nfi'
+  await ensureCodeLanguage(shSource, 'deploy.sh')
   const shParts = highlightCode(shSource, 'deploy.sh')
   assert.equal(shParts.map(part => part.text).join(''), shSource)
   assert(shParts.some(part => part.class?.includes('tok-keyword')))
@@ -60,6 +62,7 @@ test('highlighting preserves every character, stays inert and bounds expensive p
     ['.env.local', 'API_KEY=secret\n# comment\n'],
     ['App.vue', '<template><div class="a">{{ msg }}</div></template>\n<script setup lang="ts">\nconst msg = "hi"\n</script>\n'],
   ] as const) {
+    await ensureCodeLanguage(sample, lang)
     const highlighted = highlightCode(sample, lang)
     assert.equal(highlighted.map(part => part.text).join(''), sample, lang)
     assert(highlighted.some(part => Boolean(part.class)), `expected tokens for ${lang}`)

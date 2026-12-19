@@ -1,5 +1,5 @@
 import { classHighlighter, highlightTree } from '@lezer/highlight'
-import { codeLanguage } from './code-language'
+import { codeLanguage, loadCodeLanguage } from './code-language'
 export interface CodePart { text: string; class?: string }
 export function highlightCode(text: string, language: string): CodePart[] {
   if (text.length > 30000) return [{ text }]
@@ -14,5 +14,11 @@ export function highlightCode(text: string, language: string): CodePart[] {
     if (offset < text.length) parts.push({ text: text.slice(offset) })
     return parts
   } catch { return [{ text }] }
+}
+export async function ensureCodeLanguage(text: string, language: string): Promise<boolean> {
+  if (text.length > 30000) return false
+  const token = language.trim().split(/\s+/)[0] ?? ''
+  if (codeLanguage(token, text)) return false
+  return Boolean(await loadCodeLanguage(token, text))
 }
 export function codePreview(text: string): string { return text.split('\n').slice(0, 16).join('\n').slice(0, 2400) }

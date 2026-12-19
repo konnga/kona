@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, ref, useSlots, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import { ChevronsUpDown, Plus } from '@lucide/vue'
+import { computed, onUnmounted, ref, useSlots, watch } from 'vue'
 import { changeDiffDisplay } from '../change-workspace'
-import { buildHunkLabels, diffLineCode, highlightDiffRows } from '../diff-highlight'
+import { buildHunkLabels, diffLineCode, ensureDiffLanguage, highlightDiffRows } from '../diff-highlight'
 import { diffDisplayRows, type DiffRow, type DiffSelection, type DiffSide } from '../diff-review'
 
 const props = withDefaults(defineProps<{
@@ -38,7 +38,8 @@ const cachedLines = ref<string[] | null>(null)
 const loadingHunk = ref<number | null>(null)
 const contextUnavailable = ref(false)
 const expandedGaps = ref<Record<number, number>>({})
-let contextGeneration = 0
+const languageTick = ref(0)
+let contextGeneration = 0, languageGeneration = 0
 
 watch([() => props.rows, () => props.filePath], () => {
   contextGeneration++
@@ -47,6 +48,13 @@ watch([() => props.rows, () => props.filePath], () => {
   contextUnavailable.value = false
   expandedGaps.value = {}
 })
+watch(() => [props.filePath, props.rows] as const, ([filePath, rows]) => {
+  const seq = ++languageGeneration
+  void ensureDiffLanguage(filePath, rows).then(loaded => {
+    if (loaded && seq === languageGeneration) languageTick.value++
+  })
+}, { immediate: true })
+onUnmounted(() => { languageGeneration++ })
 
 const selected = computed(() => props.selectedRows ?? new Set(props.selection?.rows.map(row => row.index)))
 const referenced = computed(() => new Set(props.referenceRows.map(row => row.index)))
@@ -94,7 +102,10 @@ const expandedRows = computed<DiffRow[]>(() => {
   return out
 })
 
-const segmentsByRow = computed(() => highlightDiffRows(expandedRows.value, props.filePath))
+const segmentsByRow = computed(() => {
+  void languageTick.value
+  return highlightDiffRows(expandedRows.value, props.filePath)
+})
 
 const displayRows = computed(() => {
   const lines = diffDisplayRows(expandedRows.value, changeDiffDisplay.split)

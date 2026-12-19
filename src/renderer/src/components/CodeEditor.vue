@@ -9,13 +9,26 @@ import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, syntaxHighl
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { highlightSelectionMatches } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
-import { codeLanguage } from '../code-language'
+import { codeLanguage, loadCodeLanguage } from '../code-language'
 import { workbenchPreferences } from '../workbench-preferences'
 const props = withDefaults(defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; showLineNumbers?: boolean; range?: readonly [number, number] | null }>(), { showLineNumbers: true })
 const emit = defineEmits<{ change: [text: string]; save: []; find: [query?: string]; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
 const selectedQuote = ref<{ text: string; startLine: number; endLine: number } | null>(null)
 let editor: EditorView | undefined, pendingReveal: { line: number; column?: number; endColumn?: number } | undefined
+let lastEmittedText: string | null = null, languageGeneration = 0
+function syncLanguage(path: string, text: string) {
+  const cached = codeLanguage(path, text)
+  if (cached) {
+    editor?.dispatch({ effects: language.reconfigure(cached) })
+    return
+  }
+  editor?.dispatch({ effects: language.reconfigure([]) })
+  const seq = ++languageGeneration
+  void loadCodeLanguage(path, text).then(loaded => {
+    if (loaded && seq === languageGeneration) editor?.dispatch({ effects: language.reconfigure(loaded) })
+  })
+}
 const wrapping = new Compartment(), access = new Compartment(), language = new Compartment(), separator = new Compartment(), markers = new Compartment(), tabSizeComp = new Compartment()
 const theme = EditorView.theme({
   '&': { minHeight: '100%', color: 'var(--au-text)', backgroundColor: 'var(--au-surface)', fontSize: 'var(--kona-code-font-size, 12px)' },
@@ -103,14 +116,22 @@ onMounted(() => {
     ]),
     EditorView.updateListener.of(update => {
       if (update.selectionSet || update.docChanged) updateSelectionQuote(update.state)
-      if (props.editable && !props.disabled && update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) emit('change', update.state.sliceDoc())
+      if (props.editable && !props.disabled && update.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) {
+        const nextText = update.state.sliceDoc()
+        lastEmittedText = nextText
+        emit('change', nextText)
+      }
     }),
   ] }) })
+  if (!codeLanguage(props.path, props.text)) syncLanguage(props.path, props.text)
   if (props.range !== undefined) editor.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden')
   if (pendingReveal !== undefined) { const target = pendingReveal; pendingReveal = undefined; revealLine(target.line, target.column, target.endColumn) }
 })
 watch(() => props.text, text => {
-  if (!editor || editor.state.sliceDoc() === text) return
+  if (!editor) return
+  if (lastEmittedText !== null && text === lastEmittedText) { lastEmittedText = null; return }
+  lastEmittedText = null
+  if (editor.state.sliceDoc() === text) return
   const ending = lineEnding()
   editor.dispatch({
     changes: { from: 0, to: editor.state.doc.length, insert: Text.of(text.split(ending)) },
@@ -118,12 +139,12 @@ watch(() => props.text, text => {
     annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
   })
 })
-watch(() => props.path, path => editor?.dispatch({ effects: language.reconfigure(codeLanguage(path, props.text) ?? []) }))
+watch(() => props.path, path => syncLanguage(path, props.text))
 watch(() => props.wrap, wrap => editor?.dispatch({ effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []) }))
 watch([() => props.editable, () => props.disabled], () => editor?.dispatch({ effects: access.reconfigure(editorAccess()) }))
 watch([() => props.range, () => props.showLineNumbers], () => editor?.dispatch({ effects: markers.reconfigure(lineGutter()) }))
 watch(() => workbenchPreferences.editorTabSize, size => editor?.dispatch({ effects: tabSizeComp.reconfigure(EditorState.tabSize.of(size)) }))
-onUnmounted(() => editor?.destroy())
+onUnmounted(() => { languageGeneration++; editor?.destroy() })
 </script>
 <template>
   <div class="code-editor-shell">

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback, reviewFeedbackBatch, reviewReferenceRows } from '../src/renderer/src/diff-review.ts'
-import { buildHunkLabels, highlightDiffRows } from '../src/renderer/src/diff-highlight.ts'
+import { buildHunkLabels, ensureDiffLanguage, highlightDiffRows } from '../src/renderer/src/diff-highlight.ts'
 
 const patch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -2,3 +2,4 @@ title\n unchanged\n-old\n+new\n+added\n end\n@@ -20 +21 @@\n-before\n+after\n\\ No newline at end of file\n'
 test('unified diff maps old and new line numbers, preserving markers inside file text', () => {
@@ -66,7 +66,7 @@ test('draft links match each quoted excerpt and resolve only on the same diff an
   assert.deepEqual(reviewReferenceRows(first, patch, rows.filter(row => row !== end)), [])
 })
 
-test('diff highlighting computes hunk gaps, syntax tokens, and word-level inline changes without raw diff prefixes', () => {
+test('diff highlighting computes hunk gaps, syntax tokens, and word-level inline changes without raw diff prefixes', async () => {
   const sample = [
     '@@ -16,3 +16,3 @@ function syncStatus()',
     ' const keep = true',
@@ -83,6 +83,7 @@ test('diff highlighting computes hunk gaps, syntax tokens, and word-level inline
   assert.deepEqual(labels.get(hunks[0]!.index), { label: '15 行未改动', context: 'function syncStatus()' })
   assert.deepEqual(labels.get(hunks[1]!.index), { label: '12 行未改动', context: '' })
 
+  await ensureDiffLanguage('src/App.vue', rows)
   const segs = highlightDiffRows(rows, 'src/App.vue')
   const addImport = rows.find(r => r.text.includes('BPopover'))!
   const addImportSegs = segs.get(addImport.index)!
