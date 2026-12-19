@@ -20,9 +20,10 @@ await cp(join(root, 'resources/licenses/juejin-usage.txt'), join(stage, 'license
 await cp(join(root, 'resources/licenses/Unicode-CLDR.txt'), join(stage, 'licenses/Unicode-CLDR.txt'))
 await cp(join(root, 'src/service/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))
 await cp(join(root, 'node_modules/fzstd/LICENSE'), join(stage, 'licenses/fzstd.txt'))
+await cp(join(root, 'LICENSE'), join(stage, 'licenses/AGPL-3.0.txt'))
 await writeFile(join(stage, 'package.json'), JSON.stringify({
   name: manifest.name, version: manifest.version, productName: 'Kona', type: 'module', main: manifest.main,
-  description: 'A desktop workspace for your agents', author: 'Kona', private: true,
+  description: 'A desktop workspace for your agents', license: manifest.license, author: 'Kona', private: true,
 }, null, 2))
 const signed = process.env.KONA_SIGN_RELEASE === '1'
 if (signed && process.platform === 'darwin' && !process.env.CSC_NAME) throw new Error('Signed release requires CSC_NAME for a Developer ID Application identity')
