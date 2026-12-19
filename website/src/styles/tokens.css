@@ -7,11 +7,11 @@
   --bg: #f6f2ea;
   --bg-subtle: #eee8dc;
   --bg-deep: #e4dccd;
-  --surface: #fffdf9;
+  --surface: #fcfaf6;
   --surface-raised: #ffffff;
   --surface-glass: rgba(246, 242, 234, 0.78);
-  --surface-window: #fcfaf5;
-  --surface-sidebar: #f2ede3;
+  --surface-window: #f6f2ea;
+  --surface-sidebar: #f1ece2;
   --surface-code: #efeae0;
 
   --ink: #1b1815;
@@ -31,6 +31,10 @@
   --green-soft: rgba(21, 120, 59, 0.11);
   --red: #c23b2b;
   --red-soft: rgba(194, 59, 43, 0.1);
+  --syn-kw: #9a3412;
+  --syn-str: #2f6f4e;
+  --syn-num: #b45309;
+  --syn-fn: #1d5f8a;
 
   --line: rgba(30, 27, 24, 0.085);
   --line-strong: rgba(30, 27, 24, 0.155);
@@ -94,6 +98,11 @@
     --red: #f87171;
     --red-soft: rgba(248, 113, 113, 0.13);
 
+    --syn-kw: #f472b6;
+    --syn-str: #86efac;
+    --syn-num: #fbbf24;
+    --syn-fn: #93c5fd;
+
     --line: rgba(245, 240, 230, 0.085);
     --line-strong: rgba(245, 240, 230, 0.16);
     --rim-top: rgba(255, 250, 242, 0.065);
@@ -140,6 +149,10 @@
   --green-soft: rgba(74, 222, 128, 0.13);
   --red: #f87171;
   --red-soft: rgba(248, 113, 113, 0.13);
+  --syn-kw: #f472b6;
+  --syn-str: #86efac;
+  --syn-num: #fbbf24;
+  --syn-fn: #93c5fd;
 
   --line: rgba(245, 240, 230, 0.085);
   --line-strong: rgba(245, 240, 230, 0.16);
@@ -158,9 +171,9 @@
 
 /* Built-in Kona desktop workbench live theme presets (scoped to the Hero app frame) */
 [data-wb-preset='paper'] {
-  --surface-window: #fcfaf5;
-  --surface-sidebar: #f2ede3;
-  --surface: #fffdf9;
+  --surface-window: #f6f2ea;
+  --surface-sidebar: #f1ece2;
+  --surface: #fcfaf6;
   --surface-raised: #ffffff;
   --surface-code: #efeae0;
   --bg-subtle: #eee8dc;
@@ -180,6 +193,10 @@
   --green-soft: rgba(21, 120, 59, 0.11);
   --red: #c23b2b;
   --red-soft: rgba(194, 59, 43, 0.1);
+  --syn-kw: #9a3412;
+  --syn-str: #2f6f4e;
+  --syn-num: #b45309;
+  --syn-fn: #1d5f8a;
   --line: rgba(30, 27, 24, 0.09);
   --line-strong: rgba(30, 27, 24, 0.16);
 }
@@ -261,6 +278,10 @@
   --green-soft: rgba(74, 222, 128, 0.13);
   --red: #f87171;
   --red-soft: rgba(248, 113, 113, 0.13);
+  --syn-kw: #f472b6;
+  --syn-str: #86efac;
+  --syn-num: #fbbf24;
+  --syn-fn: #93c5fd;
   --line: rgba(245, 240, 230, 0.085);
   --line-strong: rgba(245, 240, 230, 0.16);
 }

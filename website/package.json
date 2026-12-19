@@ -10,8 +10,14 @@
     "check": "astro check"
   },
   "dependencies": {
+    "@astrojs/vue": "^5.1.0",
+    "@buddy-ui/core": "link:../../apple-ui/packages/core",
+    "@buddy-ui/tokens": "link:../../apple-ui/packages/tokens",
+    "@buddy-ui/vue": "link:../../apple-ui/packages/vue",
     "@lobehub/icons-static-svg": "1.107.0",
-    "astro": "^5.7.0"
+    "@lucide/vue": "1.88.0",
+    "astro": "^5.7.0",
+    "vue": "^3.5.13"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",

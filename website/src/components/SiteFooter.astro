@@ -79,11 +79,15 @@ const { t } = Astro.props
     width: 140px;
     height: 180px;
     color: var(--accent);
-    opacity: 0.22;
+    opacity: 0.14;
     pointer-events: none;
   }
-  .corner-art.left { left: 16px; }
-  .corner-art.right { right: 16px; }
+  .corner-art.left { left: 8px; }
+  .corner-art.right { right: 8px; }
+
+  @media (max-width: 1400px) {
+    .corner-art { display: none; }
+  }
 
   .footer-grid {
     position: relative;

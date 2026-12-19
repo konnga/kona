@@ -1,7 +1,5 @@
 ---
 import type { SiteContent } from '../i18n/content'
-import BrandMark from './BrandMark.astro'
-import Icon from './Icon.astro'
 
 interface Props {
   t: SiteContent['gallery']
@@ -9,7 +7,6 @@ interface Props {
 
 const { t } = Astro.props
 
-const MINI_HEAT = [1, 2, 0, 3, 2, 4, 3, 2, 1, 3, 4, 2, 2, 3, 1, 4, 3, 2, 4, 3, 2, 1, 3, 4]
 const SPAN_CLASS: Record<string, string> = {
   diff: 'span-7',
   worktree: 'span-5',
@@ -29,129 +26,38 @@ const SPAN_CLASS: Record<string, string> = {
 
     <div class="bento-grid" data-spotlight-grid>
       {t.cards.map((card, idx) => (
-        <article
+        <button
+          type="button"
           class:list={['bento-card reveal', SPAN_CLASS[card.id] || 'span-6']}
-          style={`transition-delay: ${Math.min(idx * 55, 220)}ms;`}
+          style={`transition-delay: ${Math.min(idx * 45, 180)}ms;`}
           data-spotlight-card
+          data-open-card-tab={card.targetTab}
         >
-          <div class="bento-visual" aria-hidden="true">
-            {card.id === 'diff' && (
-              <div class="crop crop-diff">
-                <div class="crop-bar">
-                  <code>src/service/worktree.ts</code>
-                  <span class="pill-green">+14 -4</span>
-                </div>
-                <div class="cd-line del"><span>-</span><code>await rm(entry.dir, &#123; recursive: true &#125;)</code></div>
-                <div class="cd-line add"><span>+</span><code>if (!entry.managedByKona) return</code></div>
-                <div class="cd-note">
-                  <BrandMark brand="claude" size={12} />
-                  <span>{t.ui.lineNote}</span>
-                </div>
-              </div>
-            )}
-
-            {card.id === 'worktree' && (
-              <div class="crop crop-wt">
-                <div class="crop-bar">
-                  <Icon name="git-branch" size={12} />
-                  <code>kona</code>
-                  <span class="pill-amber">{t.ui.pending}</span>
-                </div>
-                <div class="cw-row">
-                  <BrandMark brand="claude" size={13} />
-                  <code>main</code>
-                  <span class="cw-tag">{t.ui.primary}</span>
-                </div>
-                <div class="cw-row active">
-                  <BrandMark brand="codex" size={13} />
-                  <code>worktree/auth-race</code>
-                  <span class="cw-dot amber"></span>
-                </div>
-                <div class="cw-row">
-                  <BrandMark brand="pi" size={13} />
-                  <code>worktree/usage-heatmap</code>
-                  <span class="cw-dot green"></span>
-                </div>
-              </div>
-            )}
-
-            {card.id === 'browser' && (
-              <div class="crop crop-browser">
-                <div class="cb-pane">
-                  <div class="cb-mini-head">PTY</div>
-                  <div class="cb-code"><span class="ac">$</span> pnpm dev</div>
-                  <div class="cb-code ok">ready 214ms</div>
-                </div>
-                <div class="cb-pane">
-                  <div class="cb-mini-head">
-                    <Icon name="shield" size={10} />
-                    <code>localhost:5173</code>
-                  </div>
-                  <div class="cb-preview">
-                    <img src="/kona-icon.png" alt="" width="22" height="22" />
-                    <span>{t.ui.isolatedPreview}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {card.id === 'search' && (
-              <div class="crop crop-search">
-                <div class="cs-input">
-                  <span>cleanupWorktree</span>
-                  <kbd>⌘⇧F</kbd>
-                </div>
-                <div class="cs-hit">
-                  <code>src/service/worktree.ts:41</code>
-                  <span class="cs-badge">{t.ui.draftKept}</span>
-                </div>
-                <div class="cs-hit">
-                  <code>tests/worktree.test.ts:18</code>
-                </div>
-              </div>
-            )}
-
-            {card.id === 'routing' && (
-              <div class="crop crop-routing">
-                <div class="cr-row locked">
-                  <code>~/.claude/settings.json</code>
-                  <span class="pill-green">{t.ui.readOnly}</span>
-                </div>
-                <div class="cr-row active">
-                  <code>KONA_PROVIDER=cc-switch</code>
-                  <span class="pill-amber">{t.ui.processEnv}</span>
-                </div>
-                <div class="cr-skills">
-                  <span>{t.ui.skillsSynced}</span>
-                  <span>{t.ui.mcpActive}</span>
-                </div>
-              </div>
-            )}
-
-            {card.id === 'usage' && (
-              <div class="crop crop-usage">
-                <div class="cu-top">
-                  <strong class="tabular">64.1M tok</strong>
-                  <span class="tabular">$48.60</span>
-                </div>
-                <div class="cu-hm">
-                  {MINI_HEAT.map((lvl) => <i class={`cu-sq l${lvl}`}></i>)}
-                </div>
-                <div class="cu-brands">
-                  <BrandMark brand="claude" size={13} />
-                  <BrandMark brand="codex" size={13} />
-                  <BrandMark brand="deepseek" size={13} />
-                  <BrandMark brand="pi" size={13} />
-                </div>
-              </div>
-            )}
+          <!-- Real Cropped Kona UI Stage (Light & Dark Synced) -->
+          <div class="bento-stage">
+            <div class="real-crop-frame">
+              <img
+                src={`/shots/${card.shot}-light.webp`}
+                alt={card.title}
+                loading="lazy"
+                decoding="async"
+                class="crop-img crop-light"
+              />
+              <img
+                src={`/shots/${card.shot}-dark.webp`}
+                alt={card.title}
+                loading="lazy"
+                decoding="async"
+                class="crop-img crop-dark"
+              />
+            </div>
           </div>
 
           <div class="bento-copy">
             <h3>{card.title}</h3>
             <p>{card.body}</p>
           </div>
-        </article>
+        </button>
       ))}
     </div>
   </div>
@@ -165,6 +71,15 @@ const SPAN_CLASS: Record<string, string> = {
         const rect = card.getBoundingClientRect()
         card.style.setProperty('--mx', `${e.clientX - rect.left}px`)
         card.style.setProperty('--my', `${e.clientY - rect.top}px`)
+      })
+    })
+    cards.forEach((card) => {
+      card.addEventListener('click', () => {
+        const tab = card.dataset.openCardTab
+        if (tab) {
+          document.dispatchEvent(new CustomEvent('kona:select-tab', { detail: { tab } }))
+          document.querySelector('[data-hero-workbench]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        }
       })
     })
   })
@@ -190,7 +105,8 @@ const SPAN_CLASS: Record<string, string> = {
     position: relative;
     display: flex;
     flex-direction: column;
-    padding: 18px;
+    padding: 0;
+    text-align: left;
     border-radius: var(--radius-xl);
     background: var(--surface);
     border: 1px solid var(--line);
@@ -200,7 +116,6 @@ const SPAN_CLASS: Record<string, string> = {
     transition: border-color 180ms ease, transform 220ms var(--ease-spring), box-shadow 220ms ease;
   }
 
-  /* Pointer-tracking radial spotlight illumination */
   .bento-card::before {
     content: '';
     position: absolute;
@@ -210,11 +125,10 @@ const SPAN_CLASS: Record<string, string> = {
     opacity: 0;
     transition: opacity 260ms ease;
     pointer-events: none;
+    z-index: 3;
   }
 
-  .bento-grid:hover .bento-card::before {
-    opacity: 1;
-  }
+  .bento-grid:hover .bento-card::before { opacity: 1; }
 
   .bento-card:hover {
     border-color: var(--line-strong);
@@ -222,24 +136,66 @@ const SPAN_CLASS: Record<string, string> = {
     transform: translateY(-2px);
   }
 
-  .bento-visual {
+  .bento-stage {
     position: relative;
     z-index: 1;
-    height: 196px;
-    padding: 13px;
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-    border: 1px solid var(--line);
-    overflow: hidden;
+    height: 236px;
+    padding: 16px 18px 0;
+    background: linear-gradient(180deg, var(--bg-subtle) 0%, color-mix(in srgb, var(--bg-subtle) 65%, var(--surface)) 100%);
+    border-bottom: 1px solid var(--line);
     display: flex;
-    align-items: stretch;
-    margin-bottom: 18px;
+    align-items: flex-end;
+    overflow: hidden;
   }
+
+  .real-crop-frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 12px 12px 0 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    background: var(--surface-window);
+    box-shadow: 0 -4px 20px -10px rgba(0, 0, 0, 0.12);
+    transition: transform 320ms var(--ease-spring);
+  }
+
+  .bento-card:hover .real-crop-frame {
+    transform: translateY(-4px);
+  }
+
+  .crop-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top left;
+    display: block;
+    transition: transform 420ms var(--ease-spring);
+  }
+
+  .bento-card:hover .crop-img {
+    transform: scale(1.02);
+  }
+
+  .crop-light { opacity: 1; }
+  .crop-dark { opacity: 0; }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .crop-light { opacity: 0; }
+    :global(:root:not([data-theme='light'])) .crop-dark { opacity: 1; }
+  }
+  :global(:root[data-theme='dark']) .crop-light { opacity: 0; }
+  :global(:root[data-theme='dark']) .crop-dark { opacity: 1; }
+  :global(:root[data-theme='light']) .crop-light { opacity: 1; }
+  :global(:root[data-theme='light']) .crop-dark { opacity: 0; }
 
   .bento-copy {
     position: relative;
-    z-index: 1;
-    padding-inline: 2px;
+    z-index: 2;
+    padding: 20px 22px 22px;
   }
 
   .bento-copy h3 {
@@ -257,251 +213,11 @@ const SPAN_CLASS: Record<string, string> = {
     color: var(--ink-secondary);
   }
 
-  /* Cropped real-UI visual cards */
-  .crop {
-    width: 100%;
-    border-radius: 10px;
-    background: var(--surface-window);
-    border: 1px solid var(--line);
-    box-shadow: var(--shadow-xs);
-    padding: 10px 11px;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    overflow: hidden;
-    min-width: 0;
-    transition: transform 260ms var(--ease-spring);
-  }
-
-  .bento-card:hover .crop {
-    transform: translateY(-2px);
-  }
-
-  .crop-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--ink-secondary);
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--line);
-  }
-  .crop-bar code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  .pill-green, .pill-amber {
-    margin-left: auto;
-    padding: 1px 6px;
-    border-radius: 99px;
-    font-size: 10px;
-    font-weight: 650;
-    white-space: nowrap;
-  }
-  .pill-green { background: var(--green-soft); color: var(--green); }
-  .pill-amber { background: var(--accent-soft); color: var(--accent); }
-
-  .cd-line {
-    display: flex;
-    gap: 6px;
-    padding: 3px 6px;
-    border-radius: 5px;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    overflow: hidden;
-  }
-  .cd-line code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cd-line.del { background: var(--red-soft); color: var(--red); }
-  .cd-line.add { background: var(--green-soft); color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
-
-  .cd-note {
-    margin-top: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 8px;
-    border-radius: 7px;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
-    color: var(--accent);
-    font-size: 11px;
-    font-weight: 600;
-    transition: transform 240ms var(--ease-spring);
-  }
-  .bento-card:hover .cd-note { transform: translateX(3px); }
-
-  .cw-row {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 5px 7px;
-    border-radius: 7px;
-    font-size: 11px;
-    color: var(--ink);
-    transition: transform 220ms var(--ease-spring);
-  }
-  .cw-row.active { background: var(--accent-soft); }
-  .bento-card:hover .cw-row.active { transform: translateX(3px); }
-  .cw-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cw-tag {
-    margin-left: auto;
-    font-size: 10px;
-    color: var(--ink-muted);
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--bg-subtle);
-  }
-  .cw-dot {
-    margin-left: auto;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex: none;
-  }
-  .cw-dot.amber { background: var(--accent); }
-  .cw-dot.green { background: var(--green); }
-
-  .crop-browser {
-    flex-direction: row;
-    padding: 8px;
-    gap: 8px;
-  }
-  .cb-pane {
-    flex: 1;
-    min-width: 0;
-    border-radius: 8px;
-    background: var(--surface-code);
-    border: 1px solid var(--line);
-    padding: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .cb-mini-head {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 10px;
-    font-weight: 650;
-    color: var(--ink-muted);
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--line);
-  }
-  .cb-mini-head code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cb-code { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink); }
-  .cb-code .ac { color: var(--accent); }
-  .cb-code.ok { color: var(--green); }
-  .cb-preview {
-    margin: auto;
-    display: grid;
-    justify-items: center;
-    gap: 5px;
-    font-size: 10px;
-    color: var(--ink-secondary);
-  }
-  .cb-preview img { border-radius: 6px; transition: transform 260ms var(--ease-spring); }
-  .bento-card:hover .cb-preview img { transform: scale(1.08); }
-
-  .cs-input {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 8px;
-    border-radius: 7px;
-    background: var(--bg-subtle);
-    border: 1px solid var(--line);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--ink);
-  }
-  .cs-input kbd {
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--ink-muted);
-  }
-  .cs-hit {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 5px 7px;
-    border-radius: 6px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    font-size: 10.5px;
-    color: var(--ink-secondary);
-    transition: border-color 160ms ease;
-  }
-  .bento-card:hover .cs-hit:first-of-type { border-color: var(--accent-border); }
-  .cs-hit code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cs-badge {
-    flex: none;
-    font-size: 9.5px;
-    font-weight: 650;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .cr-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 8px;
-    border-radius: 7px;
-    font-size: 10.5px;
-    border: 1px solid var(--line);
-  }
-  .cr-row.locked { background: var(--bg-subtle); color: var(--ink-secondary); }
-  .cr-row.active { background: var(--surface); border-color: var(--accent-border); color: var(--ink); }
-  .cr-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cr-skills {
-    margin-top: auto;
-    display: flex;
-    justify-content: space-between;
-    font-size: 10.5px;
-    color: var(--ink-muted);
-    font-family: var(--font-mono);
-  }
-
-  .cu-top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    font-size: 13px;
-  }
-  .cu-top span { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
-  .cu-hm {
-    display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 5px;
-    max-width: 380px;
-  }
-  .cu-sq {
-    display: block;
-    aspect-ratio: 1;
-    border-radius: 4px;
-    transition: transform 220ms var(--ease-spring);
-  }
-  .bento-card:hover .cu-sq.l4 { transform: scale(1.12); }
-  .cu-sq.l0 { background: var(--bg-subtle); }
-  .cu-sq.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--bg-subtle)); }
-  .cu-sq.l2 { background: color-mix(in srgb, var(--accent) 48%, var(--bg-subtle)); }
-  .cu-sq.l3 { background: color-mix(in srgb, var(--accent) 72%, var(--bg-subtle)); }
-  .cu-sq.l4 { background: var(--accent); }
-  .cu-brands {
-    margin-top: auto;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: 4px;
-  }
-
   @media (max-width: 960px) {
     .span-7, .span-6, .span-5 { grid-column: span 6; }
   }
   @media (max-width: 660px) {
     .span-7, .span-6, .span-5 { grid-column: span 12; }
+    .bento-stage { height: 210px; }
   }
 </style>

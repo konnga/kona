@@ -350,7 +350,7 @@ const { t } = Astro.props
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex: none;
   }
 
@@ -363,14 +363,19 @@ const { t } = Astro.props
     gap: 5px;
     height: 34px;
     padding: 0 9px;
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     border-radius: 9px;
-    background: var(--surface);
+    background: transparent;
     color: var(--ink-secondary);
     font-size: 12.5px;
     font-weight: 600;
-    box-shadow: var(--shadow-xs);
-    transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 140ms var(--ease-spring);
+    transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .cmd-trigger {
+    background: var(--bg-subtle);
+    border-color: var(--line);
+    margin-right: 2px;
   }
 
   .cmd-trigger kbd {
@@ -387,9 +392,12 @@ const { t } = Astro.props
   .icon-btn:hover,
   .lang-btn:hover {
     color: var(--ink);
-    border-color: var(--line-strong);
-    background: var(--surface-raised);
-    transform: translateY(-1px);
+    border-color: var(--line);
+    background: var(--surface);
+  }
+
+  .header-actions .btn-primary {
+    margin-left: 4px;
   }
 
   .theme-icon {

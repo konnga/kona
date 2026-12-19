@@ -7,7 +7,7 @@ interface Props {
 }
 
 const { t } = Astro.props
-const coreAgents = t.items.filter((a) => a.tier !== 'acp')
+const coreAgents = t.items.filter((a) => a.tier === 'native')
 const acpAgents = t.items.filter((a) => a.tier === 'acp')
 ---
 
@@ -33,7 +33,7 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
       </div>
     </div>
 
-    <!-- Core runtimes -->
+    <!-- Native runtimes -->
     <div class="agents-core-grid reveal" data-core-group data-agent-spotlight>
       {coreAgents.map((agent) => (
         <article
@@ -43,15 +43,10 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
           data-agent-card
         >
           <div class="agent-card-head">
-            <div class="agent-identity">
-              <span class="agent-icon-well">
-                <BrandMark brand={agent.brand} size={19} />
-              </span>
-              <h3>{agent.name}</h3>
-            </div>
-            <span class:list={['tier-badge', agent.tier]}>
-              {t.tierLabels[agent.tier]}
+            <span class="agent-icon-well">
+              <BrandMark brand={agent.brand} size={19} />
             </span>
+            <h3>{agent.name}</h3>
           </div>
 
           {agent.note && <p class="agent-note">{agent.note}</p>}
@@ -70,7 +65,7 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
         >
           <BrandMark brand={agent.brand} size={18} />
           <span>{agent.name}</span>
-          <span class="acp-tag">{t.tierLabels.acp}</span>
+          <span class="acp-tag">{t.acpBadge}</span>
         </div>
       ))}
     </div>
@@ -119,7 +114,7 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
           const tier = card.dataset.tier
           const hasProvider = card.dataset.provider === 'true'
           let show = true
-          if (filter === 'core') show = tier === 'verified' || tier === 'integrated'
+          if (filter === 'core') show = tier === 'native'
           else if (filter === 'provider') show = hasProvider
           else if (filter === 'acp') show = tier === 'acp'
           card.hidden = !show
@@ -134,7 +129,6 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
       })
     })
 
-    // Pointer-tracking spotlight on core runtime cards
     if (coreGroup) {
       const coreCards = Array.from(coreGroup.querySelectorAll<HTMLElement>('.agent-card'))
       coreGroup.addEventListener('pointermove', (e) => {
@@ -216,7 +210,7 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 16px;
+    padding: 16px 18px;
     border-radius: var(--radius-md);
     background: var(--surface);
     border: 1px solid var(--line);
@@ -234,14 +228,8 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
     pointer-events: none;
   }
 
-  .agents-core-grid:hover .agent-card::before {
-    opacity: 1;
-  }
-
-  .agent-card[hidden],
-  .acp-chip[hidden] {
-    display: none;
-  }
+  .agents-core-grid:hover .agent-card::before { opacity: 1; }
+  .agent-card[hidden], .acp-chip[hidden] { display: none; }
 
   .agent-card:hover {
     border-color: var(--line-strong);
@@ -254,21 +242,14 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
     z-index: 1;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .agent-identity {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
   .agent-icon-well {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
     background: var(--bg-subtle);
     border: 1px solid var(--line);
     display: inline-grid;
@@ -285,7 +266,7 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
 
   .agent-card h3 {
     margin: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 650;
     color: var(--ink);
     overflow: hidden;
@@ -293,31 +274,12 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
     white-space: nowrap;
   }
 
-  .tier-badge {
-    padding: 2px 7px;
-    border-radius: var(--radius-pill);
-    font-size: 10.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    flex: none;
-  }
-
-  .tier-badge.verified {
-    background: var(--green-soft);
-    color: var(--green);
-  }
-
-  .tier-badge.integrated {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
   .agent-note {
     position: relative;
     z-index: 1;
     margin: 0;
     font-size: 12.5px;
-    line-height: 1.5;
+    line-height: 1.55;
     color: var(--ink-secondary);
   }
 
@@ -364,23 +326,15 @@ const acpAgents = t.items.filter((a) => a.tier === 'acp')
   }
 
   @media (max-width: 1024px) {
-    .agents-core-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .agents-acp-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
+    .agents-core-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .agents-acp-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
 
   @media (max-width: 680px) {
-    .agents-acp-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    .agents-acp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 
   @media (max-width: 520px) {
-    .agents-core-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    .agents-core-grid { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

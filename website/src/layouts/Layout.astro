@@ -64,7 +64,17 @@ const canonical = lang === 'zh' ? altZh : altEn
 
     <script>
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const targets = document.querySelectorAll<HTMLElement>('.reveal')
+      const targets = Array.from(document.querySelectorAll<HTMLElement>('.reveal'))
+
+      function revealIfVisible() {
+        const vh = window.innerHeight || 900
+        targets.forEach((el) => {
+          if (el.classList.contains('is-visible')) return
+          const rect = el.getBoundingClientRect()
+          if (rect.top <= vh + 80) el.classList.add('is-visible')
+        })
+      }
+
       if (prefersReduced || !('IntersectionObserver' in window)) {
         targets.forEach((el) => el.classList.add('is-visible'))
       } else {
@@ -77,9 +87,12 @@ const canonical = lang === 'zh' ? altZh : altEn
               }
             })
           },
-          { rootMargin: '0px 0px -8% 0px', threshold: 0.05 },
+          { rootMargin: '80px 0px 80px 0px', threshold: 0.01 },
         )
         targets.forEach((el) => io.observe(el))
+        window.addEventListener('scroll', revealIfVisible, { passive: true })
+        window.addEventListener('hashchange', revealIfVisible)
+        revealIfVisible()
       }
     </script>
   </body>

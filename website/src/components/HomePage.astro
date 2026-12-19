@@ -67,24 +67,9 @@ const t = CONTENT[lang]
               <span>{t.hero.secondaryCta}</span>
             </a>
           </div>
-
-          <span class="hero-platform">{t.hero.platformNote}</span>
         </div>
 
-        <HeroWorkbench t={t.workbench} />
-
-        <!-- 3 borderless typographic pillars right under the desktop workbench -->
-        <div class="pillars-row reveal">
-          {t.hero.pillars.map((pillar) => (
-            <div class="pillar-item">
-              <Icon name={pillar.icon} size={18} class="pillar-ic" />
-              <div>
-                <h3>{pillar.title}</h3>
-                <p>{pillar.body}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <HeroWorkbench t={t.workbench} lang={lang} />
       </div>
     </section>
 
@@ -178,10 +163,11 @@ const t = CONTENT[lang]
 
   .hero-subtitle {
     margin: 20px 0 0;
-    max-width: 650px;
-    font-size: clamp(16px, 1.6vw, 18px);
-    line-height: 1.62;
+    max-width: 690px;
+    font-size: clamp(15.5px, 1.5vw, 17px);
+    line-height: 1.66;
     color: var(--ink-secondary);
+    text-wrap: balance;
   }
 
   .hero-ctas {
@@ -192,48 +178,7 @@ const t = CONTENT[lang]
     gap: 10px;
   }
 
-  .hero-platform {
-    margin-top: 12px;
-    font-size: 12.5px;
-    color: var(--ink-muted);
-  }
-
-  /* Borderless 3-column pillars below workbench */
-  .pillars-row {
-    margin-top: 56px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 32px;
-    text-align: left;
-  }
-
-  .pillar-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .pillar-ic {
-    margin-top: 2px;
-    color: var(--accent);
-  }
-
-  .pillar-item h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-
-  .pillar-item p {
-    margin: 6px 0 0;
-    font-size: 13.5px;
-    line-height: 1.62;
-    color: var(--ink-secondary);
-  }
-
   @media (max-width: 860px) {
     .hero { padding-block: 44px 64px; }
-    .pillars-row { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 38px; }
   }
 </style>
