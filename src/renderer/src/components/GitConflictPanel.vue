@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { BButton, BDisclosureGroup, BSpinner, BScrollArea } from '@buddy-ui/vue'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitConflict } from '../../../shared/git-conflicts'
 import { conflictBlocks, conflictMarkers } from '../../../shared/git-conflicts'
 import { conflictDrafts, conflictText, dirtyConflictDraft, draftKey, openConflictDraft, workspaceDirtyFiles } from '../file-drafts'
-import CodeEditor from './CodeEditor.vue'
+const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const props = defineProps<{ session: WorkspaceContext; sessions: WorkspaceContext[]; path: string; revision: string; refreshToken: number; stale: boolean; disabled: boolean }>()
 const emit = defineEmits<{ changed: [root: string]; busy: [value: boolean] }>()
 const current = ref<GitConflict | null>(null), error = ref(''), notice = ref(''), loading = ref(false), writing = ref(false), baseOpen = ref(false), diskOpen = ref(false), confirmDiscard = ref(false)

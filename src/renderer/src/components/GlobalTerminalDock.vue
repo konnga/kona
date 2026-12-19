@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Check, ChevronDown, Columns2, Loader2, Maximize2, Minimize2, Plus, Search, Terminal, X } from '@lucide/vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import ActionButton from './ActionButton.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
-import TerminalPanel from './TerminalPanel.vue'
+import type TerminalPanelComponent from './TerminalPanel.vue'
 import TerminalThemePicker from './TerminalThemePicker.vue'
+const TerminalPanel = defineAsyncComponent(() => import('./TerminalPanel.vue'))
 import type { AppearanceMode } from '../appearance'
 import { resolveTerminalTheme, terminalChromeStyle, terminalThemePreview } from '../terminal-themes'
 import type { TerminalFileLink } from '../terminal-links'
@@ -72,9 +73,9 @@ const copiedCwd = ref(false)
 let copiedCwdTimer: ReturnType<typeof setTimeout> | undefined
 let headerObserver: ResizeObserver | undefined
 
-const panelRefs = new Map<string, InstanceType<typeof TerminalPanel>>()
+const panelRefs = new Map<string, InstanceType<typeof TerminalPanelComponent>>()
 function setPanelRef(paneId: string, instance: unknown) {
-  if (instance) panelRefs.set(paneId, instance as InstanceType<typeof TerminalPanel>)
+  if (instance) panelRefs.set(paneId, instance as InstanceType<typeof TerminalPanelComponent>)
   else panelRefs.delete(paneId)
 }
 
@@ -899,10 +900,9 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
     </header>
     <p v-if="error || closeError" role="alert" class="global-terminal-error">{{ error || closeError }}</p>
     <div ref="bodyRef" class="global-terminal-body">
+      <template v-for="tab in tabs" :key="tab.id">
       <div
-        v-for="tab in tabs"
-        :key="tab.id"
-        v-show="tab.id === activeTab?.id"
+        v-if="open && !hidden && tab.id === activeTab?.id"
         :id="`global-terminal-group-${tab.id}`"
         role="tabpanel"
         :aria-labelledby="`global-terminal-tab-${tab.id}`"
@@ -975,6 +975,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           </div>
         </template>
       </div>
+      </template>
       <div v-if="!tabs.length" class="global-terminal-empty">
         <EmptyStateIllustration scene="terminalEmpty" class="global-terminal-empty-illustration" />
         <p class="muted">{{ available ? t('还没有打开的终端。') : t('等待后台连接后可新建终端。') }}</p>

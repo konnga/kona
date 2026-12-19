@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen } from '@lucide/vue'
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { BAlertDialog, BBreadcrumb, BButton, BCheckbox, BContextMenu, BPopover, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
 import FileExplorer from './FileExplorer.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
@@ -13,15 +13,16 @@ import { workspaceFolderName } from '../workspace-tabs'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { FileEntry, FilePreview } from '../../../shared/files'
 import MarkdownMessage from './MarkdownMessage.vue'
-import CodeEditor from './CodeEditor.vue'
+import type CodeEditorComponent from './CodeEditor.vue'
 import { fileDrafts, fileDraftsFull, draftLimitMessage, draftKey, openDraft, discardDraft, workspaceFileVersions } from '../file-drafts'
 import { useAppMessage } from '../message'
 import { workbenchPreferences } from '../workbench-preferences'
+const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; hideHeading?: boolean; returnLabel?: string; fileTarget?: { path: string; line?: number } | null; storageKey?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: [] }>()
 const message = useAppMessage()
 const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap), optionsOpen = ref(false)
-const tabs = ref<FilePreview[]>([]), activePath = ref('')
+const tabs = shallowRef<FilePreview[]>([]), activePath = ref('')
 const explorerOpen = ref(true), treeWidth = ref(32), tablist = ref<HTMLElement>()
 const previewWidth = computed({
   get: () => 100 - treeWidth.value,
@@ -73,7 +74,7 @@ const anchor = ref<number | null>(null), focus = ref<number | null>(null)
 const fileDraft = computed(() => props.session ? fileDrafts.get(draftKey(props.session.id, activePath.value)) : undefined)
 const active = computed(() => fileDraft.value?.base ?? tabs.value.find(tab => tab.path === activePath.value))
 const dirty = computed(() => !!fileDraft.value && fileDraft.value.text !== fileDraft.value.base.text)
-const code = ref<InstanceType<typeof CodeEditor>>()
+const code = ref<InstanceType<typeof CodeEditorComponent>>()
 async function openProjectSearch(initialQuery?: string) {
   explorerOpen.value = true
   await nextTick()
@@ -202,7 +203,6 @@ const activeViewerImage = computed<ViewerImage | null>(() => {
   if (!file) return null
   return viewerImages.value.find(item => item.id === file.path) ?? toViewerImage(file)
 })
-const lines = computed(() => active.value?.kind === 'text' ? active.value.text.split('\n') : [])
 const range = computed(() => anchor.value !== null && focus.value !== null ? [Math.min(anchor.value, focus.value), Math.max(anchor.value, focus.value)] as const : null)
 interface SavedFiles { paths: string[]; activePath: string; treeWidth?: number; wrap?: boolean }
 function savedFiles(): Record<string, SavedFiles> { try { const value = JSON.parse(localStorage.getItem('kona.files') ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {} } catch { return {} } }
@@ -233,14 +233,22 @@ async function read(path: string) {
     const preview = await api().readWorkspaceFile(id, path); if (seq !== readGeneration || scope !== generation) return
     const draft = fileDrafts.get(draftKey(id, path))
     if (draft && draft.text !== draft.base.text) {
-      if (!tabs.value.some(tab => tab.path === path)) tabs.value.push(draft.base)
+      if (!tabs.value.some(tab => tab.path === path)) tabs.value = [...tabs.value, draft.base]
       if (preview.kind !== 'text' || preview.saveRevision !== draft.base.saveRevision) { draft.disk = preview; draft.error = t('未保存草稿已保留，下方显示重新读取的磁盘版本。') }
       activePath.value = path; return
     }
     if (draft) discardDraft(id, path)
     const existing = tabs.value.findIndex(tab => tab.path === path)
-    if (existing >= 0) tabs.value[existing] = preview
-    else { if (tabs.value.length >= 8) { const oldest = tabs.value.findIndex(tab => !isDirty(tab.path)); if (oldest < 0) throw new Error(t('已有 8 个未保存标签，请先保存或放弃修改。')); tabs.value.splice(oldest, 1) }; tabs.value = [...tabs.value, preview] }
+    if (existing >= 0) tabs.value = tabs.value.map((tab, i) => i === existing ? preview : tab)
+    else {
+      let next = tabs.value
+      if (next.length >= 8) {
+        const oldest = next.findIndex(tab => !isDirty(tab.path))
+        if (oldest < 0) throw new Error(t('已有 8 个未保存标签，请先保存或放弃修改。'))
+        next = next.filter((_, i) => i !== oldest)
+      }
+      tabs.value = [...next, preview]
+    }
     activePath.value = path
   } catch (value) { if (seq === readGeneration && scope === generation) error.value = failure(value) }
   finally { if (seq === readGeneration) loading.value = false }
@@ -412,7 +420,7 @@ async function save() {
     const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision, sent)
     if (saved.kind !== 'text') throw new Error(t('保存结果无法读取为文本，请核对文件。'))
     draft.base = saved; draft.disk = null
-    if (props.session?.id === id) { const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value[at] = saved; message.success(t('文件已保存。'), { id: 'file-panel:save', duration: 2400 }) }
+    if (props.session?.id === id) { const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? saved : tab); message.success(t('文件已保存。'), { id: 'file-panel:save', duration: 2400 }) }
   } catch (value) {
     draft.error = failure(value)
     try { const disk = await api().readWorkspaceFile(id, draft.path); if (disk.kind !== 'text' || disk.saveRevision !== draft.base.saveRevision) draft.disk = disk } catch {}
@@ -423,14 +431,14 @@ function confirmDiscard() {
   const target = discardTarget.value; if (!target) return
   const draft = fileDrafts.get(draftKey(target.sessionId, target.path)); if (!draft || draft.saving) return
   const replacement = target.useDisk && draft.disk ? draft.disk : draft.base
-  if (target.sessionId === props.session?.id) { const at = tabs.value.findIndex(tab => tab.path === target.path); if (at >= 0) tabs.value[at] = replacement; if (target.close) removeTab(target.path) }
+  if (target.sessionId === props.session?.id) { const at = tabs.value.findIndex(tab => tab.path === target.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? replacement : tab); if (target.close) removeTab(target.path) }
   discardDraft(target.sessionId, target.path); discardTarget.value = null
 }
 function rebaseDraft() {
   const draft = fileDraft.value
   if (draft?.disk?.kind === 'text' && draft.disk.saveRevision && !draft.saving) {
     draft.base = draft.disk
-    const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value[at] = draft.disk
+    const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? draft.disk! : tab)
     draft.disk = null; draft.error = ''; notice.value = t('保存基准已更新，请核对草稿后保存。')
   }
 }
@@ -441,7 +449,7 @@ async function reference() {
   try {
     let text = t('请查看工作目录中的文件 {0}。', { 0: JSON.stringify(file.path) })
     if (file.kind === 'text' && selected) {
-      const [start, end] = selected, source = lines.value.slice(start - 1, end).join('\n')
+      const [start, end] = selected, source = file.text.split('\n').slice(start - 1, end).join('\n')
       if (end - start >= 200 || source.length > 12000) throw new Error(t('每次引用最多 200 行、12000 字符，请缩小范围。'))
       const current = await api().readWorkspaceFile(id, file.path)
       if (current.revision !== file.revision) throw new Error(t('文件已变化，请刷新文件后重新选择。'))
@@ -575,7 +583,7 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
               </BScrollArea>
             </ImageViewer>
             <BScrollArea v-else-if="isMarkdown && markdownPreview" :label="t('Markdown 预览')" class="file-content"><MarkdownMessage class="file-markdown" :text="fileDraft?.text ?? active.text" :session-id="session?.id ?? ''" :cwd="session?.cwd ?? ''" :base-path="active.path" inline-images @open-file="openMarkdownFile" /></BScrollArea>
-            <div v-show="!markdownPreview && !svgPreview" role="region" :aria-label="editable ? t('文件编辑') : t('文件预览')" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @find="openProjectSearch" @select-line="selectLine" @quote="quoteSelection" /></div>
+            <div v-if="!markdownPreview && !svgPreview" role="region" :aria-label="editable ? t('文件编辑') : t('文件预览')" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @find="openProjectSearch" @select-line="selectLine" @quote="quoteSelection" /></div>
           </template>
           <ImageViewer v-else-if="active?.kind === 'image' && activeViewerImage" :images="viewerImages" v-slot="{ open: preview }">
             <BScrollArea :label="t('图片预览')" orientation="both" class="file-content">

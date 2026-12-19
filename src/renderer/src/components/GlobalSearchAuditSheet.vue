@@ -23,10 +23,10 @@ const loadingAudit = ref(false)
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-watch(() => props.initialTab, value => { if (value) tab.value = value })
+watch(() => props.initialTab, value => { if (value) tab.value = value }, { immediate: true })
 watch(open, isOpen => {
   if (isOpen && tab.value === 'audit') void loadAudit()
-})
+}, { immediate: true })
 watch(tab, next => {
   if (next === 'audit' && open.value) void loadAudit()
 })

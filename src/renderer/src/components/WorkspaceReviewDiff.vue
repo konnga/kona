@@ -33,11 +33,14 @@ defineSlots<{
   comment?(): unknown
 }>()
 
+const INITIAL_VISIBLE_ROWS = 300
+const VISIBLE_ROW_STEP = 300
 const slots = useSlots()
 const cachedLines = ref<string[] | null>(null)
 const loadingHunk = ref<number | null>(null)
 const contextUnavailable = ref(false)
 const expandedGaps = ref<Record<number, number>>({})
+const visibleRowLimit = ref(INITIAL_VISIBLE_ROWS)
 const languageTick = ref(0)
 let contextGeneration = 0, languageGeneration = 0
 
@@ -47,6 +50,7 @@ watch([() => props.rows, () => props.filePath], () => {
   loadingHunk.value = null
   contextUnavailable.value = false
   expandedGaps.value = {}
+  visibleRowLimit.value = INITIAL_VISIBLE_ROWS
 })
 watch(() => [props.filePath, props.rows] as const, ([filePath, rows]) => {
   const seq = ++languageGeneration
@@ -115,6 +119,32 @@ const displayRows = computed(() => {
     return row?.kind !== 'context' || row.index < 0 || selected.value.has(row.index) || referenced.value.has(row.index)
   })
 })
+
+const effectiveRowLimit = computed(() => {
+  const rows = displayRows.value
+  let limit = visibleRowLimit.value
+  if (limit >= rows.length) return rows.length
+  const needIndex = (index: number | undefined) => {
+    if (index === undefined) return
+    const pos = rows.findIndex(line => line.cells.some(cell => cell.row?.index === index))
+    if (pos >= limit) limit = pos + 40
+  }
+  needIndex(commentAt.value)
+  for (const idx of selected.value) needIndex(idx)
+  for (const idx of referenced.value) needIndex(idx)
+  return Math.min(rows.length, limit)
+})
+
+const visibleDisplayRows = computed(() => {
+  const rows = displayRows.value
+  return effectiveRowLimit.value >= rows.length ? rows : rows.slice(0, effectiveRowLimit.value)
+})
+
+const hiddenDisplayRowCount = computed(() => Math.max(0, displayRows.value.length - visibleDisplayRows.value.length))
+
+function showMoreRows(all = false) {
+  visibleRowLimit.value = all ? displayRows.value.length : visibleRowLimit.value + VISIBLE_ROW_STEP
+}
 
 function hunkState(rowIndex: number) {
   const info = hunkLabels.value.get(rowIndex)
@@ -186,7 +216,7 @@ const splitSections = computed<SplitSection[]>(() => {
     pairs = []
   }
 
-  for (const line of displayRows.value) {
+  for (const line of visibleDisplayRows.value) {
     if (line.cells.length === 1 && line.cells[0]?.side === null && line.cells[0].row) {
       flush()
       sections.push({ type: 'full', key: `f-${line.key}`, row: line.cells[0].row })
@@ -299,12 +329,19 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
 
       <div v-else class="review-inline-comment review-inline-comment-split"><slot name="comment" /></div>
     </template>
+    <div v-if="hiddenDisplayRowCount > 0" class="diff-hunk-bar" data-expandable data-change="range">
+      <button type="button" class="diff-hunk-trigger" @click="showMoreRows(false)">
+        <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
+        <span class="diff-hunk-label">{{ t('展开更多差异（剩余 {0} 行）', { 0: hiddenDisplayRowCount }) }}</span>
+      </button>
+      <button type="button" class="diff-hunk-all" @click="showMoreRows(true)">{{ t('展开全部') }}</button>
+    </div>
   </div>
 
   <BScrollArea v-else-if="shown.length" :label="label" orientation="horizontal" class="review-diff-scroll">
     <div class="diff-content review-diff-content" :data-wrap="changeDiffDisplay.wrap || undefined"
       :data-split="changeDiffDisplay.split || undefined" :data-line-selection="$slots.lineTools ? true : undefined">
-      <template v-for="line in displayRows" :key="line.key">
+      <template v-for="line in visibleDisplayRows" :key="line.key">
         <template v-for="{ row, side } in line.cells" :key="side ?? 'unified'">
           <slot v-if="row?.kind === 'range' && $slots.range" name="range" :row="row"
             :label="hunkState(row.index).label" :context="hunkState(row.index).context"
@@ -347,6 +384,13 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
         </template>
         <div v-if="commentAt !== undefined && line.cells.some(cell => cell.row?.index === commentAt)" class="review-inline-comment"><slot name="comment" /></div>
       </template>
+      <div v-if="hiddenDisplayRowCount > 0" class="diff-hunk-bar" data-expandable data-change="range">
+        <button type="button" class="diff-hunk-trigger" @click="showMoreRows(false)">
+          <ChevronsUpDown class="diff-hunk-icon" aria-hidden="true" />
+          <span class="diff-hunk-label">{{ t('展开更多差异（剩余 {0} 行）', { 0: hiddenDisplayRowCount }) }}</span>
+        </button>
+        <button type="button" class="diff-hunk-all" @click="showMoreRows(true)">{{ t('展开全部') }}</button>
+      </div>
     </div>
   </BScrollArea>
 

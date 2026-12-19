@@ -55,7 +55,7 @@ watch(open, value => {
   generation++; clearTimer(); status.value = null; selected.value = null; sessions.value = []; messages.value = []; secret.value = ''; draft.value = ''; busy.value = false; refreshing.value = false; removing.value = false; creating.value = false; error.value = ''; notice.value = ''; listCursor.value = null; messageCursor.value = null; failures = 0; sessionPages.clear(); messagePages.clear()
   if (!value) return
   void action(() => api().doubaoStatus(), result => { status.value = result; clientId.value = result.clientId; redirectUri.value = result.redirectUri; configOpen.value = !result.authorized })
-})
+}, { immediate: true })
 const unsubscribe = window.desktop?.onDoubaoChange(() => { const current = generation; if (open.value) void readStatus().catch(value => { if (open.value && generation === current) error.value = displayError(value) }) })
 onUnmounted(() => { generation++; clearTimer(); unsubscribe?.(); document.removeEventListener('visibilitychange', visibility) })
 async function save(): Promise<void> {

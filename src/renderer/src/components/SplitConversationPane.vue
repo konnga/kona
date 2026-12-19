@@ -11,7 +11,7 @@ import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import NativeCurrentWork from './NativeCurrentWork.vue'
 import SessionStatusBar from './SessionStatusBar.vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
-import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { openBrowserKey } from '../browser-context'
 import { AgentComposer, BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
 import { Columns2, Folder, Globe, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
@@ -55,8 +55,8 @@ const emit = defineEmits<{
 
 const states = liveI18n(() => ({ idle: '', starting: t('启动中'), running: t('正在执行'), awaiting: t('等待确认'), stopping: t('正在停止'), error: t('运行失败') }))
 
-const detail = ref<SessionDetail | null>(null)
-const transcript = reactive(emptyNativeTranscript())
+const detail = shallowRef<SessionDetail | null>(null)
+const transcript = shallowReactive(emptyNativeTranscript())
 const native = new NativeTranscript(transcript, {
   nativeHistory: input => {
     if (!window.desktop) throw new Error(t('后台未连接。'))

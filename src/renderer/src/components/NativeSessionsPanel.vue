@@ -35,7 +35,7 @@ watch([open, () => props.projectId, () => props.target?.id], ([value]) => {
   agentId.value = props.target?.agentId ?? historyAgents.value.find(agent => agent.id === props.preferredAgent)?.id ?? historyAgents.value[0]?.id ?? 'codex'
   if (props.target && NATIVE_HISTORY_AGENTS.includes(props.target.agentId) && props.target.nativeId) void read(props.target.nativeId)
   else if (project.value && available.value) void list()
-})
+}, { immediate: true })
 async function list(more = false): Promise<void> {
   if (!project.value || busy.value) return
   more = more && query.value.trim() === listedQuery.value

@@ -4,12 +4,11 @@ import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import type { PlanDraftReference, PlanFeedback } from '../plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from '../diff-review'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { BButton, BContextMenu, BMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
 import { ArrowRightToLine, CircleX, Copy, CopyPlus, Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, Minus, PanelRight, PictureInPicture2, PlugZap, Plus, RefreshCw, Sparkles, Terminal, Trash2, X } from '@lucide/vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import WorkspaceNewTab from './WorkspaceNewTab.vue'
-import BrowserPanel from './BrowserPanel.vue'
 import FloatingWorkspaceWindow from './FloatingWorkspaceWindow.vue'
 import type { FloatingWorkspaceSummary } from '../floating-workspace'
 import { useAppToast } from '../toast'
@@ -17,23 +16,25 @@ import { workspaceFolderName, workspaceTabKind, workspaceTabLabels as labels, ty
 import { WorkspaceBrowsers } from '../workspace-browsers'
 import type { ChatItem, Project, Session, Snapshot } from '../../../shared/protocol'
 import { projectWorkspace, workspaceProjectId } from '../../../shared/workspace'
-import { invalidateWorkspaceFiles } from '../file-drafts'
+import { dirtyFiles, invalidateWorkspaceFiles } from '../file-drafts'
 import type { Task } from '../../../shared/tasks'
 import type { RunResultTarget } from '../../../shared/run-results'
 import FilePanel from './FilePanel.vue'
-import WorkspacePanel from './WorkspacePanel.vue'
-import GitPanel from './GitPanel.vue'
-import GitComparePanel from './GitComparePanel.vue'
-import TurnChangesPanel from './TurnChangesPanel.vue'
 import { gitChangeScope, type ChangeScope } from '../change-workspace'
 import { recentTurnChanges } from '../turn-file-changes'
-import GitHistoryPanel from './GitHistoryPanel.vue'
-import TaskDetails from './TaskDetails.vue'
-import SessionResults from './SessionResults.vue'
-import ProjectResults from './ProjectResults.vue'
 import AgentCapabilitiesPanel from './AgentCapabilitiesPanel.vue'
 import ImageViewer from './ImageViewer.vue'
 import { imageName, imageSource, type ViewerImage } from '../image-viewer'
+
+const BrowserPanel = defineAsyncComponent(() => import('./BrowserPanel.vue'))
+const WorkspacePanel = defineAsyncComponent(() => import('./WorkspacePanel.vue'))
+const GitPanel = defineAsyncComponent(() => import('./GitPanel.vue'))
+const GitComparePanel = defineAsyncComponent(() => import('./GitComparePanel.vue'))
+const TurnChangesPanel = defineAsyncComponent(() => import('./TurnChangesPanel.vue'))
+const GitHistoryPanel = defineAsyncComponent(() => import('./GitHistoryPanel.vue'))
+const TaskDetails = defineAsyncComponent(() => import('./TaskDetails.vue'))
+const SessionResults = defineAsyncComponent(() => import('./SessionResults.vue'))
+const ProjectResults = defineAsyncComponent(() => import('./ProjectResults.vue'))
 
 const props = defineProps<{ open: boolean; view: string; expandable: boolean; expanded?: boolean; floatingHidden?: boolean; overlayContext?: { title: string; project?: string; agentId?: string } | null; session: Session | null; project: Project | null; chooseProject: () => Promise<Project | undefined>; task: Task | null; snapshot: Snapshot; items: ChatItem[]; turnRefreshing?: boolean; available: boolean; terminalAvailable?: boolean; draftReference: PlanDraftReference | null; reviewReference: ReviewDraftReference | null; sentReviewTarget: { id: string } | null; resultTarget?: RunResultTarget | null }>()
 const emit = defineEmits<{
@@ -55,11 +56,38 @@ const scope = computed(() => directory.value?.id ?? 'welcome')
 const turnFiles = computed(() => props.session ? recentTurnChanges(props.items, props.session.cwd) : [])
 const visibleTabs = computed(() => tabs.value.filter(tab => tab.scope === scope.value && !floatingIdSet.value.has(tab.id)))
 const floatingTabs = computed(() => floatingIds.value.map(id => tabs.value.find(tab => tab.id === id)).filter((tab): tab is WorkspaceTab => Boolean(tab)))
+const MAX_MOUNTED_PANES = 4
+const MAX_REMEMBERED_SESSIONS = 6
+const mountedTabOrder = ref<string[]>([])
+const dirtySessionIds = computed(() => new Set(dirtyFiles.value.map(draft => draft.sessionId)))
 const nonBrowserTabs = computed(() => tabs.value.filter(tab => tab.kind !== 'browser'))
+const hasBrowserTabs = computed(() => tabs.value.some(tab => tab.kind === 'browser'))
 const active = computed(() => visibleTabs.value.find(tab => tab.id === activeIds[scope.value]))
 const floatingActive = computed(() => floatingTabs.value.find(tab => tab.id === floatingActiveId.value) ?? floatingTabs.value[0])
 const floatingVisible = computed(() => floatingOpen.value && floatingTabs.value.length > 0 && !props.floatingHidden)
 const activeBrowserId = computed(() => active.value?.kind === 'browser' ? active.value.browserId : null)
+function touchMountedTab(id: string | undefined) {
+  if (!id) return
+  const next = [id, ...mountedTabOrder.value.filter(item => item !== id)].slice(0, MAX_MOUNTED_PANES)
+  mountedTabOrder.value = next
+}
+watch(() => [props.open, active.value?.id, floatingVisible.value, floatingActive.value?.id] as const, ([open, activeId, floatOpen, floatId]) => {
+  if (open && activeId && active.value?.kind !== 'browser') touchMountedTab(activeId)
+  if (floatOpen && floatId && floatingActive.value?.kind !== 'browser') touchMountedTab(floatId)
+}, { immediate: true })
+watch(tabs, list => {
+  const valid = new Set(list.map(tab => tab.id))
+  const pruned = mountedTabOrder.value.filter(id => valid.has(id))
+  if (pruned.length !== mountedTabOrder.value.length) mountedTabOrder.value = pruned
+})
+const mountedNonBrowserTabs = computed(() => {
+  const mounted = new Set(mountedTabOrder.value)
+  if (props.open && active.value && active.value.kind !== 'browser') mounted.add(active.value.id)
+  if (floatingVisible.value && floatingActive.value && floatingActive.value.kind !== 'browser') mounted.add(floatingActive.value.id)
+  return nonBrowserTabs.value.filter(tab =>
+    mounted.has(tab.id) || (tab.kind === 'files' && dirtySessionIds.value.has(tab.scope)),
+  )
+})
 const tabScroll = ref<InstanceType<typeof BScrollArea>>()
 let tabObserver: ResizeObserver | undefined, tabFrame = 0, tabWidth = 0
 function revealTab() { document.getElementById(`workspace-tab-${active.value?.id}`)?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
@@ -70,7 +98,20 @@ const closeError = computed(() =>
 )
 const rememberedItems = new Map<string, ChatItem[]>()
 const lastViews = new Map<string, string>()
-watch(() => props.items, items => { if (props.session) rememberedItems.set(props.session.id, items) }, { immediate: true })
+watch(() => props.items, items => {
+  const id = props.session?.id
+  if (!id) return
+  rememberedItems.delete(id)
+  rememberedItems.set(id, items)
+  while (rememberedItems.size > MAX_REMEMBERED_SESSIONS) {
+    const oldest = rememberedItems.keys().next().value
+    if (oldest !== undefined) rememberedItems.delete(oldest)
+  }
+}, { immediate: true })
+watch(() => props.snapshot.sessions, sessions => {
+  const valid = new Set(sessions.map(session => session.id))
+  for (const id of rememberedItems.keys()) if (!valid.has(id)) rememberedItems.delete(id)
+})
 function sessionFor(tab: WorkspaceTab) { return props.snapshot.sessions.find(session => session.id === tab.scope) ?? tab.session }
 function directoryFor(tab: WorkspaceTab) { return directories.value.find(context => context.id === tab.scope) ?? tab.session }
 function taskFor(tab: WorkspaceTab) { return tab.scope === scope.value ? props.task : props.snapshot.tasks?.find(task => task.sessionIds.includes(tab.scope)) ?? null }
@@ -760,7 +801,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
       </div>
     </header>
     <p v-if="error || closeError" role="alert" class="workspace-tab-error">{{ error || closeError }}</p>
-    <template v-for="tab in nonBrowserTabs" :key="tab.id">
+    <template v-for="tab in mountedNonBrowserTabs" :key="tab.id">
       <Teleport :to="floatingBodyEl || 'body'" :disabled="!isFloating(tab) || !floatingBodyEl">
         <div v-show="isPaneVisible(tab)" :id="`workspace-pane-${tab.id}`" role="tabpanel" :data-kind="tab.kind" :data-floating="isFloating(tab) || undefined" :aria-labelledby="`workspace-tab-${tab.id}`" class="workspace-dock-pane">
           <AgentCapabilitiesPanel :ref="el => { if (el) capabilityPanels.set(tab.id, el as InstanceType<typeof AgentCapabilitiesPanel>); else capabilityPanels.delete(tab.id) }" @resource="(kind, page) => openCapabilityTab(kind, page, tab)" v-if="tab.kind === 'skills' || tab.kind === 'mcp'" :key="tab.id" :open="isActive(tab)" :kind="tab.kind==='skills'?'skill':'mcp'" :session="sessionFor(tab)" :sessions="directories" :agents="snapshot.agents" :projects="snapshot.projects" />
@@ -778,7 +819,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
             <SessionResults v-else-if="tab.kind === 'results'" :session="sessionFor(tab)!" :task="taskFor(tab)?.currentSessionId === tab.scope ? taskFor(tab) : null" :snapshot="snapshot" :items="tab.scope === scope ? items : rememberedItems.get(tab.scope) ?? []" :available="available" :open="isActive(tab)" :target="isActive(tab) ? resultTarget ?? null : null" @files="openFile($event, 'results', undefined, tab)" @changes="openView('changes', tab)" @open-session="emit('openSession', $event)" @continue-session="emit('continueSession', $event)" @execute="emit('execute', $event)" @plan-feedback="emit('planFeedback', $event)" @task-feedback="emit('taskFeedback', $event)" />
             <FilePanel v-else-if="tab.kind === 'files'" :ref="value => { if (value) filePanels.set(tab.id, value as InstanceType<typeof FilePanel>); else filePanels.delete(tab.id) }" :session="directoryFor(tab)" :open="isActive(tab)" :storage-key="tab.storageKey ?? tab.scope" :file-target="tab.fileTarget ?? null" :return-label="tab.fileTarget?.source === 'results' ? t('返回结果') : tab.fileTarget?.source === 'changes' ? t('返回变更') : ''" embedded hide-heading @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }" @reference="handleFileFeedback(tab, $event)" @return-to-review="tab.fileTarget?.source === 'results' ? openView('results', tab) : showChanges(tab)" />
             <template v-else-if="tab.kind === 'changes'">
-              <div v-show="tab.mode === 'session'" class="workspace-changes-pane">
+              <div v-if="tab.mode === 'session'" class="workspace-changes-pane">
                 <WorkspacePanel v-model:tree-open="tab.treeOpen" :file-target="tab.changeTarget" :session="directoryFor(tab)!"
                   :open="isActive(tab) && tab.mode === 'session'" :available="available" :turn-available="tab.scope === scope && !!turnFiles.length"
                   :reference="isActive(tab) && tab.mode === 'session' ? reviewReference : null"
@@ -787,25 +828,25 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
                   @clear-reference="emit('clearReviewReference')" @return-to-draft="emit('returnToDraft')"
                   @open-file="(path, line) => openFile(path, 'changes', line, tab)" @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" />
               </div>
-              <div v-show="gitChangeScope(tab.mode)" class="workspace-changes-pane">
+              <div v-else-if="gitChangeScope(tab.mode)" class="workspace-changes-pane">
                 <GitPanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :sessions="directories"
                   :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="tab.mode"
                   :turn-available="tab.scope === scope && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" @open-file="openFile($event, 'changes', undefined, tab)"
                   @review-file="openChanges($event, tab)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
               </div>
-              <div v-if="tab.mode === 'branch'" class="workspace-changes-pane">
+              <div v-else-if="tab.mode === 'branch'" class="workspace-changes-pane">
                 <GitComparePanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :open="isActive(tab)" :scope="tab.mode"
                   :turn-available="tab.scope === scope && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes', undefined, tab)" @history="changeView(tab, 'history')" />
               </div>
-              <div v-if="tab.mode === 'history'" class="workspace-changes-pane">
+              <div v-else-if="tab.mode === 'history'" class="workspace-changes-pane">
                 <GitHistoryPanel :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)"
                   :scope="tab.mode" :turn-available="tab.scope === scope && !!turnFiles.length" embedded
                   @scope="changeView(tab, $event)" @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }"
                   @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
               </div>
-              <div v-if="tab.mode === 'turn'" class="workspace-changes-pane">
+              <div v-else-if="tab.mode === 'turn'" class="workspace-changes-pane">
                 <TurnChangesPanel v-model:tree-open="tab.treeOpen" :files="tab.scope === scope ? turnFiles : []" :refreshing="turnRefreshing"
                   @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes', undefined, tab)" @refresh="emit('refreshTurn')" @history="changeView(tab, 'history')" />
               </div>
@@ -814,7 +855,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
         </div>
       </Teleport>
     </template>
-    <div v-show="active?.kind === 'browser'" :id="active?.kind === 'browser' ? `workspace-pane-${active.id}` : undefined" role="tabpanel" :aria-labelledby="active?.kind === 'browser' ? `workspace-tab-${active.id}` : undefined" class="workspace-dock-pane">
+    <div v-if="hasBrowserTabs" v-show="active?.kind === 'browser'" :id="active?.kind === 'browser' ? `workspace-pane-${active.id}` : undefined" role="tabpanel" :aria-labelledby="active?.kind === 'browser' ? `workspace-tab-${active.id}` : undefined" class="workspace-dock-pane">
       <BrowserPanel :active="open && active?.kind === 'browser'" :tab-id="activeBrowserId" @reference="emit('browserReference', $event)" @capture="emit('browserCapture', $event)" />
     </div>
     <Teleport :to="floatingHostEl || 'body'" :disabled="!floatingHostEl">

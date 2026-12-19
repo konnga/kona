@@ -9,14 +9,14 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowReactive, watch } from 'vue'
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
 import NativeSubagentBar from './components/NativeSubagentBar.vue'
-import NativeSubagentView from './components/NativeSubagentView.vue'
 import { openSubagentViewKey } from './subagent-view'
+const NativeSubagentView = defineAsyncComponent(() => import('./components/NativeSubagentView.vue'))
 import ConversationTimeline from './components/ConversationTimeline.vue'
 import ConversationTrail from './components/ConversationTrail.vue'
 import ConversationItem from './components/ConversationItem.vue'
@@ -44,10 +44,13 @@ import type { FloatingWorkspaceSummary } from './floating-workspace'
 import GlobalTerminalDock from './components/GlobalTerminalDock.vue'
 import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '../../shared/workspace'
 import WorkspaceToggle from './components/WorkspaceToggle.vue'
-import TaskWorkspace from './components/TaskWorkspace.vue'
-import WorkOverview from './components/WorkOverview.vue'
-import UsageDashboard from './components/UsageDashboard.vue'
+import type TaskWorkspaceComponent from './components/TaskWorkspace.vue'
+import type WorkOverviewComponent from './components/WorkOverview.vue'
+import type UsageDashboardComponent from './components/UsageDashboard.vue'
 import SessionCollaboration from './components/SessionCollaboration.vue'
+const TaskWorkspace = defineAsyncComponent(() => import('./components/TaskWorkspace.vue'))
+const WorkOverview = defineAsyncComponent(() => import('./components/WorkOverview.vue'))
+const UsageDashboard = defineAsyncComponent(() => import('./components/UsageDashboard.vue'))
 import { canHandoff, handoffTargets } from './work-overview'
 import { useNativeDiscovery } from './use-native-discovery'
 import { discoveryKey } from './native-discovery'
@@ -83,7 +86,8 @@ import NavigationActions from './components/NavigationActions.vue'
 import NavigationProjectsHeader from './components/NavigationProjectsHeader.vue'
 import NavigationResize from './components/NavigationResize.vue'
 import ConversationWidthHandle from './components/ConversationWidthHandle.vue'
-import SettingsPage from './components/SettingsPage.vue'
+import type SettingsPageComponent from './components/SettingsPage.vue'
+const SettingsPage = defineAsyncComponent(() => import('./components/SettingsPage.vue'))
 import AgentIcon from './components/AgentIcon.vue'
 import AgentStatusBar from './components/AgentStatusBar.vue'
 import SessionStatusBar from './components/SessionStatusBar.vue'
@@ -96,22 +100,22 @@ import { workbenchPreferences } from './workbench-preferences'
 import { locale as activeLocale, t, liveI18n } from './i18n'
 import { buddyLocaleTag, buddyMessagesFor } from './buddy-i18n'
 import { playNotificationCue } from './sound'
-import GlobalSearchAuditSheet from './components/GlobalSearchAuditSheet.vue'
+const GlobalSearchAuditSheet = defineAsyncComponent(() => import('./components/GlobalSearchAuditSheet.vue'))
 import ChildRequestsBar from './components/ChildRequestsBar.vue'
 import ComposerDelegatePopover from './components/ComposerDelegatePopover.vue'
 import AgentSelectButton from './components/AgentSelectButton.vue'
-import WorktreeMergeSheet from './components/WorktreeMergeSheet.vue'
+const WorktreeMergeSheet = defineAsyncComponent(() => import('./components/WorktreeMergeSheet.vue'))
 import ComposerMentionPopup from './components/ComposerMentionPopup.vue'
 import type { AttachedProject, AttachedProjectMode } from '../../shared/phase3'
 import { dirtyFiles } from './file-drafts'
 import { codexResumeMessages } from '../../shared/codex-resume'
 import { pendingWork, TASK_LABELS, taskPrompt } from '../../shared/tasks'
 import type { PendingWork, Task } from '../../shared/tasks'
-import WorkBuddyPanel from './components/WorkBuddyPanel.vue'
-import DoubaoPanel from './components/DoubaoPanel.vue'
-import NativeSessionsPanel from './components/NativeSessionsPanel.vue'
+const WorkBuddyPanel = defineAsyncComponent(() => import('./components/WorkBuddyPanel.vue'))
+const DoubaoPanel = defineAsyncComponent(() => import('./components/DoubaoPanel.vue'))
+const NativeSessionsPanel = defineAsyncComponent(() => import('./components/NativeSessionsPanel.vue'))
 import ModelPicker from './components/ModelPicker.vue'
-import AgentSetupPanel from './components/AgentSetupPanel.vue'
+const AgentSetupPanel = defineAsyncComponent(() => import('./components/AgentSetupPanel.vue'))
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '../../shared/agent-setup'
 import type { AgentId, Session } from '../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
@@ -263,9 +267,18 @@ async function sendInParallelWorktree() {
 async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value) composer.value?.focus() }
 const sidebarOpen = ref(false), showArchived = ref(false)
 const preferencesOpen = ref(false), preferencesSection = ref('general')
-const settingsPage = ref<InstanceType<typeof SettingsPage>>()
-const taskPage = ref<InstanceType<typeof TaskWorkspace>>()
-const usagePage = ref<InstanceType<typeof UsageDashboard>>()
+const settingsPage = ref<InstanceType<typeof SettingsPageComponent>>()
+const taskPage = ref<InstanceType<typeof TaskWorkspaceComponent>>()
+const usagePage = ref<InstanceType<typeof UsageDashboardComponent>>()
+function waitForRef<T>(target: { value: T | undefined }): Promise<T | undefined> {
+  if (target.value) return Promise.resolve(target.value)
+  return new Promise(resolve => {
+    const stop = watch(() => target.value, value => {
+      if (value) { stop(); clearTimeout(timer); resolve(value) }
+    }, { flush: 'post' })
+    const timer = setTimeout(() => { stop(); resolve(target.value) }, 5000)
+  })
+}
 const navigationSearch = ref<InstanceType<typeof NavigationProjectsHeader>>()
 const drawerSearch = ref<InstanceType<typeof NavigationProjectsHeader>>()
 const messageSearch = ref<InstanceType<typeof BSearchField>>()
@@ -294,7 +307,7 @@ const composer = ref<InstanceType<typeof AgentComposer>>()
 const modelSettings = ref(false)
 const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
 const handoffOpen = ref(false), handoffInstruction = ref(''), handoffTarget = ref<AgentId>('codex')
-const handoffSourceId = ref(''), overview = ref<InstanceType<typeof WorkOverview>>()
+const handoffSourceId = ref(''), overview = ref<InstanceType<typeof WorkOverviewComponent>>()
 watch(activeId, id => { if (handoffOpen.value && id !== handoffSourceId.value) handoffOpen.value = false })
 const { root: conversationRoot, compact, navigationCollapsed, navigationWidth, navigationDisplayWidth, navigationMax, navigationDesktop, workspaceOpen, desktopOpen, preferredSplit, splitWidth, splitMin, splitMax, revealConversation: revealConversationLayout } = useWorkspaceLayout()
 
@@ -303,7 +316,7 @@ const secondaryPanes = ref<SplitPaneEntry[]>([])
 const focusedPaneId = ref<string>('primary')
 const zoomedPaneId = ref<string | null>(null)
 const paneWeights = ref<number[]>([100])
-const paneItemsMap = reactive<Record<string, import('../../shared/protocol').ChatItem[]>>({})
+const paneItemsMap = shallowReactive<Record<string, import('../../shared/protocol').ChatItem[]>>({})
 const splitPaneRefs = new Map<string, InstanceType<typeof SplitConversationPane>>()
 const overlayWorkspaceWidth = ref<number | null>(readOverlayWorkspaceWidth())
 const panesContainer = ref<HTMLElement>()
@@ -1122,7 +1135,7 @@ function openOverview() {
   collaborationNavigation.clear()
   overviewOpen.value = true; tasksOpen.value = false; sidebarOpen.value = false
   overviewReturn.value = ''
-  void overview.value?.restore()
+  void waitForRef(overview).then(view => view?.restore())
 }
 async function openOverviewSession(id: string) {
   const selection = select(id)
@@ -2284,7 +2297,7 @@ async function runCommand(id: string) {
     preferencesOpen.value = false
     if (!tasksOpen.value) openTasks()
     await nextTick()
-    taskPage.value?.beginCreate()
+    ;(await waitForRef(taskPage))?.beginCreate()
     return
   }
   if (id === 'action:open-overview') { preferencesOpen.value = false; openOverview(); return }
@@ -2301,11 +2314,11 @@ async function runCommand(id: string) {
   if (id === 'action:audit-log') { openGlobalSheet('audit'); return }
   if (id === 'action:promote-session') { preferencesOpen.value = false; return promoteCurrentSession() }
   if (id === 'action:dispatch-worker') { preferencesOpen.value = false; await nextTick(); delegatePopover.value?.open(); return }
-  if (id === 'action:blind-review') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('blind-review'); return }
-  if (id === 'action:multi-compare') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('compare'); return }
-  if (id === 'action:worktrees') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('worktrees'); return }
-  if (id === 'action:benchmarks') { preferencesOpen.value = false; openUsage(); await nextTick(); usagePage.value?.openSection('benchmarks'); return }
-  if (id === 'action:inbox') { preferencesOpen.value = false; openTasks(); await nextTick(); taskPage.value?.openSection('inbox'); return }
+  if (id === 'action:blind-review') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('blind-review'); return }
+  if (id === 'action:multi-compare') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('compare'); return }
+  if (id === 'action:worktrees') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('worktrees'); return }
+  if (id === 'action:benchmarks') { preferencesOpen.value = false; openUsage(); await nextTick(); (await waitForRef(usagePage))?.openSection('benchmarks'); return }
+  if (id === 'action:inbox') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('inbox'); return }
   if (id === 'action:attached-projects') { preferencesOpen.value = false; return openAttachedProjects() }
   if (id.startsWith('snippet:')) {
     const snippet = platformSettingsState.value.promptSnippets.find(item => item.id === id.slice(8))
@@ -2371,7 +2384,7 @@ useWorkbenchShortcuts({
       preferencesOpen.value = false
       if (!tasksOpen.value) openTasks()
       await nextTick()
-      taskPage.value?.beginCreate()
+      ;(await waitForRef(taskPage))?.beginCreate()
     },
   },
   searchSessions: { run: searchSessions },
@@ -2432,7 +2445,7 @@ useWorkbenchShortcuts({
     </aside>
     <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
     <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
-    <WorkOverview ref="overview" v-show="overviewOpen && !preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
+    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
     <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
     <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
@@ -2873,10 +2886,10 @@ useWorkbenchShortcuts({
       />
       <template #footer><NavigationActions :archived="showArchived" @archive="showArchived = !showArchived" @settings="openPreferences" /></template>
     </BSheet>
-    <AgentSetupPanel v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" @open-providers="preferencesSection = 'providers'; openPreferences()" />
-    <WorkBuddyPanel v-model:open="workbuddyOpen" />
-    <DoubaoPanel v-model:open="doubaoOpen" />
-    <NativeSessionsPanel v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />
+    <AgentSetupPanel v-if="setupOpen" v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" @open-providers="preferencesSection = 'providers'; openPreferences()" />
+    <WorkBuddyPanel v-if="workbuddyOpen" v-model:open="workbuddyOpen" />
+    <DoubaoPanel v-if="doubaoOpen" v-model:open="doubaoOpen" />
+    <NativeSessionsPanel v-if="nativeOpen" v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />
     <BSheet v-model:open="modelSettings" class="session-settings-sheet" :title="t('会话设置')" description="">
       <div class="session-settings-body">
         <div v-if="activeAgent || activeProject" class="session-settings-context">
@@ -2909,7 +2922,7 @@ useWorkbenchShortcuts({
       <template #footer><BButton variant="primary" @click="modelSettings = false">{{ t('完成') }}</BButton></template>
     </BSheet>
     <BSheet v-model:open="handoffOpen" :title="t('移交任务')" :description="t('新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。')"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><AgentSelectButton v-model="handoffTarget" :agents="handoffAgents" :label="t('接手 Agent')" :disabled="sending" /><BTextArea v-model="handoffInstruction" :label="t('补充要求')" :placeholder="t('说明下一步要完成什么')" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">{{ t('移交并继续') }}</BButton></template></BSheet>
-    <WorktreeMergeSheet :open="sessionMergeOpen" :session-id="session?.id" :title="session?.title" @update:open="sessionMergeOpen = $event" @merged="work.refresh()" />
+    <WorktreeMergeSheet v-if="sessionMergeOpen" :open="sessionMergeOpen" :session-id="session?.id" :title="session?.title" @update:open="sessionMergeOpen = $event" @merged="work.refresh()" />
     <BSheet v-model:open="busyWorktreeOpen" :title="t('当前目录正有 Agent 运行')" :description="t('同一工作目录不能同时执行多个会话。可以为本次任务自动创建独立 Git Worktree 并行运行。')"><template #footer><BButton variant="primary" @click="sendInParallelWorktree">{{ t('创建独立 Worktree 并发送') }}</BButton><BButton variant="ghost" @click="busyWorktreeOpen = false">{{ t('取消') }}</BButton></template></BSheet>
     <BSheet v-model:open="forkOpen" :title="t('编辑消息并分叉会话')" :description="t('将保留该消息之前的对话上下文并创建独立分叉会话，原会话完整保留。')"><div class="session-options"><BTextArea v-model="forkText" :label="t('修改后的消息')" :rows="6" :disabled="forking" /></div><template #footer><BButton variant="primary" :disabled="forking || !forkText.trim()" @click="confirmFork">{{ t('分叉并重新发送') }}</BButton><BButton variant="ghost" :disabled="forking" @click="forkOpen = false">{{ t('取消') }}</BButton></template></BSheet>
     <BSheet v-model:open="attachedOpen" :title="t('附加多仓库与只读参考目录')" :description="t('为当前会话挂载附加项目：联合 Worktree 自动建隔离分支供协同改动；只读参考目录在后台硬性拦截写入审批。')">
@@ -2935,7 +2948,7 @@ useWorkbenchShortcuts({
         <BButton variant="ghost" @click="attachedOpen = false">{{ t('完成') }}</BButton>
       </template>
     </BSheet>
-    <GlobalSearchAuditSheet v-model:open="globalSheetOpen" :snapshot="snapshot" :initial-tab="globalSheetTab" @open-session="preferencesOpen = false; select($event)" />
+    <GlobalSearchAuditSheet v-if="globalSheetOpen" v-model:open="globalSheetOpen" :snapshot="snapshot" :initial-tab="globalSheetTab" @open-session="preferencesOpen = false; select($event)" />
     <BCommandPalette v-model:open="commandPaletteOpen" :title="t('命令面板')" :placeholder="t('搜索会话、提示词片段、主题预设、检索审计或操作…')" :empty-label="t('没有匹配的命令')" :items="commandItems" @select="runCommand" />
     <BAlertDialog
       v-model:open="removeProjectOpen"

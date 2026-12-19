@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { t, liveI18n, intlLocale } from '../i18n'
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, reactive, ref, watch } from 'vue'
 import { Bot, Check, CornerDownRight, ExternalLink, GitMerge, HelpCircle, Send, ShieldAlert, Sparkles, Square, X } from '@lucide/vue'
 import { BButton, BPopover, BTextField } from '@buddy-ui/vue'
 import type { Session, Snapshot } from '../../../shared/protocol'
 import type { ChildPendingApproval, OrchestrationWorker, TokenSavingsKind, TokenSavingsSummary } from '../../../shared/orchestration'
-import WorktreeMergeSheet from './WorktreeMergeSheet.vue'
 import { useCurrency } from '../currency'
 import { useAppToast } from '../toast'
+const WorktreeMergeSheet = defineAsyncComponent(() => import('./WorktreeMergeSheet.vue'))
 
 const props = defineProps<{
   session: Session
@@ -366,9 +366,10 @@ defineExpose({ refresh })
     </div>
 
     <WorktreeMergeSheet
+      v-if="mergeTarget"
       :open="Boolean(mergeTarget)"
-      :worker-id="mergeTarget?.id"
-      :title="mergeTarget?.title"
+      :worker-id="mergeTarget.id"
+      :title="mergeTarget.title"
       @update:open="!$event && (mergeTarget = null)"
       @merged="onWorktreeMerged"
     />

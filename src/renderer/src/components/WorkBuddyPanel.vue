@@ -62,7 +62,7 @@ watch(open, value => {
   if (!value) { secret.value = ''; draft.value = ''; forgetting.value = false; return }
   loaded.value = false
   void perform(() => api().workbuddyStatus(), result => { status.value = result; clientId.value = result.clientId; redirectUri.value = result.redirectUri; loaded.value = true; configOpen.value = !result.authorized })
-})
+}, { immediate: true })
 const unsubscribe = window.desktop?.onWorkbuddyChange(() => { if (open.value) void sync().catch(value => { if (open.value) error.value = failure(value) }) })
 onUnmounted(() => { generation++; inbox.reset(); unsubscribe?.(); document.removeEventListener('visibilitychange', visibility) })
 async function save(): Promise<void> {

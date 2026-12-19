@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { agentCanStart } from '../../shared/agent-setup'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { AgentId, Attachment, ExecutionMode, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '../../shared/protocol'
 import type { CodexModelSelection } from '../../shared/agent-models'
 import { runtimeUpdateRequired, type RuntimeStatus } from '../../shared/runtime'
@@ -18,8 +18,8 @@ type SubmittedDraft = { runId: string; text: string; files: Attachment[]; refere
 export interface QueuedFollowUp { id: string; text: string; attachments: Attachment[]; executionMode: ExecutionMode; createdAt: number }
 
 export function useWorkbench() {
-  const snapshot = ref<Snapshot>({ projects: [], sessions: [], agents: [] })
-  const detail = ref<SessionDetail | null>(null)
+  const snapshot = shallowRef<Snapshot>({ projects: [], sessions: [], agents: [] })
+  const detail = shallowRef<SessionDetail | null>(null)
   const activeId = ref(''), projectId = ref(''), agentId = ref<AgentId>('claude'), model = ref('')
   const codexDrafts = reactive(new Map<string, CodexModelSelection>())
   const codexSelection = computed({
@@ -35,7 +35,7 @@ export function useWorkbench() {
   const error = ref(''), connected = ref(false), loading = ref(true), sending = ref(false)
   const connectionError = ref('')
   const runtime = ref<RuntimeStatus>({ state: 'disconnected', detail: '', canRestart: false })
-  const transcript = reactive(emptyNativeTranscript())
+  const transcript = shallowReactive(emptyNativeTranscript())
   const native = new NativeTranscript(transcript, { nativeHistory: input => api().nativeHistory(input) })
   const nativeWatching = ref(true), windowVisible = ref(true)
   const updateNativeWatching = () => native.setWatching(nativeWatching.value && sessionStatusReadable(connected.value, runtime.value.state) && windowVisible.value)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   BAlertDialog,
   BButton,
@@ -53,9 +53,9 @@ import {
 import { useAppToast } from '../toast'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
-import CodeEditor from './CodeEditor.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
+const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 
 const props = defineProps<{
   active: boolean
