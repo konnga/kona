@@ -14,10 +14,9 @@ export default defineConfig(({ command }) => ({
     resolve: { alias: [{ find: '@xterm/addon-serialize', replacement: require.resolve('@xterm/addon-serialize') }] },
     define: { __KONA_RUNTIME_BUILD__: JSON.stringify(RUNTIME_BUILD_MARKER), __KONA_SKILLBUDDY_BUILD__: JSON.stringify(skillbuddyBuild(fileURLToPath(new URL('.', import.meta.url)))) },
     plugins: [runtimeBuildPlugin(fileURLToPath(new URL('.', import.meta.url))), ptyAssetsPlugin(fileURLToPath(new URL('.', import.meta.url)))],
-    build: { externalizeDeps: { exclude: ['fzstd', 'ws', 'zod', '@anthropic-ai/claude-agent-sdk', '@xterm/headless', '@xterm/addon-serialize', '@skillbuddy/core', 'yaml'] }, rollupOptions: { input: {
+    build: { externalizeDeps: { exclude: ['fzstd', 'ws', 'zod', '@xterm/headless', '@xterm/addon-serialize', '@skillbuddy/core', 'yaml'] }, rollupOptions: { input: {
       index: fileURLToPath(new URL('./src/main/index.ts', import.meta.url)),
       service: fileURLToPath(new URL('./src/service/index.ts', import.meta.url)),
-      'claude-history-worker': fileURLToPath(new URL('./src/service/agents/claude-history-worker.ts', import.meta.url)),
       'pi-history-worker': fileURLToPath(new URL('./src/service/agents/pi-history-worker.ts', import.meta.url)),
       'capability-worker': fileURLToPath(new URL('./src/service/capability-worker.ts', import.meta.url)),
       'usage-adapter-worker': fileURLToPath(new URL('./src/service/usage-adapter-worker.ts', import.meta.url)),

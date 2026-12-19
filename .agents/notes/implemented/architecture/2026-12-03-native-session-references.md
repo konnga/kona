@@ -10,7 +10,7 @@ Status: implemented
 
 在[统一运行后台](2026-12-03-runtime-workspaces.md)之外新增按能力逐个实现的原生历史读取器。[CodexHistory](../../../../src/service/agents/codex-history.ts)：通过官方 app-server 的 thread/list、thread/read、thread/items/list 按项目发现和分页读取原生历史。Codex 浏览只执行读取请求，不启动、恢复或发送任务。当前可见的 Codex 主会话每两秒检查已写入的原生更新，隐藏或切换来源时暂停；按条目 ID 合并与补页保留旧阅读位置。图片通过 thread/items/read 核对原条目后读取，详见[图片与更新修正](../bug-fix/2026-12-08-codex-native-images-and-updates.md)。
 
-[ClaudeHistory](../../../../src/service/agents/claude-history.ts) 使用官方 SDK 的三个历史读取接口；SDK 固定版本，在独立 [worker](../../../../src/service/agents/claude-history-worker.ts)中执行，不调用 query/startup、不安装可选 CLI 二进制。执行继续使用用户安装的 CLI。
+[ClaudeHistory](../../../../src/service/agents/claude-history.ts) 通过 [claude-jsonl](../../../../src/service/agents/claude-jsonl.ts) 直接只读解析用户配置目录（`CLAUDE_CONFIG_DIR` 或 `~/.claude/projects/`）下对应项目的 JSONL 记录，按头尾分片读取列表元数据并严格核对目录边界、非软链接和 canonical cwd，不再依赖专有许可的 `@anthropic-ai/claude-agent-sdk`。执行继续使用用户安装的 CLI。
 
 [Antigravity 历史](../../../../src/service/agents/acp-history.ts) 协商 ACP v1 的 list/loadSession 后调用 session/load 捕获重放。它会初始化加载环境，但不发送 prompt；客户端不提供文件／终端能力，权限请求取消。读取器不直接解析或改写用户原生数据库。
 
@@ -42,7 +42,7 @@ Status: implemented
 
 **立即移除所有 SQLite 消息记录。** 其他 Agent 尚无统一已验证的历史接口；审批、附件和中断状态也属于 Kona 运行管理。旧记录保持不变；后来新增的原生模式仅改变新会话的正文持久化，详见上述补充决定。
 
-**将官方 SDK 放入常驻服务直接运行。** 大历史读取的内存峰值与第三方初始化会耦合服务生命周期；Claude 读取使用有堆上限与超时的短生命周期 worker，其他协议读取也有任务超时和回收。
+**继续依赖 `@anthropic-ai/claude-agent-sdk` 读取 Claude 历史。** 该包采用商业条款而非自由开源协议，随 AGPL-3.0-only 打包分发会引入许可证冲突；且实际仅用于读取本地 JSONL，改为纯只读本地解析即可避免合规风险并消除子进程启动开销。
 
 **扫描所有供应商私有数据库。** 会耦合文件布局与内部版本，并绕过原生分页与兼容逻辑；优先使用正式协议。尚无可验证接口的 Agent 保留未实现状态。
 

@@ -2,6 +2,3 @@ onlyBuiltDependencies:
   - electron
   - esbuild
   - node-pty
-# Only the SDK's local history reader is used; execution uses the user's CLI.
-ignoredOptionalDependencies:
-  - '@anthropic-ai/claude-agent-sdk-*'

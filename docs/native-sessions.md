@@ -43,13 +43,13 @@ Kona 的执行上下文由各 Agent 的原生会话持有。本地会话记录�
 | --- | --- | --- |
 | WorkBuddy／WorkBuddy AI（公开 CLI 2.176.0） | 对应原生 projects 下 JSONL 只读解析；执行用 ACP session/load 恢复 | 真实 CLI＋合成 API Key／本地模型验证列表、历史、原生 ID 恢复；主进程登录／后台凭据桥接使用 HTTP／CLI 替身，真实账号未验收，见 [说明](workbuddy-runtime.md) |
 | Codex CLI 0.172.0 | app-server 的 thread/list、thread/read、thread/items/list | 真实模型的历史读取与原生恢复通过；两轮结束后保留执行进程时历史可读；列非归档交互来源 |
-| Claude Code 2.1.332 | 官方 SDK 0.3.335 的 listSessions、getSessionInfo、getSessionMessages | 本地模型替身驱动真实 CLI 原生恢复及两轮结束时立即读取通过，Kona 正文为空；云端模型仍无响应重试 |
+| Claude Code 2.1.332 | 只读解析 `CLAUDE_CONFIG_DIR` / `~/.claude/projects/` 下对应项目的 JSONL 会话与子代理记录 | 本地模型替身驱动真实 CLI 原生恢复及两轮结束时立即读取通过，Kona 正文为空；云端模型仍无响应重试 |
 | Antigravity ACP 1.5.18 | session/list 与 session/load 历史重放 | 真实模型的列表、历史和恢复通过；后台保留进程时两轮历史读取及正文不落盘通过 |
 | Pi 1.7.0（npm 安装） | 所选安装的官方 SessionManager SDK，在内存中解析当前分支 | 真实 CLI／SDK 的读取与文件不变通过；本地模型替身验证恢复后仍传递前文，尚未验证云端模型 |
 | ZCode runtime 0.18.0 | session/list 与 session/messages 的 forward 读取，不加载执行环境 | 社区分发运行时＋本地模型替身的执行、恢复、两轮结束时原生历史读取和正文不落盘通过；云端仍余额不足 |
 | DeepSeek Harness 0.2.2-rc.3 | 临时插件调用所选 DSH 的 sessionQuery 与原生 persistence，只读冷日志 | 真实 CLI＋本地模型替身执行与恢复通过，后台保留进程时两轮历史可读且 Kona 正文为空；云端凭据仍失效 |
 
-不包括子 Agent 或远程主机。接口缺失或路径不存在会显示错误。会话目录匹配使用真实路径，已有 worktree 使用保存的实际 cwd；项目列表不会自动遍历所有磁盘目录。Antigravity 实测未遵守 cwd 过滤，Kona 在本地再次核对。Claude 禁用 SDK 的 worktree 自动扩展，只显示所选路径；默认沿用后台继承的 CLAUDE_CONFIG_DIR 或标准目录，自定义启动脚本内部私设配置目录暂无法自动发现。
+不包括子 Agent 或远程主机。接口缺失或路径不存在会显示错误。会话目录匹配使用真实路径，已有 worktree 使用保存的实际 cwd；项目列表不会自动遍历所有磁盘目录。Antigravity 实测未遵守 cwd 过滤，Kona 在本地再次核对。Claude 只读取所选路径对应的项目目录，不自动扩展其他 worktree；默认沿用后台继承的 CLAUDE_CONFIG_DIR 或标准目录，自定义启动脚本内部私设配置目录暂无法自动发现。
 
 继续前请在其他客户端结束同一任务。读取器不会强制终止外部任务；原生状态不能保证跨客户端全局互斥。Kona 内仍按工作目录限制并发。
 
@@ -77,7 +77,7 @@ Kona 的执行上下文由各 Agent 的原生会话持有。本地会话记录�
 
 ## 读取边界
 
-Claude 的官方历史 SDK 在独立 Node worker 中运行，仅调用历史接口，不调用 query/startup。进程堆上限 256 MB，单条 transcript 大于 32 MB、消息超过 20000 条或序列化输出超过 12 MB 时拒绝读取；执行仍由已安装 CLI 承担，pnpm 不安装 SDK 的可选 CLI 二进制。
+Claude 历史由 Kona 直接只读解析本地项目目录下的 `<uuid>.jsonl` 与 `subagents/` 文件，不依赖外部 SDK 进程，也不修改原文件。列表扫描采用头尾分片读取（上限 500 个最新文件）并核对非软链接边界与 canonical cwd；正文读取上限 32 MB（超出时截尾读取最新部分）、最多 20000 条展示项；执行仍由已安装 CLI 承担。
 
 Antigravity 读取前必须声明 ACP v1 loadSession 与 sessionCapabilities.list。读取会调用 session/load，因此会初始化加载环境，但不发送 prompt；不提供文件或终端能力，收到权限请求一律取消。重放流累计超过 8 MB 或 20000 项时明确失败。历史不自动执行工具。
 
@@ -109,7 +109,7 @@ DeepSeek 原生列表只含所选 canonical cwd 的根会话，按原生创建�
 
 `tests/pi-zcode-history.test.ts` 验证 Pi 当前分支、旧格式内存迁移不改盘、路径越界与循环引用、ZCode 冷读取分页和错误保留。Pi SDK 测试需要 KONA_PI_BINARY 或本地验证 runtime，缺少时显式跳过；独立 SDK 定位与 ZCode 协议测试仍执行。
 
-`tests/native-history-readers.test.ts` 使用真实官方 SDK 加合成 transcript，以及明确 ACP 协议替身，验证目录过滤、分页变更检测、重放合并与权限拒绝。
+`tests/native-history-readers.test.ts` 使用合成 Claude JSONL transcript 与明确 ACP 协议替身，验证目录过滤、标题提取、分页变更检测、重放合并与权限拒绝。
 
 `tests/history-retention.test.ts` 检查原生模式消息／工具／审批／错误不落盘、崩溃状态提示、事务回滚、v4 迁移保留旧数据和临时缓存淘汰。Codex／Pi 的真实运行脚本额外验证运行后的 items 数为零，后台重启后能从原生历史恢复。
 
@@ -117,7 +117,7 @@ DeepSeek 原生列表只含所选 canonical cwd 的根会话，按原生创建�
 
 `tests/native-history.test.ts` 使用协议替身验证分页、项目边界、工作副本映射、只读浏览、重复关联、重启恢复及旧审批不可执行。桌面测试另检查实际 UI 的分页、只保存关联、原生 ID 恢复，以及桌面／窄屏／深色布局；模型实测与替身证据分开记录。
 
-协议依据为本机 `codex app-server generate-ts --experimental` 生成的类型，以及 [OpenAI app-server 官方源码文档](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)。Claude 使用 [官方 SDK TypeScript 文档](https://platform.claude.com/docs/en/agent-sdk/typescript)中公开的历史 API，Antigravity 依据 [ACP v1 session/load](https://agentclientprotocol.com/protocol/session-setup)与实际能力协商。没有复制或改写供应商数据库。
+协议依据为本机 `codex app-server generate-ts --experimental` 生成的类型，以及 [OpenAI app-server 官方源码文档](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)。Claude 直接只读解析本机 JSONL transcript 格式，Antigravity 依据 [ACP v1 session/load](https://agentclientprotocol.com/protocol/session-setup)与实际能力协商。没有复制或改写供应商数据库。
 
 Pi 的格式和 SessionManager 依据 [官方会话源码](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/session-manager.ts)与安装包附带 `docs/session-format.md`、SDK 类型；ZCode 依据已安装运行时 0.18.0 的内置协议处理与实际响应，没有将社区分发宣称为官方桌面分发。
 

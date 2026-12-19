@@ -8,7 +8,7 @@ import { ClaudeHistory } from '../src/service/agents/claude-history.ts'
 import { AcpHistory, AcpReplay } from '../src/service/agents/acp-history.ts'
 import { AcpDriver } from '../src/service/agents/acp.ts'
 
-test('official Claude SDK reads a scoped transcript in a separate worker; snapshot cursors reject history changes', async () => {
+test('local Claude JSONL reader lists and reads scoped transcripts; snapshot cursors reject history changes', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kona-claude-history-'))), cwd = join(root, 'project'), config = join(root, 'config'), id = randomUUID()
   mkdirSync(cwd); const projectDir = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')); mkdirSync(projectDir, { recursive: true })
   const path = join(projectDir, `${id}.jsonl`), entries: unknown[] = []; let parentUuid: string | null = null
@@ -24,7 +24,7 @@ test('official Claude SDK reads a scoped transcript in a separate worker; snapsh
   writeFileSync(path, entries.map(value => JSON.stringify(value)).join('\n') + '\n')
   const reader = new ClaudeHistory(cwd, { CLAUDE_CONFIG_DIR: config })
   try {
-    const list = await reader.list(); assert.equal(list.threads.length, 1); assert.equal(list.threads[0]?.id, id)
+    const list = await reader.list(); assert.equal(list.threads.length, 1); assert.equal(list.threads[0]?.id, id); assert.equal(list.threads[0]?.title, 'Native history 0')
     const page = await reader.read(id); assert.equal(page.items.length, 50); assert.equal(page.items.at(-1)?.text, 'Native history 61')
     const older = await reader.read(id, page.nextCursor!); assert.equal(older.items.length, 13); assert.equal(older.items[0]?.text, 'Native history 0')
     assert.equal(older.items.find(item => item.presentation === 'turn-end')?.turn?.durationMs, 1200)
@@ -33,6 +33,30 @@ test('official Claude SDK reads a scoped transcript in a separate worker; snapsh
     await assert.rejects(() => reader.read(id, page.nextCursor!), /历史已变化/)
     assert.equal((await reader.read(id)).items.at(-1)?.text, 'New external message')
     assert.equal((await reader.list(undefined, 'does not match')).threads.length, 0)
+  } finally { await reader.close(); rmSync(root, { recursive: true, force: true }) }
+})
+
+test('local Claude JSONL list respects titles across head/tail chunks and filters archived or mismatched cwd', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kona-claude-list-'))), cwd = join(root, 'project'), other = join(root, 'other'), config = join(root, 'config')
+  mkdirSync(cwd); mkdirSync(other)
+  const projectDir = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')); mkdirSync(projectDir, { recursive: true })
+  const bigId = randomUUID(), archivedId = randomUUID(), foreignId = randomUUID()
+  // >128KB file with ai-title in the tail chunk
+  const bigLines = [
+    JSON.stringify({ type: 'user', sessionId: bigId, cwd, uuid: randomUUID(), parentUuid: null, timestamp: '2026-12-19T00:00:00Z', message: { role: 'user', content: 'First prompt' } }),
+    ...Array.from({ length: 160 }, () => JSON.stringify({ type: 'assistant', sessionId: bigId, cwd, uuid: randomUUID(), parentUuid: null, timestamp: '2026-12-19T00:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(1024) }] } })),
+    JSON.stringify({ type: 'ai-title', sessionId: bigId, aiTitle: 'Refactored history reader' }),
+  ]
+  writeFileSync(join(projectDir, `${bigId}.jsonl`), bigLines.join('\n') + '\n')
+  writeFileSync(join(projectDir, `${archivedId}.jsonl`), JSON.stringify({ type: 'user', sessionId: archivedId, cwd, archived: true, uuid: randomUUID(), timestamp: '2026-12-19T00:02:00Z', message: { role: 'user', content: 'Archived' } }) + '\n')
+  writeFileSync(join(projectDir, `${foreignId}.jsonl`), JSON.stringify({ type: 'user', sessionId: foreignId, cwd: other, uuid: randomUUID(), timestamp: '2026-12-19T00:03:00Z', message: { role: 'user', content: 'Foreign' } }) + '\n')
+
+  const reader = new ClaudeHistory(cwd, { CLAUDE_CONFIG_DIR: config })
+  try {
+    const listed = await reader.list()
+    assert.deepEqual(listed.threads.map(thread => ({ id: thread.id, title: thread.title })), [{ id: bigId, title: 'Refactored history reader' }])
+    assert.equal((await reader.list(undefined, 'refactored')).threads.length, 1)
+    await assert.rejects(() => reader.thread(foreignId), /不存在|不属于/)
   } finally { await reader.close(); rmSync(root, { recursive: true, force: true }) }
 })
 

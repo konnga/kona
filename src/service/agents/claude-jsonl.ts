@@ -22,12 +22,26 @@ import {
 } from './claude-presentation'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const JSONL_UUID_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
 const SUBAGENT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/
 const MAX_MAIN_BYTES = 32 * 1024 * 1024
 const MAX_SUBAGENT_BYTES = 16 * 1024 * 1024
 const MAX_META_BYTES = 64 * 1024
+const META_CHUNK_BYTES = 64 * 1024
+const META_HEAD_EXPAND_BYTES = 1024 * 1024
 const MAX_SUBAGENTS = 100
+const MAX_LIST_FILES = 500
 const ACTIVE_WINDOW_MS = 120_000
+
+export interface ClaudeSessionInfo {
+  sessionId: string
+  summary: string
+  cwd: string
+  lastModified: number
+  createdAt?: number
+  archived?: boolean
+  fileSize: number
+}
 
 export interface ClaudeSessionLocation {
   projectsRoot: string
@@ -123,6 +137,262 @@ export async function locateClaudeSessionFile(sessionId: string, cwd: string, en
     }
   }
   return null
+}
+
+function cleanSessionTitle(value: string): string {
+  const stripped = value
+    .replace(/<(?:local-command-caveat|system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout)>[\s\S]*?<\/(?:local-command-caveat|system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout)>/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return stripped.slice(0, 200)
+}
+
+function extractUserPromptText(entry: Record<string, unknown>): string {
+  if (entry.type !== 'user' || entry.isMeta === true || entry.isCompactSummary === true || entry.isSidechain === true) return ''
+  const message = record(entry.message)
+  const content = message.content
+  if (typeof content === 'string') return cleanSessionTitle(content)
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  let hasNonToolResult = false
+  for (const raw of content) {
+    const block = record(raw)
+    if (block.type === 'tool_result') continue
+    hasNonToolResult = true
+    if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+  }
+  if (!hasNonToolResult) return ''
+  return cleanSessionTitle(parts.join(' '))
+}
+
+function parseJsonObjects(raw: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = []
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) out.push(parsed as Record<string, unknown>)
+    } catch {
+      // Ignore partial or malformed lines.
+    }
+  }
+  return out
+}
+
+async function readHeadAndTail(
+  filePath: string,
+  root: string,
+  headBytes = META_CHUNK_BYTES,
+): Promise<{ head: string; tail: string; mtimeMs: number; birthtimeMs: number; size: number; truncatedHead: boolean } | null> {
+  let canonical: string, meta
+  try {
+    ;[canonical, meta] = await Promise.all([realpath(filePath), lstat(filePath)])
+  } catch {
+    return null
+  }
+  if (!insideRoot(root, canonical) || !meta.isFile() || meta.isSymbolicLink() || meta.size === 0) return null
+  const file = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.ino !== meta.ino || info.dev !== meta.dev || info.size === 0) return null
+    const readRange = async (start: number, length: number): Promise<Buffer> => {
+      const buf = Buffer.alloc(length)
+      let offset = 0
+      while (offset < length) {
+        const res = await file.read(buf, offset, length - offset, start + offset)
+        if (!res.bytesRead) break
+        offset += res.bytesRead
+      }
+      return buf.subarray(0, offset)
+    }
+    if (info.size <= headBytes + META_CHUNK_BYTES) {
+      const full = (await readRange(0, info.size)).toString('utf8')
+      return { head: full, tail: '', mtimeMs: info.mtimeMs, birthtimeMs: info.birthtimeMs, size: info.size, truncatedHead: false }
+    }
+    const headBuf = await readRange(0, headBytes)
+    const lastNl = headBuf.lastIndexOf(0x0a)
+    const head = (lastNl >= 0 ? headBuf.subarray(0, lastNl) : headBuf).toString('utf8')
+    const tailStart = Math.max(0, info.size - META_CHUNK_BYTES)
+    const tailBuf = await readRange(tailStart, info.size - tailStart)
+    const firstNl = tailBuf.indexOf(0x0a)
+    const tail = (firstNl >= 0 ? tailBuf.subarray(firstNl + 1) : tailBuf).toString('utf8')
+    return { head, tail, mtimeMs: info.mtimeMs, birthtimeMs: info.birthtimeMs, size: info.size, truncatedHead: true }
+  } finally {
+    await file.close()
+  }
+}
+
+async function inspectClaudeSessionFile(
+  filePath: string,
+  sessionId: string,
+  projectsRoot: string,
+  canonicalCwd: string,
+  realpathCache: Map<string, string | null>,
+): Promise<ClaudeSessionInfo | null> {
+  const parseChunks = (chunks: { head: string; tail: string; mtimeMs: number; birthtimeMs: number; size: number }) => {
+    const headEntries = parseJsonObjects(chunks.head)
+    const tailEntries = chunks.tail ? parseJsonObjects(chunks.tail) : []
+    const allEntries = tailEntries.length ? [...headEntries, ...tailEntries] : headEntries
+    let recordCwd = ''
+    let createdAt: number | undefined
+    let customTitle = ''
+    let aiTitle = ''
+    let explicitSummary = ''
+    let firstPrompt = ''
+    let lastPrompt = ''
+    let archived = false
+    let hasNonSidechain = false
+    let mismatchedSession = false
+
+    for (const entry of allEntries) {
+      if (typeof entry.sessionId === 'string' && entry.sessionId && entry.sessionId !== sessionId) {
+        mismatchedSession = true
+        break
+      }
+      if (entry.isSidechain !== true) hasNonSidechain = true
+      if (typeof entry.cwd === 'string' && entry.cwd && !recordCwd) recordCwd = entry.cwd
+      if (entry.type === 'relocated' && typeof entry.relocatedCwd === 'string' && entry.relocatedCwd) {
+        recordCwd = entry.relocatedCwd
+      }
+      if (createdAt === undefined && typeof entry.timestamp === 'string') {
+        const ms = Date.parse(entry.timestamp)
+        if (Number.isFinite(ms) && ms > 0) createdAt = ms
+      }
+      if (entry.type === 'cost-state' && typeof entry.startTime === 'number' && Number.isFinite(entry.startTime) && entry.startTime > 0) {
+        if (createdAt === undefined || entry.startTime < createdAt) createdAt = entry.startTime
+      }
+      if (typeof entry.archived === 'boolean') archived = entry.archived
+      if (entry.type === 'custom-title' && typeof entry.customTitle === 'string' && entry.customTitle.trim()) {
+        customTitle = entry.customTitle
+      } else if (entry.type === 'ai-title' && typeof entry.aiTitle === 'string' && entry.aiTitle.trim()) {
+        aiTitle = entry.aiTitle
+      } else if (entry.type === 'summary' && typeof entry.summary === 'string' && entry.summary.trim()) {
+        explicitSummary = entry.summary
+      } else if (entry.type === 'last-prompt' && typeof entry.lastPrompt === 'string' && entry.lastPrompt.trim()) {
+        lastPrompt = entry.lastPrompt
+      } else if (!firstPrompt) {
+        const prompt = extractUserPromptText(entry)
+        if (prompt) firstPrompt = prompt
+      }
+    }
+    return { allEntries, recordCwd, createdAt, customTitle, aiTitle, explicitSummary, firstPrompt, lastPrompt, archived, hasNonSidechain, mismatchedSession }
+  }
+
+  let chunks = await readHeadAndTail(filePath, projectsRoot)
+  if (!chunks) return null
+  let meta = parseChunks(chunks)
+  if (meta.mismatchedSession) return null
+  if (chunks.truncatedHead && (!meta.recordCwd || (!meta.customTitle && !meta.aiTitle && !meta.explicitSummary && !meta.firstPrompt))) {
+    const expanded = await readHeadAndTail(filePath, projectsRoot, META_HEAD_EXPAND_BYTES)
+    if (expanded) {
+      chunks = expanded
+      meta = parseChunks(chunks)
+      if (meta.mismatchedSession) return null
+    }
+  }
+  if (!meta.allEntries.length || !meta.hasNonSidechain || !meta.recordCwd) return null
+
+  let resolvedRecordCwd = realpathCache.get(meta.recordCwd)
+  if (resolvedRecordCwd === undefined) {
+    try { resolvedRecordCwd = await realpath(meta.recordCwd) } catch { resolvedRecordCwd = null }
+    realpathCache.set(meta.recordCwd, resolvedRecordCwd)
+  }
+  if (resolvedRecordCwd !== canonicalCwd) return null
+
+  const summary = cleanSessionTitle(meta.customTitle || meta.aiTitle || meta.explicitSummary || meta.firstPrompt || meta.lastPrompt || '')
+  return {
+    sessionId,
+    summary,
+    cwd: meta.recordCwd,
+    lastModified: chunks.mtimeMs,
+    createdAt: meta.createdAt ?? (chunks.birthtimeMs || chunks.mtimeMs),
+    ...(meta.archived ? { archived: true } : {}),
+    fileSize: chunks.size,
+  }
+}
+
+export async function readClaudeSessionInfo(sessionId: string, cwd: string, env?: NodeJS.ProcessEnv): Promise<ClaudeSessionInfo | null> {
+  const location = await locateClaudeSessionFile(sessionId, cwd, env)
+  if (!location) return null
+  return inspectClaudeSessionFile(location.filePath, sessionId, location.projectsRoot, location.canonicalCwd, new Map())
+}
+
+export async function listClaudeSessions(
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+  options: { offset?: number; limit?: number; search?: string } = {},
+): Promise<{ sessions: ClaudeSessionInfo[]; more: boolean }> {
+  const offset = options.offset ?? 0
+  const limit = options.limit ?? 30
+  const needle = options.search?.trim().toLowerCase() ?? ''
+  const configDir = claudeConfigDir(env)
+  let projectsRoot: string, canonicalCwd: string
+  try {
+    ;[projectsRoot, canonicalCwd] = await Promise.all([realpath(join(configDir, 'projects')), realpath(cwd)])
+  } catch {
+    return { sessions: [], more: false }
+  }
+
+  const candidateDirNames = [...new Set([encodeProjectDir(canonicalCwd), encodeProjectDir(cwd)])]
+  const seenFiles = new Set<string>()
+  const fileCandidates: { sessionId: string; filePath: string; mtimeMs: number }[] = []
+
+  for (const dirName of candidateDirNames) {
+    const dirPath = join(projectsRoot, dirName)
+    let dirMeta
+    try {
+      dirMeta = await lstat(dirPath)
+      if (!dirMeta.isDirectory() || dirMeta.isSymbolicLink()) continue
+      if (!insideRoot(projectsRoot, await realpath(dirPath))) continue
+    } catch {
+      continue
+    }
+    let names: string[]
+    try { names = await readdir(dirPath) } catch { continue }
+    const matching = names
+      .map(name => ({ name, match: JSONL_UUID_FILE_RE.exec(name) }))
+      .filter((item): item is { name: string; match: RegExpExecArray } => !!item.match?.[1])
+
+    const stats = await Promise.all(matching.map(async ({ name, match }) => {
+      const sessionId = match[1]!
+      const filePath = join(dirPath, name)
+      try {
+        const meta = await lstat(filePath)
+        if (!meta.isFile() || meta.isSymbolicLink() || meta.size === 0) return null
+        return { sessionId, filePath, mtimeMs: meta.mtimeMs }
+      } catch {
+        return null
+      }
+    }))
+    for (const item of stats) {
+      if (!item || seenFiles.has(item.sessionId)) continue
+      seenFiles.add(item.sessionId)
+      fileCandidates.push(item)
+    }
+  }
+
+  fileCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs || b.sessionId.localeCompare(a.sessionId))
+  const bounded = fileCandidates.slice(0, MAX_LIST_FILES)
+  const targetCount = offset + limit + 1
+  const realpathCache = new Map<string, string | null>()
+  const matched: ClaudeSessionInfo[] = []
+  const batchSize = 16
+
+  for (let i = 0; i < bounded.length && matched.length < targetCount; i += batchSize) {
+    const batch = bounded.slice(i, i + batchSize)
+    const infos = await Promise.all(batch.map(item =>
+      inspectClaudeSessionFile(item.filePath, item.sessionId, projectsRoot, canonicalCwd, realpathCache).catch(() => null),
+    ))
+    for (const info of infos) {
+      if (!info || info.archived) continue
+      const title = (info.summary || t('未命名会话')).slice(0, 200)
+      if (needle && !title.toLowerCase().includes(needle)) continue
+      matched.push(info)
+    }
+  }
+
+  return { sessions: matched.slice(offset, offset + limit), more: matched.length > offset + limit }
 }
 
 export function parseClaudeJsonl(raw: string): ClaudeRawRecord[] {
