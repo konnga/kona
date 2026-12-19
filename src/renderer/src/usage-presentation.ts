@@ -8,7 +8,7 @@ export const usageDollars = (value: number) => `$${value.toLocaleString('en', { 
 export const usageUnknown = (value: UsageTotals) => value.records > 0 && value.records === value.unknownRecords && value.tokens === 0
 export const usageAmount = (value: UsageTotals) => usageUnknown(value) ? '—' : usageNumber(value.tokens)
 export const usageMoney = (value: UsageTotals) => value.pricedTokens ? usageDollars(value.costUsd) : '—'
-export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? t('请求次数未知') : t('{0}{1} 次请求', { 0: value.unknownRequests ? t('已知 ') : '', 1: value.requests.toLocaleString(intlLocale()) })
+export const usageRequests = (value: UsageTotals) => value.unknownRequests && !value.requests ? t('请求次数未知') : t('{0}{1} 次请求', { 0: '', 1: value.requests.toLocaleString(intlLocale()) })
 export function usageBreakdown(value: UsageTotals): UsageTokenBreakdown {
   if (value.breakdown) return value.breakdown
   // An already open window can briefly receive the previous backend shape.
@@ -19,8 +19,7 @@ export function usageBreakdown(value: UsageTotals): UsageTokenBreakdown {
 }
 export function usageCacheRate(value: UsageTotals) {
   if (!value.cacheSampleInput) return t('缓存命中率未知')
-  const label = value.cacheRead === null || value.unknownRecords > 0 ? t('已知样本命中率') : t('缓存命中率')
-  return `${label} ${(value.cacheSampleRead / value.cacheSampleInput * 100).toFixed(1)}%`
+  return `${t('命中率')} ${(value.cacheSampleRead / value.cacheSampleInput * 100).toFixed(1)}%`
 }
 export const usageChartColors = {
   tokens: 'var(--au-chart-6)',

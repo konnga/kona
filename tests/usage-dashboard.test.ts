@@ -180,10 +180,10 @@ test('daily models, price, requests and measured cache ratio agree with the filt
   assert.equal(day.cacheRead, null)
   assert.equal(day.cacheSampleInput, 240150)
   assert.equal(day.cacheSampleRead, 40)
-  assert.match(usageCacheRate(day), /已知样本命中率/)
+  assert.match(usageCacheRate(day), /命中率/)
   assert.equal(usageRequests(day), '3 次请求')
   const onlyClaude = aggregateDashboard({ ...query, agent: 'claude' }, [codex, claudeFile], [], [], [])
-  assert.equal(usageCacheRate(onlyClaude.totals), '已知样本命中率 26.7%')
+  assert.equal(usageCacheRate(onlyClaude.totals), '命中率 26.7%')
   assert.equal(onlyClaude.daily.find(day => day.records)!.models.length, 1)
 })
 test('known routing prefixes and model case use explicit standard rates; unknown aliases are not guessed', () => {

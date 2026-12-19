@@ -67,7 +67,6 @@ onUnmounted(() => { revision++ })
         <p v-if="selected.pricing.reason" class="usage-detail-muted">{{ selected.pricing.reason }}</p>
         <table v-if="selected.pricing.rate" class="usage-detail-table" :aria-label="t('模型单价')"><caption>{{ t('美元 / 百万 Token') }}</caption><tbody><tr v-for="[key,label] in [['input',t('输入')],['output',t('输出')],['cache_read',t('缓存读取')],['cache_write',t('缓存写入')]]" :key="key"><th>{{ label }}</th><td>{{ selected.pricing.rate[key as keyof typeof selected.pricing.rate] ?? t('未提供') }}</td></tr></tbody></table>
         <p class="usage-detail-muted">{{ selected.pricing.origin === 'custom' ? t('本地自定义') : selected.pricing.origin === 'remote' ? t('已更新价格表') : selected.pricing.origin === 'builtin' ? t('内置价格表') : '' }}{{ selected.pricing.origin ? ' · ' : '' }}{{ result?.priceVersion }}</p>
-        <p v-if="selected.pricing.basis === 'ledger'" class="usage-detail-muted">{{ t('累计缺口按输入单价折算，原记录没有请求分类。') }}</p>
       </div>
       <BButton v-if="selected.sessionId" size="sm" @click="emit('session',selected.sessionId); open = false"><ExternalLink aria-hidden="true" />{{ t('打开会话') }}</BButton>
     </template>
