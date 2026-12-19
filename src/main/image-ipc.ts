@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } f
 import { realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
-import { imageLocationSchema } from '../service/image-location-schema'
+import { imageLocationSchema } from '../shared/image-location-schema'
 import { isSvgText, MAX_PREVIEW_IMAGE_BYTES, PREVIEW_IMAGE_MIMES, previewImageMime } from '../shared/image-actions'
 import type { ServiceClient } from './service-client'
 import { writeFileCopy } from './file-copy'
