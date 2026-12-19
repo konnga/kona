@@ -17,6 +17,27 @@ export interface AttachProjectInput {
 }
 
 export type InboxProvider = 'github' | 'linear'
+export type LocalIdeaStatus = 'open' | 'promoted' | 'archived'
+
+export interface LocalIdea {
+  id: string
+  title: string
+  body: string
+  projectId: string | null
+  tags: string[]
+  status: LocalIdeaStatus
+  taskId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SaveLocalIdeaInput {
+  id?: string | undefined
+  title: string
+  body?: string | undefined
+  projectId?: string | null | undefined
+  tags?: string[] | undefined
+}
 
 export interface InboxIssue {
   id: string
@@ -80,11 +101,15 @@ export interface Phase3Bridge {
   attachSessionProject(input: AttachProjectInput): Promise<AttachedProject[]>
   detachSessionProject(sessionId: string, projectId: string): Promise<AttachedProject[]>
 
-  // Inbound issue inbox (GitHub via gh / Linear via GraphQL)
+  // Inbound issue inbox (Local ideas + GitHub via gh / Linear via GraphQL)
   inboxList(projectId: string, provider: InboxProvider): Promise<InboxFetchResult>
   inboxCommentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }>
   inboxSaveLinearKey(apiKey: string): Promise<{ configured: boolean }>
   inboxLinearStatus(): Promise<{ configured: boolean }>
+  inboxIdeasList(): Promise<LocalIdea[]>
+  inboxIdeaSave(input: SaveLocalIdeaInput): Promise<LocalIdea>
+  inboxIdeaStatus(id: string, status: LocalIdeaStatus, taskId?: string | null): Promise<LocalIdea>
+  inboxIdeaDelete(id: string): Promise<{ ok: boolean }>
 
   // Mobile / Web Companion approval server
   companionStatus(): Promise<CompanionStatus>

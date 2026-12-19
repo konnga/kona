@@ -14,7 +14,7 @@
     "buddy:check": "node scripts/check-buddy.mjs",
     "verify:buddy-hmr": "node scripts/verify-buddy-hmr.mjs",
     "notes:check": "node scripts/verify-agent-notes.mjs",
-    "buddy:build": "pnpm --dir ../apple-ui --filter @buddy-ui/agent... --workspace-concurrency=1 run build",
+    "buddy:build": "pnpm --dir ../apple-ui --filter @buddy-ui/vue... --workspace-concurrency=1 run build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "node --import tsx --test tests/*.test.ts",
     "verify:agent-usage": "node --import tsx scripts/verify-agent-usage.mjs",
@@ -128,7 +128,6 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.335",
-    "@buddy-ui/agent": "link:../apple-ui/packages/agent",
     "@buddy-ui/core": "link:../apple-ui/packages/core",
     "@buddy-ui/tokens": "link:../apple-ui/packages/tokens",
     "@buddy-ui/vue": "link:../apple-ui/packages/vue",

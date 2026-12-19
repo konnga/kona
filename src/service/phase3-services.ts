@@ -9,9 +9,12 @@ import type {
   InboxFetchResult,
   InboxIssue,
   InboxProvider,
+  LocalIdea,
+  LocalIdeaStatus,
   RemoteHost,
   RemoteHostInput,
   RemoteRepoInfo,
+  SaveLocalIdeaInput,
 } from '../shared/phase3'
 import { prepareWorkspace } from './workspace'
 import type { PlatformGovernanceService } from './platform-governance'
@@ -19,6 +22,7 @@ import type { Store } from './store'
 
 const exec = promisify(execFile)
 const LINEAR_KEY_SETTING = 'phase3.linear.api-key'
+const LOCAL_IDEAS_KEY = 'phase3.local-ideas.v1'
 const REMOTE_HOSTS_KEY = 'phase3.remote-hosts.v1'
 
 function attachedKey(sessionId: string) {
@@ -156,6 +160,89 @@ export class IssueInboxService {
     const trimmed = apiKey.trim().slice(0, 500)
     this.store.setSetting(LINEAR_KEY_SETTING, trimmed)
     return { configured: Boolean(trimmed) }
+  }
+
+  private readIdeas(): LocalIdea[] {
+    try {
+      const raw = this.store.setting(LOCAL_IDEAS_KEY)
+      if (!raw) return []
+      const parsed = JSON.parse(raw)
+      if (!Array.isArray(parsed)) return []
+      return parsed.filter((item): item is LocalIdea => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string'))
+    } catch {
+      return []
+    }
+  }
+
+  private writeIdeas(ideas: LocalIdea[]): void {
+    this.store.setSetting(LOCAL_IDEAS_KEY, JSON.stringify(ideas))
+  }
+
+  listIdeas(): LocalIdea[] {
+    return this.readIdeas().sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  saveIdea(input: SaveLocalIdeaInput): LocalIdea {
+    const title = input.title.trim().slice(0, 200)
+    if (!title) throw new Error(t('想法标题不能为空。'))
+    const body = (input.body ?? '').trim().slice(0, 20000)
+    const projectId = input.projectId ? input.projectId.trim() || null : null
+    if (projectId) this.store.project(projectId)
+    const tags = [...new Set((input.tags ?? []).map(tag => tag.trim().slice(0, 32)).filter(Boolean))].slice(0, 12)
+    const now = Date.now()
+    const ideas = this.readIdeas()
+    const existingIndex = input.id ? ideas.findIndex(item => item.id === input.id) : -1
+    if (existingIndex >= 0) {
+      const prev = ideas[existingIndex]!
+      const updated: LocalIdea = {
+        ...prev,
+        title,
+        body,
+        projectId,
+        tags,
+        updatedAt: now,
+      }
+      ideas[existingIndex] = updated
+      this.writeIdeas(ideas)
+      return updated
+    }
+    const created: LocalIdea = {
+      id: `idea-${randomUUID().slice(0, 12)}`,
+      title,
+      body,
+      projectId,
+      tags,
+      status: 'open',
+      taskId: null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    this.writeIdeas([created, ...ideas])
+    return created
+  }
+
+  setIdeaStatus(id: string, status: LocalIdeaStatus, taskId?: string | null): LocalIdea {
+    const ideas = this.readIdeas()
+    const index = ideas.findIndex(item => item.id === id)
+    if (index < 0) throw new Error(t('未找到该本地想法。'))
+    const prev = ideas[index]!
+    const updated: LocalIdea = {
+      ...prev,
+      status,
+      taskId: taskId !== undefined ? (taskId || null) : (status === 'promoted' ? prev.taskId : prev.taskId),
+      updatedAt: Date.now(),
+    }
+    ideas[index] = updated
+    this.writeIdeas(ideas)
+    return updated
+  }
+
+  deleteIdea(id: string): { ok: boolean } {
+    const ideas = this.readIdeas()
+    const next = ideas.filter(item => item.id !== id)
+    if (next.length === ideas.length) return { ok: false }
+    this.writeIdeas(next)
+    return { ok: true }
   }
 
   async list(projectId: string, provider: InboxProvider): Promise<InboxFetchResult> {

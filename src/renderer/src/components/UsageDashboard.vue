@@ -2,7 +2,7 @@
 import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings } from '@lucide/vue'
+import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings, Sparkles } from '@lucide/vue'
 import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
@@ -17,6 +17,7 @@ import { usageDashboardLoader } from '../usage-dashboard-loader'
 import { usageAmount as amount, usageMoney as money, usageNumber as number, usageAxisNumber, usageDollars, usageUnknown, usageSparkline, usageColors, usageChartColors, usageRequests, usageCacheRate, usageBreakdown } from '../usage-presentation'
 import type { ChartSeries } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
+import type { TokenSavingsKind, TokenSavingsSummary } from '../../../shared/orchestration'
 import { USAGE_AGENT_LABELS, type UsageDashboard, type UsageQuery, type UsageDay, type UsageGroup } from '../../../shared/usage-dashboard'
 
 const props = defineProps<{ snapshot: Snapshot; available: boolean; active: boolean; connectionError: string }>()
@@ -29,6 +30,27 @@ const provider = useBContext()
 const surfaceAttributes = computed(() => ({ 'data-layout': provider.layout.value, 'data-theme': provider.theme.value, 'data-material': provider.material.value }))
 const days = ref('1'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref<'tokens' | 'cost'>('tokens')
 const data = ref<UsageDashboard | null>(null), loading = ref(false), refreshing = ref(false), error = ref('')
+const tokenSavings = ref<TokenSavingsSummary | null>(null)
+const hasTokenSavings = computed(() =>
+  Boolean(tokenSavings.value && (tokenSavings.value.totalTokensSaved > 0 || tokenSavings.value.totalCostSavedUsd > 0)),
+)
+const savingsBucketLabels: Record<TokenSavingsKind, string> = liveI18n(() => ({
+  silent_delivery: t('静默免唤醒主控'),
+  batched_delivery: t('并行合并回传'),
+  compact_context: t('精简上下文注入'),
+  model_tiering: t('异构模型分层路由'),
+}))
+const compactSavingsTokens = computed(() =>
+  new Intl.NumberFormat(intlLocale(), { notation: 'compact', maximumFractionDigits: 1 }),
+)
+function formatSavingsTokens(n: number): string {
+  return compactSavingsTokens.value.format(n)
+}
+function formatSavingsMoney(usd: number): string {
+  if (usd <= 0) return '—'
+  const local = currency.convert(usd)
+  return local || (usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`)
+}
 const heatmapLoading = ref(false)
 const heatmapDays = ref<UsageDay[]>([]), heatmapError = ref(''), projectsExpanded = ref(false)
 const selectedDate = ref(''), selectedAgents = ref<string[]>([]), agentsOpen = ref(false), agentSearch = ref('')
@@ -119,6 +141,11 @@ async function load(refresh = false) {
   heatmapLoading.value = true; heatmapError.value = ''
   if (!window.desktop.usageDashboard) { error.value = t('请重启 Kona 以加载用量看板。'); loading.value = false; heatmapLoading.value = false; return }
   const reading = usageDashboardLoader.read(requested)
+  if (window.desktop.orchestrationTokenSavings) {
+    void window.desktop.orchestrationTokenSavings(undefined, Number(days.value)).then(value => {
+      if (alive && current === revision) tokenSavings.value = value
+    }).catch(() => {})
+  }
   // Fetch both views independently; the annual chart cannot delay the headline figures.
   void usageDashboardLoader.read(calendarQuery).then(value => {
     if (alive && current === revision) heatmapDays.value = value.daily
@@ -200,6 +227,31 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
               <svg viewBox="0 0 80 30" class="usage-sparkline" aria-hidden="true"><path :d="usageSparkline(metric.values)" fill="none" :stroke="metric.color" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></svg>
             </div>
           </article>
+        </section>
+
+        <section v-if="hasTokenSavings && tokenSavings" class="usage-card usage-savings" :aria-label="t('Kona 协作省流统计')">
+          <div class="usage-card-heading">
+            <h2 class="usage-savings-heading"><Sparkles aria-hidden="true" />{{ t('Kona 协作已为你节省') }}</h2>
+            <div class="usage-savings-totals">
+              <strong v-if="tokenSavings.totalTokensSaved > 0">~{{ formatSavingsTokens(tokenSavings.totalTokensSaved) }} Token</strong>
+              <span v-if="tokenSavings.totalCostSavedUsd > 0" class="usage-savings-cost">{{ formatSavingsMoney(tokenSavings.totalCostSavedUsd) }}</span>
+            </div>
+          </div>
+          <div class="usage-savings-grid">
+            <div v-for="bucket in tokenSavings.buckets" :key="bucket.kind" class="usage-savings-item" :data-empty="bucket.count === 0 || undefined">
+              <span class="usage-savings-label">{{ savingsBucketLabels[bucket.kind] }}</span>
+              <strong>
+                <template v-if="bucket.tokensSaved > 0">~{{ formatSavingsTokens(bucket.tokensSaved) }} Token</template>
+                <template v-else-if="bucket.costSavedUsd > 0">{{ formatSavingsMoney(bucket.costSavedUsd) }}</template>
+                <template v-else>—</template>
+              </strong>
+              <small>
+                {{ t('{0} 次触发', { 0: bucket.count }) }}
+                <template v-if="bucket.tokensSaved > 0 && bucket.costSavedUsd > 0"> · {{ formatSavingsMoney(bucket.costSavedUsd) }}</template>
+              </small>
+            </div>
+          </div>
+          <p class="usage-savings-note">{{ t('基于实际会话上下文与内置模型费率保守估算（暖缓存按缓存读取费率计价；主动回传主控自动扣减对应免唤醒节省）。') }}</p>
         </section>
 
         <UsageHeatmap :days="heatmapDays" :loading="heatmapLoading" :error="heatmapError" :selected-date="selectedDate" @select-date="selectedDate = selectedDate === $event ? '' : $event" />
@@ -315,12 +367,25 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-project-track { display: flex; height: 3px; border-radius: 3px; background: var(--au-line); overflow: hidden; }
 .usage-project-track i { display: block; height: 100%; border-radius: inherit; }
 .usage-empty { padding: 32px 0; text-align: center; font-size: 12px; color: var(--au-text-secondary); }
+.usage-savings { display: grid; gap: 12px; border-color: color-mix(in srgb, var(--au-success, var(--au-accent)) 28%, var(--au-line)); }
+.usage-savings-heading { display: inline-flex; align-items: center; gap: 6px; }
+.usage-savings-heading svg { width: 15px; height: 15px; color: var(--au-success, var(--au-accent)); }
+.usage-savings-totals { display: inline-flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+.usage-savings-totals strong { font-size: 18px; font-weight: 650; color: var(--au-text); }
+.usage-savings-cost { font-size: 14px; font-weight: 600; color: var(--au-success, var(--au-accent)); }
+.usage-savings-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.usage-savings-item { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-bg); min-width: 0; }
+.usage-savings-item[data-empty] { opacity: 0.55; }
+.usage-savings-label { font-size: 12px; color: var(--au-text-secondary); }
+.usage-savings-item strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--au-text); }
+.usage-savings-item small { font-size: 11.5px; color: var(--au-text-tertiary); font-variant-numeric: tabular-nums; }
+.usage-savings-note { margin: 0; font-size: 11.5px; color: var(--au-text-tertiary); line-height: 1.45; }
 @container (min-width: 768px) {
   .usage-metric strong { font-size: 24px; }
   .usage-sparkline { width: 42px; }
 }
 @media (max-width: 1200px) { .usage-sparkline { width: 42px; } .usage-project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 980px) { .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .usage-sparkline { width: 66px; } }
+@media (max-width: 980px) { .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .usage-savings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .usage-sparkline { width: 66px; } }
 @media (max-width: 767px) {
   .usage-dashboard { padding: 18px 12px 0; gap: 12px; }
   html[data-window-chrome='macos'] .usage-dashboard { padding-top: 64px; }

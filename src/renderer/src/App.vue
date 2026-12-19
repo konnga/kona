@@ -11,8 +11,7 @@ import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
 import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
-import { BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
-import { AgentComposer } from '@buddy-ui/agent'
+import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
 import NativeSubagentBar from './components/NativeSubagentBar.vue'
@@ -100,6 +99,8 @@ import { playNotificationCue } from './sound'
 import GlobalSearchAuditSheet from './components/GlobalSearchAuditSheet.vue'
 import ChildRequestsBar from './components/ChildRequestsBar.vue'
 import ComposerDelegatePopover from './components/ComposerDelegatePopover.vue'
+import AgentSelectButton from './components/AgentSelectButton.vue'
+import WorktreeMergeSheet from './components/WorktreeMergeSheet.vue'
 import ComposerMentionPopup from './components/ComposerMentionPopup.vue'
 import type { AttachedProject, AttachedProjectMode } from '../../shared/phase3'
 import { dirtyFiles } from './file-drafts'
@@ -1064,7 +1065,7 @@ const composerProjectOptions = computed(() => [
   { value: SCRATCH_PROJECT_ID, label: t('不在项目中工作') },
   ...snapshot.value.projects.map(project => ({ value: project.id, label: project.name })),
 ])
-const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? t('查看临时记录') : t('查看运行记录')) : t('查看原生历史'), disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? t('返回精简会话') : t('查看逐条记录') }, { id: 'search', label: t('搜索已加载消息'), shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: t('附加多仓库 / 只读参考目录'), disabled: !!session.value?.archived || !connected.value }, { id: 'promote-task', label: t('转为任务（启用计划与验收）'), disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: t('重命名') }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? t('取消置顶') : t('置顶会话'), disabled: !!session.value?.archived }, { id: 'handoff', label: t('移交给其他 Agent'), disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? t('恢复会话') : t('归档会话'), disabled: running.value }])
+const menuItems = computed(() => [{ id: 'history-source', label: transcript.source === 'native' ? (session.value?.historyMode === 'native' ? t('查看临时记录') : t('查看运行记录')) : t('查看原生历史'), disabled: running.value || !session.value?.nativeId || !NATIVE_HISTORY_AGENTS.includes(session.value.agentId) }, { id: 'records', label: recordView.value ? t('返回精简会话') : t('查看逐条记录') }, { id: 'search', label: t('搜索已加载消息'), shortcut: shortcutText('findMessages') }, { id: 'attached-projects', label: t('附加多仓库 / 只读参考目录'), disabled: !!session.value?.archived || !connected.value }, ...(session.value?.worktree ? [{ id: 'merge-worktree', label: t('合并 Worktree 到主分支'), disabled: running.value || !!session.value?.archived || !connected.value }] : []), { id: 'promote-task', label: t('转为任务（启用计划与验收）'), disabled: !!sessionTask.value || !!session.value?.archived || !connected.value || isScratchProject(session.value?.projectId) }, { id: 'rename', label: t('重命名') }, { id: 'pin', label: sessionNavigation.preferences.pinned.includes(activeId.value) ? t('取消置顶') : t('置顶会话'), disabled: !!session.value?.archived }, { id: 'handoff', label: t('移交给其他 Agent'), disabled: !handoffAvailable.value }, { id: 'archive', label: session.value?.archived ? t('恢复会话') : t('归档会话'), disabled: running.value }])
 const canCompose = computed(() => !work.externalRunning.value && connected.value && (runtime.value.state === 'connected' || running.value) && !attaching.value && !session.value?.archived && sessionTask.value?.status !== 'accepted' && (activeId.value ? !!session.value : !!activeAgent.value?.supported))
 const canAddImageToChat = computed(() => canCompose.value && !running.value && !sending.value && !nativeTurnControl.value)
 const composerMedia = useComposerMediaDrop({
@@ -1252,9 +1253,12 @@ async function menu(id: string): Promise<void> {
   else if (session.value && (id === 'pin' || id === 'archive'))
     await manageSession(session.value, id === 'archive' && session.value.archived ? 'restore' : id)
   else if (id === 'handoff') openHandoff()
+  else if (id === 'merge-worktree') sessionMergeOpen.value = true
   else if (id === 'attached-projects') void openAttachedProjects()
   else if (id === 'promote-task') await promoteCurrentSession()
 }
+
+const sessionMergeOpen = ref(false)
 
 const attachedOpen = ref(false)
 const attachedList = ref<AttachedProject[]>([])
@@ -2603,16 +2607,18 @@ useWorkbenchShortcuts({
               <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? t('正在接手…') : t('接手当前轮次') }}</BButton>
               <ComposerModePicker v-if="!session?.archived" v-model="executionMode" :disabled="sending" />
               <ActionButton v-if="!session && projectId" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" :label="t('独立工作副本')" :hint="isolated ? t('已开启 Git Worktree 独立工作副本') : t('开启 Git Worktree 独立工作副本')" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /><span>{{ t('副本') }}</span><Check v-if="isolated" class="composer-worktree-check" aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only :label="t('引用文件、片段或委派')" :hint="t('@ 引用文件 / 片段 / 委派')" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
-              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only :label="t('会话设置')" :hint="t('会话设置')" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <ComposerDelegatePopover
-                v-if="session && !session.archived"
+                v-if="(session && !session.archived) || (!session && projectId)"
                 ref="delegatePopover"
-                :session="session"
+                :session="session ?? null"
+                :project-id="session ? (isScratchProject(session.projectId) ? '' : session.projectId) : projectId"
                 :snapshot="snapshot"
                 :available="connected && runtime.state === 'connected'"
                 @dispatched="childRequestsBar?.refresh(); work.refresh()"
+                @launched="id => { void work.refresh(); select(id) }"
               />
+              <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only :label="t('引用文件、片段或委派')" :hint="t('@ 引用文件 / 片段 / 委派')" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
+              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only :label="t('会话设置')" :hint="t('会话设置')" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />{{ t('排队') }}</BButton>
               <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? t('插话中…') : t('插话') }}</BButton>
               <ComposerModelPicker v-if="composerModelPickerVisible && activeAgent" v-model="composerModelSelection"
@@ -2793,7 +2799,8 @@ useWorkbenchShortcuts({
       </div>
       <template #footer><BButton variant="primary" @click="modelSettings = false">{{ t('完成') }}</BButton></template>
     </BSheet>
-    <BSheet v-model:open="handoffOpen" :title="t('移交任务')" :description="t('新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。')"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><BSelectButton v-model="handoffTarget" :label="t('接手 Agent')" :options="handoffAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="sending" /><BTextArea v-model="handoffInstruction" :label="t('补充要求')" :placeholder="t('说明下一步要完成什么')" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">{{ t('移交并继续') }}</BButton></template></BSheet>
+    <BSheet v-model:open="handoffOpen" :title="t('移交任务')" :description="t('新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。')"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><AgentSelectButton v-model="handoffTarget" :agents="handoffAgents" :label="t('接手 Agent')" :disabled="sending" /><BTextArea v-model="handoffInstruction" :label="t('补充要求')" :placeholder="t('说明下一步要完成什么')" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">{{ t('移交并继续') }}</BButton></template></BSheet>
+    <WorktreeMergeSheet :open="sessionMergeOpen" :session-id="session?.id" :title="session?.title" @update:open="sessionMergeOpen = $event" @merged="work.refresh()" />
     <BSheet v-model:open="busyWorktreeOpen" :title="t('当前目录正有 Agent 运行')" :description="t('同一工作目录不能同时执行多个会话。可以为本次任务自动创建独立 Git Worktree 并行运行。')"><template #footer><BButton variant="primary" @click="sendInParallelWorktree">{{ t('创建独立 Worktree 并发送') }}</BButton><BButton variant="ghost" @click="busyWorktreeOpen = false">{{ t('取消') }}</BButton></template></BSheet>
     <BSheet v-model:open="forkOpen" :title="t('编辑消息并分叉会话')" :description="t('将保留该消息之前的对话上下文并创建独立分叉会话，原会话完整保留。')"><div class="session-options"><BTextArea v-model="forkText" :label="t('修改后的消息')" :rows="6" :disabled="forking" /></div><template #footer><BButton variant="primary" :disabled="forking || !forkText.trim()" @click="confirmFork">{{ t('分叉并重新发送') }}</BButton><BButton variant="ghost" :disabled="forking" @click="forkOpen = false">{{ t('取消') }}</BButton></template></BSheet>
     <BSheet v-model:open="attachedOpen" :title="t('附加多仓库与只读参考目录')" :description="t('为当前会话挂载附加项目：联合 Worktree 自动建隔离分支供协同改动；只读参考目录在后台硬性拦截写入审批。')">

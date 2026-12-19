@@ -1,6 +1,5 @@
 import { createApp } from 'vue'
 import '@buddy-ui/vue/styles'
-import '@buddy-ui/agent/styles'
 import './workbench-theme.css'
 import './styles.css'
 import { initRendererLocale } from './i18n'

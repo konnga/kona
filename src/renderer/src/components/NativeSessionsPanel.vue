@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSearchField, BSelectButton, BSheet, BSpinner } from '@buddy-ui/vue'
 import { ChevronLeft } from '@lucide/vue'
 import ConversationTimeline from './ConversationTimeline.vue'
+import AgentSelectButton from './AgentSelectButton.vue'
 import { captureConversationScroll, restoreConversationScroll } from '../conversation-scroll'
 import type { AgentId, AgentInfo, ChatItem, Project, Session } from '../../../shared/protocol'
 import { NATIVE_HISTORY_AGENTS, type NativeThread } from '../../../shared/native-history'
@@ -106,7 +107,7 @@ async function link(): Promise<void> {
       <template v-if="!selected">
         <div class="native-filters">
           <div class="native-select-row" :data-single="!!scopedProject || undefined">
-            <BSelectButton v-model="agentId" :label="t('原生会话 Agent')" :options="historyAgents.map(agent => ({ value: agent.id, label: agent.name }))" :disabled="busy || linking" @update:model-value="list()" />
+            <AgentSelectButton v-model="agentId" :agents="historyAgents" :label="t('原生会话 Agent')" :disabled="busy || linking" @update:model-value="list()" />
             <BSelectButton v-if="!scopedProject" v-model="project" :label="t('原生会话项目')" :options="projects.map(entry => ({ value: entry.id, label: entry.name }))" :disabled="busy || linking" @update:model-value="list()" />
           </div>
           <form class="native-search" @submit.prevent="list()">

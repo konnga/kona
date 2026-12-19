@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 import type { AliasOptions, UserConfig } from 'vite'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
-const sourcePackages = ['core', 'vue', 'agent'] as const
+const sourcePackages = ['core', 'vue'] as const
 const fileIconTheme = resolve(projectRoot, 'node_modules/material-icon-theme')
 
 export function rendererConfig(command: 'build' | 'serve'): UserConfig {
@@ -19,10 +19,10 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
   )
   const aliases: AliasOptions = command === 'serve'
     ? [
-        ...['vue', 'agent'].map((name) => ({
-          find: new RegExp(`^@buddy-ui/${name}/styles$`),
-          replacement: resolve(roots[name]!, 'src/style.css'),
-        })),
+        {
+          find: /^@buddy-ui\/vue\/styles$/,
+          replacement: resolve(roots.vue!, 'src/style.css'),
+        },
         ...sourcePackages.map((name) => ({
           find: new RegExp(`^@buddy-ui/${name}$`),
           replacement: resolve(roots[name]!, 'src/index.ts'),

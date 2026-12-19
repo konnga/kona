@@ -250,6 +250,8 @@ export class Manager {
       send: async (id, text) => { await Promise.resolve(this.send(id, text)) },
       stop: id => this.stop(id),
       isSessionBusy: id => this.runs.has(id) || this.codexTurns.has(id),
+      hasActiveTerminal: cwd => this.terminalManager.hasWorkspace(cwd),
+      sessionUsage: id => this.metrics.usage(id),
       pendingRequests: id => {
         const run = this.runs.get(id)
         return run ? pendingRequests(run.items.values()) : []
@@ -1302,7 +1304,7 @@ export class Manager {
         }
         const launchBase = await this.accounts.launch({ agentId: session.agentId, command, cwd: session.cwd, model: codexSelection?.model ?? session.model, nativeId: session.nativeId, profileId: this.profiles.bound(session.id) })
         const govSettings = this.governance.getSettings()
-        const injectMcp = govSettings.autoInjectOrchestrationMcp && process.env.KONA_TEST_MODE !== '1'
+        const injectMcp = (govSettings.autoInjectOrchestrationMcp || this.orchestration.shouldInjectMcp(session.id)) && process.env.KONA_TEST_MODE !== '1'
         const mcpServer = injectMcp ? this.orchestration.mcpConfig() : undefined
         const extraDirs = this.attachedProjects.writableDirs(session.id)
         const proxyEnv = govSettings.proxy.mode === 'custom' && govSettings.proxy.url

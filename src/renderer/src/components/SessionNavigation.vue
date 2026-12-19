@@ -302,7 +302,7 @@ function orderActions(node: NavigationTreeNode): MenuEntry[] {
 function actions(node: NavigationTreeNode): MenuEntry[] {
   if (node.kind !== 'project' || props.archived) return []
   const moves = orderActions(node)
-  const agents = props.snapshot.agents.filter(agent => agent.supported)
+  const agents = props.snapshot.agents.filter(agent => agent.supported && agent.installed)
   const scratch = isScratchProject(node.projectId)
   return [
     ...(!scratch ? [

@@ -26,6 +26,7 @@ import {
   refreshPlatformSettings,
   savePlatformSettings,
 } from '../platform-governance'
+import AgentSelectButton from './AgentSelectButton.vue'
 import { useAppToast } from '../toast'
 import { useAppMessage } from '../message'
 
@@ -70,7 +71,7 @@ const gateMaxFix = ref('0')
 
 // New scheduled job form
 const jobName = ref('')
-const jobAgentId = ref<AgentId>('codex')
+const jobAgentId = ref<AgentId | ''>('')
 const jobInterval = ref('60')
 const jobPrompt = ref('')
 const runningJobId = ref('')
@@ -169,7 +170,14 @@ const projectGates = computed(() =>
 const projectJobs = computed(() =>
   platformSettingsState.value.scheduledJobs.filter(j => j.projectId === selectedProjectId.value),
 )
-const supportedAgents = computed(() => (props.agents ?? []).filter(a => a.supported))
+const detectedAgents = computed(() =>
+  (props.agents ?? []).filter(a => a.supported && a.installed && a.transport !== 'application'),
+)
+watch(detectedAgents, list => {
+  if (!jobAgentId.value || !list.some(a => a.id === jobAgentId.value)) {
+    jobAgentId.value = list[0]?.id ?? ''
+  }
+}, { immediate: true })
 
 async function persist(next = platformSettingsState.value, successTitle = t('平台设置已保存')) {
   error.value = ''
@@ -263,7 +271,7 @@ async function removeGate(id: string) {
 }
 
 async function addJob() {
-  if (!selectedProjectId.value || !jobName.value.trim() || !jobPrompt.value.trim()) return
+  if (!selectedProjectId.value || !jobAgentId.value || !jobName.value.trim() || !jobPrompt.value.trim()) return
   const minutes = Math.min(10080, Math.max(5, Number(jobInterval.value) || 60))
   const next = structuredClone(platformSettingsState.value)
   const job: ScheduledJob = {
@@ -591,11 +599,11 @@ onMounted(async () => {
             <div class="gov-two-col gov-align-end">
               <div class="gov-field">
                 <span class="gov-field-label">{{ t('评审 Agent（自动避开同源 Agent）') }}</span>
-                <BSelectButton
+                <AgentSelectButton
                   v-model="platformSettingsState.autoReview.reviewerAgentId"
+                  :agents="agents ?? []"
                   :label="t('评审 Agent（自动避开同源 Agent）')"
                   :placeholder="t('选择只读评审 Agent')"
-                  :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
                   :disabled="!available"
                 />
               </div>
@@ -870,10 +878,10 @@ onMounted(async () => {
                 <BTextField v-model="jobName" :label="t('任务名称')" :placeholder="t('如：依赖安全巡检')" :disabled="!available" />
                 <div class="gov-field">
                   <span class="gov-field-label">{{ t('执行 Agent') }}</span>
-                  <BSelectButton
+                  <AgentSelectButton
                     v-model="jobAgentId"
+                    :agents="agents ?? []"
                     :label="t('执行 Agent')"
-                    :options="supportedAgents.map(a => ({ value: a.id, label: a.name }))"
                     :disabled="!available"
                   />
                 </div>
@@ -881,7 +889,7 @@ onMounted(async () => {
               </div>
               <BTextArea v-model="jobPrompt" :label="t('巡检指令')" :placeholder="t('输入定时执行的任务提示词…')" :rows="2" :disabled="!available" />
               <div class="gov-row-end">
-                <BButton size="sm" :disabled="!available || !jobName.trim() || !jobPrompt.trim()" @click="addJob"><Plus aria-hidden="true" />{{ t('添加定时任务') }}</BButton>
+                <BButton size="sm" :disabled="!available || !jobAgentId || !jobName.trim() || !jobPrompt.trim()" @click="addJob"><Plus aria-hidden="true" />{{ t('添加定时任务') }}</BButton>
               </div>
             </div>
           </div>

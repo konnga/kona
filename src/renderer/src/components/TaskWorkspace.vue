@@ -53,12 +53,25 @@ const filtered = computed(() => tasks.value.filter(task => (project.value === 'a
 const showEmptyIllustration = computed(() => section.value === 'tasks' && props.available && !props.connectionError && !tasks.value.length && project.value === 'all' && !query.value)
 const emptyTaskHint = t('创建任务，关联执行会话与验收结果。')
 const createOpen = ref(false), libraryOpen = ref(false), selectedId = ref('')
+const createPrefill = ref<{ title: string; goal: string; projectId: string | null; ideaId: string | null } | null>(null)
+const inboxRefreshKey = ref(0)
 const createButton = ref<InstanceType<typeof ActionButton>>()
 function beginCreate() {
   if (props.available && props.snapshot.projects.length) {
+    createPrefill.value = null
     section.value = 'tasks'
     createOpen.value = true
   }
+}
+function promoteIdeaToTask(payload: { id: string; title: string; body: string; projectId: string | null }) {
+  if (!props.available || !props.snapshot.projects.length) return
+  createPrefill.value = {
+    title: payload.title,
+    goal: payload.body.trim() || payload.title,
+    projectId: payload.projectId,
+    ideaId: payload.id,
+  }
+  createOpen.value = true
 }
 defineExpose({ beginCreate, openSection })
 const selected = computed(() => tasks.value.find(task => task.id === selectedId.value) ?? null)
@@ -81,7 +94,17 @@ watch(() => props.initialTaskId, id => {
     open(task)
   }
 }, { immediate: true })
-function onTaskCreated(task: Task, execute: boolean) {
+async function onTaskCreated(task: Task, execute: boolean) {
+  const ideaId = createPrefill.value?.ideaId ?? null
+  createPrefill.value = null
+  if (ideaId && window.desktop?.inboxIdeaStatus) {
+    try {
+      await window.desktop.inboxIdeaStatus(ideaId, 'promoted', task.id)
+      inboxRefreshKey.value++
+    } catch {
+      // Task is already created; keep navigation moving.
+    }
+  }
   section.value = 'tasks'
   project.value = task.projectId; query.value = ''
   if (execute) emit('execute', task)
@@ -102,7 +125,7 @@ function onTaskCreated(task: Task, execute: boolean) {
     <p v-if="connectionError" class="inspection-error" role="alert">{{ connectionError }}</p>
 
     <template v-if="section === 'inbox'">
-      <IssueInboxPanel :snapshot="snapshot" :available="available" @open-task="openTaskById" @changed="emit('changed')" />
+      <IssueInboxPanel :snapshot="snapshot" :available="available" :refresh-key="inboxRefreshKey" @open-task="openTaskById" @promote-idea="promoteIdeaToTask" @changed="emit('changed')" />
     </template>
 
     <template v-else-if="section === 'blind-review'">
@@ -152,7 +175,7 @@ function onTaskCreated(task: Task, execute: boolean) {
       </div>
     </template>
 
-    <TaskCreateDialog v-model:open="createOpen" :snapshot="snapshot" :available="available" :project-id="project" @created="onTaskCreated" @dismissed="createButton?.focus({ preventScroll: true })" />
+    <TaskCreateDialog v-model:open="createOpen" :snapshot="snapshot" :available="available" :project-id="project" :prefill="createPrefill" @created="onTaskCreated" @dismissed="createPrefill = null; createButton?.focus({ preventScroll: true })" @changed="emit('changed')" />
     <TaskPresetLibrary v-model:open="libraryOpen" :snapshot="snapshot" :project-id="project !== 'all' ? project : snapshot.projects[0]?.id || ''" :available="available" />
     <TaskDetails @task-feedback="emit('taskFeedback', $event)" @plan-feedback="emit('planFeedback', $event)" v-if="selected" :task="selected" :snapshot="snapshot" :available="available" @update:open="value => { if (!value) selectedId = '' }" @open-session="id => { selectedId = ''; emit('openSession', id) }" @execute="task => { selectedId = ''; emit('execute', task) }" @review-files="id => { selectedId = ''; emit('reviewFiles', id) }" />
   </section>

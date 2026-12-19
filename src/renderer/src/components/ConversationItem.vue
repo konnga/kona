@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { BButton, BDisclosureGroup, BSelectButton, BTextField } from '@buddy-ui/vue'
-import { AgentApproval, AgentMessage } from '@buddy-ui/agent'
+import { AgentApproval, AgentMessage, BButton, BDisclosureGroup, BSelectButton, BTextField } from '@buddy-ui/vue'
 import type { ChatItem, PermissionAnswer } from '../../../shared/protocol'
 import AgentIcon from './AgentIcon.vue'
 import InputFormCard from './InputFormCard.vue'

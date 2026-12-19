@@ -6,7 +6,7 @@ import { RefreshCw } from '@lucide/vue'
 import type { AgentInfo } from '../../../shared/protocol'
 import { MODEL_CATALOG_AGENTS, type AgentModel } from '../../../shared/agent-models'
 
-const props = defineProps<{ agent: AgentInfo | undefined; projectId: string; disabled: boolean }>()
+const props = withDefaults(defineProps<{ agent: AgentInfo | undefined; projectId: string; disabled: boolean; side?: 'top' | 'bottom' }>(), { side: 'bottom' })
 const model = defineModel<string>({ required: true })
 const catalog = defineModel<{ context: string; models: AgentModel[] } | null>('catalog', { required: true })
 const context = computed(() => [props.agent?.id, props.agent?.command, props.agent?.version, props.agent?.accountRevision, props.agent?.accountConnected, props.projectId].join('\0'))
@@ -52,7 +52,7 @@ async function load(): Promise<void> {
           </BButton>
         </div>
       </div>
-      <BSelectButton v-model="selection" :label="t('模型')" :options="options" :disabled="disabled || busy" />
+      <BSelectButton v-model="selection" :label="t('模型')" :options="options" :side="side" :disabled="disabled || busy" />
       <p v-if="loaded && !choices.length" class="session-option-hint">{{ t('Agent 尚未返回可选模型，可沿用默认模型或手动填写。') }}</p>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
     </template>

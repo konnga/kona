@@ -310,7 +310,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('platform.context-bundle'), sessionId: short }).strict(),
   z.object({ method: z.literal('platform.benchmarks') }).strict(),
   z.object({ method: z.literal('orchestration.workers'), parentSessionId: short.optional() }).strict(),
-  z.object({ method: z.literal('orchestration.dispatch'), input: z.object({ parentSessionId: short, agentId: short, title: z.string().max(120), goal: z.string().min(1).max(16000), mode: z.enum(['readonly', 'worktree']), model: z.string().max(240).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('orchestration.dispatch'), input: z.object({ parentSessionId: short, agentId: short, title: z.string().max(120), goal: z.string().min(1).max(16000), mode: z.enum(['readonly', 'worktree']), model: z.string().max(240).optional(), deliveryMode: z.enum(['auto', 'silent']).optional(), contextMode: z.enum(['compact', 'full']).optional() }).strict() }).strict(),
   z.object({ method: z.literal('orchestration.stop'), workerId: short }).strict(),
   z.object({ method: z.literal('orchestration.redirect'), workerId: short, note: z.string().min(1).max(4000) }).strict(),
   z.object({ method: z.literal('orchestration.ask-caller'), childSessionId: short, question: z.string().min(1).max(2000), options: z.array(z.string().max(120)).max(6).optional() }).strict(),
@@ -318,6 +318,36 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('orchestration.forward-question'), workerId: short, questionId: short }).strict(),
   z.object({ method: z.literal('orchestration.child-approvals'), parentSessionId: short }).strict(),
   z.object({ method: z.literal('orchestration.mcp-config') }).strict(),
+  z.object({ method: z.literal('orchestration.worktree-preview'), target: z.object({ workerId: short.optional(), sessionId: short.optional() }).strict() }).strict(),
+  z.object({ method: z.literal('orchestration.worktree-merge'), input: z.object({ workerId: short.optional(), sessionId: short.optional(), mode: z.enum(['merge', 'squash']), autoCommitDirty: z.boolean().optional(), cleanupWorktree: z.boolean().optional(), commitMessage: z.string().max(240).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('orchestration.presets') }).strict(),
+  z.object({
+    method: z.literal('orchestration.preset-save'),
+    input: z.object({
+      id: short.optional(),
+      name: z.string().min(1).max(80),
+      description: z.string().max(300),
+      leadAgentId: short,
+      leadModel: z.string().max(240).optional(),
+      autoOrchestrationMcp: z.boolean(),
+      deliveryMode: z.enum(['auto', 'silent']).optional(),
+      contextMode: z.enum(['compact', 'full']).optional(),
+      leadPrompt: z.string().max(4000),
+      members: z.array(z.object({
+        role: z.enum(['planner', 'implementer', 'reviewer', 'researcher']),
+        label: z.string().max(60),
+        agentId: short,
+        model: z.string().max(240).optional(),
+        mode: z.enum(['readonly', 'worktree']),
+        instruction: z.string().max(2000),
+      }).strict()).min(1).max(6),
+    }).strict(),
+  }).strict(),
+  z.object({ method: z.literal('orchestration.preset-delete'), presetId: short }).strict(),
+  z.object({ method: z.literal('orchestration.preset-launch'), input: z.object({ projectId: short, presetId: short, goal: z.string().min(1).max(16000), title: z.string().max(120).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('orchestration.session-preset'), sessionId: short }).strict(),
+  z.object({ method: z.literal('orchestration.deliver-worker'), workerId: short }).strict(),
+  z.object({ method: z.literal('orchestration.token-savings'), parentSessionId: short.optional(), days: z.number().int().min(1).max(365).optional() }).strict(),
   z.object({ method: z.literal('blindReview.list') }).strict(),
   z.object({ method: z.literal('blindReview.create'), input: z.object({ projectId: short, title: z.string().max(120), topic: z.string().min(1).max(12000), mode: z.enum(['roundtable', 'review']), anonymous: z.boolean(), members: z.array(z.object({ agentId: short, model: z.string().max(240).optional(), role: z.enum(['chair', 'author', 'reviewer', 'participant']) }).strict()).min(2).max(5) }).strict() }).strict(),
   z.object({ method: z.literal('blindReview.continue'), id: short, note: z.string().max(4000).optional() }).strict(),
@@ -329,6 +359,10 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('phase3.inbox-comment-gh'), projectId: short, issueNumber: short, body: z.string().min(1).max(12000) }).strict(),
   z.object({ method: z.literal('phase3.inbox-linear-key'), apiKey: z.string().max(500) }).strict(),
   z.object({ method: z.literal('phase3.inbox-linear-status') }).strict(),
+  z.object({ method: z.literal('phase3.inbox-ideas-list') }).strict(),
+  z.object({ method: z.literal('phase3.inbox-idea-save'), input: z.object({ id: short.optional(), title: z.string().min(1).max(200), body: z.string().max(20000).optional(), projectId: short.nullable().optional(), tags: z.array(z.string().max(32)).max(12).optional() }).strict() }).strict(),
+  z.object({ method: z.literal('phase3.inbox-idea-status'), id: short, status: z.enum(['open', 'promoted', 'archived']), taskId: short.nullable().optional() }).strict(),
+  z.object({ method: z.literal('phase3.inbox-idea-delete'), id: short }).strict(),
   z.object({ method: z.literal('phase3.companion-status') }).strict(),
   z.object({ method: z.literal('phase3.companion-configure'), enabled: z.boolean(), rotateToken: z.boolean().optional() }).strict(),
   z.object({ method: z.literal('phase3.remote-list') }).strict(),
@@ -559,6 +593,19 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'orchestration.forward-question': return manager.orchestration.forwardQuestionToParent(p.workerId, p.questionId)
     case 'orchestration.child-approvals': return manager.orchestration.childApprovals(p.parentSessionId)
     case 'orchestration.mcp-config': return manager.orchestration.mcpConfig()
+    case 'orchestration.worktree-preview': return manager.orchestration.previewWorktreeMerge(p.target)
+    case 'orchestration.worktree-merge': return manager.orchestration.mergeWorktree(p.input)
+    case 'orchestration.presets': return manager.orchestration.listPresets()
+    case 'orchestration.preset-save': return manager.orchestration.savePreset({
+      ...p.input,
+      leadAgentId: agentId(p.input.leadAgentId),
+      members: p.input.members.map(m => ({ ...m, agentId: agentId(m.agentId) })),
+    })
+    case 'orchestration.preset-delete': return manager.orchestration.deletePreset(p.presetId)
+    case 'orchestration.preset-launch': return manager.orchestration.launchPreset(p.input)
+    case 'orchestration.session-preset': return manager.orchestration.sessionPreset(p.sessionId)
+    case 'orchestration.deliver-worker': return manager.orchestration.deliverWorker(p.workerId)
+    case 'orchestration.token-savings': return manager.orchestration.tokenSavings(p.parentSessionId, p.days)
     case 'blindReview.list': return manager.orchestration.listBlindReviews()
     case 'blindReview.create': return manager.orchestration.createBlindReview({ ...p.input, members: p.input.members.map(m => ({ ...m, agentId: agentId(m.agentId) })) })
     case 'blindReview.continue': return manager.orchestration.continueBlindReview(p.id, p.note)
@@ -570,6 +617,10 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'phase3.inbox-comment-gh': return manager.inbox.commentGitHub(p.projectId, p.issueNumber, p.body)
     case 'phase3.inbox-linear-key': return manager.inbox.saveLinearKey(p.apiKey)
     case 'phase3.inbox-linear-status': return manager.inbox.linearStatus()
+    case 'phase3.inbox-ideas-list': return manager.inbox.listIdeas()
+    case 'phase3.inbox-idea-save': return manager.inbox.saveIdea(p.input)
+    case 'phase3.inbox-idea-status': return manager.inbox.setIdeaStatus(p.id, p.status, p.taskId)
+    case 'phase3.inbox-idea-delete': return manager.inbox.deleteIdea(p.id)
     case 'phase3.companion-status': return manager.companion.status()
     case 'phase3.companion-configure': return manager.companion.configure(p.enabled, p.rotateToken)
     case 'phase3.remote-list': return manager.remoteHosts.list()

@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-for (const name of ['core', 'tokens', 'vue', 'agent']) {
+for (const name of ['core', 'tokens', 'vue']) {
   const linked = resolve(root, 'node_modules/@buddy-ui', name)
   const expected = realpathSync(resolve(root, '../apple-ui/packages', name))
   if (!lstatSync(linked).isSymbolicLink() || realpathSync(linked) !== expected) {

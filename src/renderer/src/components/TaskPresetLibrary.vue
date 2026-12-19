@@ -5,12 +5,22 @@ import { BButton, BCheckbox, BSelectButton, BSheet, BTextArea, BTextField } from
 import type { AgentId, HistoryMode, Snapshot } from '../../../shared/protocol'
 import type { AgentRole, TaskTemplate, TaskPresets } from '../../../shared/task-presets'
 import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
+import AgentIcon from './AgentIcon.vue'
 const props = defineProps<{ open: boolean; snapshot: Snapshot; projectId: string; available: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; changed: [] }>()
 const data = ref<TaskPresets>({ roles: [], templates: [] }), kind = ref<'role' | 'template'>('role'), id = ref('new'), revision = ref<number | null>(null), archived = ref(false), name = ref(''), instructions = ref(''), title = ref(''), goal = ref(''), plan = ref(''), agentId = ref<AgentId>('codex'), model = ref(''), historyMode = ref<HistoryMode>('native'), isolated = ref(false), roleId = ref('none')
 const skillNames=ref(''),mcpNames=ref('')
 const busy = ref(false), error = ref(''), baseline = ref(''), discardClose = ref(false)
 const options = computed(() => kind.value === 'role' ? data.value.roles : data.value.templates)
+const agentById = computed(() => new Map(props.snapshot.agents.map(a => [a.id, a])))
+const detectedAgents = computed(() => {
+  const list = props.snapshot.agents.filter(a => a.supported && a.installed && a.transport !== 'application')
+  if (agentId.value && !list.some(a => a.id === agentId.value)) {
+    const saved = agentById.value.get(agentId.value)
+    if (saved) return [saved, ...list]
+  }
+  return list
+})
 const fields = () => JSON.stringify([kind.value, name.value, instructions.value, skillNames.value, mcpNames.value, title.value, goal.value, plan.value, agentId.value, model.value, historyMode.value, isolated.value, roleId.value])
 const dirty = computed(() => fields() !== baseline.value)
 const disabled = computed(() => busy.value || !props.available || archived.value)
@@ -61,7 +71,10 @@ watch(() => props.open, async value => { if (value) { opener = document.activeEl
           <BTextField v-model="title" :label="t('默认任务名称')" :maxlength="200" :disabled="disabled" />
           <BTextArea v-model="goal" :label="t('默认目标与验收要求')" :rows="4" :maxlength="20000" :disabled="disabled" />
           <BTextArea v-model="plan" :label="t('默认计划')" :maxlength="20000" :disabled="disabled" />
-          <BSelectButton v-model="roleId" :label="t('默认角色')" :options="[{ value: 'none', label: t('不使用角色') }, ...data.roles.filter(r => !r.archived || r.id === roleId).map(r => ({ value: r.id, label: r.name + (r.archived ? t('（已归档）') : '') }))]" :disabled="disabled" />
+          <div class="preset-field">
+            <span class="preset-field-label">{{ t('默认角色') }}</span>
+            <BSelectButton v-model="roleId" :label="t('默认角色')" :options="[{ value: 'none', label: t('不使用角色') }, ...data.roles.filter(r => !r.archived || r.id === roleId).map(r => ({ value: r.id, label: r.name + (r.archived ? t('（已归档）') : '') }))]" :disabled="disabled" />
+          </div>
         </template>
       </section>
       <section v-if="kind === 'role'" class="sheet-card">
@@ -73,10 +86,26 @@ watch(() => props.open, async value => { if (value) { opener = document.activeEl
       </section>
       <section class="sheet-card">
         <div class="preset-fields-row">
-          <BSelectButton :model-value="agentId" :label="t('默认 Agent')" :options="snapshot.agents.map(a => ({ value: a.id, label: a.name + (!a.installed || !a.supported ? t('（未就绪）') : '') }))" :disabled="disabled" @update:model-value="selectAgent" />
+          <div class="preset-field">
+            <span class="preset-field-label">{{ t('默认 Agent') }}</span>
+            <BSelectButton :model-value="agentId" :label="t('默认 Agent')" :options="detectedAgents.map(a => ({ value: a.id, label: a.name }))" :disabled="disabled || !detectedAgents.length" @update:model-value="selectAgent">
+              <template #value="{ option, placeholder }">
+                <AgentIcon v-if="option" :agent="option.value" class="task-prop-agent-icon" />
+                <span :data-placeholder="!option || undefined">{{ option?.label ?? placeholder }}</span>
+              </template>
+              <template #option="{ option }">
+                <AgentIcon :agent="option.value" class="task-prop-agent-icon" />
+                <span class="task-prop-option-label">{{ option.label }}</span>
+                <span v-if="agentById.get(option.value as AgentId) && (!agentById.get(option.value as AgentId)!.installed || !agentById.get(option.value as AgentId)!.supported)" class="task-prop-option-note">{{ t('未就绪') }}</span>
+              </template>
+            </BSelectButton>
+          </div>
           <BTextField v-model="model" :label="t('默认模型')" :placeholder="t('留空沿用 Agent 默认模型')" :maxlength="4096" :disabled="disabled" />
         </div>
-        <BSelectButton v-model="historyMode" :label="t('默认历史保存')" :options="[{ value: 'local', label: t('同时保留 Kona 运行记录') }, ...(NATIVE_HISTORY_AGENTS.includes(agentId) ? [{ value: 'native', label: t('由 Agent 保存') }] : [])]" :disabled="disabled" />
+        <div class="preset-field">
+          <span class="preset-field-label">{{ t('默认历史保存') }}</span>
+          <BSelectButton v-model="historyMode" :label="t('默认历史保存')" :options="[{ value: 'local', label: t('同时保留 Kona 运行记录') }, ...(NATIVE_HISTORY_AGENTS.includes(agentId) ? [{ value: 'native', label: t('由 Agent 保存') }] : [])]" :disabled="disabled" />
+        </div>
         <BCheckbox v-if="kind === 'template'" v-model="isolated" :label="t('新任务默认使用独立工作副本')" :disabled="disabled" />
         <p class="muted">{{ kind === 'role' ? t('职责作为普通任务输入，工具权限仍由 Agent 审批。') : t('载入模板会填写任务表单，创建与执行仍需分别操作。') }}{{ t('修改只影响之后创建的任务。') }}</p>
       </section>

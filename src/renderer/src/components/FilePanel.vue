@@ -15,9 +15,11 @@ import type { FileEntry, FilePreview } from '../../../shared/files'
 import MarkdownMessage from './MarkdownMessage.vue'
 import CodeEditor from './CodeEditor.vue'
 import { fileDrafts, fileDraftsFull, draftLimitMessage, draftKey, openDraft, discardDraft, workspaceFileVersions } from '../file-drafts'
+import { useAppMessage } from '../message'
 import { workbenchPreferences } from '../workbench-preferences'
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; hideHeading?: boolean; returnLabel?: string; fileTarget?: { path: string; line?: number } | null; storageKey?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: [] }>()
+const message = useAppMessage()
 const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap), optionsOpen = ref(false)
 const tabs = ref<FilePreview[]>([]), activePath = ref('')
 const explorerOpen = ref(true), treeWidth = ref(32), tablist = ref<HTMLElement>()
@@ -410,7 +412,7 @@ async function save() {
     const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision, sent)
     if (saved.kind !== 'text') throw new Error(t('保存结果无法读取为文本，请核对文件。'))
     draft.base = saved; draft.disk = null
-    if (props.session?.id === id) { const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value[at] = saved; notice.value = t('文件已保存。') }
+    if (props.session?.id === id) { const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value[at] = saved; message.success(t('文件已保存。'), { id: 'file-panel:save', duration: 2400 }) }
   } catch (value) {
     draft.error = failure(value)
     try { const disk = await api().readWorkspaceFile(id, draft.path); if (disk.kind !== 'text' || disk.saveRevision !== draft.base.saveRevision) draft.disk = disk } catch {}

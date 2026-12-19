@@ -10,6 +10,7 @@ import { sessionActive, TASK_LABELS } from '../../../shared/tasks'
 import type { DelegatePlan, DelegationDetail, TaskResultPlan } from '../../../shared/delegations'
 import { NATIVE_HISTORY_AGENTS } from '../../../shared/native-history'
 import ModelPicker from './ModelPicker.vue'
+import AgentSelectButton from './AgentSelectButton.vue'
 import TaskPresetPicker from './TaskPresetPicker.vue'
 import type { PresetSelection, ExecutionDefaults, TaskTemplate } from '../../../shared/task-presets'
 import TaskQueuePanel from './TaskQueuePanel.vue'
@@ -133,7 +134,7 @@ onUnmounted(() => { generation++; void discard() })
         <BTextField v-model="title" :label="t('子任务名称')" :disabled="busy" :maxlength="200" />
         <BTextArea v-model="goal" :label="t('子任务目标与验收要求')" :disabled="busy" :maxlength="20000" />
         <BTextArea v-model="planText" :label="t('子任务计划')" :disabled="busy" :maxlength="20000" />
-        <BSelectButton v-model="agentId" :label="t('子任务 Agent')" :options="agents.map(a => ({ value: a.id, label: a.name }))" :disabled="busy" />
+        <AgentSelectButton v-model="agentId" :agents="agents" :label="t('子任务 Agent')" :disabled="busy" />
         <p v-if="!agent" role="status" class="muted">{{ t('所选 Agent 尚未就绪，请完成配置或选择其他 Agent。') }}</p>
         <BDisclosureGroup v-model:open="settings" :label="t('执行设置')" variant="plain">
           <div class="delegation-form">
