@@ -2291,23 +2291,45 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .task-dag-node[data-status='in_progress'] { border-color: var(--au-accent); }
 .task-dag-node small { color: var(--au-text-secondary); font-size: 12px; }
 
-/* Verification gates in session results */
-.result-tokens-badge { font-size: 12px; margin-left: auto; }
-.result-gates { display: grid; gap: 8px; margin: 12px 0; }
-.result-gate-item {
-  display: grid; gap: 6px; padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--au-danger) 38%, var(--au-line));
-  border-radius: 10px; background: color-mix(in srgb, var(--au-danger) 6%, var(--au-surface));
+/* Shared layout for SessionResults & ProjectResults */
+.session-results { height: 100%; }
+.session-results > .au-scroll-area-viewport { scroll-padding-block: 16px 90px; }
+.session-results > .au-scroll-area-viewport > .au-scroll-area-content { display: flex; flex-direction: column; min-height: 100%; }
+.result-context {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: none;
+  width: 100%;
+  max-width: 860px;
+  margin-inline: auto;
+  min-width: 0;
+  padding: 20px 24px 28px;
+  box-sizing: border-box;
 }
-.result-gate-item[data-passed] {
-  border-color: color-mix(in srgb, #30a46c 38%, var(--au-line));
-  background: color-mix(in srgb, #30a46c 8%, var(--au-surface));
+.session-results.is-empty .result-context { flex: 1; }
+.result-empty-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  padding: 24px 12px 48px;
 }
-.result-gate-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
-.result-gate-output {
-  margin: 0; padding: 8px; border-radius: 6px;
-  background: var(--au-bg); font: 12px/1.5 var(--au-font-mono);
-  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto;
+.result-empty.au-content-unavailable {
+  border: 0;
+  background: transparent;
+  padding: 16px;
+  gap: 12px;
+}
+.result-empty .au-content-unavailable-icon { width: 44px; height: 44px; }
+.result-empty .au-content-unavailable-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--au-text-secondary);
+}
+@media (max-width: 767px) {
+  .result-context { padding: 16px; }
 }
 .handoff-context-preview {
   margin: 0; padding: 10px 12px;
