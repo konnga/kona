@@ -1,9 +1,6 @@
 import { t } from '../shared/i18n'
-import { scanMcpPackages } from '../../../../konnga/skill-buddy/apps/desktop/src/main/mcp/packages/scanner'
-import {
-  parseMcpSoCards,
-  parseMcpSoConfigs,
-} from '../../../../konnga/skill-buddy/apps/desktop/src/main/ipc/mcp-market-parser'
+import { scanMcpPackages } from './mcp-package-scanner'
+import { parseMcpSoCards, parseMcpSoConfigs } from './mcp-market-parser'
 import type { McpMarketCandidate, McpMarketItem } from '../shared/capability-market'
 
 export async function discoverMcpPackages(projectRoots: string[]) {
