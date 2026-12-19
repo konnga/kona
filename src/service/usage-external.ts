@@ -61,7 +61,7 @@ export class ExternalUsageCollector {
           if (!child?.alive) {
             const source = import.meta.url.endsWith('.ts') ? './usage-adapter-worker.ts' : './usage-adapter-worker.js'
             const path = fileURLToPath(new URL(source, import.meta.url))
-            child = new JsonProcess(process.execPath, source.endsWith('.ts') ? ['--import', createRequire(import.meta.url).resolve('tsx'), path] : [path], this.home, { TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
+            child = new JsonProcess(process.execPath, source.endsWith('.ts') ? ['--max-old-space-size=256', '--import', createRequire(import.meta.url).resolve('tsx'), path] : ['--max-old-space-size=256', path], this.home, { TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
             child.on('fault', () => child?.kill()); this.children.add(child)
           }
           this.last.set(root.agent, Date.now())

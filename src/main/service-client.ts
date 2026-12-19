@@ -135,7 +135,7 @@ export class ServiceClient {
     }
     await mkdir(this.home, { recursive: true, mode: 0o700 })
     const log = openSync(join(this.home, 'service.log'), 'a', 0o600)
-    const child = spawn(this.options.executablePath ?? process.execPath, [this.options.servicePath ?? fileURLToPath(new URL('./service.js', import.meta.url))], {
+    const child = spawn(this.options.executablePath ?? process.execPath, ['--max-old-space-size=512', this.options.servicePath ?? fileURLToPath(new URL('./service.js', import.meta.url))], {
       env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), KONA_HOME: this.home },
       stdio: ['ignore', log, log], detached: true, windowsHide: true,
     })
