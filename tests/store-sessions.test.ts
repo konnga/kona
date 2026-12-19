@@ -62,3 +62,37 @@ test('session reads preserve profile bindings and flags with bounded database qu
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('deleteSession cascades session/runs/items/attachments/settings and hides linked native thread', () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-session-delete-'))
+  const store = new Store(home)
+  try {
+    const project = store.addProject(home)
+    const localSession = store.createSession(project.id, 'codex')
+    const attachment = { id: randomUUID(), name: 'note.txt', size: 12 }
+    store.addAttachment(attachment, join(home, 'note.txt'))
+    store.startRun(localSession.id, 'hello world', [attachment])
+    store.setSetting(`session.${localSession.id}.usage`, JSON.stringify({ tokens: null }))
+
+    const deleted = store.deleteSession(localSession.id)
+    assert.equal(deleted.session.id, localSession.id)
+    assert.deepEqual(deleted.attachmentPaths, [join(home, 'note.txt')])
+    assert.throws(() => store.session(localSession.id), /会话不存在/)
+    assert.equal(store.setting(`session.${localSession.id}.usage`), undefined)
+
+    // Deleting a native-linked session also hides that native thread from sidebar discovery
+    const linked = store.linkNative(project.id, 'workbuddy', 'wb-native-1', 'WorkBuddy chat')
+    store.deleteSession(linked.id)
+    assert.throws(() => store.session(linked.id), /会话不存在/)
+    const hiddenKey = `native:${JSON.stringify([project.id, 'workbuddy', '', 'wb-native-1'])}`
+    assert.equal(store.hiddenNativeThreads().includes(hiddenKey), true)
+
+    // Explicitly re-linking the native thread unhides it again
+    const relinked = store.linkNative(project.id, 'workbuddy', 'wb-native-1', 'WorkBuddy chat')
+    assert.equal(relinked.nativeId, 'wb-native-1')
+    assert.equal(store.hiddenNativeThreads().includes(hiddenKey), false)
+  } finally {
+    store.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
