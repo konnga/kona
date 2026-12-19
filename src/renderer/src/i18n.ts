@@ -1,11 +1,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   LOCALE_OPTIONS,
+  ensureLocaleCatalog,
   intlLocale,
   isLocaleId,
   isLocalePreference,
   liveI18n,
   localeNativeName,
+  onLocaleCatalogLoaded,
   registerLocaleAccessor,
   resolveSystemLocale,
   setLocale as setSharedLocale,
@@ -60,12 +62,21 @@ function applyDocumentLocale(next: LocaleId) {
 export const locale = ref<LocaleId>(readCachedLocale())
 export const localePreference = ref<LocalePreference>(readCachedPreference())
 export const localeState = ref<LocaleState | null>(null)
+const catalogVersion = ref(0)
 
-registerLocaleAccessor(() => locale.value)
+onLocaleCatalogLoaded(() => {
+  catalogVersion.value++
+})
+
+registerLocaleAccessor(() => {
+  void catalogVersion.value
+  return locale.value
+})
 setSharedLocale(locale.value)
 applyDocumentLocale(locale.value)
 
-function applyLocaleState(next: LocaleState) {
+async function applyLocaleState(next: LocaleState): Promise<void> {
+  await ensureLocaleCatalog(next.locale).catch(() => {})
   localeState.value = next
   localePreference.value = next.preference
   locale.value = next.locale
@@ -85,13 +96,14 @@ let ipcSubscribed = false
 export function initRendererLocale(): Promise<void> {
   if (!ipcSubscribed && typeof window !== 'undefined' && window.desktop?.onLocaleChange) {
     ipcSubscribed = true
-    window.desktop.onLocaleChange(applyLocaleState)
+    window.desktop.onLocaleChange(state => { void applyLocaleState(state) })
   }
   return initPromise ??= (async () => {
+    await ensureLocaleCatalog(locale.value).catch(() => {})
     try {
       if (typeof window !== 'undefined' && window.desktop?.localeState) {
         const state = await window.desktop.localeState()
-        applyLocaleState(state)
+        await applyLocaleState(state)
       }
     } catch {
       // Keep cached / browser locale fallback.
@@ -107,11 +119,11 @@ export async function setLocalePreference(preference: LocalePreference): Promise
 
   if (typeof window !== 'undefined' && window.desktop?.setLocale) {
     const state = await window.desktop.setLocale(preference)
-    applyLocaleState(state)
+    await applyLocaleState(state)
     return
   }
 
-  applyLocaleState({
+  await applyLocaleState({
     preference,
     locale: nextLocale,
     systemLocale,
@@ -126,7 +138,7 @@ export function useI18n() {
 
   onMounted(() => {
     void initRendererLocale()
-    unsubscribe = window.desktop?.onLocaleChange?.(applyLocaleState)
+    unsubscribe = window.desktop?.onLocaleChange?.(state => { void applyLocaleState(state) })
   })
   onUnmounted(() => unsubscribe?.())
 
@@ -164,5 +176,5 @@ export function useI18n() {
   }
 }
 
-export { LOCALE_OPTIONS, intlLocale, liveI18n, localeNativeName, t }
+export { LOCALE_OPTIONS, ensureLocaleCatalog, intlLocale, liveI18n, localeNativeName, t }
 export type { LocaleId, LocalePreference, LocaleState }

@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  ensureLocaleCatalog,
   isLocalePreference,
   resolveSystemLocale,
   setLocale,
@@ -44,7 +45,9 @@ export class LocalePreferences {
       } catch {
         // Default to 'auto' when absent or unreadable.
       }
-      setLocale(this.snapshot().locale)
+      const initialLocale = this.snapshot().locale
+      await ensureLocaleCatalog(initialLocale).catch(() => {})
+      setLocale(initialLocale)
     })()
   }
 
@@ -74,6 +77,7 @@ export class LocalePreferences {
       await rename(`${file}.tmp`, file)
       this.preference = preference
       const state = this.snapshot()
+      await ensureLocaleCatalog(state.locale).catch(() => {})
       setLocale(state.locale)
       this.changed(state)
       return state

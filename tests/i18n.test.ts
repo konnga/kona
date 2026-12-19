@@ -5,15 +5,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   SUPPORTED_LOCALES,
+  ensureLocaleCatalog,
   intlLocaleFor,
+  isCatalogLoaded,
   liveI18n,
   resolveSystemLocale,
   setLocale,
   t,
   translateFor,
 } from '../src/shared/i18n'
-import { MESSAGE_CATALOGS } from '../src/shared/i18n/messages'
+import { loadMessageCatalog } from '../src/shared/i18n/messages'
 import { LocalePreferences, readStoredLocaleSync } from '../src/main/locale'
+
+test('zh-CN does not eagerly load non-Chinese translation catalogs', async () => {
+  await ensureLocaleCatalog('zh-CN')
+  assert.equal(isCatalogLoaded('en'), false)
+  assert.equal(isCatalogLoaded('zh-TW'), false)
+  assert.equal(isCatalogLoaded('ja'), false)
+  assert.equal(isCatalogLoaded('ko'), false)
+  assert.equal(translateFor('zh-CN', '通用'), '通用')
+})
 
 test('resolveSystemLocale maps system locales to supported locales with English fallback', () => {
   assert.equal(resolveSystemLocale('zh-CN'), 'zh-CN')
@@ -39,7 +50,7 @@ test('intlLocaleFor returns valid BCP 47 locale tags for every supported locale'
   }
 })
 
-test('t() and liveI18n() dynamically react to locale changes and interpolate placeholders', () => {
+test('t() and liveI18n() dynamically react to locale changes and lazy catalog loads', async () => {
   const prev = 'zh-CN' as const
   const labels = liveI18n(() => ({
     general: t('通用'),
@@ -51,18 +62,22 @@ test('t() and liveI18n() dynamically react to locale changes and interpolate pla
     assert.equal(labels.general, '通用')
     assert.equal(labels.minutesAgo(5), '5 分钟前')
 
+    await ensureLocaleCatalog('en')
     setLocale('en')
     assert.notEqual(labels.general, '通用')
     assert.match(labels.minutesAgo(5), /5/)
 
+    await ensureLocaleCatalog('ja')
     setLocale('ja')
     assert.notEqual(labels.general, '通用')
     assert.match(labels.minutesAgo(5), /5/)
 
+    await ensureLocaleCatalog('ko')
     setLocale('ko')
     assert.notEqual(labels.general, '通用')
     assert.match(labels.minutesAgo(5), /5/)
 
+    await ensureLocaleCatalog('zh-TW')
     setLocale('zh-TW')
     assert.equal(translateFor('zh-CN', '通用'), '通用')
   } finally {
@@ -103,14 +118,17 @@ test('LocalePreferences persists explicit selection and falls back to system loc
   }
 })
 
-test('all translation catalogs preserve placeholders and match key sets', () => {
+test('all translation catalogs preserve placeholders and match key sets', async () => {
   const locales = ['en', 'zh-TW', 'ja', 'ko'] as const
-  const enKeys = Object.keys(MESSAGE_CATALOGS.en)
+  const catalogs = Object.fromEntries(
+    await Promise.all(locales.map(async loc => [loc, await loadMessageCatalog(loc)] as const)),
+  ) as Record<(typeof locales)[number], Record<string, string>>
+  const enKeys = Object.keys(catalogs.en)
   assert.ok(enKeys.length > 1000, `Expected populated catalog, got ${enKeys.length} keys`)
 
   const placeholderRe = /\{[A-Za-z0-9_]+\}/g
   for (const loc of locales) {
-    const catalog = MESSAGE_CATALOGS[loc]
+    const catalog = catalogs[loc]
     for (const key of enKeys) {
       const value = catalog[key]
       assert.equal(typeof value, 'string', `Missing translation in ${loc} for key: ${key}`)

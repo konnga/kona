@@ -4,7 +4,7 @@ import { registerCurrencyIPC } from './currency-ipc'
 import type { CurrencyPreferences } from './currency'
 import { registerLocaleIPC } from './locale-ipc'
 import { readStoredLocaleSync, type LocalePreferences } from './locale'
-import { setLocale as setSharedLocale, t } from '../shared/i18n'
+import { ensureLocaleCatalog, setLocale as setSharedLocale, t } from '../shared/i18n'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
 import { validateProfile } from '../service/agent-profiles'
@@ -187,7 +187,9 @@ void app.whenReady().then(() => {
   registerBrowserIPC()
   registerWindowVisibilityIPC()
   const initialSystemLocale = process.env.KONA_LOCALE || app.getSystemLocale() || app.getLocale() || ''
-  setSharedLocale(readStoredLocaleSync(app.getPath('userData'), initialSystemLocale))
+  const initialLocale = readStoredLocaleSync(app.getPath('userData'), initialSystemLocale)
+  setSharedLocale(initialLocale)
+  void ensureLocaleCatalog(initialLocale).catch(() => {})
   localePreferences = registerLocaleIPC(state => { void syncServiceLocale(state.locale) })
   void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
   currencyPreferences = registerCurrencyIPC()

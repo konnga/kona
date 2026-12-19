@@ -1,4 +1,4 @@
-import { MESSAGE_CATALOGS } from './messages'
+import { getLoadedCatalog, isCatalogLoaded, loadMessageCatalog, type CatalogLocaleId } from './messages'
 import { intlLocaleFor, isLocaleId, isLocalePreference, localeNativeName, resolveSystemLocale } from './resolve'
 import { LOCALE_OPTIONS, SUPPORTED_LOCALES, type LocaleBridge, type LocaleId, type LocaleOptionMeta, type LocalePreference, type LocaleState } from './types'
 
@@ -6,12 +6,13 @@ export {
   LOCALE_OPTIONS,
   SUPPORTED_LOCALES,
   intlLocaleFor,
+  isCatalogLoaded,
   isLocaleId,
   isLocalePreference,
   localeNativeName,
   resolveSystemLocale,
 }
-export type { LocaleBridge, LocaleId, LocaleOptionMeta, LocalePreference, LocaleState }
+export type { CatalogLocaleId, LocaleBridge, LocaleId, LocaleOptionMeta, LocalePreference, LocaleState }
 
 export type MessageParams = Record<string, string | number | boolean | bigint | Uint8Array | null | undefined>
 
@@ -28,7 +29,32 @@ function readInitialLocale(): LocaleId {
 
 let activeLocale: LocaleId = readInitialLocale()
 let localeAccessor: (() => LocaleId) | null = null
+let catalogVersion = 0
 const listeners = new Set<(locale: LocaleId) => void>()
+const catalogListeners = new Set<(locale: CatalogLocaleId) => void>()
+
+function notifyCatalogLoaded(locale: CatalogLocaleId): void {
+  catalogVersion++
+  for (const listener of catalogListeners) {
+    try { listener(locale) } catch { /* ignore subscriber errors */ }
+  }
+}
+
+/**
+ * Lazily load the message catalog for a non-zh-CN locale.
+ * zh-CN is the source language and never loads any catalog bundle.
+ */
+export async function ensureLocaleCatalog(locale: LocaleId): Promise<void> {
+  if (locale === 'zh-CN') return
+  if (isCatalogLoaded(locale)) return
+  await loadMessageCatalog(locale)
+  notifyCatalogLoaded(locale)
+}
+
+export function onLocaleCatalogLoaded(listener: (locale: CatalogLocaleId) => void): () => void {
+  catalogListeners.add(listener)
+  return () => catalogListeners.delete(listener)
+}
 
 /**
  * Allows the Vue renderer to plug in a reactive ref getter so every t() and
@@ -43,7 +69,11 @@ export function getLocale(): LocaleId {
 }
 
 export function setLocale(locale: LocaleId): void {
-  if (!isLocaleId(locale) || activeLocale === locale) return
+  if (!isLocaleId(locale)) return
+  if (locale !== 'zh-CN' && !isCatalogLoaded(locale)) {
+    void ensureLocaleCatalog(locale).catch(() => {})
+  }
+  if (activeLocale === locale) return
   activeLocale = locale
   for (const listener of listeners) {
     try { listener(locale) } catch { /* ignore subscriber errors */ }
@@ -71,12 +101,12 @@ function interpolate(template: string, params?: MessageParams): string {
 export function translateFor(locale: LocaleId, key: string, params?: MessageParams): string {
   let template = key
   if (locale !== 'zh-CN') {
-    const catalog = MESSAGE_CATALOGS[locale]
+    const catalog = getLoadedCatalog(locale)
     const hit = catalog?.[key]
     if (hit !== undefined && hit !== '') {
       template = hit
     } else if (locale !== 'en') {
-      const enFallback = MESSAGE_CATALOGS.en?.[key]
+      const enFallback = getLoadedCatalog('en')?.[key]
       if (enFallback !== undefined && enFallback !== '') template = enFallback
     }
   }
@@ -94,17 +124,19 @@ export function t(key: string, params?: MessageParams): string {
 /**
  * Wrap a static object/array definition with a lazy Proxy that re-evaluates
  * its factory on property access, making static label maps / option lists
- * automatically reactive to locale changes without changing call sites.
+ * automatically reactive to locale changes and async catalog loads.
  */
 export function liveI18n<T extends object>(factory: () => T): T {
   const sample = factory()
   const target = (Array.isArray(sample) ? [] : {}) as T
   let cachedLocale: LocaleId | null = null
+  let cachedVersion = -1
   let cachedValue: T = sample
   const resolve = (): T => {
     const loc = getLocale()
-    if (cachedLocale !== loc) {
+    if (cachedLocale !== loc || cachedVersion !== catalogVersion) {
       cachedLocale = loc
+      cachedVersion = catalogVersion
       cachedValue = factory()
     }
     return cachedValue

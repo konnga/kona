@@ -2,11 +2,16 @@ import { createApp } from 'vue'
 import '@buddy-ui/vue/styles'
 import './workbench-theme.css'
 import './styles.css'
-import { initRendererLocale } from './i18n'
+import { ensureLocaleCatalog, initRendererLocale, locale } from './i18n'
 import App from './App.vue'
 import { dirtyFiles } from './file-drafts'
 
-void initRendererLocale()
 window.addEventListener('beforeunload', event => { if (dirtyFiles.value.length) { event.preventDefault(); event.returnValue = '' } })
 
-createApp(App).mount('#app')
+const start = () => {
+  void initRendererLocale()
+  createApp(App).mount('#app')
+}
+
+if (locale.value === 'zh-CN') start()
+else void ensureLocaleCatalog(locale.value).catch(() => {}).finally(start)

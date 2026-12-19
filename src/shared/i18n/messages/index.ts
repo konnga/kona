@@ -1,12 +1,37 @@
 import type { LocaleId } from '../types'
-import { messages as en } from './en'
-import { messages as zhTW } from './zh-TW'
-import { messages as ja } from './ja'
-import { messages as ko } from './ko'
 
-export const MESSAGE_CATALOGS: Record<Exclude<LocaleId, 'zh-CN'>, Record<string, string>> = {
-  en,
-  'zh-TW': zhTW,
-  ja,
-  ko,
+export type CatalogLocaleId = Exclude<LocaleId, 'zh-CN'>
+export type MessageCatalog = Record<string, string>
+
+const LOADERS: Record<CatalogLocaleId, () => Promise<{ messages: MessageCatalog }>> = {
+  en: () => import('./en'),
+  'zh-TW': () => import('./zh-TW'),
+  ja: () => import('./ja'),
+  ko: () => import('./ko'),
+}
+
+const loadedCatalogs: Partial<Record<CatalogLocaleId, MessageCatalog>> = {}
+const loadingCatalogs: Partial<Record<CatalogLocaleId, Promise<MessageCatalog>>> = {}
+
+export function getLoadedCatalog(locale: CatalogLocaleId): MessageCatalog | undefined {
+  return loadedCatalogs[locale]
+}
+
+export function isCatalogLoaded(locale: CatalogLocaleId): boolean {
+  return loadedCatalogs[locale] !== undefined
+}
+
+export function loadMessageCatalog(locale: CatalogLocaleId): Promise<MessageCatalog> {
+  const cached = loadedCatalogs[locale]
+  if (cached) return Promise.resolve(cached)
+  return loadingCatalogs[locale] ??= LOADERS[locale]()
+    .then(mod => {
+      loadedCatalogs[locale] = mod.messages
+      delete loadingCatalogs[locale]
+      return mod.messages
+    })
+    .catch(err => {
+      delete loadingCatalogs[locale]
+      throw err
+    })
 }
