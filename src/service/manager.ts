@@ -22,6 +22,7 @@ import { mergeSkillGroupLists, readLocalSkillBuddyGroups } from './skillbuddy-gr
 import type { CapabilityBatchInput, CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
 import { AcpDriver } from './agents/acp'
 import { CodexDriver } from './agents/codex'
+import { canPoolCodexLaunch, CodexSharedServerPool } from './agents/codex-shared-pool'
 import { ClaudeDriver } from './agents/claude'
 import { CodexResumeBlocked } from './agents/codex-resume'
 import { CodexControlConnection, codexControlSocket } from './agents/codex-control'
@@ -107,6 +108,11 @@ function pendingRequests(items: Iterable<RunItem>): PendingRequest[] {
   }
   return pending.map(({ request, group, occurrence }) => group.count > 1 ? { ...request, occurrence } : request)
 }
+const IDLE_DRIVER_TTL_MS = 30 * 60_000
+const IDLE_DRIVER_KEEP_RECENT = 4
+const IDLE_DRIVER_SWEEP_MS = 60_000
+const IDLE_RECLAIMABLE_AGENTS = new Set<AgentId>(['codex', 'claude', 'pi'])
+
 export class Manager {
   private codexTurns = new CodexTurnControls(id => this.changed({ sessionId: id }))
   private usageDashboardService: UsageDashboardService
@@ -131,6 +137,9 @@ export class Manager {
   private profileJobs = new Set<Promise<unknown>>()
   private drivers = new Map<string, Driver>()
   private driverModes = new Map<string, ExecutionMode>()
+  private driverLastActive = new Map<string, number>()
+  private idleDriverTimer: ReturnType<typeof setInterval> | undefined
+  private codexPool = new CodexSharedServerPool()
   private sessionGitReader = new SessionGitReader()
   private metrics: SessionMetricsService
   sessionGit(id: string, refresh = false) { return this.sessionGitReader.read(this.store.session(id).cwd, refresh) }
@@ -167,12 +176,13 @@ export class Manager {
     return this.accounts.setWorkbuddyCredential(id, value, profileId)
   }
   private async releaseAccountDrivers(id: AgentId, keepRunning: boolean) {
+    if (id === 'codex') this.codexPool.retireAll(!keepRunning)
     for (const [key, driver] of this.drivers) {
       if (this.store.session(key).agentId !== id) continue
       if (keepRunning && this.runs.has(key)) { this.staleDrivers.add(key); continue }
       driver.dispose()
       await driver.process.closed
-      if (this.drivers.get(key) === driver) this.drivers.delete(key)
+      if (this.drivers.get(key) === driver) { this.drivers.delete(key); this.driverModes.delete(key); this.driverLastActive.delete(key) }
     }
   }
   private assertWorkbuddyIdle(id: WorkbuddyAgent) {
@@ -268,6 +278,43 @@ export class Manager {
       stop: id => this.stop(id),
       recentAudit: () => this.governance.listAudit(20),
     })
+    this.idleDriverTimer = setInterval(() => { void this.releaseIdleDrivers() }, IDLE_DRIVER_SWEEP_MS)
+    this.idleDriverTimer.unref()
+  }
+  async releaseIdleDrivers(now = Date.now(), options?: { idleMs?: number; keepRecent?: number }): Promise<number> {
+    if (this.closing) return 0
+    const idleMs = options?.idleMs ?? IDLE_DRIVER_TTL_MS
+    const keepRecent = options?.keepRecent ?? IDLE_DRIVER_KEEP_RECENT
+    const candidates: Array<{ id: string; driver: Driver; lastActive: number }> = []
+    for (const [id, driver] of this.drivers) {
+      if (!driver.process.alive) {
+        this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id); this.staleDrivers.delete(id)
+        continue
+      }
+      if (this.runs.has(id) || this.jobs.has(id) || this.codexTurns.has(id) || this.runtimeInspections.has(id)) continue
+      let session: Session
+      try { session = this.store.session(id) } catch { continue }
+      if (!IDLE_RECLAIMABLE_AGENTS.has(session.agentId) || !session.nativeId) continue
+      if (session.state !== 'idle') continue
+      if (pendingRequests(this.store.items(id)).length > 0) continue
+      const lastActive = this.driverLastActive.get(id) ?? session.updatedAt
+      candidates.push({ id, driver, lastActive })
+    }
+    candidates.sort((a, b) => b.lastActive - a.lastActive)
+    let released = 0
+    for (let i = keepRecent; i < candidates.length; i++) {
+      const candidate = candidates[i]!
+      if (now - candidate.lastActive < idleMs) continue
+      if (this.closing || this.runs.has(candidate.id) || this.jobs.has(candidate.id) || this.codexTurns.has(candidate.id) || this.runtimeInspections.has(candidate.id)) continue
+      if (this.drivers.get(candidate.id) !== candidate.driver) continue
+      this.drivers.delete(candidate.id)
+      this.driverModes.delete(candidate.id)
+      this.driverLastActive.delete(candidate.id)
+      this.staleDrivers.delete(candidate.id)
+      candidate.driver.dispose()
+      released++
+    }
+    return released
   }
   private assertProfileIdle(id: string) {
     this.guardAccount(id)
@@ -296,7 +343,7 @@ export class Manager {
     for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id && !this.runs.has(key)) {
       driver.dispose()
       await driver.process.closed
-      if (this.drivers.get(key) === driver) this.drivers.delete(key)
+      if (this.drivers.get(key) === driver) { this.drivers.delete(key); this.driverModes.delete(key); this.driverLastActive.delete(key) }
     }
     this.assertProfileSelectable(id)
     this.accounts.assertCurrent(selection)
@@ -430,6 +477,7 @@ export class Manager {
   }
   detail(id: string) {
     const driver = this.drivers.get(id), session = this.store.session(id)
+    if (driver?.process.alive) this.driverLastActive.set(id, Date.now())
     const thread = driver instanceof CodexDriver && driver.process.alive ? driver.threadState : undefined
     const control = this.codexTurns.view(id)
     const codexSelection = session.agentId === 'codex' ? this.store.codexSelection(id) : undefined
@@ -684,6 +732,11 @@ export class Manager {
       }
       const result = await this.capabilityManagement.apply(this.capabilitySession(id), plan)
       for (const candidate of affected) if (this.drivers.has(candidate.id)) this.staleDrivers.add(candidate.id)
+      if (plan.target.scope === 'user') this.codexPool.retireAll(false)
+      else {
+        const affectedCwds = new Set([session.cwd, ...affected.map(c => c.cwd)])
+        this.codexPool.retireByCwd(cwd => affectedCwds.has(cwd))
+      }
       const ids = new Set(affected.map(s => s.id))
       for (const task of this.store.tasks.list()) if (task.status === 'review' && task.sessionIds.some(key => ids.has(key))) this.store.tasks.fileSaved(task.id, task.sessionIds.find(key => ids.has(key))!, plan.view.paths[0] ?? '')
       return result
@@ -717,6 +770,8 @@ export class Manager {
       }
       const result = await this.mcpConfiguration.apply(this.store.session(id), plan)
       for (const candidate of affected) if (candidate.agentId === 'codex' && this.drivers.has(candidate.id)) this.staleDrivers.add(candidate.id)
+      const affectedCwds = new Set([cwd, ...affected.map(candidate => candidate.cwd)])
+      this.codexPool.retireByCwd(candidateCwd => affectedCwds.has(candidateCwd))
       const ids = new Set(affected.map(candidate => candidate.id))
       for (const task of this.store.tasks.list()) if (task.status === 'review' && task.sessionIds.some(key => ids.has(key))) this.store.tasks.fileSaved(task.id, id, '.codex/config.toml')
       return result
@@ -943,7 +998,7 @@ export class Manager {
       if (driver) {
         driver.dispose()
         await driver.process.closed
-        if (this.drivers.get(session.id) === driver) this.drivers.delete(session.id)
+        if (this.drivers.get(session.id) === driver) { this.drivers.delete(session.id); this.driverModes.delete(session.id); this.driverLastActive.delete(session.id) }
       }
       this.driverModes.delete(session.id)
       this.staleDrivers.delete(session.id)
@@ -970,7 +1025,8 @@ export class Manager {
     if ([...this.modelLoads.keys()].some(key => key.startsWith(`${id}\0`))) throw new Error(t('模型目录尚未读取完成，请稍后修改执行路径'))
     if (this.history.hasAgent(id)) throw new Error(t('原生历史尚未读取完成，请稍后修改执行路径'))
     if ([...this.runs.keys()].some(key => this.store.session(key).agentId === id)) throw new Error(t('请先停止该 Agent 的运行会话'))
-    for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) { driver.dispose(); this.drivers.delete(key) }
+    if (id === 'codex') this.codexPool.retireAll(true)
+    for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) { driver.dispose(); this.drivers.delete(key); this.driverModes.delete(key); this.driverLastActive.delete(key) }
     this.accounts.clearStatus(id)
     this.accounts.invalidate(agentId(id))
     this.store.setSetting(`agent.${id}.command`, command.trim())
@@ -1343,14 +1399,18 @@ export class Manager {
         }
         if (!driver?.process.alive) {
           if (this.closing || run.cancelled) throw new Error(t('运行已取消'))
-          driver = createDriver(session.agentId, launch, emit)
-          run.driver = driver; this.drivers.set(id, driver); this.driverModes.set(id, run.executionMode)
+          driver = session.agentId === 'codex' && canPoolCodexLaunch(launch)
+            ? new CodexDriver(launch, emit, this.codexPool.acquire(launch), { externalControl: false })
+            : createDriver(session.agentId, launch, emit)
+          run.driver = driver; this.drivers.set(id, driver); this.driverModes.set(id, run.executionMode); this.driverLastActive.set(id, Date.now())
           await driver.ready()
         } else {
           this.driverModes.set(id, run.executionMode)
+          this.driverLastActive.set(id, Date.now())
         }
       } else {
         run.driver = driver
+        this.driverLastActive.set(id, Date.now())
         if (driver instanceof AcpDriver) {
           const targetModel = codexSelection?.model || this.store.session(id).model
           if (targetModel && !driver.matchesModel(targetModel)) await driver.setModel(targetModel)
@@ -1379,11 +1439,12 @@ export class Manager {
         this.store.setModel(id, previousModel)
       }
       const driver = run.driver ?? this.drivers.get(id)
-      driver?.dispose(); this.drivers.delete(id); this.driverModes.delete(id)
+      driver?.dispose(); this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id)
       await driver?.process.closed
     } finally {
       if (this.runs.get(id) !== run) return
       const endedAt = Date.now()
+      if (this.drivers.has(id)) this.driverLastActive.set(id, endedAt)
       run.driver?.expire()
       if (dshBefore && !this.closing) {
         const after = await this.dshTurnMetrics(id)
@@ -1619,7 +1680,7 @@ export class Manager {
     if (this.gitWrites.size) throw new Error(t('请等待 Git 操作完成。'))
     if (this.fileWrites.size) throw new Error(t('请等待文件保存完成。'))
     if (this.runs.has(id)) throw new Error(t('请先停止会话'))
-    this.drivers.get(id)?.dispose(); this.drivers.delete(id); this.driverModes.delete(id)
+    this.drivers.get(id)?.dispose(); this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id)
     this.codexTurns.detach(id)
     this.store.archive(id, archived); this.changed({ sessionId: id })
   }
@@ -1751,7 +1812,7 @@ export class Manager {
       for (const session of this.store.sessions()) if (await gitWorkspace.gitRoot(session.cwd) === pending.plan.root) affected.push(session)
       for (const session of affected) {
         const driver = this.drivers.get(session.id)
-        if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id) }
+        if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id); this.driverModes.delete(session.id); this.driverLastActive.delete(session.id) }
       }
       const result = await applyOperation(cwd, pending.plan, join(this.store.home, 'git-recovery'))
       const ids = new Set(affected.map(session => session.id))
@@ -1819,7 +1880,7 @@ export class Manager {
         // sessions on the next send rather than reuse an old process after switch.
         for (const session of affected) {
           const driver = this.drivers.get(session.id)
-          if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id) }
+          if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id); this.driverModes.delete(session.id); this.driverLastActive.delete(session.id) }
         }
       }
       try { return await applyBranch(cwd, pending.plan) }
@@ -2000,6 +2061,7 @@ export class Manager {
   }
   async close(): Promise<void> {
     this.closing = true
+    if (this.idleDriverTimer) { clearInterval(this.idleDriverTimer); this.idleDriverTimer = undefined }
     await this.companion.close()
     this.orchestration.close()
     this.governance.close()
@@ -2036,6 +2098,7 @@ export class Manager {
     const drivers = [...this.drivers.values(), ...this.probeDrivers, ...this.modelDrivers]
     drivers.forEach(driver => driver.dispose())
     await Promise.allSettled(drivers.map(driver => driver.process.closed))
+    await this.codexPool.close()
     await Promise.allSettled(this.jobs.values())
     await Promise.allSettled(this.probes.values())
     await Promise.allSettled(this.modelLoads.values())
