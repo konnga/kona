@@ -358,7 +358,11 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('phase3.attached-add'), input: z.object({ sessionId: short, projectId: short, mode: z.enum(['readonly', 'worktree']) }).strict() }).strict(),
   z.object({ method: z.literal('phase3.attached-remove'), sessionId: short, projectId: short }).strict(),
   z.object({ method: z.literal('phase3.inbox-list'), projectId: short, provider: z.enum(['github', 'linear']) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-gh-comments'), projectId: short, issueNumber: short }).strict(),
+  z.object({ method: z.literal('phase3.inbox-issue-image'), projectId: short, url: z.string().min(8).max(2048) }).strict(),
   z.object({ method: z.literal('phase3.inbox-comment-gh'), projectId: short, issueNumber: short, body: z.string().min(1).max(12000) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-github-token'), token: z.string().max(500) }).strict(),
+  z.object({ method: z.literal('phase3.inbox-github-status') }).strict(),
   z.object({ method: z.literal('phase3.inbox-linear-key'), apiKey: z.string().max(500) }).strict(),
   z.object({ method: z.literal('phase3.inbox-linear-status') }).strict(),
   z.object({ method: z.literal('phase3.inbox-ideas-list') }).strict(),
@@ -618,7 +622,11 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'phase3.attached-add': return manager.attachedProjects.attach(p.input)
     case 'phase3.attached-remove': return manager.attachedProjects.detach(p.sessionId, p.projectId)
     case 'phase3.inbox-list': return manager.inbox.list(p.projectId, p.provider)
+    case 'phase3.inbox-gh-comments': return manager.inbox.listGitHubComments(p.projectId, p.issueNumber)
+    case 'phase3.inbox-issue-image': return manager.inbox.fetchIssueImage(p.projectId, p.url)
     case 'phase3.inbox-comment-gh': return manager.inbox.commentGitHub(p.projectId, p.issueNumber, p.body)
+    case 'phase3.inbox-github-token': return manager.inbox.saveGitHubToken(p.token)
+    case 'phase3.inbox-github-status': return manager.inbox.githubStatus()
     case 'phase3.inbox-linear-key': return manager.inbox.saveLinearKey(p.apiKey)
     case 'phase3.inbox-linear-status': return manager.inbox.linearStatus()
     case 'phase3.inbox-ideas-list': return manager.inbox.listIdeas()

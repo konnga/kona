@@ -59,6 +59,14 @@ export interface InboxFetchResult {
   note: string
 }
 
+export interface InboxComment {
+  id: string
+  author: string
+  body: string
+  createdAt: string
+  url: string
+}
+
 export interface CompanionStatus {
   enabled: boolean
   port: number | null
@@ -101,9 +109,13 @@ export interface Phase3Bridge {
   attachSessionProject(input: AttachProjectInput): Promise<AttachedProject[]>
   detachSessionProject(sessionId: string, projectId: string): Promise<AttachedProject[]>
 
-  // Inbound issue inbox (Local ideas + GitHub via gh / Linear via GraphQL)
+  // Inbound issue inbox (Local ideas + GitHub via gh or REST API / Linear via GraphQL)
   inboxList(projectId: string, provider: InboxProvider): Promise<InboxFetchResult>
+  inboxGitHubComments(projectId: string, issueNumber: string): Promise<{ comments: InboxComment[]; note: string }>
+  inboxIssueImage(projectId: string, url: string): Promise<{ dataUrl: string } | null>
   inboxCommentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }>
+  inboxSaveGitHubToken(token: string): Promise<{ configured: boolean }>
+  inboxGitHubStatus(): Promise<{ configured: boolean }>
   inboxSaveLinearKey(apiKey: string): Promise<{ configured: boolean }>
   inboxLinearStatus(): Promise<{ configured: boolean }>
   inboxIdeasList(): Promise<LocalIdea[]>

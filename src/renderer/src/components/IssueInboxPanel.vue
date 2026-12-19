@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, intlLocale, liveI18n } from '../i18n'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   Archive,
   ArchiveRestore,
@@ -8,9 +8,12 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Eye,
   FileText,
   Folder,
+  Image as ImageIcon,
   Inbox,
+  KeyRound,
   Lightbulb,
   MessageSquare,
   Pencil,
@@ -19,10 +22,12 @@ import {
   Send,
   Trash2,
 } from '@lucide/vue'
-import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BTextArea, BTextField } from '@buddy-ui/vue'
+import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSheet, BSkeleton, BTextArea, BTextField } from '@buddy-ui/vue'
 import type { Snapshot } from '../../../shared/protocol'
-import type { InboxIssue, InboxProvider, LocalIdea, LocalIdeaStatus } from '../../../shared/phase3'
+import type { InboxComment, InboxIssue, InboxProvider, LocalIdea, LocalIdeaStatus } from '../../../shared/phase3'
 import { agentCanStart } from '../../../shared/agent-setup'
+import { markdownExcerpt } from '../markdown'
+import MarkdownMessage from './MarkdownMessage.vue'
 import { useAppToast } from '../toast'
 
 type InboxSource = 'local' | InboxProvider
@@ -38,7 +43,7 @@ const toast = useAppToast()
 
 const source = ref<InboxSource>('local')
 const sourceOptions = liveI18n(() => ([
-  { value: 'local', label: t('本地想法') },
+  { value: 'local', label: t('灵感') },
   { value: 'github', label: 'GitHub Issues' },
   { value: 'linear', label: 'Linear' },
 ]))
@@ -51,9 +56,26 @@ const note = ref('')
 const loading = ref(false)
 const linearConfigured = ref(false)
 const linearKeyDraft = ref('')
+const githubTokenConfigured = ref(false)
+const githubTokenOpen = ref(false)
+const githubTokenDraft = ref('')
 const commentIssue = ref<InboxIssue | null>(null)
 const commentText = ref('')
 const commenting = ref(false)
+
+// Issue detail drawer state
+const detailIssue = ref<InboxIssue | null>(null)
+const detailOpen = computed({
+  get: () => Boolean(detailIssue.value),
+  set: (value: boolean) => { if (!value) detailIssue.value = null },
+})
+const detailComments = ref<InboxComment[]>([])
+const detailCommentsLoading = ref(false)
+const detailCommentsNote = ref('')
+const detailCommentText = ref('')
+const detailCommenting = ref(false)
+const imageCache = reactive<Record<string, { state: 'loading' | 'ready' | 'error'; dataUrl?: string }>>({})
+let detailLoadGeneration = 0
 
 // Local ideas state
 const ideas = ref<LocalIdea[]>([])
@@ -131,20 +153,132 @@ const openIdeaCount = computed(() => ideas.value.filter(i => i.status === 'open'
 const noteInfo = computed(() => {
   const raw = note.value.trim()
   if (!raw) return null
-  if (/spawn gh ENOENT/i.test(raw)) {
-    return {
-      title: t('未检测到 GitHub CLI (gh)'),
-      detail: t('安装 gh 并执行 gh auth login 后即可同步当前仓库的 Issues。'),
-    }
+  if (/未关闭的 GitHub Issues|没有活跃的未完成事项/.test(raw)) {
+    return { title: t('暂无未关闭事项'), detail: raw, needsGithubToken: false }
   }
-  return { title: t('无法同步事项'), detail: raw }
+  const needsGithubToken = source.value === 'github' && /GitHub Token|私有仓库|无权访问|匿名限流/.test(raw)
+  return { title: t('无法同步事项'), detail: raw, needsGithubToken }
 })
+
+const HTML_IMG_RE = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))[^>]*>/gi
+const MD_IMG_RE = /!\[[^\]]*\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g
+
+function extractImageUrls(body: string): string[] {
+  if (!body) return []
+  const urls: string[] = []
+  const seen = new Set<string>()
+  const push = (raw?: string) => {
+    const trimmed = raw?.trim()
+    if (!trimmed || !/^https?:\/\//i.test(trimmed) || seen.has(trimmed)) return
+    seen.add(trimmed)
+    urls.push(trimmed)
+  }
+  HTML_IMG_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = HTML_IMG_RE.exec(body)) !== null) push(match[1] ?? match[2] ?? match[3])
+  MD_IMG_RE.lastIndex = 0
+  while ((match = MD_IMG_RE.exec(body)) !== null) push(match[1])
+  return urls.slice(0, 8)
+}
+
+function stripImageMarkup(body: string): string {
+  return body
+    .replace(/<img\b[^>]*>/gi, '')
+    .replace(/!\[[^\]]*\]\(https?:\/\/[^\s)]+(?:\s+"[^"]*")?\)/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function issueSummary(body: string): string {
+  if (!body.trim()) return ''
+  const withoutImages = stripImageMarkup(body)
+  const plain = markdownExcerpt(withoutImages).replace(/\s+/g, ' ').trim()
+  if (!plain) return ''
+  return plain.length > 220 ? `${plain.slice(0, 220)}…` : plain
+}
+
+function issueImageCount(body: string): number {
+  return extractImageUrls(body).length
+}
+
+function issuePreviewImages(body: string): string[] {
+  return extractImageUrls(body).slice(0, 4)
+}
+
+const detailImages = computed(() => detailIssue.value ? extractImageUrls(detailIssue.value.body) : [])
+const detailBodyMarkdown = computed(() => detailIssue.value ? stripImageMarkup(detailIssue.value.body) : '')
+
+function loadRemoteImages(targetProjectId: string, urls: string[]) {
+  if (!window.desktop?.inboxIssueImage) return
+  for (const url of urls) {
+    const existing = imageCache[url]
+    if (existing && (existing.state === 'loading' || existing.state === 'ready')) continue
+    imageCache[url] = { state: 'loading' }
+    void window.desktop.inboxIssueImage(targetProjectId, url).then(res => {
+      if (res?.dataUrl) imageCache[url] = { state: 'ready', dataUrl: res.dataUrl }
+      else imageCache[url] = { state: 'error' }
+    }).catch(() => {
+      imageCache[url] = { state: 'error' }
+    })
+  }
+}
+
+async function openIssueDetail(issue: InboxIssue) {
+  detailIssue.value = issue
+  detailComments.value = []
+  detailCommentsNote.value = ''
+  detailCommentText.value = ''
+  loadRemoteImages(issue.projectId, extractImageUrls(issue.body))
+  if (issue.provider === 'github') {
+    await refreshDetailComments(issue)
+  }
+}
+
+async function refreshDetailComments(issue: InboxIssue) {
+  if (!window.desktop?.inboxGitHubComments) return
+  const seq = ++detailLoadGeneration
+  detailCommentsLoading.value = true
+  detailCommentsNote.value = ''
+  try {
+    const res = await window.desktop.inboxGitHubComments(issue.projectId, issue.number)
+    if (seq !== detailLoadGeneration) return
+    detailComments.value = res.comments
+    detailCommentsNote.value = res.note
+    for (const item of res.comments) {
+      loadRemoteImages(issue.projectId, extractImageUrls(item.body))
+    }
+  } catch (cause) {
+    if (seq === detailLoadGeneration) {
+      detailCommentsNote.value = cleanError(cause, t('读取评论失败。'))
+    }
+  } finally {
+    if (seq === detailLoadGeneration) detailCommentsLoading.value = false
+  }
+}
+
+async function sendDetailComment() {
+  const issue = detailIssue.value
+  if (!issue || !detailCommentText.value.trim() || !window.desktop?.inboxCommentGitHub) return
+  detailCommenting.value = true
+  try {
+    const res = await window.desktop.inboxCommentGitHub(issue.projectId, issue.number, detailCommentText.value)
+    toast.notify({ title: res.ok ? t('已回写评论到 GitHub Issue') : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
+    if (res.ok) {
+      detailCommentText.value = ''
+      await refreshDetailComments(issue)
+    }
+  } finally {
+    detailCommenting.value = false
+  }
+}
 
 function parseTags(raw: string): string[] {
   return [...new Set(raw.split(/[,，、\s]+/).map(item => item.trim()).filter(Boolean))].slice(0, 12)
 }
 
-function formatIdeaTime(timestamp: number): string {
+function formatTime(value: number | string): string {
+  const timestamp = typeof value === 'number' ? value : Date.parse(value)
+  if (!Number.isFinite(timestamp)) return ''
   try {
     const now = Date.now()
     const diffMin = Math.floor((now - timestamp) / 60000)
@@ -169,7 +303,7 @@ async function refreshIdeas() {
   try {
     ideas.value = await window.desktop.inboxIdeasList()
   } catch (cause) {
-    ideaError.value = cleanError(cause, t('读取本地想法失败。'))
+    ideaError.value = cleanError(cause, t('读取灵感失败。'))
   } finally {
     ideasLoading.value = false
   }
@@ -183,10 +317,15 @@ async function refreshExternal() {
   try {
     if (source.value === 'linear') {
       linearConfigured.value = (await window.desktop.inboxLinearStatus()).configured
+    } else if (source.value === 'github' && window.desktop.inboxGitHubStatus) {
+      githubTokenConfigured.value = (await window.desktop.inboxGitHubStatus()).configured
     }
     const res = await window.desktop.inboxList(projectId.value, source.value)
     issues.value = res.issues
     note.value = res.note
+    for (const issue of res.issues) {
+      loadRemoteImages(issue.projectId, issuePreviewImages(issue.body))
+    }
   } catch (cause) {
     note.value = cleanError(cause, t('读取收件箱失败。'))
     issues.value = []
@@ -222,7 +361,7 @@ async function saveDraft() {
     draftExpanded.value = false
     if (ideaStatusFilter.value !== 'open' && ideaStatusFilter.value !== 'all') ideaStatusFilter.value = 'open'
   } catch (cause) {
-    ideaError.value = cleanError(cause, t('保存本地想法失败。'))
+    ideaError.value = cleanError(cause, t('保存灵感失败。'))
   } finally {
     draftSaving.value = false
   }
@@ -277,7 +416,7 @@ async function saveEdit() {
     ideas.value = [updated, ...ideas.value.filter(item => item.id !== updated.id)]
     cancelEdit()
   } catch (cause) {
-    ideaError.value = cleanError(cause, t('更新本地想法失败。'))
+    ideaError.value = cleanError(cause, t('更新灵感失败。'))
   } finally {
     editSaving.value = false
   }
@@ -304,13 +443,13 @@ async function deleteIdea(id: string) {
     confirmingDeleteId.value = null
     if (editingId.value === id) cancelEdit()
   } catch (cause) {
-    ideaError.value = cleanError(cause, t('删除本地想法失败。'))
+    ideaError.value = cleanError(cause, t('删除灵感失败。'))
   }
 }
 
 function promoteIdea(idea: LocalIdea) {
   if (!props.snapshot.projects.length) {
-    ideaError.value = t('请先添加一个项目，再将想法转为任务。')
+    ideaError.value = t('请先添加一个项目，再将灵感转为任务。')
     return
   }
   emit('promoteIdea', {
@@ -319,6 +458,16 @@ function promoteIdea(idea: LocalIdea) {
     body: idea.body,
     projectId: idea.projectId && projectNameById.value.has(idea.projectId) ? idea.projectId : null,
   })
+}
+
+async function saveGitHubToken() {
+  if (!window.desktop?.inboxSaveGitHubToken) return
+  const res = await window.desktop.inboxSaveGitHubToken(githubTokenDraft.value)
+  githubTokenConfigured.value = res.configured
+  githubTokenDraft.value = ''
+  githubTokenOpen.value = false
+  toast.notify({ title: res.configured ? t('GitHub Token 已保存') : t('已清除 GitHub Token'), tone: 'success', duration: 2500 })
+  await refreshExternal()
 }
 
 async function saveLinearKey() {
@@ -343,6 +492,7 @@ async function promoteToTask(issue: InboxIssue) {
       isolated: true,
       historyMode: 'local',
     })
+    detailIssue.value = null
     emit('changed')
     toast.notify({ title: t('已将 {0} 转为独立 Worktree 任务', { 0: issue.number }), tone: 'success', duration: 3500 })
     emit('openTask', task.id)
@@ -372,6 +522,8 @@ function openExternal(url: string) {
 
 watch(source, () => {
   query.value = ''
+  issues.value = []
+  note.value = ''
   void refresh()
 })
 watch(projectId, () => {
@@ -402,7 +554,7 @@ onMounted(() => { void refresh() })
           :label="t('筛选状态')"
           :options="ideaStatusOptions"
         />
-        <BSearchField v-model="query" :label="t('搜索想法')" hidden-label :placeholder="t('搜索想法…')" />
+        <BSearchField v-model="query" :label="t('搜索灵感')" hidden-label :placeholder="t('搜索灵感…')" />
       </template>
       <template v-else>
         <BSelectButton
@@ -410,7 +562,10 @@ onMounted(() => { void refresh() })
           :label="t('所属项目')"
           :options="snapshot.projects.map(p => ({ value: p.id, label: p.name }))"
         />
-        <BSearchField v-model="query" :label="t('搜索事项')" hidden-label :placeholder="t('按标题、编号或标签筛选…')" />
+        <BSearchField v-model="query" :label="t('搜索事项')" hidden-label :placeholder="t('搜索事项…')" />
+        <BButton v-if="source === 'github'" size="sm" variant="ghost" :aria-pressed="githubTokenOpen" :disabled="!available" @click="githubTokenOpen = !githubTokenOpen">
+          <KeyRound aria-hidden="true" />{{ githubTokenConfigured ? t('已配置 Token') : 'Token' }}
+        </BButton>
         <BButton size="sm" variant="ghost" :disabled="loading || !available" @click="refreshExternal">
           <RefreshCw aria-hidden="true" />{{ t('刷新') }}
         </BButton>
@@ -422,9 +577,9 @@ onMounted(() => { void refresh() })
         <div class="idea-composer-main">
           <BTextField
             v-model="draftTitle"
-            :label="t('记录想法')"
+            :label="t('记录灵感')"
             hidden-label
-            :placeholder="t('记一个想法，回车保存…')"
+            :placeholder="t('记一个灵感，回车保存…')"
             :maxlength="200"
             :disabled="!available || draftSaving"
             @keydown="onDraftTitleKeydown"
@@ -455,7 +610,7 @@ onMounted(() => { void refresh() })
         <div v-if="draftExpanded" class="idea-composer-extra">
           <BTextArea
             v-model="draftBody"
-            :label="t('想法详情')"
+            :label="t('灵感详情')"
             hidden-label
             :placeholder="t('补充背景、参考链接或预期效果…')"
             :rows="3"
@@ -491,14 +646,27 @@ onMounted(() => { void refresh() })
         <p v-if="ideaError" role="alert" class="inspection-error idea-error">{{ ideaError }}</p>
       </div>
 
-      <BScrollArea :label="t('本地想法列表')" class="inbox-scroll">
-        <div v-if="!ideasLoading && !filteredIdeas.length" class="inbox-empty settings-card">
+      <BScrollArea :label="t('灵感列表')" class="inbox-scroll">
+        <div v-if="ideasLoading && !ideas.length" class="settings-card inbox-skeleton-list" aria-busy="true">
+          <div v-for="n in 3" :key="n" class="inbox-row inbox-skeleton-row">
+            <div class="inbox-skeleton-head">
+              <BSkeleton shape="rectangle" class="inbox-skeleton-title" :label="t('正在加载灵感')" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-meta" />
+            </div>
+            <BSkeleton shape="text" :lines="2" />
+            <div class="inbox-skeleton-actions">
+              <BSkeleton shape="rectangle" class="inbox-skeleton-btn" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-btn-sm" />
+            </div>
+          </div>
+        </div>
+        <div v-else-if="!ideasLoading && !filteredIdeas.length" class="inbox-empty settings-card">
           <Lightbulb aria-hidden="true" />
-          <strong>{{ query || ideaProjectFilter !== 'all' || (ideaStatusFilter === 'open' && ideas.length > 0) ? t('暂无匹配的想法') : t('把灵光一闪先记在这里') }}</strong>
+          <strong>{{ query || ideaProjectFilter !== 'all' || (ideaStatusFilter === 'open' && ideas.length > 0) ? t('暂无匹配的灵感') : t('把灵光一闪先记在这里') }}</strong>
           <p class="muted">
             {{
               ideaStatusFilter === 'open' && !openIdeaCount && ideas.length > 0
-                ? t('待实现的想法都已处理完，切换到「全部」可查看已转任务或归档记录。')
+                ? t('待实现的灵感都已处理完，切换到「全部」可查看已转任务或归档记录。')
                 : t('无需马上选 Agent 或建分支，等有空时再一键转为任务实现。')
             }}
           </p>
@@ -506,7 +674,7 @@ onMounted(() => { void refresh() })
         <div v-else-if="filteredIdeas.length" class="settings-card">
           <div v-for="idea in filteredIdeas" :key="idea.id" class="inbox-row" :data-status="idea.status">
             <form v-if="editingId === idea.id" class="idea-edit-form" @submit.prevent="saveEdit">
-              <BTextField v-model="editTitle" :label="t('想法标题')" :maxlength="200" :disabled="editSaving" />
+              <BTextField v-model="editTitle" :label="t('灵感标题')" :maxlength="200" :disabled="editSaving" />
               <BTextArea v-model="editBody" :label="t('补充说明')" :rows="3" :max-rows="8" :maxlength="20000" :disabled="editSaving" />
               <div class="idea-composer-meta">
                 <BSelectButton v-model="editProjectId" size="sm" :label="t('所属项目')" :options="ideaAssignProjectOptions" :disabled="editSaving" />
@@ -526,7 +694,7 @@ onMounted(() => { void refresh() })
                   <Folder aria-hidden="true" />{{ projectNameById.get(idea.projectId) }}
                 </span>
                 <span v-for="tag in idea.tags.slice(0, 4)" :key="tag" class="inbox-label">{{ tag }}</span>
-                <span class="muted inbox-meta">{{ formatIdeaTime(idea.updatedAt) }}</span>
+                <span class="muted inbox-meta">{{ formatTime(idea.updatedAt) }}</span>
               </div>
               <p v-if="idea.body" class="inbox-body">{{ idea.body }}</p>
               <div class="inbox-actions">
@@ -575,34 +743,74 @@ onMounted(() => { void refresh() })
     </template>
 
     <template v-else>
+      <div v-if="source === 'github' && githubTokenOpen" class="inbox-linear-bar settings-card">
+        <BTextField v-model="githubTokenDraft" type="password" label="GitHub Personal Access Token" hidden-label :placeholder="githubTokenConfigured ? t('已配置 GitHub Token（输入新令牌覆盖，留空保存可清除）') : t('输入 GitHub Token (ghp_... / github_pat_...)，可选')" />
+        <BButton size="sm" :disabled="!available" @click="saveGitHubToken">{{ t('保存密钥') }}</BButton>
+      </div>
       <div v-if="source === 'linear'" class="inbox-linear-bar settings-card">
         <BTextField v-model="linearKeyDraft" type="password" label="Linear Personal API Key" hidden-label :placeholder="linearConfigured ? t('已配置 Linear API Key（输入新密钥覆盖，留空保存可清除）') : t('输入 Linear Personal API Key (lin_api_...)')" />
         <BButton size="sm" :disabled="!available" @click="saveLinearKey">{{ t('保存密钥') }}</BButton>
       </div>
 
       <BScrollArea :label="t('事项列表')" class="inbox-scroll">
-        <div v-if="noteInfo && !filteredIssues.length" class="inbox-empty settings-card" role="status">
+        <div v-if="loading" class="settings-card inbox-skeleton-list" aria-busy="true">
+          <div v-for="n in 3" :key="n" class="inbox-row inbox-skeleton-row">
+            <div class="inbox-skeleton-head">
+              <BSkeleton shape="rectangle" class="inbox-skeleton-num" :label="t('正在加载事项')" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-title" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-meta" />
+            </div>
+            <BSkeleton shape="text" :lines="2" />
+            <div class="inbox-skeleton-actions">
+              <BSkeleton shape="rectangle" class="inbox-skeleton-btn" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-btn-sm" />
+              <BSkeleton shape="rectangle" class="inbox-skeleton-btn-sm" />
+            </div>
+          </div>
+        </div>
+        <div v-else-if="noteInfo && !filteredIssues.length" class="inbox-empty settings-card" role="status">
           <Inbox aria-hidden="true" />
           <strong>{{ noteInfo.title }}</strong>
           <p class="muted">{{ noteInfo.detail }}</p>
+          <BButton v-if="noteInfo.needsGithubToken && !githubTokenOpen" size="sm" @click="githubTokenOpen = true">
+            <KeyRound aria-hidden="true" />{{ t('配置 GitHub Token') }}
+          </BButton>
         </div>
-        <div v-else-if="!loading && !filteredIssues.length" class="inbox-empty settings-card">
+        <div v-else-if="!filteredIssues.length" class="inbox-empty settings-card">
           <Inbox aria-hidden="true" />
           <strong>{{ t('暂无匹配事项') }}</strong>
           <p class="muted">{{ t('切换项目或刷新列表以获取最新事项。') }}</p>
         </div>
-        <div v-else-if="filteredIssues.length" class="settings-card">
+        <div v-else class="settings-card">
           <p v-if="note" class="muted inbox-note" role="status">{{ note }}</p>
           <div v-for="issue in filteredIssues" :key="issue.id" class="inbox-row">
             <div class="inbox-row-top">
               <code class="inbox-num">{{ issue.number }}</code>
-              <strong>{{ issue.title }}</strong>
+              <button type="button" class="inbox-title-link" @click="openIssueDetail(issue)">{{ issue.title }}</button>
+              <span v-if="issueImageCount(issue.body)" class="idea-project-pill">
+                <ImageIcon aria-hidden="true" />{{ issueImageCount(issue.body) }}
+              </span>
               <span v-for="label in issue.labels.slice(0, 3)" :key="label" class="inbox-label">{{ label }}</span>
-              <span class="muted inbox-meta">{{ issue.author }}</span>
+              <span class="muted inbox-meta">{{ [issue.author, formatTime(issue.updatedAt)].filter(Boolean).join(' · ') }}</span>
             </div>
-            <p v-if="issue.body" class="inbox-body">{{ issue.body.slice(0, 260) }}</p>
+            <p v-if="issueSummary(issue.body)" class="inbox-body">{{ issueSummary(issue.body) }}</p>
+            <div v-if="issuePreviewImages(issue.body).length" class="inbox-thumb-strip">
+              <template v-for="(imgUrl, idx) in issuePreviewImages(issue.body)" :key="imgUrl">
+                <BSkeleton v-if="!imageCache[imgUrl] || imageCache[imgUrl].state === 'loading'" shape="rectangle" class="inbox-thumb-skeleton" :label="t('正在加载图片')" />
+                <button
+                  v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
+                  type="button"
+                  class="inbox-thumb-btn"
+                  :title="t('查看详情')"
+                  @click="openIssueDetail(issue)"
+                >
+                  <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: idx + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />
+                </button>
+              </template>
+            </div>
             <div class="inbox-actions">
               <BButton size="sm" variant="primary" :disabled="!available" @click="promoteToTask(issue)"><FileText aria-hidden="true" />{{ t('转为任务') }}</BButton>
+              <BButton size="sm" variant="ghost" @click="openIssueDetail(issue)"><Eye aria-hidden="true" />{{ t('查看详情') }}</BButton>
               <BButton v-if="issue.provider === 'github'" size="sm" variant="ghost" :disabled="!available" @click="commentIssue = commentIssue?.id === issue.id ? null : issue"><MessageSquare aria-hidden="true" />{{ t('评论回写') }}</BButton>
               <BButton size="sm" variant="ghost" @click="openExternal(issue.url)"><ExternalLink aria-hidden="true" />{{ t('打开原链接') }}</BButton>
             </div>
@@ -617,6 +825,109 @@ onMounted(() => { void refresh() })
         </div>
       </BScrollArea>
     </template>
+
+    <BSheet
+      v-model:open="detailOpen"
+      side="right"
+      class="inbox-detail-sheet"
+      :title="detailIssue ? `${detailIssue.number} ${detailIssue.title}` : ''"
+      description=""
+    >
+      <div v-if="detailIssue" class="inbox-detail">
+        <div class="inbox-detail-meta">
+          <span class="sheet-pill" data-tone="accent">{{ detailIssue.state }}</span>
+          <span v-if="detailIssue.author" class="muted">{{ detailIssue.author }}</span>
+          <span v-if="detailIssue.updatedAt" class="muted">{{ formatTime(detailIssue.updatedAt) }}</span>
+          <span v-for="label in detailIssue.labels" :key="label" class="inbox-label">{{ label }}</span>
+        </div>
+
+        <section class="sheet-card inbox-detail-body-card">
+          <MarkdownMessage v-if="detailBodyMarkdown" :text="detailBodyMarkdown" />
+          <p v-else-if="!detailImages.length" class="muted inbox-detail-empty-body">{{ t('该事项暂无文字描述。') }}</p>
+          <div v-if="detailImages.length" class="inbox-detail-images">
+            <div v-for="(imgUrl, index) in detailImages" :key="imgUrl" class="inbox-detail-image-item">
+              <BSkeleton v-if="!imageCache[imgUrl] || imageCache[imgUrl].state === 'loading'" shape="rectangle" class="inbox-detail-image-skeleton" :label="t('正在加载图片')" />
+              <button
+                v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
+                type="button"
+                class="inbox-detail-image-btn"
+                :title="t('打开原图')"
+                @click="openExternal(imgUrl)"
+              >
+                <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: index + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />
+              </button>
+              <BButton v-else size="sm" variant="ghost" @click="openExternal(imgUrl)">
+                <ExternalLink aria-hidden="true" />{{ t('打开附件图片 {0}', { 0: index + 1 }) }}
+              </BButton>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="detailIssue.provider === 'github'" class="inbox-detail-comments">
+          <div class="inbox-detail-comments-head">
+            <h3>{{ t('评论') }}<span v-if="!detailCommentsLoading" class="muted"> ({{ detailComments.length }})</span></h3>
+            <BButton size="sm" variant="ghost" :disabled="detailCommentsLoading || !available" @click="refreshDetailComments(detailIssue)">
+              <RefreshCw aria-hidden="true" />{{ t('刷新') }}
+            </BButton>
+          </div>
+
+          <div v-if="detailCommentsLoading" class="sheet-card inbox-skeleton-list" aria-busy="true">
+            <div v-for="n in 2" :key="n" class="inbox-comment-item">
+              <div class="inbox-skeleton-head">
+                <BSkeleton shape="rectangle" class="inbox-skeleton-author" :label="t('正在加载评论')" />
+                <BSkeleton shape="rectangle" class="inbox-skeleton-meta" />
+              </div>
+              <BSkeleton shape="text" :lines="2" />
+            </div>
+          </div>
+          <p v-else-if="detailCommentsNote" class="muted inbox-detail-empty-body" role="status">{{ detailCommentsNote }}</p>
+          <p v-else-if="!detailComments.length" class="muted inbox-detail-empty-body">{{ t('暂无评论。') }}</p>
+          <div v-else class="sheet-card inbox-comment-list">
+            <div v-for="item in detailComments" :key="item.id" class="inbox-comment-item">
+              <div class="inbox-comment-head">
+                <strong>{{ item.author || 'GitHub' }}</strong>
+                <span class="muted">{{ formatTime(item.createdAt) }}</span>
+              </div>
+              <MarkdownMessage v-if="stripImageMarkup(item.body)" :text="stripImageMarkup(item.body)" />
+              <div v-if="extractImageUrls(item.body).length" class="inbox-detail-images">
+                <div v-for="(imgUrl, idx) in extractImageUrls(item.body)" :key="imgUrl" class="inbox-detail-image-item">
+                  <BSkeleton v-if="!imageCache[imgUrl] || imageCache[imgUrl].state === 'loading'" shape="rectangle" class="inbox-detail-image-skeleton" :label="t('正在加载图片')" />
+                  <button
+                    v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
+                    type="button"
+                    class="inbox-detail-image-btn"
+                    :title="t('打开原图')"
+                    @click="openExternal(imgUrl)"
+                  >
+                    <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: idx + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />
+                  </button>
+                  <BButton v-else size="sm" variant="ghost" @click="openExternal(imgUrl)">
+                    <ExternalLink aria-hidden="true" />{{ t('打开附件图片 {0}', { 0: idx + 1 }) }}
+                  </BButton>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <form class="inbox-comment-form" @submit.prevent="sendDetailComment">
+            <BTextArea v-model="detailCommentText" :label="t('发表评论')" :placeholder="t('输入要写回 GitHub Issue 的进展或说明…')" :rows="3" :disabled="detailCommenting || !available" />
+            <div class="inbox-comment-actions">
+              <BButton size="sm" variant="primary" type="submit" :disabled="detailCommenting || !available || !detailCommentText.trim()">
+                <Send aria-hidden="true" />{{ t('发送评论') }}
+              </BButton>
+            </div>
+          </form>
+        </section>
+      </div>
+      <template #footer>
+        <BButton v-if="detailIssue" variant="ghost" @click="openExternal(detailIssue.url)">
+          <ExternalLink aria-hidden="true" />{{ t('打开原链接') }}
+        </BButton>
+        <BButton v-if="detailIssue" variant="primary" :disabled="!available" @click="promoteToTask(detailIssue)">
+          <FileText aria-hidden="true" />{{ t('转为任务') }}
+        </BButton>
+      </template>
+    </BSheet>
   </div>
 </template>
 
@@ -649,6 +960,13 @@ onMounted(() => { void refresh() })
 .inbox-row:last-child { border-bottom: 0; }
 .inbox-row[data-status='archived'] .idea-title { color: var(--au-text-secondary); }
 .inbox-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; }
+.inbox-title-link {
+  padding: 0; border: 0; background: transparent; color: var(--au-text);
+  font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.inbox-title-link:hover { color: var(--au-accent-text, var(--au-accent)); text-decoration: underline; }
+.inbox-title-link:focus-visible { outline: 2px solid var(--au-focus); outline-offset: 2px; border-radius: 4px; }
 .idea-title { overflow-wrap: anywhere; }
 .idea-project-pill {
   display: inline-flex; align-items: center; gap: 4px;
@@ -661,6 +979,15 @@ onMounted(() => { void refresh() })
 .inbox-label { padding: 1px 7px; border-radius: 999px; background: var(--au-accent-subtle, var(--au-surface-muted)); font-size: 11.5px; color: var(--au-text-secondary); }
 .inbox-meta { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .inbox-body { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--au-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-thumb-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 2px; }
+.inbox-thumb-skeleton { width: 132px; flex: none; }
+.inbox-thumb-skeleton :deep(.au-skeleton-block) { min-height: 0; height: 84px; border-radius: var(--au-radius-control, 8px); }
+.inbox-thumb-btn {
+  display: block; padding: 0; border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-control, 8px); background: var(--au-surface-muted);
+  overflow: hidden; cursor: pointer;
+}
+.inbox-thumb-btn img { display: block; height: 84px; max-width: 180px; width: auto; object-fit: cover; }
 .inbox-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
 .inbox-actions :deep(.lucide) { width: 13.5px; height: 13.5px; }
 .idea-delete-btn { color: var(--au-text-secondary); }
@@ -668,4 +995,48 @@ onMounted(() => { void refresh() })
 .idea-edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .inbox-comment-form { display: grid; gap: 8px; margin-top: 6px; }
 .inbox-comment-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Skeleton loading rows */
+.inbox-skeleton-row { gap: 10px; }
+.inbox-skeleton-head { display: flex; align-items: center; gap: 8px; }
+.inbox-skeleton-num { width: 38px; flex: none; }
+.inbox-skeleton-num :deep(.au-skeleton-block) { min-height: 0; height: 20px; border-radius: 5px; }
+.inbox-skeleton-title { width: min(320px, 55%); }
+.inbox-skeleton-title :deep(.au-skeleton-block) { min-height: 0; height: 18px; border-radius: 6px; }
+.inbox-skeleton-author { width: 110px; flex: none; }
+.inbox-skeleton-author :deep(.au-skeleton-block) { min-height: 0; height: 16px; border-radius: 5px; }
+.inbox-skeleton-meta { width: 76px; margin-left: auto; flex: none; }
+.inbox-skeleton-meta :deep(.au-skeleton-block) { min-height: 0; height: 14px; border-radius: 5px; }
+.inbox-skeleton-actions { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+.inbox-skeleton-btn { width: 84px; flex: none; }
+.inbox-skeleton-btn :deep(.au-skeleton-block) { min-height: 0; height: 28px; border-radius: var(--au-radius-control, 8px); }
+.inbox-skeleton-btn-sm { width: 72px; flex: none; }
+.inbox-skeleton-btn-sm :deep(.au-skeleton-block) { min-height: 0; height: 28px; border-radius: var(--au-radius-control, 8px); }
+
+/* Issue detail drawer */
+.inbox-detail { display: grid; gap: 16px; min-width: 0; }
+.inbox-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.inbox-detail-body-card { gap: 14px; }
+.inbox-detail-empty-body { margin: 0; font-size: 13px; }
+.inbox-detail-images { display: grid; gap: 10px; }
+.inbox-detail-image-item { min-width: 0; }
+.inbox-detail-image-skeleton :deep(.au-skeleton-block) { height: 180px; border-radius: var(--au-radius-control, 8px); }
+.inbox-detail-image-btn {
+  display: block; width: 100%; padding: 0; border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-control, 8px); background: var(--au-surface-muted);
+  overflow: hidden; cursor: zoom-in;
+}
+.inbox-detail-image-btn img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
+.inbox-detail-comments { display: grid; gap: 10px; min-width: 0; }
+.inbox-detail-comments-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inbox-detail-comments-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.inbox-comment-list { padding: 0; gap: 0; overflow: hidden; }
+.inbox-comment-item { display: grid; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--au-line); }
+.inbox-comment-item:last-child { border-bottom: 0; }
+.inbox-comment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+</style>
+
+<style>
+.au-sheet.inbox-detail-sheet[data-side='right'] { --au-drawer-width: 680px; }
+.inbox-detail-sheet .au-sheet-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 </style>

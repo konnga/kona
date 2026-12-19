@@ -1,11 +1,12 @@
 import { t } from '../shared/i18n'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import type {
   AttachedProject,
   AttachProjectInput,
+  InboxComment,
   InboxFetchResult,
   InboxIssue,
   InboxProvider,
@@ -16,11 +17,14 @@ import type {
   RemoteRepoInfo,
   SaveLocalIdeaInput,
 } from '../shared/phase3'
+import { findExecutable } from './agents/catalog'
+import { githubRepository } from './github'
 import { prepareWorkspace } from './workspace'
 import type { PlatformGovernanceService } from './platform-governance'
 import type { Store } from './store'
 
 const exec = promisify(execFile)
+const GITHUB_TOKEN_SETTING = 'phase3.github.token'
 const LINEAR_KEY_SETTING = 'phase3.linear.api-key'
 const LOCAL_IDEAS_KEY = 'phase3.local-ideas.v1'
 const REMOTE_HOSTS_KEY = 'phase3.remote-hosts.v1'
@@ -152,6 +156,16 @@ export class IssueInboxService {
     private readonly governance: PlatformGovernanceService,
   ) {}
 
+  githubStatus(): { configured: boolean } {
+    return { configured: Boolean(this.store.setting(GITHUB_TOKEN_SETTING)?.trim()) }
+  }
+
+  saveGitHubToken(token: string): { configured: boolean } {
+    const trimmed = token.trim().slice(0, 500)
+    this.store.setSetting(GITHUB_TOKEN_SETTING, trimmed)
+    return { configured: Boolean(trimmed) }
+  }
+
   linearStatus(): { configured: boolean } {
     return { configured: Boolean(this.store.setting(LINEAR_KEY_SETTING)?.trim()) }
   }
@@ -184,7 +198,7 @@ export class IssueInboxService {
 
   saveIdea(input: SaveLocalIdeaInput): LocalIdea {
     const title = input.title.trim().slice(0, 200)
-    if (!title) throw new Error(t('想法标题不能为空。'))
+    if (!title) throw new Error(t('灵感标题不能为空。'))
     const body = (input.body ?? '').trim().slice(0, 20000)
     const projectId = input.projectId ? input.projectId.trim() || null : null
     if (projectId) this.store.project(projectId)
@@ -224,7 +238,7 @@ export class IssueInboxService {
   setIdeaStatus(id: string, status: LocalIdeaStatus, taskId?: string | null): LocalIdea {
     const ideas = this.readIdeas()
     const index = ideas.findIndex(item => item.id === id)
-    if (index < 0) throw new Error(t('未找到该本地想法。'))
+    if (index < 0) throw new Error(t('未找到该灵感。'))
     const prev = ideas[index]!
     const updated: LocalIdea = {
       ...prev,
@@ -245,48 +259,200 @@ export class IssueInboxService {
     return { ok: true }
   }
 
-  async list(projectId: string, provider: InboxProvider): Promise<InboxFetchResult> {
-    const project = this.store.project(projectId)
-    if (provider === 'github') {
-      const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
-      try {
-        const { stdout } = await exec(
-          ghCmd,
-          ['issue', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,url,labels,state,updatedAt,author'],
-          { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-        )
-        const parsed = JSON.parse(stdout) as {
-          number: number
-          title: string
-          body?: string
-          url: string
-          state: string
-          updatedAt: string
-          author?: { login?: string }
-          labels?: { name?: string }[]
-        }[]
-        const issues: InboxIssue[] = parsed.map(item => ({
+  private async resolveGitHubRepo(cwd: string): Promise<string | null> {
+    const gitArgs = ['--no-replace-objects', '-c', 'core.fsmonitor=false']
+    try {
+      const { stdout } = await exec('git', [...gitArgs, 'remote', 'get-url', 'origin'], { cwd, timeout: 5000, windowsHide: true })
+      const repo = githubRepository(stdout.trim())
+      if (repo) return repo
+    } catch {}
+    try {
+      const { stdout } = await exec('git', [...gitArgs, 'remote'], { cwd, timeout: 5000, windowsHide: true })
+      for (const name of stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean)) {
+        try {
+          const res = await exec('git', [...gitArgs, 'remote', 'get-url', name], { cwd, timeout: 5000, windowsHide: true })
+          const repo = githubRepository(res.stdout.trim())
+          if (repo) return repo
+        } catch {}
+      }
+    } catch {}
+    return null
+  }
+
+  private readGitCredentialToken(cwd: string): Promise<string> {
+    return new Promise(resolveToken => {
+      const child = spawn(
+        'git',
+        ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', 'credential.interactive=false', 'credential', 'fill'],
+        {
+          cwd,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+          stdio: ['pipe', 'pipe', 'ignore'],
+          windowsHide: true,
+        },
+      )
+      let out = ''
+      let settled = false
+      const finish = (value: string) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolveToken(value)
+      }
+      const timer = setTimeout(() => {
+        try { child.kill() } catch {}
+        finish('')
+      }, 4000)
+      child.stdout?.on('data', chunk => {
+        if (out.length < 16384) out += String(chunk)
+      })
+      child.on('error', () => finish(''))
+      child.on('close', code => {
+        if (code !== 0) { finish(''); return }
+        const line = out.split(/\r?\n/).find(item => item.startsWith('password='))
+        finish(line ? line.slice('password='.length).trim() : '')
+      })
+      child.stdin?.end('protocol=https\nhost=github.com\n\n')
+    })
+  }
+
+  private async resolveGitHubToken(cwd: string): Promise<string> {
+    const saved = this.store.setting(GITHUB_TOKEN_SETTING)?.trim()
+    if (saved) return saved
+    const envToken = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()
+    if (envToken) return envToken
+    return this.readGitCredentialToken(cwd)
+  }
+
+  private githubHeaders(token: string): Record<string, string> {
+    return {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Kona-Desktop',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }
+  }
+
+  private async fetchGitHubIssuesViaApi(project: { id: string; path: string }): Promise<InboxFetchResult> {
+    const repo = await this.resolveGitHubRepo(project.path)
+    if (!repo) {
+      return {
+        provider: 'github',
+        issues: [],
+        note: t('当前项目未关联 github.com 远端仓库，无法读取 GitHub Issues。'),
+      }
+    }
+    const token = await this.resolveGitHubToken(project.path)
+    const apiUrl = `https://api.github.com/repos/${repo}/issues?state=open&per_page=30&sort=updated&direction=desc`
+    try {
+      let usedToken = Boolean(token)
+      let response = await fetch(apiUrl, {
+        headers: this.githubHeaders(token),
+        signal: AbortSignal.timeout(12000),
+      })
+      if (response.status === 401 && usedToken) {
+        usedToken = false
+        response = await fetch(apiUrl, {
+          headers: this.githubHeaders(''),
+          signal: AbortSignal.timeout(12000),
+        })
+      }
+      if (!response.ok) {
+        if (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') {
+          return {
+            provider: 'github',
+            issues: [],
+            note: t('GitHub API 已达到匿名限流，请配置 GitHub Token 或安装 gh 后重试。'),
+          }
+        }
+        if (response.status === 401 || response.status === 403 || response.status === 404) {
+          return {
+            provider: 'github',
+            issues: [],
+            note: usedToken
+              ? t('当前 GitHub 凭据无权访问 {0}，请核对仓库权限或更新 GitHub Token。', { 0: repo })
+              : t('无法读取 {0} 的 Issues（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。', { 0: repo }),
+          }
+        }
+        throw new Error(`GitHub API HTTP ${response.status}`)
+      }
+      const parsed = await response.json() as {
+        number: number
+        title: string
+        body?: string | null
+        html_url: string
+        state: string
+        updated_at: string
+        user?: { login?: string } | null
+        labels?: ({ name?: string } | string)[]
+        pull_request?: unknown
+      }[]
+      const issues: InboxIssue[] = parsed
+        .filter(item => !item.pull_request)
+        .map(item => ({
           id: `gh-${project.id}-${item.number}`,
           provider: 'github',
           number: `#${item.number}`,
           title: item.title,
           body: (item.body ?? '').slice(0, 8000),
-          url: item.url,
-          state: item.state,
-          labels: (item.labels ?? []).map(l => l.name ?? '').filter(Boolean),
-          author: item.author?.login ?? '',
-          updatedAt: item.updatedAt,
+          url: item.html_url,
+          state: item.state.toUpperCase(),
+          labels: (item.labels ?? []).map(l => typeof l === 'string' ? l : (l.name ?? '')).filter(Boolean),
+          author: item.user?.login ?? '',
+          updatedAt: item.updated_at,
           projectId: project.id,
         }))
-        return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : t('无法读取 GitHub Issues。')
-        return {
-          provider: 'github',
-          issues: [],
-          note: t('读取 GitHub Issues 失败（请确认已安装 gh CLI、完成 gh auth login 且该项目关联 GitHub 远端）：{0}', { 0: msg.slice(0, 260) }),
+      return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
+    } catch (error) {
+      return {
+        provider: 'github',
+        issues: [],
+        note: t('直连 GitHub API 读取 Issues 失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') }),
+      }
+    }
+  }
+
+  async list(projectId: string, provider: InboxProvider): Promise<InboxFetchResult> {
+    const project = this.store.project(projectId)
+    if (provider === 'github') {
+      const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
+      const ghExecutable = await findExecutable(ghCmd)
+      if (ghExecutable) {
+        try {
+          const { stdout } = await exec(
+            ghExecutable,
+            ['issue', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,url,labels,state,updatedAt,author'],
+            { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+          )
+          const parsed = JSON.parse(stdout) as {
+            number: number
+            title: string
+            body?: string
+            url: string
+            state: string
+            updatedAt: string
+            author?: { login?: string }
+            labels?: { name?: string }[]
+          }[]
+          const issues: InboxIssue[] = parsed.map(item => ({
+            id: `gh-${project.id}-${item.number}`,
+            provider: 'github',
+            number: `#${item.number}`,
+            title: item.title,
+            body: (item.body ?? '').slice(0, 8000),
+            url: item.url,
+            state: item.state,
+            labels: (item.labels ?? []).map(l => l.name ?? '').filter(Boolean),
+            author: item.author?.login ?? '',
+            updatedAt: item.updatedAt,
+            projectId: project.id,
+          }))
+          return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
+        } catch {
+          // Fall back to direct GitHub REST API using git credential helper / saved token / public access.
         }
       }
+      return this.fetchGitHubIssuesViaApi(project)
     }
 
     // Linear GraphQL API
@@ -363,8 +529,8 @@ export class IssueInboxService {
     const trimmed = body.trim().slice(0, 12000)
     if (!trimmed) throw new Error(t('评论内容不能为空。'))
     const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
-    try {
-      await exec(ghCmd, ['issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
+    const ghExecutable = await findExecutable(ghCmd)
+    const recordAudit = () => {
       this.governance.recordAudit({
         sessionId: null,
         sessionTitle: null,
@@ -376,9 +542,171 @@ export class IssueInboxService {
         outcome: 'passed',
         detail: trimmed.slice(0, 200),
       })
+    }
+    if (ghExecutable) {
+      try {
+        await exec(ghExecutable, ['issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
+        recordAudit()
+        return { ok: true, message: t('已评论到 GitHub Issue #{0}。', { 0: num }) }
+      } catch {
+        // Fall back to direct GitHub REST API.
+      }
+    }
+    const repo = await this.resolveGitHubRepo(project.path)
+    if (!repo) return { ok: false, message: t('当前项目未关联 github.com 远端仓库。') }
+    const token = await this.resolveGitHubToken(project.path)
+    if (!token) return { ok: false, message: t('回写评论需要 GitHub 认证，请配置 GitHub Token 或安装并登录 gh。') }
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/issues/${num}/comments`, {
+        method: 'POST',
+        headers: { ...this.githubHeaders(token), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: trimmed }),
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, message: t('GitHub 凭据无效或缺少写入权限，请更新 GitHub Token 后重试。') }
+        }
+        throw new Error(`GitHub API HTTP ${response.status}`)
+      }
+      recordAudit()
       return { ok: true, message: t('已评论到 GitHub Issue #{0}。', { 0: num }) }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : t('评论写入失败。') }
+    }
+  }
+
+  async listGitHubComments(projectId: string, issueNumber: string): Promise<{ comments: InboxComment[]; note: string }> {
+    const project = this.store.project(projectId)
+    const num = issueNumber.replace(/^#/, '').trim()
+    if (!/^\d+$/.test(num)) throw new Error(t('无效的 Issue 编号。'))
+    const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
+    const ghExecutable = await findExecutable(ghCmd)
+    if (ghExecutable) {
+      try {
+        const { stdout } = await exec(
+          ghExecutable,
+          ['issue', 'view', num, '--json', 'comments'],
+          { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        )
+        const parsed = JSON.parse(stdout) as {
+          comments?: {
+            id?: string
+            author?: { login?: string }
+            body?: string
+            createdAt?: string
+            url?: string
+          }[]
+        }
+        const comments: InboxComment[] = (parsed.comments ?? []).map((item, idx) => ({
+          id: item.id || `gh-c-${num}-${idx}`,
+          author: item.author?.login ?? '',
+          body: (item.body ?? '').slice(0, 12000),
+          createdAt: item.createdAt ?? '',
+          url: item.url ?? '',
+        }))
+        return { comments, note: '' }
+      } catch {
+        // Fall back to direct GitHub REST API.
+      }
+    }
+    const repo = await this.resolveGitHubRepo(project.path)
+    if (!repo) return { comments: [], note: t('当前项目未关联 github.com 远端仓库。') }
+    const token = await this.resolveGitHubToken(project.path)
+    const apiUrl = `https://api.github.com/repos/${repo}/issues/${num}/comments?per_page=50`
+    try {
+      let response = await fetch(apiUrl, {
+        headers: this.githubHeaders(token),
+        signal: AbortSignal.timeout(12000),
+      })
+      if (response.status === 401 && token) {
+        response = await fetch(apiUrl, {
+          headers: this.githubHeaders(''),
+          signal: AbortSignal.timeout(12000),
+        })
+      }
+      if (!response.ok) throw new Error(`GitHub API HTTP ${response.status}`)
+      const parsed = await response.json() as {
+        id: number
+        user?: { login?: string } | null
+        body?: string | null
+        created_at: string
+        html_url: string
+      }[]
+      const comments: InboxComment[] = parsed.map(item => ({
+        id: `gh-c-${item.id}`,
+        author: item.user?.login ?? '',
+        body: (item.body ?? '').slice(0, 12000),
+        createdAt: item.created_at,
+        url: item.html_url,
+      }))
+      return { comments, note: '' }
+    } catch (error) {
+      return { comments: [], note: t('读取评论失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') }) }
+    }
+  }
+
+  async fetchIssueImage(projectId: string, rawUrl: string): Promise<{ dataUrl: string } | null> {
+    const project = this.store.project(projectId)
+    const allowedHosts = new Set([
+      'github.com',
+      'user-images.githubusercontent.com',
+      'private-user-images.githubusercontent.com',
+      'objects.githubusercontent.com',
+      'raw.githubusercontent.com',
+      'avatars.githubusercontent.com',
+      'uploads.linear.app',
+    ])
+    const isAllowedOriginHost = (host: string) =>
+      allowedHosts.has(host) || host.endsWith('.githubusercontent.com')
+    const isAllowedRedirectHost = (host: string) =>
+      isAllowedOriginHost(host) || /^github-production-user-asset-[a-z0-9-]+\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/.test(host)
+    const parseAllowed = (value: string, allowS3AssetRedirect: boolean): URL | null => {
+      try {
+        const u = new URL(value)
+        if (u.protocol !== 'https:' || u.username || u.password || u.port) return null
+        const host = u.hostname.toLowerCase()
+        if (allowS3AssetRedirect ? isAllowedRedirectHost(host) : isAllowedOriginHost(host)) return u
+        return null
+      } catch {
+        return null
+      }
+    }
+    let current = parseAllowed(rawUrl, false)
+    if (!current) return null
+    const token = current.hostname.toLowerCase() === 'github.com' ? await this.resolveGitHubToken(project.path) : ''
+    try {
+      let response: Response | null = null
+      for (let hops = 0; hops < 6; hops++) {
+        const headers: Record<string, string> = { 'User-Agent': 'Kona-Desktop' }
+        if (hops === 0 && token && current.hostname.toLowerCase() === 'github.com') {
+          headers.Authorization = `Bearer ${token}`
+        }
+        response = await fetch(current.href, { headers, redirect: 'manual', signal: AbortSignal.timeout(12000) })
+        if (hops === 0 && (response.status === 401 || response.status === 403) && headers.Authorization) {
+          response = await fetch(current.href, { headers: { 'User-Agent': 'Kona-Desktop' }, redirect: 'manual', signal: AbortSignal.timeout(12000) })
+        }
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location')
+          if (!location) return null
+          const next = parseAllowed(new URL(location, current).href, true)
+          if (!next) return null
+          current = next
+          continue
+        }
+        break
+      }
+      if (!response || !response.ok) return null
+      const contentType = (response.headers.get('content-type') || '').split(';')[0]!.trim().toLowerCase()
+      if (!contentType.startsWith('image/') || contentType === 'image/svg+xml') return null
+      const maxBytes = 8 * 1024 * 1024
+      const declared = Number(response.headers.get('content-length') || 0)
+      if (declared > maxBytes) return null
+      const buf = Buffer.from(await response.arrayBuffer())
+      if (!buf.length || buf.length > maxBytes) return null
+      return { dataUrl: `data:${contentType};base64,${buf.toString('base64')}` }
+    } catch {
+      return null
     }
   }
 }
