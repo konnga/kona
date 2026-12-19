@@ -1163,6 +1163,9 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .history-workbench-body[data-has-detail] > .history-commits-pane { flex: 0 0 clamp(168px, 35%, 280px); border-bottom: 1px solid var(--au-line); }
 .history-commits-viewport { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .history-commits-skeleton { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--au-surface); }
+.history-branches-skeleton { display: flex; flex-direction: column; gap: 6px; padding: 12px 10px; }
+.history-branch-skeleton-row { display: flex; align-items: center; height: 26px; padding-inline: 6px; }
+.history-branch-skeleton-row .au-skeleton-block { width: 100%; height: 12px; border-radius: 4px; }
 .history-skeleton-row { display: flex; align-items: center; gap: 12px; height: 58px; flex: none; padding: 0 14px 0 16px; border-bottom: 1px solid color-mix(in srgb, var(--au-line) 55%, transparent); }
 .history-skeleton-dot.au-skeleton { width: 10px; flex: none; }
 .history-skeleton-dot .au-skeleton-block { width: 10px; height: 10px; }

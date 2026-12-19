@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSkeleton, BSpinner, BTextField, BVirtualList, type BVirtualListExpose, type VirtualListItem } from '@buddy-ui/vue'
 import { ArrowLeftRight, ArrowRight, Cloud, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, RefreshCw, Tag, X } from '@lucide/vue'
 import ActionButton from './ActionButton.vue'
+import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeFileTree from './ChangeFileTree.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import PanelFrame from './PanelFrame.vue'
@@ -507,7 +508,24 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
         <p v-if="stale" role="status" class="muted">{{ t('分支或历史已变化，请刷新。当前比较仍绑定原提交 ID。') }}</p>
         <p v-if="repository?.shallow" class="muted">{{ t('浅克隆：仅显示本机已有历史，更早的父提交可能无法比较。') }}</p>
       </div>
-      <div v-if="loading && !repository" class="history-state-empty"><BSpinner :label="t('读取分支')" /></div>
+      <div v-if="loading && !repository" class="history-layout" role="status" :aria-label="t('读取分支')">
+        <aside class="history-branches-pane history-branches-skeleton" aria-hidden="true">
+          <div v-for="width in ['56%', '72%', '64%', '48%', '78%', '60%', '68%']" :key="width" class="history-branch-skeleton-row">
+            <BSkeleton shape="text" :lines="1" :style="{ width }" :label="t('读取分支')" />
+          </div>
+        </aside>
+        <div class="history-main">
+          <div class="history-commits-skeleton">
+            <div v-for="(width, idx) in skeletonWidths" :key="idx" class="history-skeleton-row">
+              <BSkeleton class="history-skeleton-dot" shape="circle" :label="t('加载提交节点')" />
+              <div class="history-skeleton-body">
+                <BSkeleton class="history-skeleton-title" shape="text" :lines="1" :style="{ width }" :label="t('加载提交说明')" />
+                <BSkeleton class="history-skeleton-meta" shape="text" :lines="1" :label="t('加载提交信息')" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
       <p v-else-if="repository && !repository.isGit" class="muted history-state-empty">{{ t('当前目录不属于 Git 仓库。') }}</p>
       <div v-else-if="repository?.isGit" class="history-layout">
         <aside class="history-branches-pane" :aria-label="t('Git 分支与标签栏')">
@@ -777,9 +795,9 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                 </BDisclosureGroup>
                 <BSelectButton v-if="!base && selected.parents.length > 1" v-model="parent" :label="t('比较父提交')" :options="selected.parents.map((id, index) => ({ value: id, label: t('父提交 {0} · {1}', { 0: index + 1, 1: id.slice(0, 12) }) }))" @update:model-value="compare" />
                 <p v-if="detailError" role="alert" class="inspection-error">{{ detailError }}</p>
-                <BSpinner v-if="reading" :label="t('读取版本差异')" size="sm" />
               </div>
-              <div v-if="comparison" class="history-comparison">
+              <ChangeDiffSkeleton v-if="reading && !comparison" variant="panel" :label="t('读取版本差异')" />
+              <div v-else-if="comparison" class="history-comparison">
                 <div class="history-files" :aria-label="t('历史改动文件')">
                   <ChangeFileTree
                     v-if="comparison.files.length"
@@ -806,7 +824,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                       </ActionButton>
                     </div>
                   </div>
-                  <div v-if="patchLoading" class="history-state-empty"><BSpinner :label="t('读取文件差异')" size="sm" /></div>
+                  <ChangeDiffSkeleton v-if="patchLoading" variant="diff" :label="t('读取文件差异')" />
                   <BScrollArea v-else-if="preview" :label="t('历史文件差异')" class="history-diff-scroll">
                     <WorkspaceReviewDiff
                       :rows="rows"
