@@ -1,40 +1,199 @@
 import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AgentId, ChatItem, CreateSession, Session } from '../shared/protocol'
+import type { SessionUsage } from '../shared/session-metrics'
 import {
   parseReviewVerdict,
   type BlindReviewMember,
   type BlindReviewPost,
   type BlindReviewSession,
   type ChildPendingApproval,
+  type CollaborationPreset,
+  type CollaborationPresetMember,
+  type CollaborationRole,
   type CreateBlindReviewInput,
   type DispatchWorkerInput,
+  type LaunchCollaborationPresetInput,
+  type LaunchCollaborationPresetResult,
+  type MergeWorktreeInput,
+  type MergeWorktreeResult,
   type OrchestrationWorker,
+  type SaveCollaborationPresetInput,
+  type TokenSavingsBucket,
+  type TokenSavingsEvent,
+  type TokenSavingsKind,
+  type TokenSavingsSummary,
+  type WorkerContextMode,
+  type WorkerDeliveryMode,
   type WorkerQuestion,
+  type WorktreeMergeFile,
+  type WorktreeMergePreview,
+  type WorktreeMergeTarget,
 } from '../shared/orchestration'
 import type { PendingRequest } from '../shared/tasks'
 import { git } from './git-command'
+import { lookupRate } from './usage-pricing'
 import type { Store } from './store'
 import type { PlatformGovernanceService } from './platform-governance'
 
 const WORKERS_KEY = 'orchestration.workers.v1'
 const BLIND_REVIEWS_KEY = 'orchestration.blind-reviews.v1'
+const PRESETS_KEY = 'orchestration.presets.v1'
+const SESSION_PRESETS_KEY = 'orchestration.session-presets.v1'
+const TOKEN_SAVINGS_KEY = 'orchestration.token-savings.v1'
 
 export interface OrchestrationHost {
   createSession(input: CreateSession): Promise<Session>
   send(id: string, text: string): Promise<void>
   stop(id: string): Promise<void>
   isSessionBusy(id: string): boolean
+  hasActiveTerminal?(cwd: string): boolean
+  sessionUsage?(sessionId: string): SessionUsage
   pendingRequests(sessionId: string): PendingRequest[]
   notifyChanged(sessionId?: string): void
 }
 
 const ANON_LABELS = [t('成员 A'), t('成员 B'), t('成员 C'), t('成员 D'), t('成员 E')]
 
+function estimateTextTokens(text: string): number {
+  if (!text) return 0
+  let cjk = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0x4e00 && code <= 0x9fff) cjk++
+  }
+  const rest = text.length - cjk
+  return Math.max(1, Math.round(cjk * 1.15 + rest / 3.8))
+}
+
+function defaultPricingModel(agentId: AgentId): string {
+  switch (agentId) {
+    case 'codex': return 'gpt-5'
+    case 'claude': return 'claude-sonnet-4-5'
+    case 'dsh': return 'deepseek-chat'
+    default: return ''
+  }
+}
+
+function builtinPresets(): CollaborationPreset[] {
+  return [
+    {
+      id: 'builtin:plan-implement',
+      name: t('规划 + 实现（Codex → DeepSeek）'),
+      description: t('Codex 负责分析代码与制定计划，派发 DeepSeek Harness 在独立 Worktree 中编码实现。'),
+      builtin: true,
+      leadAgentId: 'codex',
+      autoOrchestrationMcp: true,
+      deliveryMode: 'auto',
+      contextMode: 'compact',
+      leadPrompt: t('你担任本次多 Agent 协作的主控规划者。请先阅读相关代码，输出清晰、可落地的实现计划（明确修改文件、关键设计与验证步骤）；计划确定后，直接调用 kona_dispatch_worker 将实现任务派发给协作团队中的实现者（使用 worktree 模式，并在 goal 中写明精确文件路径、关键函数与验证命令以减少子 Agent 重复扫仓），等待其完成后核对结果并向用户汇报可合并的分支与改动要点。'),
+      members: [
+        {
+          role: 'implementer',
+          label: t('代码实现'),
+          agentId: 'dsh',
+          mode: 'worktree',
+          instruction: t('严格按照主会话给出的计划在独立 Git Worktree 中完成编码实现与必要验证；完成后保持工作区整洁，汇总修改文件与验证结果。'),
+        },
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      id: 'builtin:plan-build-review',
+      name: t('规划 + 实现 + 审阅（三角色）'),
+      description: t('Codex 统筹规划，DeepSeek 在独立 Worktree 实现，Claude 只读代码评审把关。'),
+      builtin: true,
+      leadAgentId: 'codex',
+      autoOrchestrationMcp: true,
+      leadPrompt: t('你担任本次三角色协作的主控架构师。请先制定实现计划，调用 kona_dispatch_worker 派发实现者在 worktree 中完成代码，待实现完成后再派发只读审阅者检查边界条件与回归风险，最后综合反馈向用户汇报。'),
+      members: [
+        {
+          role: 'implementer',
+          label: t('代码实现'),
+          agentId: 'dsh',
+          mode: 'worktree',
+          instruction: t('按计划在独立 Worktree 完成功能实现与验证，明确列出改动文件与测试结果。'),
+        },
+        {
+          role: 'reviewer',
+          label: t('独立评审'),
+          agentId: 'claude',
+          mode: 'readonly',
+          instruction: t('以只读方式严格审阅改动，重点排查逻辑缺陷、边界遗漏、类型安全与回归风险，给出明确结论。'),
+        },
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      id: 'builtin:build-review',
+      name: t('开发 + 评审（Claude → Codex）'),
+      description: t('Claude Code 主力开发，完成后派发 Codex 进行只读独立评审。'),
+      builtin: true,
+      leadAgentId: 'claude',
+      autoOrchestrationMcp: true,
+      leadPrompt: t('你担任主力实现者。完成代码修改后，请调用 kona_dispatch_worker 派发只读评审者对改动进行独立代码审阅，根据高置信度反馈修复问题后再向用户交付。'),
+      members: [
+        {
+          role: 'reviewer',
+          label: t('代码评审'),
+          agentId: 'codex',
+          mode: 'readonly',
+          instruction: t('只读审阅当前工作区改动，重点核查正确性、边界条件与潜在回归，不要修改文件。'),
+        },
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      id: 'builtin:parallel-research',
+      name: t('并行只读调研（多视角排查）'),
+      description: t('同时派发多个 Agent 只读排查同一问题，汇总交叉印证后的根因与方案。'),
+      builtin: true,
+      leadAgentId: 'claude',
+      autoOrchestrationMcp: true,
+      leadPrompt: t('你担任调研主控。请先拆解排查维度，通过 kona_dispatch_worker 并行派发只读调研成员分头查证，等待全部结果回传后交叉印证并给出最终结论。'),
+      members: [
+        {
+          role: 'researcher',
+          label: t('架构与根因分析'),
+          agentId: 'codex',
+          mode: 'readonly',
+          instruction: t('只读排查调用链、核心状态机与根因，给出带文件行号的证据。'),
+        },
+        {
+          role: 'researcher',
+          label: t('边界与影响面排查'),
+          agentId: 'dsh',
+          mode: 'readonly',
+          instruction: t('只读检索相似路径、边界条件与潜在受影响模块，给出改动风险清单。'),
+        },
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+    },
+  ]
+}
+
+function roleLabel(role: CollaborationRole): string {
+  switch (role) {
+    case 'planner': return t('规划')
+    case 'implementer': return t('实现')
+    case 'reviewer': return t('评审')
+    case 'researcher': return t('调研')
+  }
+}
+
 export class OrchestrationService {
   private workers: OrchestrationWorker[]
   private reviews: BlindReviewSession[]
+  private customPresets: CollaborationPreset[]
+  private sessionPresets: Record<string, string>
+  private savings: TokenSavingsEvent[]
   private sessionWaiters = new Map<string, Set<() => void>>()
   private activeReviewJobs = new Set<string>()
   private closed = false
@@ -46,6 +205,9 @@ export class OrchestrationService {
   ) {
     this.workers = this.loadJson<OrchestrationWorker[]>(WORKERS_KEY, [])
     this.reviews = this.loadJson<BlindReviewSession[]>(BLIND_REVIEWS_KEY, [])
+    this.customPresets = this.loadJson<CollaborationPreset[]>(PRESETS_KEY, [])
+    this.sessionPresets = this.loadJson<Record<string, string>>(SESSION_PRESETS_KEY, {})
+    this.savings = this.loadJson<TokenSavingsEvent[]>(TOKEN_SAVINGS_KEY, [])
     // Mark any leftover in-flight workers/reviews from a prior daemon exit cleanly.
     let dirty = false
     for (const worker of this.workers) {
@@ -86,6 +248,546 @@ export class OrchestrationService {
     try { this.store.setSetting(BLIND_REVIEWS_KEY, JSON.stringify(this.reviews)) } catch {}
   }
 
+  private savePresets(): void {
+    if (this.customPresets.length > 40) this.customPresets.length = 40
+    try { this.store.setSetting(PRESETS_KEY, JSON.stringify(this.customPresets)) } catch {}
+  }
+
+  private saveSessionPresets(): void {
+    const keys = Object.keys(this.sessionPresets)
+    if (keys.length > 200) {
+      for (const stale of keys.slice(0, keys.length - 200)) delete this.sessionPresets[stale]
+    }
+    try { this.store.setSetting(SESSION_PRESETS_KEY, JSON.stringify(this.sessionPresets)) } catch {}
+  }
+
+  private saveTokenSavings(): void {
+    if (this.savings.length > 500) this.savings.length = 500
+    try { this.store.setSetting(TOKEN_SAVINGS_KEY, JSON.stringify(this.savings)) } catch {}
+  }
+
+  private estimateSessionContextTokens(sessionId: string): number {
+    const live = this.host.sessionUsage?.(sessionId)
+    if (live?.context?.used && live.context.used > 0) return live.context.used
+    try {
+      const items = this.store.items(sessionId)
+      if (!items.length) return 0
+      const textTokens = items.reduce((sum, item) => sum + estimateTextTokens(item.text || item.title || ''), 0)
+      return Math.max(800, textTokens + 600)
+    } catch {
+      return 0
+    }
+  }
+
+  private estimateInputReplayCostUsd(session: Session, tokens: number): number {
+    if (tokens <= 0) return 0
+    const model = session.model || defaultPricingModel(session.agentId)
+    if (!model) return 0
+    const rate = lookupRate(model, session.agentId)
+    if (!rate) return 0
+    const usage = this.host.sessionUsage?.(session.id)
+    const warm = Boolean(usage?.updatedAt && Date.now() - usage.updatedAt < 4.5 * 60_000)
+    // Use cache_read rate conservatively when parent prompt cache is likely warm.
+    const perMillion = warm && rate.cache_read !== undefined ? rate.cache_read : (rate.input ?? 0)
+    return Math.max(0, (tokens * perMillion) / 1e6)
+  }
+
+  private estimateModelTieringSavingsUsd(parent: Session, child: Session): { costSavedUsd: number; childTokens: number } {
+    if (parent.agentId === child.agentId && (parent.model || '') === (child.model || '')) {
+      return { costSavedUsd: 0, childTokens: 0 }
+    }
+    const childUsage = this.host.sessionUsage?.(child.id)
+    const tok = childUsage?.tokens
+    if (!tok || tok.total <= 0) return { costSavedUsd: 0, childTokens: 0 }
+    const parentModel = parent.model || defaultPricingModel(parent.agentId)
+    const childModel = child.model || defaultPricingModel(child.agentId)
+    if (!parentModel || !childModel) return { costSavedUsd: 0, childTokens: 0 }
+    const parentRate = lookupRate(parentModel, parent.agentId)
+    const childRate = lookupRate(childModel, child.agentId)
+    if (!parentRate || !childRate) return { costSavedUsd: 0, childTokens: 0 }
+
+    const cacheRead = tok.cacheRead ?? 0
+    const cacheWrite = tok.cacheWrite ?? 0
+    const freshInput = Math.max(0, tok.input - cacheRead - cacheWrite)
+    const costWith = (rate: typeof parentRate) =>
+      (freshInput * (rate.input ?? 0) +
+        cacheRead * (rate.cache_read ?? rate.input ?? 0) +
+        cacheWrite * (rate.cache_write ?? rate.input ?? 0) +
+        tok.output * (rate.output ?? 0)) / 1e6
+
+    const diff = costWith(parentRate) - costWith(childRate)
+    return {
+      costSavedUsd: diff > 0.0001 ? Math.round(diff * 100000) / 100000 : 0,
+      childTokens: tok.total,
+    }
+  }
+
+  private recordSaving(entry: Omit<TokenSavingsEvent, 'id' | 'createdAt'>): void {
+    if (entry.tokensSaved <= 0 && entry.costSavedUsd <= 0) return
+    this.savings.unshift({
+      ...entry,
+      id: randomUUID(),
+      tokensSaved: Math.max(0, Math.round(entry.tokensSaved)),
+      costSavedUsd: Math.max(0, Math.round(entry.costSavedUsd * 100000) / 100000),
+      createdAt: Date.now(),
+    })
+    this.saveTokenSavings()
+  }
+
+  private revokeWorkerSaving(workerId: string, kind: TokenSavingsKind): void {
+    const before = this.savings.length
+    this.savings = this.savings.filter(item => !(item.workerId === workerId && item.kind === kind))
+    if (this.savings.length !== before) this.saveTokenSavings()
+  }
+
+  tokenSavings(parentSessionId?: string, days?: number): TokenSavingsSummary {
+    const cutoff = days && days > 0 ? Date.now() - days * 86_400_000 : 0
+    const filtered = this.savings.filter(item =>
+      (!parentSessionId || item.parentSessionId === parentSessionId) &&
+      (!cutoff || item.createdAt >= cutoff),
+    )
+    const kinds: TokenSavingsKind[] = ['silent_delivery', 'batched_delivery', 'compact_context', 'model_tiering']
+    const bucketMap = new Map<TokenSavingsKind, TokenSavingsBucket>(
+      kinds.map(kind => [kind, { kind, count: 0, tokensSaved: 0, costSavedUsd: 0 }]),
+    )
+    let totalTokensSaved = 0
+    let totalCostSavedUsd = 0
+    for (const item of filtered) {
+      totalTokensSaved += item.tokensSaved
+      totalCostSavedUsd += item.costSavedUsd
+      const bucket = bucketMap.get(item.kind)
+      if (bucket) {
+        bucket.count += 1
+        bucket.tokensSaved += item.tokensSaved
+        bucket.costSavedUsd = Math.round((bucket.costSavedUsd + item.costSavedUsd) * 100000) / 100000
+      }
+    }
+    return {
+      totalTokensSaved,
+      totalCostSavedUsd: Math.round(totalCostSavedUsd * 100000) / 100000,
+      eventCount: filtered.length,
+      buckets: [...bucketMap.values()],
+      recent: structuredClone(filtered.slice(0, 12)),
+    }
+  }
+
+  // ---------------- Collaboration Presets ----------------
+
+  listPresets(): CollaborationPreset[] {
+    return structuredClone([...builtinPresets(), ...this.customPresets])
+  }
+
+  getPreset(presetId: string): CollaborationPreset | null {
+    const found = builtinPresets().find(p => p.id === presetId) ?? this.customPresets.find(p => p.id === presetId)
+    return found ? structuredClone(found) : null
+  }
+
+  sessionPreset(sessionId: string): CollaborationPreset | null {
+    const presetId = this.sessionPresets[sessionId]
+    return presetId ? this.getPreset(presetId) : null
+  }
+
+  shouldInjectMcp(sessionId: string): boolean {
+    const preset = this.sessionPreset(sessionId)
+    return Boolean(preset?.autoOrchestrationMcp)
+  }
+
+  savePreset(input: SaveCollaborationPresetInput): CollaborationPreset {
+    const name = input.name.trim().slice(0, 80)
+    if (!name) throw new Error(t('请填写协作预设名称。'))
+    const description = input.description.trim().slice(0, 300)
+    const leadPrompt = input.leadPrompt.trim().slice(0, 4000)
+    const members: CollaborationPresetMember[] = input.members
+      .map(m => ({
+        role: m.role,
+        label: m.label.trim().slice(0, 60) || roleLabel(m.role),
+        agentId: m.agentId,
+        ...(m.model?.trim() ? { model: m.model.trim().slice(0, 240) } : {}),
+        mode: m.mode,
+        instruction: m.instruction.trim().slice(0, 2000),
+      }))
+      .slice(0, 6)
+    if (!members.length) throw new Error(t('请至少添加一位协作子 Agent。'))
+
+    const now = Date.now()
+    const existingIndex = input.id && !input.id.startsWith('builtin:')
+      ? this.customPresets.findIndex(p => p.id === input.id)
+      : -1
+    const preset: CollaborationPreset = {
+      id: existingIndex >= 0 ? this.customPresets[existingIndex]!.id : `preset:${randomUUID().slice(0, 12)}`,
+      name,
+      description,
+      builtin: false,
+      leadAgentId: input.leadAgentId,
+      ...(input.leadModel?.trim() ? { leadModel: input.leadModel.trim().slice(0, 240) } : {}),
+      autoOrchestrationMcp: Boolean(input.autoOrchestrationMcp),
+      deliveryMode: input.deliveryMode ?? 'auto',
+      contextMode: input.contextMode ?? 'compact',
+      leadPrompt,
+      members,
+      createdAt: existingIndex >= 0 ? this.customPresets[existingIndex]!.createdAt : now,
+      updatedAt: now,
+    }
+    if (existingIndex >= 0) this.customPresets[existingIndex] = preset
+    else this.customPresets.unshift(preset)
+    this.savePresets()
+    this.host.notifyChanged()
+    return structuredClone(preset)
+  }
+
+  deletePreset(presetId: string): void {
+    if (presetId.startsWith('builtin:')) throw new Error(t('内置协作预设不可删除。'))
+    const before = this.customPresets.length
+    this.customPresets = this.customPresets.filter(p => p.id !== presetId)
+    if (this.customPresets.length !== before) {
+      for (const [sid, pid] of Object.entries(this.sessionPresets)) {
+        if (pid === presetId) delete this.sessionPresets[sid]
+      }
+      this.savePresets()
+      this.saveSessionPresets()
+      this.host.notifyChanged()
+    }
+  }
+
+  private buildPresetKickoffPrompt(preset: CollaborationPreset, goal: string): string {
+    const roster = preset.members.map((m, idx) => {
+      const modeText = m.mode === 'worktree' ? 'worktree' : 'readonly'
+      const modelText = m.model ? ` / model=${m.model}` : ''
+      const note = m.instruction ? `\n   - ${t('职责说明：{0}', { 0: m.instruction })}` : ''
+      return `${idx + 1}. ${m.label}（${roleLabel(m.role)}）：agentId=\`${m.agentId}\`（mode=\`${modeText}\`${modelText}）${note}`
+    }).join('\n')
+    const mcpHint = preset.autoOrchestrationMcp
+      ? t('当前会话已启用 Kona 编排 MCP（kona_dispatch_worker / kona_worker_status / kona_reply_worker），请直接使用上述成员的 agentId 与 mode 派发子 Agent。')
+      : t('若需由子 Agent 接力执行，请清晰输出可供用户一键派发给上述成员的任务说明。')
+    return [
+      t('[Kona 协作预设：{0}]', { 0: preset.name }),
+      ...(preset.leadPrompt ? [preset.leadPrompt] : []),
+      mcpHint,
+      '',
+      t('可用协作团队成员：'),
+      roster,
+      '',
+      t('本次任务目标：'),
+      goal,
+    ].join('\n')
+  }
+
+  async launchPreset(input: LaunchCollaborationPresetInput): Promise<LaunchCollaborationPresetResult> {
+    const project = this.store.project(input.projectId)
+    const preset = this.getPreset(input.presetId)
+    if (!preset) throw new Error(t('协作预设不存在。'))
+    const goal = input.goal.trim().slice(0, 16000)
+    if (!goal) throw new Error(t('请填写本次协作任务目标。'))
+    const title = input.title?.trim().slice(0, 120) || goal.replace(/\s+/g, ' ').slice(0, 48)
+
+    const session = await this.host.createSession({
+      projectId: project.id,
+      agentId: preset.leadAgentId,
+      ...(preset.leadModel ? { model: preset.leadModel } : {}),
+      isolated: false,
+    })
+    this.store.rename(session.id, `[${preset.name}] ${title}`.slice(0, 120))
+    this.sessionPresets[session.id] = preset.id
+    this.saveSessionPresets()
+
+    this.governance.recordAudit({
+      sessionId: session.id,
+      sessionTitle: title,
+      projectId: project.id,
+      agentId: preset.leadAgentId,
+      kind: 'tool',
+      action: t('启动协作预设'),
+      target: `${preset.name} (${preset.leadAgentId} → ${preset.members.map(m => m.agentId).join(', ')})`,
+      outcome: 'info',
+      detail: title,
+    })
+
+    const prompt = this.buildPresetKickoffPrompt(preset, goal)
+    await this.host.send(session.id, prompt)
+    this.host.notifyChanged(session.id)
+    return { session: this.store.session(session.id), preset }
+  }
+
+  // ---------------- One-Click Worktree Merge & Cleanup ----------------
+
+  private async gitCommitConfigArgs(cwd: string): Promise<string[]> {
+    const name = (await git(cwd, ['config', 'user.name'], undefined, 4000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+    const email = (await git(cwd, ['config', 'user.email'], undefined, 4000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+    const args: string[] = []
+    if (!name) args.push('-c', 'user.name=Kona')
+    if (!email) args.push('-c', 'user.email=kona@local')
+    return args
+  }
+
+  private resolveWorktreeMergeContext(target: WorktreeMergeTarget): {
+    worker: OrchestrationWorker | null
+    sourceSession: Session
+    parentSession: Session | null
+    targetCwd: string
+    projectPath: string
+    projectId: string
+  } {
+    let worker: OrchestrationWorker | null = null
+    let sourceSession: Session
+    let parentSession: Session | null = null
+
+    if (target.workerId) {
+      worker = this.workers.find(w => w.id === target.workerId) ?? null
+      if (!worker) throw new Error(t('协作子任务不存在。'))
+      if (worker.mode !== 'worktree') throw new Error(t('仅支持合并独立 Worktree 模式的子任务。'))
+      sourceSession = this.store.session(worker.childSessionId)
+      parentSession = this.store.session(worker.parentSessionId)
+    } else if (target.sessionId) {
+      sourceSession = this.store.session(target.sessionId)
+      if (!sourceSession.worktree) throw new Error(t('当前会话未使用独立 Worktree。'))
+      worker = this.workers.find(w => w.childSessionId === sourceSession.id) ?? null
+      if (worker) {
+        parentSession = (() => { try { return this.store.session(worker.parentSessionId) } catch { return null } })()
+      }
+    } else {
+      throw new Error(t('请指定需要合并的 Worktree 会话或子任务。'))
+    }
+
+    const project = this.store.project(sourceSession.projectId)
+    const targetCwd = parentSession?.cwd ?? project.path
+    if (resolve(sourceSession.cwd) === resolve(targetCwd)) {
+      throw new Error(t('源目录与目标目录相同，无需合并。'))
+    }
+    return {
+      worker,
+      sourceSession,
+      parentSession,
+      targetCwd,
+      projectPath: project.path,
+      projectId: project.id,
+    }
+  }
+
+  private async collectWorktreeFiles(sourceCwd: string, base: string): Promise<WorktreeMergeFile[]> {
+    const files: WorktreeMergeFile[] = []
+    const trackedRaw = (await git(sourceCwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-status', '-z', base, '--'], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8')
+    const tracked = trackedRaw.split('\0')
+    for (let i = 0; i + 1 < tracked.length; i += 2) {
+      if (tracked[i + 1]) files.push({ status: tracked[i]!, path: tracked[i + 1]! })
+    }
+    const untrackedRaw = (await git(sourceCwd, ['ls-files', '--others', '--exclude-standard', '-z'], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8')
+    for (const path of untrackedRaw.split('\0').filter(Boolean)) {
+      files.push({ status: '?', path })
+    }
+    return files.slice(0, 500)
+  }
+
+  async previewWorktreeMerge(target: WorktreeMergeTarget): Promise<WorktreeMergePreview> {
+    const { worker, sourceSession, parentSession, targetCwd } = this.resolveWorktreeMergeContext(target)
+    const alreadyMerged = Boolean(worker?.mergedAt)
+
+    const exists = await stat(sourceSession.cwd).then(s => s.isDirectory()).catch(() => false)
+    const targetBranch = (await git(targetCwd, ['rev-parse', '--abbrev-ref', 'HEAD'], undefined, 6000).catch(() => Buffer.alloc(0))).toString('utf8').trim() || 'HEAD'
+    if (!exists) {
+      return {
+        sourcePath: sourceSession.cwd,
+        targetPath: targetCwd,
+        sourceBranch: worker?.worktreeBranch ?? '',
+        targetBranch,
+        commitCount: worker?.mergedCommits ?? worker?.commitCount ?? 0,
+        dirtyCount: 0,
+        parentDirtyCount: 0,
+        files: [],
+        canMerge: false,
+        reason: alreadyMerged ? t('该 Worktree 已合并并清理。') : t('Worktree 目录已不存在，无法合并。'),
+        alreadyMerged,
+      }
+    }
+
+    const sourceBranch = (await git(sourceSession.cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], undefined, 6000)).toString('utf8').trim()
+    const sourceHead = (await git(sourceSession.cwd, ['rev-parse', 'HEAD'], undefined, 6000)).toString('utf8').trim()
+    const mergeBase = (await git(targetCwd, ['merge-base', 'HEAD', sourceHead], undefined, 6000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+      || sourceSession.baseCommit
+      || sourceHead
+    const commitCountRaw = (await git(sourceSession.cwd, ['rev-list', '--count', `${mergeBase}..${sourceHead}`], undefined, 6000).catch(() => Buffer.from('0'))).toString('utf8').trim()
+    const commitCount = Number(commitCountRaw) || 0
+    const dirtyRaw = (await git(sourceSession.cwd, ['status', '--porcelain'], undefined, 6000)).toString('utf8').trim()
+    const dirtyCount = dirtyRaw ? dirtyRaw.split(/\r?\n/).filter(Boolean).length : 0
+    const parentDirtyRaw = (await git(targetCwd, ['status', '--porcelain'], undefined, 6000)).toString('utf8').trim()
+    const parentDirtyCount = parentDirtyRaw ? parentDirtyRaw.split(/\r?\n/).filter(Boolean).length : 0
+    const files = await this.collectWorktreeFiles(sourceSession.cwd, mergeBase)
+
+    let reason: string | undefined
+    if (this.host.isSessionBusy(sourceSession.id) || (parentSession && this.host.isSessionBusy(parentSession.id))) {
+      reason = t('源会话或目标会话正在运行中，请等待结束后再合并。')
+    } else if (parentDirtyCount > 0) {
+      reason = t('目标工作区存在 {0} 处未提交改动，请先提交或暂存后再合并。', { 0: parentDirtyCount })
+    } else if (commitCount === 0 && dirtyCount === 0) {
+      reason = alreadyMerged ? t('该 Worktree 改动已合并到目标分支。') : t('该 Worktree 相对目标分支没有新的提交或文件改动。')
+    }
+
+    return {
+      sourcePath: sourceSession.cwd,
+      targetPath: targetCwd,
+      sourceBranch,
+      targetBranch,
+      commitCount,
+      dirtyCount,
+      parentDirtyCount,
+      files,
+      canMerge: !reason,
+      ...(reason ? { reason } : {}),
+      alreadyMerged,
+    }
+  }
+
+  async mergeWorktree(input: MergeWorktreeInput): Promise<MergeWorktreeResult> {
+    const { worker, sourceSession, parentSession, targetCwd, projectPath, projectId } = this.resolveWorktreeMergeContext(input)
+    if (this.host.isSessionBusy(sourceSession.id) || (parentSession && this.host.isSessionBusy(parentSession.id))) {
+      throw new Error(t('源会话或目标会话正在运行中，请等待结束后再合并。'))
+    }
+    const exists = await stat(sourceSession.cwd).then(s => s.isDirectory()).catch(() => false)
+    if (!exists) throw new Error(t('Worktree 目录已不存在，无法合并。'))
+
+    const parentDirtyRaw = (await git(targetCwd, ['status', '--porcelain'], undefined, 8000)).toString('utf8').trim()
+    if (parentDirtyRaw) {
+      throw new Error(t('目标工作区存在未提交改动，请先提交或暂存后再合并。'))
+    }
+
+    const sourceBranch = (await git(sourceSession.cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], undefined, 8000)).toString('utf8').trim()
+    const targetBranch = (await git(targetCwd, ['rev-parse', '--abbrev-ref', 'HEAD'], undefined, 8000)).toString('utf8').trim()
+    const dirtyRaw = (await git(sourceSession.cwd, ['status', '--porcelain'], undefined, 8000)).toString('utf8').trim()
+    const dirtyCount = dirtyRaw ? dirtyRaw.split(/\r?\n/).filter(Boolean).length : 0
+
+    let autoCommitted = false
+    if (dirtyCount > 0) {
+      if (input.autoCommitDirty === false) {
+        throw new Error(t('Worktree 包含未提交改动，请先在子会话提交或勾选自动提交未提交改动。'))
+      }
+      await git(sourceSession.cwd, ['add', '-A'], undefined, 15000, undefined, true)
+      const cfgArgs = await this.gitCommitConfigArgs(sourceSession.cwd)
+      const autoMsg = `chore(worktree): ${worker?.title || sourceSession.title || sourceBranch}`
+      await git(sourceSession.cwd, [...cfgArgs, 'commit', '-m', autoMsg], undefined, 15000, undefined, true)
+      autoCommitted = true
+    }
+
+    const sourceHead = (await git(sourceSession.cwd, ['rev-parse', 'HEAD'], undefined, 8000)).toString('utf8').trim()
+    const mergeBase = (await git(targetCwd, ['merge-base', 'HEAD', sourceHead], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+      || sourceSession.baseCommit
+      || sourceHead
+    const commitsRaw = (await git(sourceSession.cwd, ['rev-list', `${mergeBase}..${sourceHead}`], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+    const commitCount = commitsRaw ? commitsRaw.split(/\r?\n/).filter(Boolean).length : 0
+    if (commitCount === 0) {
+      return {
+        status: 'noop',
+        commitsApplied: 0,
+        autoCommitted,
+        worktreeCleaned: false,
+        branchDeleted: false,
+        message: t('该 Worktree 相对目标分支没有新的提交可合并。'),
+      }
+    }
+
+    const label = worker?.title || sourceSession.title || sourceBranch
+    const commitMessage = input.commitMessage?.trim().slice(0, 240)
+      || (input.mode === 'squash' ? `feat(worktree): ${label}` : `Merge worktree '${sourceBranch}': ${label}`)
+    const targetCfgArgs = await this.gitCommitConfigArgs(targetCwd)
+
+    try {
+      if (input.mode === 'squash') {
+        await git(targetCwd, ['merge', '--squash', sourceHead], undefined, 25000, undefined, true)
+        const staged = (await git(targetCwd, ['diff', '--cached', '--name-only'], undefined, 8000)).toString('utf8').trim()
+        if (staged) {
+          await git(targetCwd, [...targetCfgArgs, 'commit', '-m', commitMessage], undefined, 15000, undefined, true)
+        }
+      } else {
+        await git(targetCwd, [...targetCfgArgs, 'merge', '--no-ff', '-m', commitMessage, sourceHead], undefined, 25000, undefined, true)
+      }
+    } catch {
+      const unmergedRaw = (await git(targetCwd, ['diff', '--name-only', '--diff-filter=U'], undefined, 8000).catch(() => Buffer.alloc(0))).toString('utf8').trim()
+      if (unmergedRaw) {
+        const conflictFiles = unmergedRaw.split(/\r?\n/).filter(Boolean)
+        this.governance.recordAudit({
+          sessionId: parentSession?.id ?? sourceSession.id,
+          sessionTitle: parentSession?.title ?? sourceSession.title,
+          projectId,
+          agentId: sourceSession.agentId,
+          kind: 'worktree',
+          action: t('合并 Worktree 存在冲突'),
+          target: `${sourceBranch} → ${targetBranch}`,
+          outcome: 'info',
+          detail: t('冲突文件：{0}', { 0: conflictFiles.join(', ') }),
+        })
+        this.host.notifyChanged(parentSession?.id ?? sourceSession.id)
+        return {
+          status: 'conflicts',
+          commitsApplied: 0,
+          autoCommitted,
+          worktreeCleaned: false,
+          branchDeleted: false,
+          conflictFiles,
+          message: t('合并时出现冲突（{0} 个文件），请前往目标会话「工作区 → 变更」解决冲突后继续提交。', { 0: conflictFiles.length }),
+        }
+      }
+      throw new Error(t('合并 Worktree 分支失败，请检查 Git 状态。'))
+    }
+
+    let worktreeCleaned = false
+    let branchDeleted = false
+    if (input.cleanupWorktree !== false) {
+      const normalizedSource = resolve(sourceSession.cwd)
+      const busyTerminal = this.host.hasActiveTerminal?.(normalizedSource) ?? false
+      if (!busyTerminal && normalizedSource !== resolve(projectPath)) {
+        try {
+          await git(projectPath, ['worktree', 'remove', normalizedSource], undefined, 15000, undefined, true)
+          worktreeCleaned = true
+          if (sourceBranch && sourceBranch !== 'HEAD' && sourceBranch !== targetBranch) {
+            try {
+              await git(projectPath, ['branch', input.mode === 'squash' ? '-D' : '-d', sourceBranch], undefined, 10000, undefined, true)
+              branchDeleted = true
+            } catch {
+              // Keep branch if git declines deletion.
+            }
+          }
+        } catch {
+          // Merge already succeeded; keep cleanup failure non-fatal.
+        }
+      }
+    }
+
+    if (worker) {
+      worker.mergedAt = Date.now()
+      worker.mergeMode = input.mode
+      worker.mergedCommits = commitCount
+      worker.commitCount = commitCount
+      worker.dirtyCount = 0
+      worker.worktreeBranch = sourceBranch
+      worker.worktreeCleaned = worktreeCleaned
+      this.saveWorkers()
+    }
+
+    this.governance.recordAudit({
+      sessionId: parentSession?.id ?? sourceSession.id,
+      sessionTitle: parentSession?.title ?? sourceSession.title,
+      projectId,
+      agentId: sourceSession.agentId,
+      kind: 'worktree',
+      action: input.mode === 'squash' ? t('压缩合并 Worktree') : t('一键合并 Worktree'),
+      target: `${sourceBranch} → ${targetBranch}`,
+      outcome: 'passed',
+      detail: worktreeCleaned
+        ? t('已合入 {0} 个提交并清理 Worktree', { 0: commitCount })
+        : t('已合入 {0} 个提交', { 0: commitCount }),
+    })
+    this.host.notifyChanged(parentSession?.id ?? sourceSession.id)
+
+    return {
+      status: 'merged',
+      commitsApplied: commitCount,
+      autoCommitted,
+      worktreeCleaned,
+      branchDeleted,
+      message: worktreeCleaned
+        ? t('已将 {0}（{1} 个提交）合并到 {2}，并清理 Worktree。', { 0: sourceBranch, 1: commitCount, 2: targetBranch })
+        : t('已将 {0}（{1} 个提交）合并到 {2}。', { 0: sourceBranch, 1: commitCount, 2: targetBranch }),
+    }
+  }
+
   mcpConfig(): { command: string; args: string[]; env: Record<string, string> } {
     const scriptPath = fileURLToPath(new URL('./kona-orchestration-mcp.js', import.meta.url))
     return {
@@ -115,10 +817,14 @@ export class OrchestrationService {
     const modeNote = worker.mode === 'worktree'
       ? t('你正在独立的 Git Worktree 分支中执行开发任务。完成后请确保代码干净，不要执行 git push 或切换分支。')
       : t('你是只读分析与审阅协作者：请仅阅读、分析、排查或评审，不要修改项目文件，也不要运行会改动文件或 Git 状态的命令。')
+    const focusNote = worker.contextMode === 'compact'
+      ? t('请优先直接读取任务目标中提到的相关文件，避免不必要的全仓扫描，并给出精炼结论。')
+      : ''
     const askNote = t('若遇到影响方向的关键歧义且无法从代码中确定，请明确列出问题与选项，并结束本轮回复等待主会话或用户答复。')
     return [
       t('[Kona 协作子任务：{0}]', { 0: worker.title }),
       modeNote,
+      ...(focusNote ? [focusNote] : []),
       askNote,
       ...(parentContext ? ['', parentContext] : []),
       '',
@@ -137,6 +843,10 @@ export class OrchestrationService {
     const title = input.title.trim().slice(0, 120) || input.goal.replace(/\s+/g, ' ').slice(0, 48)
     const goal = input.goal.trim().slice(0, 16000)
     if (!goal) throw new Error(t('请填写子任务目标。'))
+
+    const boundPreset = this.sessionPreset(parent.id)
+    const deliveryMode: WorkerDeliveryMode = input.deliveryMode ?? boundPreset?.deliveryMode ?? 'auto'
+    const contextMode: WorkerContextMode = input.contextMode ?? boundPreset?.contextMode ?? 'compact'
 
     const childSession = await this.host.createSession({
       projectId: parent.projectId,
@@ -157,6 +867,8 @@ export class OrchestrationService {
       title,
       goal,
       mode: input.mode,
+      deliveryMode,
+      contextMode,
       status: 'queued',
       createdAt: Date.now(),
       endedAt: null,
@@ -184,9 +896,32 @@ export class OrchestrationService {
     })
 
     const parentBundle = await this.governance.buildContextBundle(parent.id).catch(() => null)
+    let contextText = parentBundle?.markdown
+    if (contextMode === 'compact' && parentBundle) {
+      const compactLines = [
+        t('工作目录：`{0}`{1}', { 0: parent.cwd, 1: parentBundle.branch ? t(' · 分支：`{0}`', { 0: parentBundle.branch }) : '' }),
+        ...(parentBundle.changedFiles.length ? [t('父工作区变更文件（{0}）：{1}', { 0: parentBundle.changedFiles.length, 1: parentBundle.changedFiles.slice(0, 8).join(', ') })] : []),
+      ]
+      const compactText = compactLines.join('\n')
+      const trimmedTokens = estimateTextTokens(parentBundle.markdown) - estimateTextTokens(compactText)
+      if (trimmedTokens >= 40) {
+        const childRateModel = childSession.model || defaultPricingModel(childSession.agentId)
+        const childRate = childRateModel ? lookupRate(childRateModel, childSession.agentId) : null
+        const costSavedUsd = childRate?.input ? (trimmedTokens * childRate.input) / 1e6 : 0
+        this.recordSaving({
+          kind: 'compact_context',
+          parentSessionId: parent.id,
+          workerId: worker.id,
+          tokensSaved: trimmedTokens,
+          costSavedUsd,
+          detail: t('精简派发上下文：{0}', { 0: worker.title }),
+        })
+      }
+      contextText = compactText
+    }
     // Worktree workers start immediately in parallel; readonly workers wait if parent's cwd is busy.
     if (worker.mode === 'worktree' || !this.host.isSessionBusy(parent.id)) {
-      this.startWorkerRun(worker, this.buildWorkerPrompt(worker, undefined, parentBundle?.markdown))
+      this.startWorkerRun(worker, this.buildWorkerPrompt(worker, undefined, contextText))
     } else {
       this.host.notifyChanged(parent.id)
     }
@@ -345,6 +1080,36 @@ export class OrchestrationService {
           } catch {}
         }
         this.saveWorkers()
+        const parentSession = (() => { try { return this.store.session(worker.parentSessionId) } catch { return null } })()
+        const childSession = (() => { try { return this.store.session(sessionId) } catch { return null } })()
+        if (parentSession && childSession) {
+          // Record heterogeneous model tiering savings from real observed tokens.
+          const tier = this.estimateModelTieringSavingsUsd(parentSession, childSession)
+          if (tier.costSavedUsd > 0) {
+            this.recordSaving({
+              kind: 'model_tiering',
+              parentSessionId: parentSession.id,
+              workerId: worker.id,
+              tokensSaved: 0,
+              costSavedUsd: tier.costSavedUsd,
+              detail: t('{0} 承担 {1} Token（相比主控 {2}）', { 0: childSession.agentId, 1: tier.childTokens, 2: parentSession.agentId }),
+            })
+          }
+          // Record silent delivery savings when we avoid waking the parent session.
+          if (worker.deliveryMode === 'silent' && (worker.status === 'completed' || worker.status === 'failed')) {
+            const parentCtx = this.estimateSessionContextTokens(parentSession.id)
+            if (parentCtx > 0) {
+              this.recordSaving({
+                kind: 'silent_delivery',
+                parentSessionId: parentSession.id,
+                workerId: worker.id,
+                tokensSaved: parentCtx,
+                costSavedUsd: this.estimateInputReplayCostUsd(parentSession, parentCtx),
+                detail: t('静默交付免唤醒主控：{0}', { 0: worker.title }),
+              })
+            }
+          }
+        }
         this.host.notifyChanged(worker.parentSessionId)
         if (!this.host.isSessionBusy(worker.parentSessionId)) {
           void this.deliverCompletedWorkers(worker.parentSessionId)
@@ -361,10 +1126,58 @@ export class OrchestrationService {
     }
   }
 
+  private formatWorkerDeliveryBlock(w: OrchestrationWorker): string {
+    const wtInfo = w.mode === 'worktree' && w.worktreeBranch
+      ? t('\nWorktree 分支：{0}（新增 {1} 个提交，{2} 处未提交改动；未自动合并）', { 0: w.worktreeBranch, 1: w.commitCount ?? 0, 2: w.dirtyCount ?? 0 })
+      : ''
+    return [
+      `### ${w.title}（${w.agentId} · ${w.status === 'completed' ? t('已完成') : t('失败')}）${wtInfo}`,
+      w.summary.slice(0, 2000),
+    ].join('\n')
+  }
+
+  async deliverWorker(workerId: string): Promise<OrchestrationWorker> {
+    const worker = this.workers.find(w => w.id === workerId)
+    if (!worker) throw new Error(t('协作子任务不存在。'))
+    if (worker.status !== 'completed' && worker.status !== 'failed') {
+      throw new Error(t('子任务尚未结束，无法回传。'))
+    }
+    const parent = this.store.session(worker.parentSessionId)
+    if (parent.archived) throw new Error(t('父会话已归档，无法回传结果。'))
+    if (this.host.isSessionBusy(parent.id)) throw new Error(t('主会话正在运行中，请稍后再回传。'))
+
+    // Revoke silent_delivery saving since the user explicitly opted to wake the parent session.
+    this.revokeWorkerSaving(worker.id, 'silent_delivery')
+    worker.delivered = true
+    this.saveWorkers()
+
+    const message = [
+      t('[收到 {0} 个协作子 Agent 的执行结果]', { 0: 1 }),
+      t('以下为各子任务的回传摘要，请结合这些结果继续推进或向用户汇报：'),
+      '',
+      this.formatWorkerDeliveryBlock(worker),
+    ].join('\n\n')
+
+    await this.host.send(parent.id, message)
+    this.host.notifyChanged(parent.id)
+    return structuredClone(worker)
+  }
+
   private async deliverCompletedWorkers(parentSessionId: string): Promise<void> {
     if (this.closed || this.host.isSessionBusy(parentSessionId)) return
+    const autoPendingActive = this.workers.some(
+      w => w.parentSessionId === parentSessionId &&
+        w.deliveryMode !== 'silent' &&
+        ['queued', 'running', 'awaiting_approval', 'awaiting_caller'].includes(w.status),
+    )
+    // Parallel barrier: wait for sibling auto-delivery workers so we wake parent once instead of N times.
+    if (autoPendingActive) return
+
     const ready = this.workers.filter(
-      w => w.parentSessionId === parentSessionId && !w.delivered && (w.status === 'completed' || w.status === 'failed'),
+      w => w.parentSessionId === parentSessionId &&
+        w.deliveryMode !== 'silent' &&
+        !w.delivered &&
+        (w.status === 'completed' || w.status === 'failed'),
     )
     if (!ready.length) return
     const parent = (() => { try { return this.store.session(parentSessionId) } catch { return null } })()
@@ -373,15 +1186,22 @@ export class OrchestrationService {
     for (const w of ready) w.delivered = true
     this.saveWorkers()
 
-    const blocks = ready.map(w => {
-      const wtInfo = w.mode === 'worktree' && w.worktreeBranch
-        ? t('\nWorktree 分支：{0}（新增 {1} 个提交，{2} 处未提交改动；未自动合并）', { 0: w.worktreeBranch, 1: w.commitCount ?? 0, 2: w.dirtyCount ?? 0 })
-        : ''
-      return [
-        `### ${w.title}（${w.agentId} · ${w.status === 'completed' ? t('已完成') : t('失败')}）${wtInfo}`,
-        w.summary.slice(0, 2000),
-      ].join('\n')
-    })
+    if (ready.length >= 2) {
+      const parentCtx = this.estimateSessionContextTokens(parent.id)
+      const savedWakeups = ready.length - 1
+      if (parentCtx > 0) {
+        const tokensSaved = parentCtx * savedWakeups
+        this.recordSaving({
+          kind: 'batched_delivery',
+          parentSessionId: parent.id,
+          tokensSaved,
+          costSavedUsd: this.estimateInputReplayCostUsd(parent, tokensSaved),
+          detail: t('合并 {0} 个并行子任务为 1 次主控回传', { 0: ready.length }),
+        })
+      }
+    }
+
+    const blocks = ready.map(w => this.formatWorkerDeliveryBlock(w))
 
     const message = [
       t('[收到 {0} 个协作子 Agent 的执行结果]', { 0: ready.length }),
