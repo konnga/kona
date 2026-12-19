@@ -1077,11 +1077,17 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   width: max-content;
 }
 .global-terminal-tab {
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 96px;
   max-width: 210px;
+  min-height: 28px;
   border-radius: var(--au-radius-small);
+  transition: background-color var(--au-duration), color var(--au-duration);
+}
+.global-terminal-tab:not([data-active]):hover {
+  background: var(--au-item-hover);
 }
 .global-terminal-tab[data-active] {
   background: var(--au-surface);
@@ -1092,14 +1098,23 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
 }
 .global-terminal-tab > [role='tab'] {
   min-width: 0;
+  width: 100%;
   flex: 1;
   gap: 6px;
-  min-height: 26px;
-  height: 26px;
-  padding: 0 4px 0 8px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 28px 0 8px;
   justify-content: flex-start;
   font-size: 12px;
   font-weight: 400;
+  background: transparent;
+}
+.global-terminal-tab:not([data-exited]):hover > [role='tab'] {
+  color: var(--au-text);
+}
+.global-terminal-tab > [role='tab'].au-button[data-variant='ghost']:is(:hover, :active):not(:disabled) {
+  background-color: transparent;
+  transform: none;
 }
 .global-terminal-tab[data-active] > [role='tab'] {
   color: var(--au-text);
@@ -1125,16 +1140,35 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   height: 13px;
   flex: none;
 }
-.global-terminal-tab > button:last-child {
-  min-width: 24px;
-  width: 24px;
-  min-height: 24px;
-  height: 24px;
-  padding: 4px;
+.global-terminal-tab > button:last-child.au-button {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block: 0;
+  margin-block: auto;
+  z-index: 1;
+  min-width: 20px;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--au-text-secondary);
   opacity: 0;
 }
-.global-terminal-tab:is([data-active], [data-closing], :hover, :focus-within) > button:last-child {
+.global-terminal-tab > button:last-child.au-button .lucide {
+  width: 12px;
+  height: 12px;
+}
+.global-terminal-tab:is([data-active], [data-closing], :hover, :focus-within) > button:last-child.au-button {
   opacity: 1;
+}
+.global-terminal-tab > button:last-child.au-button[data-variant='ghost']:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--au-text) 10%, transparent);
+  color: var(--au-text);
+}
+.global-terminal-tab > button:last-child.au-button[data-variant='ghost']:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--au-text) 16%, transparent);
+  transform: none;
 }
 .global-terminal-header > button,
 .global-terminal-actions > button {
@@ -1338,7 +1372,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   .global-terminal-dock:not([data-maximized]) {
     max-height: 55dvh;
   }
-  .global-terminal-tab > button:last-child {
+  .global-terminal-tab > button:last-child.au-button {
     opacity: 1;
   }
   .global-terminal-split-btn,

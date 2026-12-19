@@ -481,18 +481,34 @@ html[data-window-chrome='macos'] .floating-workspace[data-narrow] {
   max-width: calc(100% - 136px);
 }
 
-.floating-workspace-tab {
+.workspace-content-tab.floating-workspace-tab {
   min-width: 96px;
   max-width: 196px;
+  min-height: 30px;
 }
 
-.floating-workspace-tab[data-active] {
+.workspace-content-tab.floating-workspace-tab[data-active] {
   background: var(--au-surface);
   box-shadow: inset 0 0 0 1px var(--au-line);
 }
 
-.floating-workspace-tab > [role='tab'] {
-  padding: 5px 4px 5px 8px;
+.workspace-content-tab.floating-workspace-tab > [role='tab'] {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 30px 0 8px;
+}
+
+.workspace-content-tab.floating-workspace-tab > button:last-child.au-button {
+  inset-inline-end: 5px;
+  min-width: 20px;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+}
+
+.workspace-content-tab.floating-workspace-tab > button:last-child.au-button .lucide {
+  width: 12px;
+  height: 12px;
 }
 
 .floating-workspace-new-tab {
