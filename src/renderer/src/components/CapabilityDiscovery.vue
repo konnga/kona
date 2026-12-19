@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { t, liveI18n } from '../i18n'
-import ActionButton from './ActionButton.vue'
+import { intlLocale, t, liveI18n } from '../i18n'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { BButton, BSelectButton, BSpinner, BTextField } from '@buddy-ui/vue'
-import { ChevronRight, RefreshCw, Search } from '@lucide/vue'
+import { BButton, BSearchField, BSegmentedControl, BSpinner } from '@buddy-ui/vue'
+import { ChevronRight, Download, Star } from '@lucide/vue'
 import type {
   McpMarketCandidate,
   McpMarketItem,
@@ -22,12 +21,19 @@ const props = defineProps<{
   canInstall: boolean
   contextId: string
   active: boolean
+  installed?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ skill: [SkillMarketBundle]; mcp: [McpMarketCandidate] }>()
 type Source = SkillMarketSource | McpMarketSource | 'local'
-type Entry = { key: string; title: string; description: string; source: string } & (
-  { skill: SkillMarketItem } | { mcp: McpMarketItem } | { local: McpMarketCandidate }
-)
+type Entry = {
+  key: string
+  title: string
+  description: string
+  source: string
+  installs?: number
+  stars?: number | null
+  tags?: string[]
+} & ({ skill: SkillMarketItem } | { mcp: McpMarketItem } | { local: McpMarketCandidate })
 const skillSources = [
   { value: 'skills-sh', label: 'skills.sh' },
   { value: 'skillhub', label: 'SkillHub' },
@@ -65,6 +71,15 @@ const shown = computed(() => {
     ? rows.value.filter((r) => (r.title + ' ' + r.description).toLocaleLowerCase().includes(q))
     : rows.value
 })
+const countFormatter = computed(
+  () => new Intl.NumberFormat(intlLocale(), { notation: 'compact', maximumFractionDigits: 1 }),
+)
+function formatCount(value: number) {
+  return countFormatter.value.format(value)
+}
+function isInstalled(title: string) {
+  return Boolean(props.installed?.has(title))
+}
 function message(e: unknown) {
   return e instanceof Error
     ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
@@ -76,6 +91,8 @@ function skillEntry(skill: SkillMarketItem): Entry {
     title: skill.name,
     description: skill.description,
     source: skill.repository || skill.source,
+    installs: skill.installs,
+    stars: skill.stars,
     skill,
   }
 }
@@ -150,6 +167,7 @@ async function load(append = false) {
         title: mcp.name,
         description: mcp.description,
         source: mcp.publisher || src,
+        tags: mcp.tags,
         mcp,
       }))
       count = r.total
@@ -200,6 +218,20 @@ function search() {
   applied.value = q
   void load()
 }
+function clearSearch() {
+  inputError.value = ''
+  if (source.value === 'local') return
+  if (applied.value) {
+    applied.value = ''
+    void load()
+  }
+}
+defineExpose({
+  reload: () => {
+    if (selected.value) void inspect(selected.value)
+    else void load()
+  },
+})
 watch(
   () => props.active,
   (active) => {
@@ -238,72 +270,86 @@ onBeforeUnmount(() => {
     @mcp="emit('mcp', $event)"
   />
   <section v-else class="cap-discovery" :aria-label="kind === 'skill' ? t('Skill 市场') : t('MCP 市场')">
-    <div class="cap-actions">
-      <BSelectButton
+    <div class="market-toolbar">
+      <BSegmentedControl
+        class="market-sources"
         :model-value="source"
         :label="t('市场来源')"
         :options="sources"
         @update:model-value="chooseSource"
-      /><ActionButton
-        icon-only
-        size="sm"
-        variant="ghost"
-        :disabled="busy"
-        :label="source === 'local' ? t('重新扫描') : t('刷新市场')"
-        @click="load()"
-        ><RefreshCw aria-hidden="true"
-      /></ActionButton>
-    </div>
-    <form class="cap-market-search" @submit.prevent="search">
-      <BTextField
-        v-model="draft"
-        :label="source === 'local' ? t('筛选本机包') : t('搜索市场')"
-        hidden-label
-        :maxlength="kind === 'skill' ? 120 : 200"
-        :placeholder="
-          source === 'local'
-            ? t('按包名筛选')
-            : kind === 'skill'
-              ? t('搜索 Skill 或输入 GitHub 仓库地址')
-              : t('搜索 MCP 服务')
-        "
       />
-      <ActionButton v-if="source !== 'local'" type="submit" size="sm" icon-only :label="t('搜索市场')"
-        ><Search aria-hidden="true"
-      /></ActionButton>
-    </form>
-    <p v-if="inputError || error" class="capability-error" role="alert">
-      {{ inputError || error }} <BButton v-if="error" size="sm" @click="load(retryMore)">{{ t('重试') }}</BButton>
-      <BButton
-        v-if="error && source === 'mcpso'"
-        size="sm"
-        variant="ghost"
-        @click="chooseSource('modelscope', true)"
-        >{{ t('在魔搭查找') }}</BButton
-      >
-    </p>
-    <details v-if="notices.length">
+      <div class="market-search">
+        <BSearchField
+          v-model="draft"
+          :label="source === 'local' ? t('筛选本机包') : t('搜索市场')"
+          hidden-label
+          :maxlength="kind === 'skill' ? 120 : 200"
+          :placeholder="
+            source === 'local'
+              ? t('按包名筛选')
+              : kind === 'skill'
+                ? t('搜索 Skill 或输入 GitHub 仓库地址')
+                : t('搜索 MCP 服务')
+          "
+          @search="search"
+          @clear="clearSearch"
+        />
+      </div>
+    </div>
+    <div v-if="inputError || error" class="market-error" role="alert">
+      <span>{{ inputError || error }}</span>
+      <div v-if="error" class="market-error-actions">
+        <BButton size="sm" @click="load(retryMore)">{{ t('重试') }}</BButton>
+        <BButton
+          v-if="source === 'mcpso'"
+          size="sm"
+          variant="ghost"
+          @click="chooseSource('modelscope', true)"
+        >{{ t('在魔搭查找') }}</BButton>
+      </div>
+    </div>
+    <details v-if="notices.length" class="market-notices">
       <summary>{{ t('扫描提示（') }}{{ notices.length }}）</summary>
       <p v-for="note in notices" :key="note">{{ note }}</p>
     </details>
-    <BSpinner v-if="busy && !rows.length" :label="source === 'local' ? t('正在扫描本机包') : t('正在读取市场')" />
+    <div v-if="busy && !rows.length" class="market-loading" role="status">
+      <BSpinner size="sm" :label="source === 'local' ? t('正在扫描本机包') : t('正在读取市场')" />
+      <span>{{ source === 'local' ? t('正在扫描本机包') : t('正在读取市场') }}</span>
+    </div>
     <p v-else-if="ready && !shown.length" class="capability-empty" role="status">
       {{ source === 'local' && !rows.length ? t('没有发现本机 MCP 包') : t('没有匹配的结果') }}
     </p>
     <ul v-if="shown.length" class="market-results">
       <li v-for="row in shown" :key="row.key">
         <button type="button" class="market-item" :aria-label="t('预览 ') + row.title" @click="inspect(row)">
-          <span
-            ><strong>{{ row.title }}</strong
-            ><span v-if="row.description" class="summary">{{ row.description }}</span
-            ><small>{{ row.source }}</small></span
-          ><ChevronRight aria-hidden="true" />
+          <span class="market-item-main">
+            <span class="market-item-head">
+              <strong>{{ row.title }}</strong>
+              <span v-if="isInstalled(row.title)" class="market-installed">{{ t('已安装') }}</span>
+            </span>
+            <span v-if="row.description" class="market-desc">{{ row.description }}</span>
+            <span class="market-meta">
+              <span class="market-source">{{ row.source }}</span>
+              <span v-for="tag in (row.tags ?? []).slice(0, 3)" :key="tag" class="market-tag">{{ tag }}</span>
+            </span>
+          </span>
+          <span class="market-item-trailing">
+            <span v-if="row.installs" class="market-stat">
+              <Download aria-hidden="true" />{{ formatCount(row.installs) }}
+            </span>
+            <span v-if="row.stars" class="market-stat">
+              <Star aria-hidden="true" />{{ formatCount(row.stars) }}
+            </span>
+            <ChevronRight class="market-chevron" aria-hidden="true" />
+          </span>
         </button>
       </li>
     </ul>
-    <BButton v-if="hasMore && !error" size="sm" :disabled="busy" @click="load(true)"
-      >{{ t('加载更多（') }}{{ rows.length }} / {{ total }}）</BButton
-    >
+    <div v-if="hasMore && !error" class="market-footer">
+      <BButton size="sm" variant="secondary" :disabled="busy" @click="load(true)">
+        {{ t('加载更多（') }}{{ rows.length }} / {{ total }}）
+      </BButton>
+    </div>
   </section>
 </template>
 <style scoped>
@@ -312,22 +358,72 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-width: 0;
 }
-.cap-market-search {
+.market-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.cap-market-search > :first-child {
-  flex: 1;
   min-width: 0;
+}
+.market-sources {
+  flex: none;
+}
+.market-search {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.market-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--au-danger) 30%, var(--au-line));
+  border-radius: var(--au-radius-control);
+  background: color-mix(in srgb, var(--au-danger) 7%, var(--au-surface));
+  color: var(--au-danger);
+  font-size: 13px;
+}
+.market-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.market-notices {
+  padding: 8px 12px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-control);
+  background: var(--au-bg);
+  font-size: 12px;
+  color: var(--au-text-secondary);
+}
+.market-notices summary {
+  cursor: pointer;
+}
+.market-notices p {
+  margin: 6px 0 0;
+}
+.market-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 12px;
+  color: var(--au-text-secondary);
+  font-size: 13px;
 }
 .market-results {
   list-style: none;
   padding: 0;
   margin: 0;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-control);
+  background: var(--au-surface);
+  overflow: hidden;
 }
-.market-results li {
-  border-bottom: 1px solid var(--au-line);
+.market-results li + li {
+  border-top: 1px solid var(--au-line);
 }
 .market-item {
   display: flex;
@@ -335,26 +431,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   text-align: start;
-  padding: 8px 6px;
+  padding: 11px 14px;
   font: inherit;
   border: 0;
   background: transparent;
   color: var(--au-text);
   cursor: pointer;
-  border-radius: var(--au-radius-small);
-}
-.market-item > span {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-.market-item strong {
-  font-weight: 550;
-}
-.market-item > .lucide {
-  width: 14px;
+  transition: background-color 120ms ease;
 }
 .market-item:hover {
   background: var(--au-surface-muted);
@@ -363,16 +446,103 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--au-accent);
   outline-offset: -2px;
 }
-.market-item small,
-.market-item > .lucide {
-  color: var(--au-text-tertiary);
+.market-item-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
 }
-.summary {
+.market-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.market-item-head strong {
+  font-size: 13.5px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.market-installed {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--au-selection-surface);
+  color: var(--au-accent-text, var(--au-accent));
+  font-size: 11px;
+  font-weight: 500;
+}
+.market-desc {
   color: var(--au-text-secondary);
   font-size: 12px;
+  line-height: 1.45;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+.market-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--au-text-tertiary);
+}
+.market-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.market-tag {
+  padding: 0 6px;
+  border: 1px solid var(--au-line);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--au-text-secondary);
+}
+.market-item-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: var(--au-text-tertiary);
+}
+.market-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--au-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.market-stat .lucide {
+  width: 12px;
+  height: 12px;
+  color: var(--au-text-tertiary);
+}
+.market-chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.market-footer {
+  display: flex;
+  justify-content: center;
+  padding-block: 4px;
+}
+@container capability-content (max-width: 460px) {
+  .market-item {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .market-item-trailing {
+    gap: 6px;
+  }
 }
 </style>

@@ -67,10 +67,11 @@ const preview = computed(() => (bundle.value ? previewSkillFile(bundle.value, fi
       >
       <BButton
         v-if="bundle || candidate"
+        variant="primary"
         size="sm"
         :disabled="busy || !!error || !canInstall"
         @click="bundle ? emit('skill', bundle) : candidate && emit('mcp', candidate)"
-        >{{ t('检查并导入') }}</BButton
+        >{{ t('安装') }}</BButton
       >
     </div>
     <header>

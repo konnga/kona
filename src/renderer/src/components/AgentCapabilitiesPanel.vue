@@ -15,8 +15,8 @@ import {
   BSwitch,
 } from '@buddy-ui/vue'
 import {
-  Blocks, CheckCheck, ChevronLeft, ChevronRight, Download, Ellipsis, FileText, Filter, Folder, History,
-  Layers, LayoutGrid, ListTree, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Server, TriangleAlert, X,
+  Blocks, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, FileText, Filter, Folder, History,
+  Layers, LayoutGrid, ListTree, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Server, X,
 } from '@lucide/vue'
 import type { AgentId, AgentInfo, Project, Session } from '../../../shared/protocol'
 import type { CapabilityMcp, CapabilitySkill, SkillGroup } from '../../../shared/agent-capabilities'
@@ -40,6 +40,7 @@ import { useCapabilityLibrary } from '../use-capability-library'
 import CapabilityManagerPanel from './CapabilityManagerPanel.vue'
 import McpConfigurationPanel from './McpConfigurationPanel.vue'
 import CapabilityDiscovery from './CapabilityDiscovery.vue'
+import CapabilityMarketInstallSheet from './CapabilityMarketInstallSheet.vue'
 import CapabilityResourceDetail from './CapabilityResourceDetail.vue'
 import CapabilitySources from './CapabilitySources.vue'
 import CapabilityRuntime from './CapabilityRuntime.vue'
@@ -65,7 +66,6 @@ const filterOpen = ref(false),
   originFilter = ref('all'),
   statusFilter = ref('all'),
   driftOnly = ref(false),
-  sort = ref('name'),
   layout = ref<'tree' | 'grid'>('tree')
 try {
   if (props.kind === 'skill') {
@@ -137,7 +137,6 @@ const inventories = computed(() => catalog.value.filter(({ context }) => {
   if (agent.value !== 'all' && context.agentId !== agent.value) return false
   if (scope.value === 'all') return true
   if (scope.value === 'current') return context.id === props.session?.id
-  if (scope.value === 'user') return context.id.startsWith('capability:user:')
   return context.id.startsWith('capability:project:') && context.projectId === selectedProject.value?.id
 }))
 const librarySkills = computed(() => inventoryGroups(catalog.value, 'skill'))
@@ -167,7 +166,7 @@ const projectOptions = computed(() => props.projects.map((p) => {
     agents: agents.value.filter((a) => counts.has(a.id)).map((a) => ({ value: a.id, label: a.name, count: counts.get(a.id) })) }
 }))
 const contextLabel = computed(() => {
-  const project = selectedProject.value?.name ?? (scope.value === 'current' ? t('当前会话') : scope.value === 'user' ? t('用户配置') : '')
+  const project = selectedProject.value?.name ?? (scope.value === 'current' ? t('当前会话') : '')
   const platform = agentOptions.value.find((item) => item.value === agent.value)?.label
   return [project, platform].filter(Boolean).join(' · ')
 })
@@ -296,11 +295,8 @@ const visible = computed(() => {
       ),
     }))
     .filter((g) => g.installs.length)
-    .sort((a, b) => sort.value === 'recent' ? lastModified(b) - lastModified(a) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
 })
-function lastModified(row: ResourceGroup) {
-  return row.installs.reduce((latest, inst) => Math.max(latest, inst.item.modifiedAt ?? 0), 0)
-}
 const group = computed(() => {
   const selected = visible.value.find((g) => g.name === selectedGroup.value)
   const row = selected ?? (splitMcp.value ? visible.value[0] : undefined)
@@ -314,6 +310,21 @@ const missingMembers = computed(
 const checked = computed(() =>
   groups.value.flatMap((g) => g.installs).filter((i) => checkedKeys.value.includes(i.key)),
 )
+const visibleKeys = computed(() => [...new Set(visible.value.flatMap((g) => g.installs.map((i) => i.key)))])
+const visibleCheckedCount = computed(() => {
+  const set = new Set(checkedKeys.value)
+  return visibleKeys.value.filter((k) => set.has(k)).length
+})
+const allVisibleState = computed<boolean | 'indeterminate'>(() => {
+  if (!visibleKeys.value.length || !visibleCheckedCount.value) return false
+  return visibleCheckedCount.value === visibleKeys.value.length ? true : 'indeterminate'
+})
+function groupCheckedState(g: ResourceGroup): boolean | 'indeterminate' {
+  if (!g.installs.length) return false
+  const set = new Set(checkedKeys.value)
+  const n = g.installs.filter((i) => set.has(i.key)).length
+  return n === g.installs.length ? true : n ? 'indeterminate' : false
+}
 const filtered = computed(
   () =>
     !!(query.value.trim() || preset.value || driftOnly.value || originFilter.value !== 'all' || statusFilter.value !== 'all'),
@@ -330,8 +341,16 @@ function toggle(key: string, on: boolean) {
     ? [...new Set([...checkedKeys.value, key])]
     : checkedKeys.value.filter((k) => k !== key)
 }
-function selectVisible() {
-  checkedKeys.value = [...new Set(visible.value.flatMap((g) => g.installs.map((i) => i.key)))]
+function toggleSelectAll(on: boolean) {
+  const next = new Set(checkedKeys.value)
+  for (const key of visibleKeys.value) {
+    if (on) next.add(key)
+    else next.delete(key)
+  }
+  checkedKeys.value = [...next]
+}
+function clearChecked() {
+  checkedKeys.value = []
 }
 function openGroups(names: string[]) {
   presetMembers.value = names
@@ -361,12 +380,14 @@ const editor = shallowRef<Editor | null>(null),
   } | null>(null)
 const legacy = shallowRef<{ inventory: Inventory; session: Session; item: CapabilityMcp | null } | null>(null)
 const batch = shallowRef<{ action: CapabilityBatchAction; sources: Installation[] } | null>(null)
+const marketInstall = shallowRef<{ skill: SkillMarketBundle | null; mcp: McpMarketCandidate | null } | null>(null)
 watch([contextKey, () => props.open], ([key, open], [previous]) => {
   if (key === previous && open) return
   editor.value = null
   choose.value = null
   legacy.value = null
   batch.value = null
+  marketInstall.value = null
 })
 function showRecovery(inventory: Inventory) {
   batch.value = null
@@ -438,7 +459,7 @@ const menu = computed(() => [
   { id: 'market', label: t('发现') },
   { id: 'sources', label: t('扫描来源') },
   ...(nativeSession.value ? [{ id: 'runtime', label: t('运行时') }] : []),
-  { id: 'user', label: t('用户配置'), separatorBefore: true },
+  { id: 'drift-only', label: t('仅看漂移'), checked: driftOnly.value, separatorBefore: true },
   { id: 'status', label: t('配置状态'), children: statusOptions.map((option) => ({ id: 'status:' + option.value, label: option.label })) },
   { id: 'history', label: t('恢复记录'), disabled: !inventories.value.length },
   ...(nativeSession.value && props.kind === 'mcp' ? [{ id: 'legacy', label: t('恢复副本') }] : []),
@@ -448,21 +469,23 @@ function more(id: string) {
   else if (id === 'history') requestEditor('recovery')
   else if (id === 'legacy') openLegacy()
   else if (id === 'market' || id === 'sources' || id === 'runtime') view.value = id
-  else if (id === 'user') browse(agent.value, 'user')
   else if (id.startsWith('status:')) {
     view.value = 'installed'
     selectedGroup.value = ''
     statusFilter.value = id.slice(7)
   }
 }
+function onMenuCheck(id: string, value: boolean) {
+  if (id === 'drift-only') {
+    view.value = 'installed'
+    selectedGroup.value = ''
+    driftOnly.value = value
+  }
+}
 const statusOptions = liveI18n(() => ([
   { value: 'all', label: t('全部状态') },
   { value: 'enabled', label: t('已启用') },
   { value: 'disabled', label: t('已停用') },
-]))
-const sortOptions = liveI18n(() => ([
-  { value: 'name', label: t('按名称') },
-  { value: 'recent', label: t('最近修改') },
 ]))
 function selectBatch(value: boolean) {
   resetSelection()
@@ -475,8 +498,10 @@ function checkRow(installs: Installation[], value: boolean) {
 }
 let detailNode = ''
 const detailBack = ref<InstanceType<typeof ActionButton>>()
+const discoveryRef = ref<InstanceType<typeof CapabilityDiscovery>>()
 const skillGroupsRef = ref<InstanceType<typeof CapabilitySkillGroups>>()
 const instructionsRef = ref<InstanceType<typeof CapabilityInstructionsPanel>>()
+const installedNames = computed(() => new Set(libraryRows.value.map((row) => row.name)))
 const groupImportMenu = liveI18n(() => ([
   { id: 'sync-skillbuddy', label: t('从本机 SkillBuddy 同步') },
   { id: 'import-json', label: t('导入技能包 JSON…') },
@@ -502,39 +527,16 @@ const changed = () => configurationChanged()
 </script>
 <template>
   <section ref="workbench" class="cap-workbench" :aria-label="kind === 'skill' ? t('Skills 管理') : t('MCP 管理')">
-    <CapabilitySidebar
-      :id="sidebarId"
-      :collapsed="sidebarCollapsed"
-      :width="clampedSidebarWidth"
-      :min-width="SIDEBAR_MIN_WIDTH"
-      :max-width="sidebarMaxWidth"
-      :page="sidebarPage"
-      :views="views"
-      :agent="agent"
-      :agents="agentOptions"
-      :scope="scope"
-      :projects="projectOptions"
-      :session="!!session"
-      @navigate="navigate"
-      @agent="setAgent"
-      @scope="setScope"
-      @update:width="sidebarWidth = $event"
-      @reset-width="sidebarWidth = SIDEBAR_DEFAULT_WIDTH"
-    />
     <section ref="content" class="cap-content" :aria-label="kind === 'skill' ? t('Skills 内容') : t('MCP 内容')">
       <header class="cap-head" :data-inventory="view === 'installed' && showList || undefined" :data-filters-open="filterOpen || undefined">
         <template v-if="view === 'installed' && showList">
           <div class="cap-search">
             <BSearchField v-model="query" hidden-label :label="t('筛选配置')" :placeholder="kind === 'skill' ? t('搜索 skills') : t('搜索 MCP 服务')" />
           </div>
-          <ActionButton class="cap-compact-filters" size="sm" icon-only variant="ghost" :label="t('筛选与排序')"
+          <ActionButton class="cap-compact-filters" size="sm" icon-only variant="ghost" :label="t('筛选配置')"
             :aria-expanded="filterOpen" @click="filterOpen = !filterOpen"><Filter aria-hidden="true" /></ActionButton>
           <div class="cap-list-controls">
             <BSelectButton v-model="originFilter" :label="t('配置来源')" :options="sourceOptions" />
-            <BSelectButton v-model="sort" :label="t('排序')" :options="sortOptions" />
-            <BButton variant="secondary" size="sm" class="cap-drift-toggle" :aria-pressed="driftOnly" @click="driftOnly = !driftOnly">
-              <TriangleAlert aria-hidden="true" />{{ t('仅看漂移') }}
-            </BButton>
             <div v-if="kind === 'skill'" class="cap-view-mode" role="group" :aria-label="t('清单布局')">
               <ActionButton variant="ghost" size="sm" icon-only :label="t('平铺')" :aria-pressed="layout === 'grid'" @click="layout = 'grid'"><LayoutGrid aria-hidden="true" /></ActionButton>
               <ActionButton variant="ghost" size="sm" icon-only :label="t('树形列表')" :aria-pressed="layout === 'tree'" @click="layout = 'tree'"><ListTree aria-hidden="true" /></ActionButton>
@@ -568,17 +570,17 @@ const changed = () => configurationChanged()
             size="sm"
             icon-only
             variant="ghost"
-            :label="view !== 'instructions' && view !== 'groups' && busy ? t('取消扫描') : t('刷新')"
-            @click="view === 'instructions' ? instructionsRef?.reload() : view === 'groups' ? skillGroupsRef?.reload() : busy ? cancel() : load()"
+            :label="view !== 'instructions' && view !== 'groups' && view !== 'market' && busy ? t('取消扫描') : t('刷新')"
+            @click="view === 'instructions' ? instructionsRef?.reload() : view === 'groups' ? skillGroupsRef?.reload() : view === 'market' ? discoveryRef?.reload() : busy ? cancel() : load()"
           >
-            <X v-if="view !== 'instructions' && view !== 'groups' && busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
+            <X v-if="view !== 'instructions' && view !== 'groups' && view !== 'market' && busy" aria-hidden="true" /><RefreshCw v-else aria-hidden="true" />
           </ActionButton>
-          <BMenu v-if="view !== 'instructions'" :items="menu" @select="more">
+          <BMenu v-if="view !== 'instructions'" :items="menu" @select="more" @check="onMenuCheck">
             <ActionButton size="sm" icon-only variant="ghost" :label="t('管理菜单')"><Ellipsis aria-hidden="true" /></ActionButton>
           </BMenu>
           <ActionButton size="sm" icon-only variant="ghost" :label="sidebarCollapsed ? t('展开管理侧栏') : t('收起管理侧栏')"
             :aria-controls="sidebarId" :aria-expanded="!sidebarCollapsed" @click="collapsedOverride = !sidebarCollapsed">
-            <PanelLeftOpen v-if="sidebarCollapsed" aria-hidden="true" /><PanelLeftClose v-else aria-hidden="true" />
+            <PanelRightOpen v-if="sidebarCollapsed" aria-hidden="true" /><PanelRightClose v-else aria-hidden="true" />
           </ActionButton>
         </div>
       </header>
@@ -607,64 +609,92 @@ const changed = () => configurationChanged()
               <p v-if="missingMembers.length" class="cap-meta">
                 {{ t('此范围尚未安装：') }}{{ missingMembers.join('、') }}
               </p>
-              <div v-if="selecting" class="cap-actions cap-selection">
-                <BButton size="sm" variant="ghost" @click="selectVisible"
-                  ><CheckCheck aria-hidden="true" />{{ t('全选') }}</BButton
-                ><BMenu :items="batchItems()" @select="batchMenu"
-                  ><BButton size="sm" :disabled="!checked.length || busy"
-                    >{{ t('操作（') }}{{ checked.length }}）</BButton
-                  ></BMenu
-                ><BButton size="sm" variant="ghost" @click="resetSelection">{{ t('完成选择') }}</BButton>
+              <div v-if="selecting" class="cap-selection" role="region" :aria-label="t('批量管理')" :data-has-selection="checked.length > 0 || undefined">
+                <div class="cap-selection-left">
+                  <span class="cap-selection-all">
+                    <BCheckbox
+                      size="sm"
+                      :label="t('全选')"
+                      :disabled="!visibleKeys.length"
+                      :model-value="allVisibleState"
+                      @update:model-value="toggleSelectAll"
+                    />
+                  </span>
+                  <span class="cap-selection-count" role="status">{{ t('已选 {0} / {1}', { 0: checked.length, 1: visibleKeys.length }) }}</span>
+                  <BButton v-if="checked.length" size="sm" variant="ghost" @click="clearChecked">{{ t('清空') }}</BButton>
+                </div>
+                <div class="cap-selection-right">
+                  <BMenu :items="batchItems()" @select="batchMenu">
+                    <BButton size="sm" :variant="checked.length ? 'primary' : 'secondary'" :disabled="!checked.length || busy">
+                      {{ t('操作') }}<ChevronDown aria-hidden="true" />
+                    </BButton>
+                  </BMenu>
+                  <BButton size="sm" variant="ghost" @click="resetSelection">{{ t('完成') }}</BButton>
+                </div>
               </div>
               <CapabilitySkillTree v-if="kind === 'skill' && layout === 'tree' && visible.length"
                 :rows="visible" :projects="projects" :project="selectedProject" :selecting="selecting" :checked="checkedKeys" :busy="busy"
                 @open="selectGroup" @edit="edit" @batch="startBatch" @check="checkRow" />
               <div v-else :class="['cap-resources', { 'cap-grid': kind === 'skill' && layout === 'grid' }]">
-                  <article v-for="g in visible" :key="g.name" class="cap-resource">
-                    <button
-                      type="button"
-                      class="cap-resource-link"
-                      :aria-label="t('查看 ') + g.name"
-                      :data-name="g.name"
-                      :aria-current="splitMcp && group?.name === g.name ? 'true' : undefined"
-                      @click="selectGroup(g.name)"
-                    >
-                      <span class="cap-resource-copy"
-                        ><strong>{{ g.name }}</strong
-                        ><small
-                          v-if="kind === 'skill' && (g.installs[0]!.item as CapabilitySkill).description"
-                          class="cap-summary"
-                          >{{ (g.installs[0]!.item as CapabilitySkill).description }}</small
-                        >
-                        <small class="cap-agents"
-                          ><AgentIcon
-                            v-for="id in [
-                              ...new Set(g.installs.map((i) => i.inventory.context.agentId)),
-                            ].slice(0, 5)"
-                            :key="id"
-                            :agent="id"
-                          />{{
-                            g.installs.length > 1
-                              ? g.installs.length + t(' 个来源')
-                              : scopeLabel(g.installs[0]!.item.origin)
-                          }}<span v-if="kind === 'mcp'">
-                            · {{ (g.installs[0]!.item as CapabilityMcp).transport }}</span
-                          ><span v-if="g.drift || g.stateDrift" class="cap-drift">{{ t('同名差异') }}</span
-                          ><span v-if="g.installs.every((i) => i.item.enabled === false)">{{ t('已停用') }}</span></small
-                        > </span
-                      ><ChevronRight v-if="!splitMcp" aria-hidden="true" />
-                    </button>
-                    <div v-if="selecting" class="cap-checks">
-                      <BCheckbox
-                        v-for="inst in g.installs"
-                        :key="inst.key"
-                        :label="
-                          inst.inventory.agentName + ' · ' + scopeLabel(inst.item.origin) + ' · ' + g.name
-                        "
-                        :hint="inst.item.path"
-                        :model-value="checkedKeys.includes(inst.key)"
-                        @update:model-value="toggle(inst.key, $event)"
-                      />
+                  <article
+                    v-for="g in visible"
+                    :key="g.name"
+                    class="cap-resource"
+                    :data-checked="(selecting && groupCheckedState(g) === true) || undefined"
+                    :data-selecting="selecting || undefined"
+                  >
+                    <div class="cap-resource-row">
+                      <span v-if="selecting" class="cap-resource-check" @click.stop>
+                        <BCheckbox
+                          size="sm"
+                          :label="t('选择 ') + g.name"
+                          :model-value="groupCheckedState(g)"
+                          @update:model-value="checkRow(g.installs, $event)"
+                        />
+                      </span>
+                      <button
+                        type="button"
+                        class="cap-resource-link"
+                        :aria-label="(selecting ? t('选择 ') : t('查看 ')) + g.name"
+                        :data-name="g.name"
+                        :aria-current="!selecting && splitMcp && group?.name === g.name ? 'true' : undefined"
+                        @click="selecting ? checkRow(g.installs, groupCheckedState(g) !== true) : selectGroup(g.name)"
+                      >
+                        <span class="cap-resource-copy"
+                          ><strong>{{ g.name }}</strong
+                          ><small
+                            v-if="kind === 'skill' && (g.installs[0]!.item as CapabilitySkill).description"
+                            class="cap-summary"
+                            >{{ (g.installs[0]!.item as CapabilitySkill).description }}</small
+                          >
+                          <small class="cap-agents"
+                            ><AgentIcon
+                              v-for="id in [
+                                ...new Set(g.installs.map((i) => i.inventory.context.agentId)),
+                              ].slice(0, 5)"
+                              :key="id"
+                              :agent="id"
+                            />{{
+                              g.installs.length > 1
+                                ? g.installs.length + t(' 个来源')
+                                : scopeLabel(g.installs[0]!.item.origin)
+                            }}<span v-if="kind === 'mcp'">
+                              · {{ (g.installs[0]!.item as CapabilityMcp).transport }}</span
+                            ><span v-if="g.drift || g.stateDrift" class="cap-drift">{{ t('同名差异') }}</span
+                            ><span v-if="g.installs.every((i) => i.item.enabled === false)">{{ t('已停用') }}</span></small
+                          > </span
+                        ><ChevronRight v-if="!splitMcp && !selecting" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div v-if="selecting && g.installs.length > 1" class="cap-checks">
+                      <div v-for="inst in g.installs" :key="inst.key" class="cap-check-item" :title="inst.item.path">
+                        <BCheckbox
+                          size="sm"
+                          :label="inst.inventory.agentName + ' · ' + scopeLabel(inst.item.origin)"
+                          :model-value="checkedKeys.includes(inst.key)"
+                          @update:model-value="toggle(inst.key, $event)"
+                        />
+                      </div>
                     </div>
                   </article>
               </div>
@@ -697,12 +727,14 @@ const changed = () => configurationChanged()
       </div>
       <BScrollArea v-if="visited.has('market')" v-show="view === 'market'" class="cap-scroll" :label="t('发现')">
         <CapabilityDiscovery
+          ref="discoveryRef"
           :kind="kind"
           :active="open && view === 'market'"
           :context-id="contextKey"
-          :can-install="canInstall"
-          @skill="requestEditor('create', $event)"
-          @mcp="requestEditor('create', null, $event)"
+          :can-install="agents.some((a) => a.supported)"
+          :installed="installedNames"
+          @skill="marketInstall = { skill: $event, mcp: null }"
+          @mcp="marketInstall = { skill: null, mcp: $event }"
         />
       </BScrollArea>
       <BScrollArea v-if="visited.has('sources')" v-show="view === 'sources'" class="cap-scroll" :label="t('扫描来源')">
@@ -725,6 +757,25 @@ const changed = () => configurationChanged()
         @count="instructionCount = $event"
       />
     </section>
+    <CapabilitySidebar
+      :id="sidebarId"
+      :collapsed="sidebarCollapsed"
+      :width="clampedSidebarWidth"
+      :min-width="SIDEBAR_MIN_WIDTH"
+      :max-width="sidebarMaxWidth"
+      :page="sidebarPage"
+      :views="views"
+      :agent="agent"
+      :agents="agentOptions"
+      :scope="scope"
+      :projects="projectOptions"
+      :session="!!session"
+      @navigate="navigate"
+      @agent="setAgent"
+      @scope="setScope"
+      @update:width="sidebarWidth = $event"
+      @reset-width="sidebarWidth = SIDEBAR_DEFAULT_WIDTH"
+    />
   </section>
   <BSheet
     v-if="choose"
@@ -797,6 +848,21 @@ const changed = () => configurationChanged()
     @recovery="showRecovery"
     @close="batch = null"
   />
+  <CapabilityMarketInstallSheet
+    v-if="marketInstall"
+    :open="true"
+    :kind="kind"
+    :skill="marketInstall.skill"
+    :mcp="marketInstall.mcp"
+    :agents="agents"
+    :projects="projects"
+    :inventories="catalog"
+    :sessions="sessions"
+    :default-agent="agent"
+    :default-scope="scope"
+    @changed="changed"
+    @close="marketInstall = null"
+  />
 </template>
 <style>
 .cap-workbench {
@@ -856,34 +922,9 @@ const changed = () => configurationChanged()
 .cap-list-controls, .cap-view-mode, .cap-batch-mode { display: flex; align-items: center; gap: 6px; }
 .cap-list-controls { flex: none; }
 .cap-list-controls .au-select-button { font-size: 12px; padding: 4px 8px; min-height: 29px; }
-.cap-drift-toggle.au-button {
-  height: 29px;
-  min-height: 29px;
-  padding: 0 10px;
-  gap: 5px;
-  border-radius: 999px;
-  border: 1px solid var(--au-control-border, var(--au-line));
-  background: var(--au-control-surface, var(--au-surface));
-  color: var(--au-text);
-  font-size: 12px;
-  font-weight: 400;
-  box-shadow: none;
-}
-.cap-drift-toggle.au-button .lucide { width: 13px; height: 13px; color: var(--au-text-secondary); }
-.cap-drift-toggle.au-button:hover:not(:disabled) {
-  border-color: var(--au-control-hover-border, var(--au-text-tertiary));
-  background: var(--au-surface-muted);
-}
 .cap-view-mode { padding: 2px; gap: 1px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); }
 .cap-view-mode .au-button { width: 26px; min-height: 25px; height: 25px; }
 .cap-view-mode .au-button[aria-pressed='true'] { background: var(--au-selection-surface); color: var(--au-text); }
-.cap-drift-toggle.au-button[aria-pressed='true'] {
-  border-color: color-mix(in srgb, var(--au-warning) 55%, var(--au-line));
-  background: color-mix(in srgb, var(--au-warning) 14%, var(--au-surface));
-  color: var(--au-text);
-  font-weight: 500;
-}
-.cap-drift-toggle.au-button[aria-pressed='true'] .lucide { color: var(--au-warning); }
 .cap-batch-mode { color: var(--au-text-secondary); font-size: 12px; white-space: nowrap; }
 .cap-head .cap-compact-filters { display: none; }
 .cap-head .lucide { --au-icon-size: 15px; }
@@ -977,9 +1018,55 @@ const changed = () => configurationChanged()
   flex-direction: column;
   border: 1px solid var(--au-line);
   border-radius: var(--au-radius-control);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cap-grid .cap-resource[data-checked] {
+  border-color: color-mix(in srgb, var(--au-accent) 45%, var(--au-line));
+  background: var(--au-selection-surface);
 }
 .cap-resource {
   min-width: 0;
+  border-radius: var(--au-radius-control, 8px);
+  transition: background-color 120ms ease;
+}
+.cap-resource[data-checked] {
+  background: var(--au-selection-surface);
+}
+.cap-resource-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+.cap-grid .cap-resource-row {
+  align-items: flex-start;
+}
+.cap-resource-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-inline-start: 10px;
+}
+.cap-grid .cap-resource-check {
+  padding: 12px 0 0 12px;
+}
+.cap-resource-check .au-field { gap: 0; }
+.cap-resource-check .au-choice {
+  grid-template-columns: var(--au-choice-mark-size);
+  gap: 0;
+  min-height: 0;
+  padding: 2px;
+  align-items: center;
+  justify-content: center;
+}
+.cap-resource-check .au-choice-mark { margin-block-start: 0; }
+.cap-resource-check .au-choice-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 .cap-resource-link,
 .cap-choice {
@@ -990,6 +1077,8 @@ const changed = () => configurationChanged()
   text-align: start;
 }
 .cap-resource-link {
+  flex: 1;
+  min-width: 0;
   padding: 9px 10px;
   font: inherit;
   border: 0;
@@ -999,10 +1088,19 @@ const changed = () => configurationChanged()
   border-radius: var(--au-radius-control, 8px);
   transition: background-color 120ms ease;
 }
+.cap-resource[data-selecting] .cap-resource-link:hover {
+  background: transparent;
+}
+.cap-resource[data-selecting]:not([data-checked]):hover {
+  background: var(--au-surface-muted);
+}
 .cap-grid .cap-resource-link {
   flex: 1;
   padding: 12px;
   border-radius: inherit;
+}
+.cap-grid .cap-resource[data-selecting] .cap-resource-link {
+  padding-inline-start: 8px;
 }
 .cap-resource-link:hover {
   background: var(--au-surface-muted);
@@ -1093,16 +1191,63 @@ const changed = () => configurationChanged()
 }
 .cap-checks {
   display: grid;
-  gap: 4px;
-  padding: 4px 6px;
+  gap: 2px;
+  padding: 6px 12px 8px 34px;
+  border-top: 1px solid var(--au-line);
 }
-.cap-checks label {
-  overflow-wrap: anywhere;
+.cap-check-item .au-choice {
+  min-height: 26px;
+  padding: 2px 0;
 }
 .cap-selection {
-  padding: 6px;
-  background: var(--au-surface-muted);
-  border-radius: var(--au-radius-control);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--au-line);
+  border-radius: var(--au-radius-small);
+  background: var(--au-bg);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.cap-selection[data-has-selection] {
+  background: color-mix(in srgb, var(--au-accent) 7%, var(--au-surface));
+  border-color: color-mix(in srgb, var(--au-accent) 26%, var(--au-line));
+}
+.cap-selection-left,
+.cap-selection-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cap-selection-all {
+  display: inline-flex;
+  align-items: center;
+}
+.cap-selection-all .au-choice {
+  min-height: 28px;
+  padding: 2px 4px;
+  font-size: 13px;
+}
+.cap-selection-count {
+  color: var(--au-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cap-selection[data-has-selection] .cap-selection-count {
+  color: var(--au-text);
+  font-weight: 500;
+}
+.cap-selection-right {
+  margin-inline-start: auto;
+  gap: 6px;
+}
+.cap-selection-right .au-button .lucide {
+  width: 14px;
+  height: 14px;
 }
 @container capability-content (max-width: 660px) {
   .cap-head[data-inventory] { flex-wrap: wrap; }
