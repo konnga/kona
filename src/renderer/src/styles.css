@@ -268,7 +268,7 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 }
 .conversation { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .conversation-header { position: relative; z-index: 2; isolation: isolate; display: flex; align-items: center; gap: 6px; min-height: 64px; padding: 12px 12px 12px 18px; flex-shrink: 0; border: 0; background: transparent; }
-.conversation-header::before { content: ''; position: absolute; z-index: -1; inset: 0 0 -36px; pointer-events: none; background: linear-gradient(to bottom, color-mix(in srgb, var(--au-surface) 88%, transparent), color-mix(in srgb, var(--au-surface) 62%, transparent) 54%, transparent); backdrop-filter: blur(12px) saturate(1.15); -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 54%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 54%, transparent 100%); }
+.conversation-header::before { content: ''; position: absolute; z-index: -1; inset: 0 0 -28px; pointer-events: none; background: linear-gradient(to bottom, var(--au-surface) 0%, color-mix(in srgb, var(--au-surface) 92%, transparent) 66%, transparent 100%); }
 .conversation-header-actions { display: flex; align-items: center; align-self: flex-start; flex: none; margin-inline-start: auto; gap: inherit; }
 .conversation-header-actions > .au-button[aria-pressed='true'] { background: var(--au-selection-surface); color: var(--au-text); }
 .workspace-toggle.au-button { border-radius: 50%; }
@@ -1853,7 +1853,7 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .file-panel-embedded .file-tree-viewport .au-tree { height: 100%; border: 0; border-radius: 0; }
 .file-tree .au-tree { --au-tree-indent: 12px; --au-tree-padding-start: 4px; --au-tree-toggle-size: 14px; }
 .file-tree .au-tree-item { gap: 5px; font-size: 12px; }
-.file-tree .au-tree-item[aria-selected='true'] { background: color-mix(in srgb, var(--au-text) 8%, transparent); color: var(--au-text); }
+.file-tree .au-tree-item[aria-selected='true'] { --au-tree-item-selected-bg: color-mix(in srgb, var(--au-text) 8%, transparent); color: var(--au-text); }
 .file-tree .au-tree-item:has([data-context-target]), .file-search-list .au-button[data-context-target] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--au-accent) 65%, transparent); }
 .file-tree-label-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container file-workspace (max-width: 450px) {

@@ -555,6 +555,13 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
   color: var(--au-text);
   font-weight: 400;
 }
+.session-tree .au-tree-item[data-context-open] {
+  background: var(--au-item-hover);
+  color: var(--au-text);
+}
+.session-tree .au-tree-item[aria-selected="true"][data-context-open] {
+  background: var(--au-selection-surface);
+}
 .session-tree .au-tree-item:has(.navigation-scan-error) {
   cursor: default;
 }

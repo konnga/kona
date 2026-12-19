@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { BButton, BScrollArea } from '@buddy-ui/vue'
-import { ChevronsUpDown, Plus } from '@lucide/vue'
 import { computed, onUnmounted, ref, useSlots, watch } from 'vue'
+import { BScrollArea } from '@buddy-ui/vue'
+import { ChevronsUpDown } from '@lucide/vue'
 import { changeDiffDisplay } from '../change-workspace'
 import { buildHunkLabels, diffLineCode, ensureDiffLanguage, highlightDiffRows } from '../diff-highlight'
 import { diffDisplayRows, type DiffRow, type DiffSelection, type DiffSide } from '../diff-review'
@@ -289,12 +289,12 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
                 :data-selected="selected.has(pair.old.index) || undefined" :data-review-referenced="referenced.has(pair.old.index) || undefined">
                 <slot name="lineTools" :row="pair.old" />
                 <div class="diff-gutter" :data-change="pair.old.kind">
-                  <BButton v-if="reviewable && pair.old.oldLine !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
+                  <button v-if="reviewable && pair.old.oldLine !== null" type="button" class="diff-line-number review-line-number review-line-primary"
                     :data-review-destination="referenceSide === 'old' && referenceRows[0]?.index === pair.old.index ? '' : undefined"
                     :aria-label="t('选择原文件第 {0} 行', { 0: pair.old.oldLine })" :aria-pressed="selection?.side === 'old' && selected.has(pair.old.index)"
                     @click="emit('pick', pair.old, 'old', $event)">
-                    <span>{{ pair.old.oldLine }}</span><Plus aria-hidden="true" />
-                  </BButton>
+                    <span>{{ pair.old.oldLine }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
+                  </button>
                   <span v-else class="diff-line-num-text">{{ pair.old.oldLine }}</span>
                 </div>
                 <code class="diff-code" @click="reviewable && openLine(pair.old, $event)"><template v-for="(seg, idx) in rowSegments(pair.old)" :key="idx"><mark v-if="seg.changed" class="diff-word" :class="seg.className">{{ seg.text }}</mark><span v-else-if="seg.className" :class="seg.className">{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></code>
@@ -311,12 +311,12 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
                 :data-selected="selected.has(pair.new.index) || undefined" :data-review-referenced="referenced.has(pair.new.index) || undefined">
                 <slot name="lineTools" :row="pair.new" />
                 <div class="diff-gutter" :data-change="pair.new.kind">
-                  <BButton v-if="reviewable && pair.new.newLine !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
+                  <button v-if="reviewable && pair.new.newLine !== null" type="button" class="diff-line-number review-line-number review-line-primary"
                     :data-review-destination="referenceSide === 'new' && referenceRows[0]?.index === pair.new.index ? '' : undefined"
                     :aria-label="t('选择当前文件第 {0} 行', { 0: pair.new.newLine })" :aria-pressed="selection?.side === 'new' && selected.has(pair.new.index)"
                     @click="emit('pick', pair.new, 'new', $event)">
-                    <span>{{ pair.new.newLine }}</span><Plus aria-hidden="true" />
-                  </BButton>
+                    <span>{{ pair.new.newLine }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
+                  </button>
                   <span v-else class="diff-line-num-text">{{ pair.new.newLine }}</span>
                 </div>
                 <code class="diff-code" @click="reviewable && openLine(pair.new, $event)"><template v-for="(seg, idx) in rowSegments(pair.new)" :key="idx"><mark v-if="seg.changed" class="diff-word" :class="seg.className">{{ seg.text }}</mark><span v-else-if="seg.className" :class="seg.className">{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></code>
@@ -369,13 +369,13 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
             :data-selected="selected.has(row.index) || undefined" :data-review-referenced="referenced.has(row.index) || undefined">
             <slot name="lineTools" :row="row" />
             <div class="diff-gutter" :data-change="row.kind">
-              <BButton v-if="reviewable && gutterNumber(row, side) !== null" size="sm" variant="ghost" class="diff-line-number review-line-number review-line-primary"
+              <button v-if="reviewable && gutterNumber(row, side) !== null" type="button" class="diff-line-number review-line-number review-line-primary"
                 :data-review-destination="referenceRows[0]?.index === row.index && (!side || referenceSide === side) ? '' : undefined"
                 :aria-label="t('选择{0}第 {1} 行', { 0: gutterSide(row, side) === 'old' ? t('原文件') : t('当前文件'), 1: gutterNumber(row, side) })"
                 :aria-pressed="selection?.side === gutterSide(row, side) && selected.has(row.index)"
                 @click="emit('pick', row, gutterSide(row, side), $event)">
-                <span>{{ gutterNumber(row, side) }}</span><Plus aria-hidden="true" />
-              </BButton>
+                <span>{{ gutterNumber(row, side) }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
+              </button>
               <span v-else class="diff-line-num-text">{{ gutterNumber(row, side) }}</span>
             </div>
             <code class="diff-code" @click="reviewable && openLine(row, $event)"><template v-for="(seg, idx) in rowSegments(row)" :key="idx"><mark v-if="seg.changed" class="diff-word" :class="seg.className">{{ seg.text }}</mark><span v-else-if="seg.className" :class="seg.className">{{ seg.text }}</span><template v-else>{{ seg.text }}</template></template></code>
@@ -615,31 +615,45 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
 /* Line review hover + button */
 .review-line-number {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
   height: 24px;
   min-height: 24px;
-  justify-content: flex-end;
   padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
   color: inherit;
+  cursor: pointer;
 }
-.review-line-number .lucide {
+.review-line-number:focus-visible {
+  outline: 2px solid var(--au-focus);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.review-line-number .diff-plus-icon {
   position: absolute;
   inset-inline-end: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 18px;
   height: 18px;
-  padding: 3px;
   border-radius: 5px;
+  font: 600 13px/1 var(--au-font);
   color: var(--au-surface);
   background: var(--au-text);
   opacity: 0;
   transition: opacity 110ms ease;
 }
-.review-line-number:is(:hover, :focus-visible) .lucide,
-.diff-line:hover .review-line-primary .lucide { opacity: 1; }
-.review-line-number:is(:hover, :focus-visible) > span,
-.diff-line:hover .review-line-primary > span { opacity: 0; }
+.review-line-number:is(:hover, :focus-visible) .diff-plus-icon,
+.diff-line:hover .review-line-primary .diff-plus-icon { opacity: 1; }
+.review-line-number:is(:hover, :focus-visible) > span:first-child,
+.diff-line:hover .review-line-primary > span:first-child { opacity: 0; }
 
 .review-inline-comment {
   position: sticky;

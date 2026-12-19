@@ -96,7 +96,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 </script>
 <template>
   <div class="session-status-bar" role="group" :aria-label="t('会话状态栏')" :data-agent="session.agentId">
-    <BPopover v-if="!isScratchProject(session.projectId)" v-model:open="gitOpen" :label="t('工作目录 Git')" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
+    <BPopover v-if="!isScratchProject(session.projectId)" v-model:open="gitOpen" class="session-status-popover" :label="t('工作目录 Git')" side="top" align="start" :width="300" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
       <template #trigger>
         <BButton variant="ghost" size="sm" class="session-status-git" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary" :title="gitSummary">
           <GitBranch aria-hidden="true" />
@@ -125,7 +125,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <p v-else-if="git?.state === 'not-git'" class="session-status-note">{{ t('当前目录不属于 Git 仓库。') }}</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="usageOpen" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
+    <BPopover v-model:open="usageOpen" class="session-status-popover" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" :aria-label="t('查看上下文与 token 用量')" :data-stale="stale || undefined"><span class="session-status-metric" :title="t('上下文占用')"><span>{{ t('上下文') }}</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? t('待更新') : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
@@ -140,7 +140,7 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} {{ t('更新') }}</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="timeOpen" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
+    <BPopover v-model:open="timeOpen" class="session-status-popover" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" :aria-label="t('查看运行时长')" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? t('{0} 运行中', { 0: agentLabel }) : external.state === 'unconfirmed' ? t('{0} 待确认', { 0: agentLabel }) : t('已运行') }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? t('运行中') : t('已运行') }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="timeHeading" tabindex="-1">{{ t('运行时长') }}</h2>
@@ -171,7 +171,13 @@ onUnmounted(() => { disposed = true; generation++; clearInterval(timer); window.
 .session-context-fill { stroke-linecap: round; }
 .session-context-value { font-variant-numeric: tabular-nums; }
 .session-usage-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
-.session-usage-header h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--au-text); }
+.session-status-popover.au-popover {
+  animation: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--au-surface);
+}
+.session-usage-header h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--au-text); outline: none; }
 .session-usage-actions { display: flex; align-items: center; flex: none; gap: 2px; }
 .session-usage-actions .au-button { color: var(--au-text-secondary); --au-icon-size: 16px; }
 .workspace .session-status-bar > .session-status-usage { gap: 14px; }

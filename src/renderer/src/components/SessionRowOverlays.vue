@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BMenu, BTooltip, type MenuEntry } from '@buddy-ui/vue'
 import { Archive, ArchiveRestore, Columns2, Copy, Eye, EyeOff, Folder, GitFork, Monitor, Pencil, Pin, PinOff, Trash2 } from '@lucide/vue'
 import { sessionActive } from '../../../shared/tasks'
@@ -71,6 +71,13 @@ const context = shallowRef<{ id: string; anchor: HTMLElement; x: number; y: numb
 const menuSide = computed(() => context.value && context.value.x + 204 > window.innerWidth ? 'bottom' : 'right')
 const target = computed(() => sessionNode(context.value?.id))
 let renameAfterClose = false
+watch(context, (next, prev) => {
+  if (prev?.anchor && prev.anchor !== next?.anchor) prev.anchor.removeAttribute('data-context-open')
+  if (next?.anchor) next.anchor.setAttribute('data-context-open', '')
+})
+onBeforeUnmount(() => {
+  context.value?.anchor.removeAttribute('data-context-open')
+})
 function openMenu(event: MouseEvent | KeyboardEvent) {
   const row = rowAt(event.target)
   if (!row) return
