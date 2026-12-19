@@ -138,3 +138,65 @@ test('ACP exposes advertised current model and switches models in place across t
   } finally { await fixture.close() }
 })
 
+test('ACP exposes thought_level and context_window config options and updates them via session/set_config_option', async () => {
+  const workbuddyStyle = {
+    models: {
+      currentModelId: 'hy4flash-free',
+      availableModels: [
+        { modelId: 'hy4flash-free', name: 'Hy4 flash', _meta: { credits: 'x0.00', effortOptions: [{ value: 'high', name: 'High' }] } },
+        { modelId: 'glm-5.4', name: 'GLM-5.4', _meta: { credits: 'x0.69', effortOptions: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }, { value: 'max', name: 'Max' }] } },
+      ],
+    },
+    configOptions: [
+      {
+        id: 'model', category: 'model', type: 'select', currentValue: 'hy4flash-free',
+        options: [
+          { value: 'hy4flash-free', name: 'Hy4 flash' },
+          { value: 'glm-5.4', name: 'GLM-5.4' },
+        ],
+      },
+      {
+        id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'high', name: 'High' },
+          { value: 'max', name: 'Max' },
+        ],
+      },
+      {
+        id: 'context_window', category: 'context_window', type: 'select', currentValue: '300000',
+        options: [
+          { value: '300000', name: '300K' },
+          { value: '600000', name: '600K' },
+          { value: '960000', name: '960K' },
+        ],
+      },
+    ],
+  }
+  const fixture = await setup({ opened: workbuddyStyle })
+  try {
+    await fixture.driver.ready()
+    const models = await fixture.driver.models()
+    const current = models.find(m => m.id === 'hy4flash-free')!
+    assert.equal(current.credits, 'x0.00')
+    assert.deepEqual(current.reasoning, { levels: ['low', 'high', 'max'], defaultLevel: 'high' })
+    assert.deepEqual(current.contextWindow, {
+      options: [{ value: '300000', label: '300K' }, { value: '600000', label: '600K' }, { value: '960000', label: '960K' }],
+      defaultValue: '300000',
+    })
+    const glm = models.find(m => m.id === 'glm-5.4')!
+    assert.equal(glm.credits, 'x0.69')
+    assert.deepEqual(glm.reasoning, { levels: ['low', 'high', 'max'], defaultLevel: 'high' })
+
+    await fixture.driver.setConfigOption('thought_level', 'max')
+    await fixture.driver.setConfigOption('context_window', '600000')
+    assert.equal(fixture.driver.matchesConfigOption('thought_level', 'max'), true)
+    assert.equal(fixture.driver.matchesConfigOption('context_window', '600000'), true)
+    const setCalls = fixture.calls().filter(frame => frame.method === 'session/set_config_option')
+    assert.deepEqual(setCalls.map(frame => [frame.params.configId, frame.params.value]), [
+      ['thought_level', 'max'],
+      ['context_window', '600000'],
+    ])
+  } finally { await fixture.close() }
+})
+

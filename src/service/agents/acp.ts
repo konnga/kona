@@ -48,10 +48,18 @@ export function acpCurrentModel(opened: Frame): string {
   return ''
 }
 
+export function acpCurrentConfigValue(opened: Frame, categoryOrId: string): string {
+  const configs: Frame[] = Array.isArray(opened.configOptions) ? opened.configOptions : []
+  const match = configs.find(option => option.type === 'select' && (option.category === categoryOrId || option.id === categoryOrId))
+  return typeof match?.currentValue === 'string' ? match.currentValue.trim() : ''
+}
+
 export class AcpDriver extends Driver {
   private sessionId = ''
   private currentModel = ''
   private currentModelId = ''
+  private currentThoughtLevel = ''
+  private currentContextWindow = ''
   private message = 0
   private messageKind = ''
   private content = ''
@@ -62,6 +70,10 @@ export class AcpDriver extends Driver {
   private tools = new Map<string, DriverItem>()
   private requests = new Map<string, { id: string | number; localId: string; signature: string; response: Frame | undefined; withdrawn: boolean }>()
   constructor(private launch: Launch, emit: (event: DriverEvent) => void, private options: { args?: string[]; requireDefault?: boolean } = {}) { super(launch.command, options.args ?? ['acp'], launch.cwd, emit, launch.env) }
+  private syncConfigState(opened: Frame): void {
+    this.currentThoughtLevel = acpCurrentConfigValue(opened, 'thought_level')
+    this.currentContextWindow = acpCurrentConfigValue(opened, 'context_window')
+  }
   async ready(): Promise<void> {
     const init = await this.process.request('initialize', { protocolVersion: 1, clientInfo: { name: 'kona', version: '0.1.0' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
     if (init.protocolVersion !== 1) throw new Error(t('该 Agent 的 ACP 版本尚不兼容'))
@@ -71,6 +83,7 @@ export class AcpDriver extends Driver {
     if (!method) throw new Error(t('此 Agent 未声明原生会话恢复能力；请新建会话'))
     const opened = await this.process.request(method, { cwd: this.launch.cwd, mcpServers: [], ...(this.launch.nativeId ? { sessionId: this.launch.nativeId } : {}) })
     this.opened = opened
+    this.syncConfigState(opened)
     this.sessionId = String(opened.sessionId ?? this.launch.nativeId ?? '')
     if (!this.sessionId) throw new Error(t('ACP Agent 未返回 session ID'))
     if (this.launch.nativeId && this.sessionId !== this.launch.nativeId) throw new Error(t('Agent 返回了不同的原生会话，未发送新消息。'))
@@ -87,10 +100,54 @@ export class AcpDriver extends Driver {
         this.emit({ type: 'model', model: advertised })
       }
     }
+    if (this.launch.effort) await this.setConfigOption('thought_level', this.launch.effort)
+    if (this.launch.contextWindow) await this.setConfigOption('context_window', this.launch.contextWindow)
     this.emit({ type: 'native', id: this.sessionId })
   }
   matchesModel(model: string): boolean {
     return !!model && (model === this.currentModel || model === this.currentModelId)
+  }
+  hasConfigOption(categoryOrId: 'thought_level' | 'context_window'): boolean {
+    const configs: Frame[] = Array.isArray(this.opened.configOptions) ? this.opened.configOptions : []
+    return configs.some(item => item.type === 'select' && (item.category === categoryOrId || item.id === categoryOrId))
+  }
+  matchesConfigOption(categoryOrId: 'thought_level' | 'context_window', value: string): boolean {
+    return !!value && (categoryOrId === 'thought_level' ? this.currentThoughtLevel === value : this.currentContextWindow === value)
+  }
+  private mergeConfigOptions(returned: Frame[]): void {
+    const returnedIds = new Set(returned.map((option: Frame) => option.id))
+    const preserved = Array.isArray(this.opened.configOptions)
+      ? this.opened.configOptions.filter((option: Frame) => !returnedIds.has(option.id))
+      : []
+    const merged = returned.map((option: Frame) => {
+      const prev = Array.isArray(this.opened.configOptions)
+        ? this.opened.configOptions.find((item: Frame) => item.id === option.id)
+        : undefined
+      return option.type === 'select' && Array.isArray(option.options) ? option : prev ? { ...prev, currentValue: option.currentValue } : option
+    })
+    this.opened = { ...this.opened, configOptions: [...preserved, ...merged] }
+    this.syncConfigState(this.opened)
+  }
+  async setConfigOption(categoryOrId: 'thought_level' | 'context_window', value: string): Promise<void> {
+    if (this.closing) throw new Error(t('Agent 会话正在关闭'))
+    if (this.waiting) throw new Error(t('Agent 正在处理另一条消息'))
+    const configs: Frame[] = Array.isArray(this.opened.configOptions) ? this.opened.configOptions : []
+    const option = configs.find(item => item.type === 'select' && (item.category === categoryOrId || item.id === categoryOrId))
+    if (!option || typeof option.id !== 'string') return
+    const choices: Frame[] = (Array.isArray(option.options) ? option.options : []).flatMap((item: Frame) => Array.isArray(item.options) ? item.options : [item])
+    if (!choices.some(item => item.value === value)) return
+    if (option.currentValue === value) {
+      if (categoryOrId === 'thought_level') this.currentThoughtLevel = value
+      else this.currentContextWindow = value
+      return
+    }
+    const result = await this.process.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value })
+    if (Array.isArray(result.configOptions)) {
+      this.mergeConfigOptions(result.configOptions)
+    } else {
+      if (categoryOrId === 'thought_level') this.currentThoughtLevel = value
+      else this.currentContextWindow = value
+    }
   }
   async setModel(model: string): Promise<void> {
     if (this.closing) throw new Error(t('Agent 会话正在关闭'))
@@ -102,16 +159,7 @@ export class AcpDriver extends Driver {
         ? result.configOptions.find((option: Frame) => option.id === choice.params.configId && option.currentValue === choice.params.value)
         : undefined
       if (!updated) throw new Error(t('Agent 未确认所选模型，已停止发送任务。'))
-      if (Array.isArray(this.opened.configOptions)) {
-        this.opened = {
-          ...this.opened,
-          configOptions: this.opened.configOptions.map((option: Frame) =>
-            option.id === choice.params.configId
-              ? (updated.type === 'select' && Array.isArray(updated.options) ? updated : { ...option, currentValue: updated.currentValue })
-              : option,
-          ),
-        }
-      }
+      if (Array.isArray(result.configOptions)) this.mergeConfigOptions(result.configOptions)
       this.currentModelId = String(choice.params.value)
     } else {
       if (this.opened.models && typeof this.opened.models === 'object') {

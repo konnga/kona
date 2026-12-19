@@ -11,7 +11,7 @@ export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; sc
   | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
   | { type: 'codex-thread-updated' }
 export interface LaunchMcpServer { command: string; args: string[]; env: Record<string, string> }
-export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; env?: NodeJS.ProcessEnv; probe?: boolean; mcpServer?: LaunchMcpServer; extraDirs?: string[]; isolateNativeMemory?: boolean; executionMode?: ExecutionMode }
+export interface Launch { command: string; cwd: string; nativeId: string | null; model: string; effort?: string | null; contextWindow?: string | null; env?: NodeJS.ProcessEnv; probe?: boolean; mcpServer?: LaunchMcpServer; extraDirs?: string[]; isolateNativeMemory?: boolean; executionMode?: ExecutionMode }
 export abstract class Driver {
   readonly process: AgentConnection
   protected waiting: { resolve: () => void; reject: (error: Error) => void } | null = null

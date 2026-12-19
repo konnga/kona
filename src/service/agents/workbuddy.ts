@@ -1,13 +1,15 @@
 import { t } from '../../shared/i18n'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { lstat, mkdir, readlink, realpath, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
+import { CONTEXT_WINDOW_PATTERN, REASONING_EFFORT_PATTERN, type AgentModel, type AgentModelOption } from '../../shared/agent-models'
 import type { WorkbuddyAgent } from '../../shared/workbuddy-account'
 import type { WorkbuddyRuntimeCredential } from '../../shared/workbuddy-runtime'
 import type { DriverEvent, Launch } from './driver'
 import { AcpDriver } from './acp'
+import { record } from './json-process'
 
 const header = z.string().max(512).refine(value => !/[\r\n\0]/.test(value))
 export const workbuddyCredentialSchema = z.object({ access: z.string().min(1).max(32768).refine(value => !/[\r\n\0]/.test(value)), expiresAt: z.number().finite().positive(), uid: header.min(1), domain: header, enterpriseId: header }).strict()
@@ -56,7 +58,93 @@ export function isWorkbuddyDesktopCli(command: string): boolean {
     return false
   }
 }
+function formatContextLength(tokens: number): string {
+  if (tokens >= 1_000_000 && tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`
+  if (tokens >= 1_000 && tokens % 1_000 === 0) return `${tokens / 1_000}K`
+  return String(tokens)
+}
+
+interface WorkbuddySnapshotModelMeta {
+  credits?: string
+  maxInputTokens?: number
+  defaultContextLength?: number
+  reasoning?: { levels: string[]; defaultLevel: string }
+  contextWindow?: { options: AgentModelOption[]; defaultValue: string }
+}
+
+/**
+ * Reads optional local WorkBuddy product snapshot metadata so per-model context
+ * window choices and reasoning effort options are visible before switching.
+ */
+export function readWorkbuddySnapshotModelMeta(nativeHome: string): Map<string, WorkbuddySnapshotModelMeta> {
+  const map = new Map<string, WorkbuddySnapshotModelMeta>()
+  try {
+    const dir = join(nativeHome, 'product-snapshots')
+    if (!existsSync(dir)) return map
+    const files = readdirSync(dir)
+      .filter(name => name.endsWith('.json'))
+      .map(name => {
+        const full = join(dir, name)
+        return { full, mtime: statSync(full).mtimeMs }
+      })
+      .sort((a, b) => b.mtime - a.mtime)
+    const latest = files[0]
+    if (!latest) return map
+    const parsed = record(JSON.parse(readFileSync(latest.full, 'utf8')))
+    const models = Array.isArray(parsed.models) ? parsed.models : Array.isArray(record(parsed.data).models) ? record(parsed.data).models as unknown[] : []
+    for (const raw of models) {
+      const m = record(raw)
+      const id = typeof m.id === 'string' ? m.id.trim() : ''
+      if (!id) continue
+      const meta: WorkbuddySnapshotModelMeta = {}
+      if (typeof m.credits === 'string' && m.credits.trim()) meta.credits = m.credits.trim().slice(0, 64)
+      const reasoning = record(m.reasoning)
+      const supportedEfforts = Array.isArray(reasoning.supportedEfforts)
+        ? reasoning.supportedEfforts.filter((v): v is string => typeof v === 'string' && REASONING_EFFORT_PATTERN.test(v))
+        : []
+      const canDisable = m.onlyReasoning === true ? false : reasoning.canDisableThinking !== false
+      if (supportedEfforts.length) {
+        const levels = [...new Set([...(canDisable ? ['disabled'] : []), ...supportedEfforts])]
+        const defaultEffort = typeof reasoning.defaultEffort === 'string' && levels.includes(reasoning.defaultEffort)
+          ? reasoning.defaultEffort
+          : supportedEfforts[0]!
+        meta.reasoning = { levels, defaultLevel: defaultEffort }
+      }
+      const cw = record(m.contextWindow)
+      const maxInput = typeof m.maxInputTokens === 'number' && Number.isSafeInteger(m.maxInputTokens) && m.maxInputTokens > 0 ? m.maxInputTokens : undefined
+      if (maxInput !== undefined) meta.maxInputTokens = maxInput
+      const lengths = Array.isArray(cw.supportedLengths)
+        ? [...new Set(cw.supportedLengths.filter((v): v is number =>
+            typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && (maxInput === undefined || v <= maxInput),
+          ))].sort((a, b) => a - b)
+        : []
+      if (lengths.length >= 2) {
+        const options = lengths
+          .map(len => ({ value: String(len), label: formatContextLength(len) }))
+          .filter(opt => CONTEXT_WINDOW_PATTERN.test(opt.value))
+        if (options.length >= 2) {
+          const defNum = typeof cw.defaultLength === 'number' && lengths.includes(cw.defaultLength) ? cw.defaultLength : lengths[0]!
+          meta.defaultContextLength = defNum
+          meta.contextWindow = { options, defaultValue: String(defNum) }
+        }
+      } else if (typeof cw.defaultLength === 'number' && Number.isSafeInteger(cw.defaultLength) && cw.defaultLength > 0) {
+        meta.defaultContextLength = cw.defaultLength
+      }
+      if (meta.credits || meta.reasoning || meta.contextWindow || meta.maxInputTokens || meta.defaultContextLength) {
+        map.set(id, meta)
+        if (Array.isArray(m.aliases)) {
+          for (const alias of m.aliases) {
+            if (typeof alias === 'string' && alias.trim() && !map.has(alias.trim())) map.set(alias.trim(), meta)
+          }
+        }
+      }
+    }
+  } catch { /* Snapshot is optional enrichment only. */ }
+  return map
+}
+
 export class WorkbuddyDriver extends AcpDriver {
+  private readonly workbuddyVariant: WorkbuddyAgent
   constructor(launch: Launch, emit: (event: DriverEvent) => void) {
     const hasNativeAuth = Boolean(launch.env?.CODEBUDDY_AUTH_TOKEN && launch.env.CODEBUDDY_CONFIG_DIR)
     const hasCustomProvider = Boolean(
@@ -75,5 +163,22 @@ export class WorkbuddyDriver extends AcpDriver {
     const env = desktopLite ? { ...launch.env, CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' } : launch.env
     const requireDefault = !launch.executionMode || launch.executionMode === 'default'
     super({ ...launch, env }, emit, { args, requireDefault })
+    this.workbuddyVariant = launch.env.CODEBUDDY_INTERNET_ENVIRONMENT === 'internal' ? 'workbuddy' : 'workbuddy-ai'
+  }
+
+  override async models(): Promise<AgentModel[]> {
+    const list = await super.models()
+    const snapshot = readWorkbuddySnapshotModelMeta(workbuddyHome(this.workbuddyVariant))
+    if (!snapshot.size) return list
+    return list.map(item => {
+      const meta = snapshot.get(item.id)
+      if (!meta) return item
+      return {
+        ...item,
+        ...(meta.credits && !item.credits ? { credits: meta.credits } : {}),
+        ...(meta.reasoning && !item.reasoning ? { reasoning: meta.reasoning } : {}),
+        ...(meta.contextWindow && !item.contextWindow ? { contextWindow: meta.contextWindow } : {}),
+      }
+    })
   }
 }

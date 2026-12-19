@@ -480,7 +480,7 @@ export class Manager {
     if (driver?.process.alive) this.driverLastActive.set(id, Date.now())
     const thread = driver instanceof CodexDriver && driver.process.alive ? driver.threadState : undefined
     const control = this.codexTurns.view(id)
-    const codexSelection = session.agentId === 'codex' ? this.store.codexSelection(id) : undefined
+    const codexSelection = this.store.codexSelection(id)
     return { session, items: this.store.items(id), ...(thread && thread.id === session.nativeId ? { codexThread: thread } : {}), ...(control ? { nativeTurnControl: control } : {}), ...(codexSelection ? { codexSelection } : {}) }
   }
   agentUsage(id: import('../shared/protocol').AgentId, sessionId?: string, refresh = false, mode?: 'cached' | 'activation' | 'poll') {
@@ -1280,12 +1280,24 @@ export class Manager {
     if (this.gitWrites.size) throw new Error(t('Git 操作正在进行，请完成后再发送任务。'))
     if (this.fileWrites.size) throw new Error(t('文件正在保存，请完成后再发送任务。'))
     const session = this.store.session(id)
+    const agent = this.agents.find(a => a.id === session.agentId)
     if (updatedSelection) {
       if (!SESSION_MODEL_AGENTS.includes(session.agentId)) throw new Error(t('此会话暂不支持切换模型。'))
-      if (session.agentId !== 'codex' && updatedSelection.effort !== null) throw new Error(t('此 Agent 暂不支持思考强度设置。'))
+      const liveDriver = this.drivers.get(id)
+      const acpSupports = (key: 'thought_level' | 'context_window') => {
+        if (agent?.transport !== 'acp') return false
+        if (liveDriver instanceof AcpDriver && liveDriver.process.alive) return liveDriver.hasConfigOption(key)
+        return isWorkbuddyAgent(session.agentId) || session.agentId === 'codebuddy'
+      }
+      if (session.agentId !== 'codex' && updatedSelection.effort !== null && !acpSupports('thought_level')) {
+        throw new Error(t('此 Agent 暂不支持思考强度设置。'))
+      }
+      if (updatedSelection.contextWindow && !acpSupports('context_window')) {
+        throw new Error(t('此 Agent 暂不支持上下文窗口设置。'))
+      }
     }
     const previousModel = updatedSelection && session.agentId !== 'codex' ? session.model : undefined
-    const codexSelection = updatedSelection ?? (session.agentId === 'codex' ? this.store.codexSelection(id) : undefined)
+    const codexSelection = updatedSelection ?? (session.agentId === 'codex' || agent?.transport === 'acp' ? this.store.codexSelection(id) : undefined)
     this.guardAccount(session.agentId)
     if (this.resultJobs.size) throw new Error(t('结果仍在处理，请完成后再操作。'))
     if (session.archived) throw new Error(t('请先恢复归档会话'))
@@ -1293,7 +1305,6 @@ export class Manager {
     if (this.runs.has(id) || this.codexTurns.has(id)) throw new Error(t('当前会话仍在运行'))
     const competing = [...this.runs.keys(), ...this.codexTurns.ids()].map(key => this.store.session(key)).find(active => active.cwd === session.cwd)
     if (competing) throw new Error(t('这个工作目录已有会话在运行（{0}）。请先停止它，或使用独立工作副本。', { 0: competing.title }))
-    const agent = this.agents.find(a => a.id === session.agentId)
     if (!agent?.supported || !agent.command) throw new Error(t('Agent 不可用，请重新检测安装'))
     if (isWorkbuddyAgent(agent.id) && !parseProviderProfileId(this.profiles.bound(id))) {
       const credential = this.accounts.workbuddyCredential(agent.id, this.profiles.bound(id))
@@ -1375,6 +1386,8 @@ export class Manager {
           : {}
         const launch = {
           ...launchBase,
+          ...(codexSelection?.effort ? { effort: codexSelection.effort } : {}),
+          ...(codexSelection?.contextWindow ? { contextWindow: codexSelection.contextWindow } : {}),
           env: { ...launchBase.env, ...proxyEnv, KONA_HOME: this.store.home, KONA_SESSION_ID: session.id },
           ...(mcpServer ? { mcpServer: { ...mcpServer, env: { ...mcpServer.env, KONA_SESSION_ID: session.id } } } : {}),
           ...(extraDirs.length ? { extraDirs } : {}),
@@ -1414,6 +1427,12 @@ export class Manager {
         if (driver instanceof AcpDriver) {
           const targetModel = codexSelection?.model || this.store.session(id).model
           if (targetModel && !driver.matchesModel(targetModel)) await driver.setModel(targetModel)
+          if (codexSelection?.effort && !driver.matchesConfigOption('thought_level', codexSelection.effort)) {
+            await driver.setConfigOption('thought_level', codexSelection.effort)
+          }
+          if (codexSelection?.contextWindow && !driver.matchesConfigOption('context_window', codexSelection.contextWindow)) {
+            await driver.setConfigOption('context_window', codexSelection.contextWindow)
+          }
         }
       }
       await checkInputs()

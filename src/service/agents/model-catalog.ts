@@ -1,14 +1,26 @@
 import { t } from '../../shared/i18n'
 import { z } from 'zod'
-import { REASONING_EFFORT_PATTERN, type AgentModel } from '../../shared/agent-models'
+import { CONTEXT_WINDOW_PATTERN, REASONING_EFFORT_PATTERN, type AgentModel, type AgentModelOption } from '../../shared/agent-models'
 import { record, type Frame } from './json-process'
 
 const reasoningEffort = z.string().regex(REASONING_EFFORT_PATTERN)
-export const codexModelSelectionSchema = z.object({ model: z.string().trim().min(1).max(4096), effort: reasoningEffort.nullable() }).strict()
+const contextWindowValue = z.string().regex(CONTEXT_WINDOW_PATTERN)
+export const codexModelSelectionSchema = z.object({
+  model: z.string().trim().min(1).max(4096),
+  effort: reasoningEffort.nullable(),
+  contextWindow: contextWindowValue.nullable().optional(),
+}).strict()
 const modelsSchema = z.array(z.object({
-  id: z.string().min(1).max(4096), name: z.string().min(1).max(200),
+  id: z.string().min(1).max(4096),
+  name: z.string().min(1).max(200),
+  description: z.string().max(400).optional(),
+  credits: z.string().max(64).optional(),
   isDefault: z.literal(true).optional(),
   reasoning: z.object({ levels: z.array(reasoningEffort).min(1).max(32), defaultLevel: reasoningEffort }).optional(),
+  contextWindow: z.object({
+    options: z.array(z.object({ value: contextWindowValue, label: z.string().min(1).max(64) })).min(1).max(16),
+    defaultValue: contextWindowValue,
+  }).optional(),
 })).max(500)
 export function modelCatalog(input: unknown): AgentModel[] {
   const parsed = modelsSchema.safeParse(input)
@@ -77,7 +89,90 @@ export function codexModels(input: Frame[], defaultModelId?: string): AgentModel
     }
   }))
 }
+function formatContextWindowLabel(tokens: number): string {
+  if (tokens >= 1_000_000 && tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`
+  if (tokens >= 1_000 && tokens % 1_000 === 0) return `${tokens / 1_000}K`
+  return String(tokens)
+}
+
+function acpConfigReasoning(opened: Frame): { levels: string[]; defaultLevel: string } | undefined {
+  const configs = (Array.isArray(opened.configOptions) ? opened.configOptions : []).map(record)
+  const thought = configs.find(option => option.type === 'select' && (option.category === 'thought_level' || option.id === 'thought_level'))
+  if (!thought || !Array.isArray(thought.options)) return undefined
+  const levels = [...new Set(thought.options
+    .map(opt => record(opt).value)
+    .filter((v): v is string => typeof v === 'string' && REASONING_EFFORT_PATTERN.test(v)))]
+    .slice(0, 32)
+  if (!levels.length) return undefined
+  const current = typeof thought.currentValue === 'string' && levels.includes(thought.currentValue)
+    ? thought.currentValue
+    : levels[0]!
+  return { levels, defaultLevel: current }
+}
+
+function acpConfigContextWindow(opened: Frame): { options: AgentModelOption[]; defaultValue: string } | undefined {
+  const configs = (Array.isArray(opened.configOptions) ? opened.configOptions : []).map(record)
+  const cw = configs.find(option => option.type === 'select' && (option.category === 'context_window' || option.id === 'context_window'))
+  if (!cw || !Array.isArray(cw.options)) return undefined
+  const seen = new Set<string>()
+  const options: AgentModelOption[] = []
+  for (const raw of cw.options) {
+    const opt = record(raw)
+    const value = typeof opt.value === 'string' ? opt.value.trim() : ''
+    if (!value || !CONTEXT_WINDOW_PATTERN.test(value) || seen.has(value)) continue
+    seen.add(value)
+    const label = typeof opt.name === 'string' && opt.name.trim() ? opt.name.trim().slice(0, 64) : formatContextWindowLabel(Number(value))
+    options.push({ value, label })
+    if (options.length >= 16) break
+  }
+  if (options.length < 2) return undefined
+  const current = typeof cw.currentValue === 'string' && seen.has(cw.currentValue) ? cw.currentValue : options[0]!.value
+  return { options, defaultValue: current }
+}
+
+function extractAcpModelExtras(meta: Frame): Pick<AgentModel, 'credits' | 'reasoning'> {
+  const credits = typeof meta.credits === 'string' && meta.credits.trim() ? meta.credits.trim().slice(0, 64) : undefined
+  const rawEfforts = Array.isArray(meta.effortOptions) ? meta.effortOptions : []
+  const effortLevels = [...new Set(rawEfforts
+    .map(item => record(item).value)
+    .filter((v): v is string => typeof v === 'string' && REASONING_EFFORT_PATTERN.test(v)))]
+    .slice(0, 32)
+  const reasoning = effortLevels.length
+    ? { levels: effortLevels, defaultLevel: effortLevels.includes('high') ? 'high' : effortLevels[0]! }
+    : undefined
+  return { ...(credits ? { credits } : {}), ...(reasoning ? { reasoning } : {}) }
+}
+
 export function acpModels(opened: Frame): AgentModel[] {
+  const availableById = new Map<string, Frame>()
+  if (Array.isArray(opened.models?.availableModels)) {
+    for (const raw of opened.models.availableModels) {
+      const entry = record(raw)
+      if (typeof entry.modelId === 'string' && entry.modelId) availableById.set(entry.modelId, entry)
+    }
+  }
+  const currentReasoning = acpConfigReasoning(opened)
+  const currentContextWindow = acpConfigContextWindow(opened)
+
+  const enrich = (id: string, name: string, isCurrent: boolean, rawDesc?: unknown): AgentModel => {
+    const metaEntry = availableById.get(id)
+    const meta = record(metaEntry?._meta)
+    const extras = extractAcpModelExtras(meta)
+    const descSource = typeof rawDesc === 'string' ? rawDesc.trim() : typeof metaEntry?.description === 'string' ? metaEntry.description.trim() : ''
+    const description = descSource ? descSource.slice(0, 400) : undefined
+    const reasoning = isCurrent && currentReasoning ? currentReasoning : extras.reasoning
+    const contextWindow = isCurrent && currentContextWindow ? currentContextWindow : undefined
+    return {
+      id,
+      name,
+      ...(description ? { description } : {}),
+      ...(extras.credits ? { credits: extras.credits } : {}),
+      ...(isCurrent ? { isDefault: true as const } : {}),
+      ...(reasoning ? { reasoning } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
+    }
+  }
+
   const configs = (Array.isArray(opened.configOptions) ? opened.configOptions : []).map(record).filter(option => option.category === 'model' || (!option.category && option.id === 'model'))
   if (configs.length) {
     const config = configs[0]!
@@ -85,16 +180,15 @@ export function acpModels(opened: Frame): AgentModel[] {
     const currentValue = typeof config.currentValue === 'string' ? config.currentValue : ''
     return modelCatalog(config.options.flatMap((option: Frame) =>
       Array.isArray(option.options)
-        ? option.options.map((v: Frame) => ({ id: v.value, name: `${option.name ?? option.group} · ${v.name}`, ...(currentValue && v.value === currentValue ? { isDefault: true as const } : {}) }))
-        : [{ id: option.value, name: option.name, ...(currentValue && option.value === currentValue ? { isDefault: true as const } : {}) }],
+        ? option.options.map((v: Frame) => enrich(v.value, `${option.name ?? option.group} · ${v.name}`, Boolean(currentValue && v.value === currentValue), v.description))
+        : [enrich(option.value, option.name, Boolean(currentValue && option.value === currentValue), option.description)],
     ))
   }
   if (!Array.isArray(opened.models?.availableModels)) throw new Error(t('Agent 未提供模型列表，可手动填写或沿用默认模型。'))
   const currentId = typeof opened.models?.currentModelId === 'string' ? opened.models.currentModelId : ''
-  return modelCatalog(opened.models.availableModels.map((option: Frame) => ({
-    id: option.modelId, name: option.name,
-    ...(currentId && option.modelId === currentId ? { isDefault: true as const } : {}),
-  })))
+  return modelCatalog(opened.models.availableModels.map((option: Frame) =>
+    enrich(option.modelId, option.name, Boolean(currentId && option.modelId === currentId), option.description),
+  ))
 }
 export function zcodeModels(settings: unknown): AgentModel[] {
   const model = record(record(settings).model)

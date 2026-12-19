@@ -42,6 +42,7 @@ const props = defineProps<{
   selectedProfileName?: string | undefined
   currentModel?: string | undefined
   currentEffort?: string | null | undefined
+  currentContextWindow?: string | null | undefined
   disabled: boolean
 }>()
 const emit = defineEmits<{ profileChanged: []; openProviders: [] }>()
@@ -119,19 +120,25 @@ const popoverWidth = computed(() => {
 })
 
 const levels = computed(() => {
-  const raw = effectiveModel.value?.reasoning?.levels
-    ?? catalog.value?.find(option => (option.reasoning?.levels.length ?? 0) > 1)?.reasoning?.levels
-    ?? (props.agentId === 'codex' && (props.currentEffort || selection.value?.effort) ? [...DEFAULT_CODEX_EFFORT_LEVELS] : [])
+  const modelLevels = effectiveModel.value?.reasoning?.levels
+  if (modelLevels?.length) {
+    const current = selection.value ? selection.value.effort : props.currentEffort
+    return current && !modelLevels.includes(current) ? [...modelLevels, current] : modelLevels
+  }
+  const fallback = props.agentId === 'codex'
+    ? (catalog.value?.find(option => (option.reasoning?.levels.length ?? 0) > 1)?.reasoning?.levels
+      ?? ((props.currentEffort || selection.value?.effort) ? [...DEFAULT_CODEX_EFFORT_LEVELS] : []))
+    : []
   const current = selection.value ? selection.value.effort : props.currentEffort
-  if (current && raw.length && !raw.includes(current)) return [...raw, current]
-  return raw
+  if (current && fallback.length && !fallback.includes(current)) return [...fallback, current]
+  return fallback
 })
 
 const effort = computed(() => {
   const current = selection.value ? selection.value.effort : props.currentEffort
   if (current && (!levels.value.length || levels.value.includes(current))) return current
   return effectiveModel.value?.reasoning?.defaultLevel
-    ?? catalog.value?.find(option => option.reasoning?.defaultLevel)?.reasoning?.defaultLevel
+    ?? (props.agentId === 'codex' ? catalog.value?.find(option => option.reasoning?.defaultLevel)?.reasoning?.defaultLevel : undefined)
     ?? ''
 })
 
@@ -140,14 +147,35 @@ const effortIndex = computed(() => {
   return idx >= 0 ? idx : 0
 })
 
+const contextWindowOptions = computed(() => effectiveModel.value?.contextWindow?.options ?? [])
+
+const contextWindow = computed(() => {
+  const options = contextWindowOptions.value
+  if (!options.length) return ''
+  const current = selection.value && selection.value.contextWindow !== undefined
+    ? selection.value.contextWindow
+    : props.currentContextWindow
+  if (current && options.some(opt => opt.value === current)) return current
+  return effectiveModel.value?.contextWindow?.defaultValue ?? options[0]?.value ?? ''
+})
+
+const contextWindowLabel = computed(() =>
+  contextWindowOptions.value.find(opt => opt.value === contextWindow.value)?.label ?? '',
+)
+
+const hasExtraConfig = computed(() => levels.value.length > 1 || contextWindowOptions.value.length > 1)
+
 const models = computed(() => {
   const term = query.value.trim().toLocaleLowerCase()
   return catalogModels.value.filter(option => !term || `${option.name} ${option.id}`.toLocaleLowerCase().includes(term))
 })
 
-const pickerLabel = computed(() => props.agentId === 'codex' || levels.value.length > 1 ? t('模型和思考等级') : t('选择模型'))
+const pickerLabel = computed(() => props.agentId === 'codex' || hasExtraConfig.value ? t('模型和思考等级') : t('选择模型'))
 
 function effortLabel(level: string): string {
+  if (level === 'disabled') return t('关闭')
+  if (level === 'enabled') return t('开启')
+  if (level === 'minimal') return 'Minimal'
   if (level === 'xhigh') return 'Extra High'
   if (level === 'max') return 'Max'
   return level.charAt(0).toUpperCase() + level.slice(1)
@@ -356,19 +384,44 @@ async function chooseModel(option: AgentModel) {
     if (levels.value.length <= 1) open.value = false
     return
   }
+  const availableEfforts = option.reasoning?.levels ?? []
   const currentEffort = effort.value
-  const available = option.reasoning?.levels ?? levels.value
-  const nextEffort = currentEffort && (!available.length || available.includes(currentEffort))
-    ? currentEffort
-    : option.reasoning?.defaultLevel ?? null
-  selection.value = { model: option.id, effort: nextEffort }
-  if (levels.value.length <= 1) open.value = false
+  const nextEffort = availableEfforts.length
+    ? (currentEffort && availableEfforts.includes(currentEffort) ? currentEffort : (option.reasoning?.defaultLevel ?? null))
+    : (props.agentId === 'codex' && currentEffort ? currentEffort : null)
+  const availableCw = option.contextWindow?.options ?? []
+  const currentCw = contextWindow.value
+  const nextCw = availableCw.length
+    ? (currentCw && availableCw.some(item => item.value === currentCw) ? currentCw : (option.contextWindow?.defaultValue ?? null))
+    : null
+  selection.value = {
+    model: option.id,
+    effort: nextEffort,
+    ...(nextCw ? { contextWindow: nextCw } : {}),
+  }
+  if (availableEfforts.length <= 1 && availableCw.length <= 1) open.value = false
 }
 
 function chooseEffort(index: number) {
   const level = levels.value[index]
   const targetModel = effectiveModel.value?.id || modelId.value || catalog.value?.[0]?.id
-  if (targetModel && level) selection.value = { model: targetModel, effort: level }
+  if (targetModel && level) {
+    selection.value = {
+      model: targetModel,
+      effort: level,
+      ...(contextWindow.value ? { contextWindow: contextWindow.value } : {}),
+    }
+  }
+}
+
+function chooseContextWindow(value: string) {
+  const targetModel = effectiveModel.value?.id || modelId.value || catalog.value?.[0]?.id
+  if (!targetModel || !value) return
+  selection.value = {
+    model: targetModel,
+    effort: effort.value || null,
+    contextWindow: value,
+  }
 }
 </script>
 
@@ -377,10 +430,10 @@ function chooseEffort(index: number) {
     <BPopover v-model:open="open" :label="pickerLabel" side="top" align="end" :width="popoverWidth">
       <template #trigger>
         <BButton variant="ghost" size="sm" class="composer-model-trigger" :disabled="disabled" :aria-label="pickerLabel"
-          :title="[sessionId ? agentName : '', selectedProfileName, modelName, effort && effortLabel(effort)].filter(Boolean).join(' · ')">
+          :title="[sessionId ? agentName : '', selectedProfileName, modelName, effort && levels.length > 1 && effortLabel(effort), contextWindowLabel].filter(Boolean).join(' · ')">
           <AgentIcon v-if="sessionId" :agent="agentId" />
           <span v-if="!sessionId && activeProviderId && selectedProfileName && modelName !== selectedProfileName" class="composer-provider-tag">{{ selectedProfileName }}</span>
-          <span class="composer-model">{{ modelName }}</span><span v-if="effort" class="composer-effort">{{ effortLabel(effort) }}</span>
+          <span class="composer-model">{{ modelName }}</span><span v-if="effort && (agentId === 'codex' || levels.length > 1)" class="composer-effort">{{ effortLabel(effort) }}</span><span v-if="contextWindowLabel && contextWindowOptions.length > 1" class="composer-effort">{{ contextWindowLabel }}</span>
         </BButton>
       </template>
       <div class="composer-model-shell">
@@ -432,9 +485,8 @@ function chooseEffort(index: number) {
       </div>
       <div v-else-if="catalogModels.length" class="composer-model-popover">
         <div class="composer-model-section">
-          <div class="composer-section-head">
-            <span>{{ t('模型') }}</span>
-            <button v-if="supportsProviders && !compatibleProviders.length" type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">{{ t('自定义供应商') }}</button>
+          <div v-if="supportsProviders && !compatibleProviders.length" class="composer-section-head composer-section-head-end">
+            <button type="button" class="composer-provider-manage" @click="open = false; emit('openProviders')">{{ t('自定义供应商') }}</button>
           </div>
           <BSearchField v-if="catalogModels.length > 8" v-model="query" :label="t('搜索模型')" hidden-label :placeholder="t('搜索模型')" />
           <BScrollArea v-if="models.length || !query.trim()" :label="t('可选模型')" class="composer-model-choices" :viewport-attrs="{ tabindex: -1 }">
@@ -449,6 +501,7 @@ function chooseEffort(index: number) {
                 @click="chooseModel(option)"
               >
                 <span class="composer-model-option-label">{{ option.name }}</span>
+                <span v-if="option.credits" class="composer-model-credit">{{ option.credits }}</span>
                 <span v-if="option.external" class="composer-model-tag">{{ t('当前') }}</span>
                 <span v-else-if="(option.isDefault || option.id === displayedDefaultOption?.id) && option.name !== '默认模型'" class="composer-model-tag">{{ t('默认') }}</span>
                 <Check v-if="isOptionSelected(option)" class="composer-model-check" aria-hidden="true" />
@@ -477,6 +530,27 @@ function chooseEffort(index: number) {
                 :data-current="index === effortIndex || undefined"
               />
             </div>
+          </div>
+        </div>
+
+        <div v-if="isBrowsingActiveSource && contextWindowOptions.length > 1" class="composer-model-section">
+          <div class="composer-section-head">
+            <span>{{ t('上下文窗口') }}</span>
+            <strong v-if="contextWindowLabel" class="composer-effort-value">{{ contextWindowLabel }}</strong>
+          </div>
+          <div class="composer-context-pills" role="radiogroup" :aria-label="t('上下文窗口')">
+            <button
+              v-for="opt in contextWindowOptions"
+              :key="opt.value"
+              type="button"
+              role="radio"
+              class="composer-context-pill"
+              :aria-checked="contextWindow === opt.value"
+              :data-active="contextWindow === opt.value || undefined"
+              @click="chooseContextWindow(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
           </div>
         </div>
       </div>
@@ -570,6 +644,45 @@ function chooseEffort(index: number) {
   padding-inline: 2px;
   font-size: 12px;
   color: var(--au-text-secondary);
+}
+.composer-section-head-end {
+  justify-content: flex-end;
+}
+.composer-context-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 6px;
+}
+.composer-context-pill {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--au-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--au-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.composer-context-pill:hover {
+  background: var(--au-item-hover);
+}
+.composer-context-pill[data-active] {
+  border-color: color-mix(in srgb, var(--au-accent) 45%, var(--au-line));
+  background: var(--au-selection-surface);
+  color: var(--au-accent);
+  font-weight: 600;
+}
+.composer-context-pill:focus-visible {
+  outline: 2px solid var(--au-focus);
+  outline-offset: -2px;
+}
+.composer-model-credit {
+  flex: none;
+  color: var(--au-text-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .composer-effort-value {
   color: var(--au-accent);

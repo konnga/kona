@@ -312,8 +312,16 @@ export class Store {
       }
       if (session.historyMode === 'local') this.put(user)
       if (codexSelection) {
-        if (session.agentId === 'codex') this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
-        else this.db.prepare('UPDATE sessions SET model=?,updated_at=? WHERE id=?').run(codexSelection.model, now, sessionId)
+        if (session.agentId === 'codex') {
+          this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
+        } else {
+          this.db.prepare('UPDATE sessions SET model=?,updated_at=? WHERE id=?').run(codexSelection.model, now, sessionId)
+          if (codexSelection.effort !== null || codexSelection.contextWindow) {
+            this.setSetting(`session.${sessionId}.codex-model`, JSON.stringify(codexSelection))
+          } else {
+            this.db.prepare('DELETE FROM settings WHERE key=?').run(`session.${sessionId}.codex-model`)
+          }
+        }
       }
       this.state(sessionId, 'starting')
       if (session.title === '新会话') this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString(intlLocale())}` : text.replace(/\s+/g, ' ').slice(0, 48))

@@ -1040,11 +1040,11 @@ const composerModel = computed(() => composerThread.value?.model || session.valu
 const canSelectSessionModel = computed(() => !!activeAgent.value && SESSION_MODEL_AGENTS.includes(activeAgent.value.id))
 const composerModelPickerVisible = computed(() => !!activeAgent.value && (canSelectSessionModel.value || (!session.value && MODEL_CATALOG_AGENTS.includes(activeAgent.value.id))))
 const composerModelSelection = computed<CodexModelSelection | null>({
-  get: () => activeAgent.value?.id === 'codex' || (session.value && canSelectSessionModel.value)
+  get: () => canSelectSessionModel.value
     ? codexSelection.value
     : (model.value ? { model: model.value, effort: null } : null),
   set(value) {
-    if (activeAgent.value?.id === 'codex' || (session.value && canSelectSessionModel.value)) codexSelection.value = value
+    if (canSelectSessionModel.value) codexSelection.value = value
     else model.value = value?.model ?? ''
   },
 })
@@ -2628,7 +2628,8 @@ useWorkbenchShortcuts({
                 :selected-profile-id="session ? session.profileId : activeAgent.selectedProfile?.id"
                 :selected-profile-name="session ? session.profileName : activeAgent.selectedProfile?.name"
                 :current-model="session ? detail?.codexSelection?.model ?? composerModel : model"
-                :current-effort="activeAgent.id === 'codex' ? (detail?.codexSelection ? detail.codexSelection.effort : composerThread?.effort) : null"
+                :current-effort="session ? (detail?.codexSelection ? detail.codexSelection.effort : (activeAgent.id === 'codex' ? composerThread?.effort : null)) : null"
+                :current-context-window="session ? (detail?.codexSelection?.contextWindow ?? null) : null"
                 :disabled="!activeAgent.installed || (!session && !!activeId) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
                 @profile-changed="work.refresh()"
                 @open-providers="preferencesSection = 'providers'; openPreferences()" />
