@@ -1547,10 +1547,14 @@ export class Manager {
       }
       return
     }
+    if (event.type === 'usage') {
+      const activeRun = this.runs.get(id)
+      if (!activeRun?.cancelled) this.metrics.record(id, event.usage)
+      return
+    }
     const run = this.runs.get(id)
     if (!run) return
     if (event.type === 'turn-usage') { if (event.tokens) { run.turnTokens = event.tokens; run.tokenScope = event.scope } else { delete run.turnTokens; delete run.tokenScope }; return }
-    if (event.type === 'usage') { if (!run.cancelled) this.metrics.record(id, event.usage); return }
     if (event.type === 'turn') { this.store.runResults.nativeTurn(run.id, event.id); return }
     if (event.type === 'evidence') {
       if (!run.cancelled) run.activity.evidence(event.evidence.key, event.evidence)

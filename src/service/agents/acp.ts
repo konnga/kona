@@ -239,10 +239,15 @@ export class AcpDriver extends Driver {
     }
     // A load-only server replays history. Preview handles it separately; do not
     // copy that replay into the new execution's persisted event stream.
-    if (frame.method !== 'session/update' || !this.waiting) return
+    if (frame.method !== 'session/update') return
     if (this.sessionId && params.sessionId !== this.sessionId) return
     const update = record(params.update)
-    if (update.sessionUpdate === 'usage_update') { const value = context(update.used, update.size, 'agent'); if (value) this.emit({ type: 'usage', usage: { context: value } }); return }
+    if (update.sessionUpdate === 'usage_update') {
+      const value = context(update.used, update.size, 'agent')
+      if (value && (value.used > 0 || value.limit !== null)) this.emit({ type: 'usage', usage: { context: value } })
+      return
+    }
+    if (!this.waiting) return
     if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') {
       const kind = update.sessionUpdate === 'agent_message_chunk' ? 'assistant' : 'thinking'
       const messageKind = `${kind}:${typeof update.messageId === 'string' ? update.messageId : ''}`

@@ -6,6 +6,7 @@ import type { NativeHistoryService } from './native-history-service'
 import type { CodexHistory } from './agents/codex-history'
 import type { ClaudeHistory } from './agents/claude-history'
 import type { DshHistory } from './agents/dsh-history'
+import type { WorkbuddyHistory } from './agents/workbuddy-history'
 import { emptySessionUsage, mergeUsage } from './session-usage'
 
 interface MetricsHost {
@@ -38,9 +39,16 @@ export class SessionMetricsService {
     if (this.stopped) throw new Error(t('后台正在退出'))
     const session = this.host.store.session(id)
     let usageError: string | null = null
-    if (['dsh', 'codex', 'claude'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
+    if (['dsh', 'codex', 'claude', 'workbuddy', 'workbuddy-ai'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
       const latest = this.host.store.sessionRuns(id)[0]
-      const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}`
+      const savedSelectionRaw = this.host.store.setting(`session.${id}.codex-model`)
+      let selectedContextLimit: number | null = null
+      try {
+        const parsed = savedSelectionRaw ? JSON.parse(savedSelectionRaw) as { contextWindow?: string | null } : null
+        const n = parsed?.contextWindow ? Number(parsed.contextWindow) : 0
+        if (Number.isSafeInteger(n) && n > 0) selectedContextLimit = n
+      } catch {}
+      const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}:${selectedContextLimit ?? ''}`
       let entry = this.reads.get(id)
       const expired = !entry || Date.now() - entry.at > (entry.error ? 15000 : 60000)
       if (!entry?.pending && (refresh || expired || entry?.revision !== revision)) {
@@ -58,15 +66,29 @@ export class SessionMetricsService {
             ? await (reader as CodexHistory).metrics(session.nativeId!)
             : session.agentId === 'claude'
               ? await (reader as ClaudeHistory).metrics(session.nativeId!)
-              : null
+              : session.agentId === 'workbuddy' || session.agentId === 'workbuddy-ai'
+                ? await (reader as WorkbuddyHistory).metrics(session.nativeId!, selectedContextLimit)
+                : null
           const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
           const latestNow = this.host.store.sessionRuns(id)[0]
           if (this.stopped || this.host.running(id) || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
             || this.host.store.session(id).nativeId !== session.nativeId) return
-          if (snapshot && snapshot.observedAt >= (this.usage(id).updatedAt ?? 0)) this.record(id, snapshot.usage, snapshot.observedAt)
-          else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
+          if (snapshot) {
+            const existing = this.usage(id)
+            const shouldRecord = snapshot.observedAt >= (existing.updatedAt ?? 0)
+              || (!existing.tokens && Boolean(snapshot.usage.tokens))
+              || (!existing.context && Boolean(snapshot.usage.context))
+              || (selectedContextLimit !== null && existing.context?.limit !== selectedContextLimit)
+            if (shouldRecord) this.record(id, snapshot.usage, Math.max(snapshot.observedAt, existing.updatedAt ?? 0))
+          } else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
         }).catch(() => {
-          const label = session.agentId === 'codex' ? 'Codex' : session.agentId === 'claude' ? 'Claude Code' : 'DSH'
+          const label = session.agentId === 'codex'
+            ? 'Codex'
+            : session.agentId === 'claude'
+              ? 'Claude Code'
+              : session.agentId === 'workbuddy' || session.agentId === 'workbuddy-ai'
+                ? 'WorkBuddy'
+                : 'DSH'
           current.error = t('{0} 原生 token 统计暂时无法读取。', { 0: label })
         }).finally(() => {
           current.at = Date.now()

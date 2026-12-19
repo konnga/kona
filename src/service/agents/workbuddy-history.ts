@@ -5,9 +5,11 @@ import { isAbsolute, join, relative } from 'node:path'
 import type { ChatItem } from '../../shared/protocol'
 import type { WorkbuddyAgent } from '../../shared/workbuddy-account'
 import type { NativeThread, NativeHistoryPage, NativeThreadPage } from '../../shared/native-history'
+import type { SessionTokens, SessionUsageUpdate } from '../../shared/session-metrics'
+import { context, count, sumTokens, tokens } from '../session-usage'
 import { historyPage, listOffset, type NativeHistoryReader } from './native-history'
 import { record, type Frame } from './json-process'
-import { workbuddyHome } from './workbuddy'
+import { readWorkbuddySnapshotModelMeta, workbuddyHome } from './workbuddy'
 
 const nativeId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const LIST_HEAD_BYTES = 128 * 1024
@@ -43,6 +45,93 @@ export function workbuddyItems(id: string, rows: Frame[], fallback: number): Cha
     else return []
     return [item]
   })
+}
+
+export interface WorkbuddySessionMetrics {
+  usage: SessionUsageUpdate
+  observedAt: number
+}
+
+function workbuddyRowTokens(providerData: Frame): { tokens: SessionTokens; inputTokens: number } | null {
+  const u = record(providerData.usage)
+  const raw = record(providerData.rawUsage)
+  const input = count(u.inputTokens) ?? count(raw.prompt_tokens)
+  const output = count(u.outputTokens) ?? count(raw.completion_tokens)
+  if (input === null || output === null) return null
+  let cacheRead: number | null = null
+  if (Array.isArray(u.inputTokensDetails)) {
+    const cached = u.inputTokensDetails.reduce((acc, entry) => acc + (count(record(entry).cached_tokens) ?? 0), 0)
+    if (cached > 0) cacheRead = cached
+  }
+  if (cacheRead === null) {
+    cacheRead = count(record(raw.prompt_tokens_details).cached_tokens)
+      ?? count(raw.prompt_cache_hit_tokens)
+      ?? count(raw.cache_read_input_tokens)
+  }
+  const cacheWrite = count(raw.cache_creation_input_tokens) ?? count(raw.prompt_cache_write_tokens)
+  const parsed = tokens(input, output, cacheRead ?? undefined, cacheWrite ?? undefined, false)
+  return parsed ? { tokens: parsed, inputTokens: input } : null
+}
+
+export function workbuddySessionUsage(
+  rows: readonly Frame[],
+  fallbackTime: number,
+  options: { modelLimit?: number | null; snapshotMeta?: ReturnType<typeof readWorkbuddySnapshotModelMeta> } = {},
+): WorkbuddySessionMetrics | null {
+  const perMessage = new Map<string, SessionTokens>()
+  let lastInputTokens: number | null = null
+  let lastContextTokens: number | null = null
+  let lastModelId = ''
+  let latestTimestamp = 0
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    const ts = typeof row.timestamp === 'number' && Number.isFinite(row.timestamp)
+      ? row.timestamp
+      : Date.parse(String(row.timestamp ?? ''))
+    if (Number.isFinite(ts) && ts > latestTimestamp) latestTimestamp = ts
+
+    if (row.type === 'context-usage') {
+      const ctx = count(row.contextTokens)
+      if (ctx !== null) lastContextTokens = ctx
+      continue
+    }
+
+    const pd = record(row.providerData)
+    if (!pd.usage && !pd.rawUsage) continue
+    const parsed = workbuddyRowTokens(pd)
+    if (!parsed) continue
+    const dedupKey = typeof pd.messageId === 'string' && pd.messageId
+      ? `msg:${pd.messageId}`
+      : typeof pd.conversationRequestId === 'string' && pd.conversationRequestId && typeof pd.stepSeq === 'number'
+        ? `req:${pd.conversationRequestId}:${pd.stepSeq}`
+        : `row:${i}`
+    perMessage.set(dedupKey, parsed.tokens)
+    lastInputTokens = parsed.inputTokens
+    const reqModel = typeof pd.requestModelId === 'string' && pd.requestModelId.trim()
+      ? pd.requestModelId.trim()
+      : typeof pd.model === 'string' && pd.model.trim()
+        ? pd.model.trim()
+        : ''
+    if (reqModel) lastModelId = reqModel
+  }
+
+  const total = sumTokens([...perMessage.values()])
+  const used = lastContextTokens ?? lastInputTokens
+  let limit = options.modelLimit ?? null
+  if ((!limit || limit <= 0) && lastModelId && options.snapshotMeta) {
+    const meta = options.snapshotMeta.get(lastModelId)
+    limit = meta?.defaultContextLength ?? meta?.maxInputTokens ?? null
+  }
+  const ctx = used !== null ? context(used, limit, lastContextTokens !== null ? 'agent' : 'last-input') : null
+  if (!total && !ctx) return null
+  return {
+    usage: {
+      ...(total ? { tokens: total, scope: 'session' as const } : {}),
+      ...(ctx ? { context: ctx } : {}),
+    },
+    observedAt: latestTimestamp || fallbackTime,
+  }
 }
 
 /** Cold read only: no vendor process, login database, migration, or session mutation. */
@@ -153,6 +242,11 @@ export class WorkbuddyHistory implements NativeHistoryReader {
     return found[0]!
   }
   async thread(id: string): Promise<NativeThread> { return (await this.selected(id)).thread }
+  async metrics(id: string, modelLimit?: number | null): Promise<WorkbuddySessionMetrics | null> {
+    const value = await this.selected(id)
+    const snapshotMeta = readWorkbuddySnapshotModelMeta(this.home)
+    return workbuddySessionUsage(value.rows, value.thread.updatedAt, { ...(modelLimit ? { modelLimit } : {}), snapshotMeta })
+  }
   async read(id: string, cursor?: string): Promise<NativeHistoryPage> { const value = await this.selected(id), items = workbuddyItems(id, value.rows, value.thread.updatedAt); if (Buffer.byteLength(JSON.stringify(items)) > 8 * 1024 * 1024) throw new Error(t('WorkBuddy 历史正文超过当前展示上限。')); return historyPage(value.thread, items, cursor) }
   async close(): Promise<void> { this.closed = true }
   error(value: unknown): Error { return value instanceof Error ? value : new Error(t('读取 WorkBuddy 历史失败。')) }

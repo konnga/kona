@@ -121,3 +121,68 @@ for await (const line of createInterface({ input: process.stdin })) {
     } finally { standaloneDriver.dispose() }
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test('WorkBuddy history extracts cumulative session tokens and context usage with snapshot window fallback', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-metrics-')))
+  const cwd = join(home, 'project')
+  const vendor = join(home, 'native')
+  const folder = join(vendor, 'projects', 'project')
+  await mkdir(cwd)
+  await mkdir(folder, { recursive: true })
+  await mkdir(join(vendor, 'product-snapshots'), { recursive: true })
+  await writeFile(join(vendor, 'product-snapshots', 'acc-product-config-v3.json'), JSON.stringify({
+    models: [
+      {
+        id: 'hy4flash-free',
+        name: 'Hy4 flash',
+        maxInputTokens: 960000,
+        contextWindow: { defaultLength: 300000, supportedLengths: [300000, 600000, 960000] },
+      },
+    ],
+  }))
+  const id = randomUUID()
+  const rows = [
+    { type: 'message', role: 'user', cwd, sessionId: id, timestamp: 1700000001000, content: [{ type: 'input_text', text: 'hi' }] },
+    {
+      type: 'function_call', cwd, sessionId: id, timestamp: 1700000002000,
+      providerData: {
+        messageId: 'm1', requestModelId: 'hy4flash-free',
+        usage: { inputTokens: 30000, outputTokens: 1000, totalTokens: 31000, inputTokensDetails: [{ cached_tokens: 9000 }] },
+      },
+    },
+    // Duplicate messageId row must deduplicate instead of double counting
+    {
+      type: 'function_call', cwd, sessionId: id, timestamp: 1700000002500,
+      providerData: {
+        messageId: 'm1', requestModelId: 'hy4flash-free',
+        usage: { inputTokens: 30000, outputTokens: 1000, totalTokens: 31000, inputTokensDetails: [{ cached_tokens: 9000 }] },
+      },
+    },
+    {
+      type: 'message', role: 'assistant', cwd, sessionId: id, timestamp: 1700000003000,
+      content: [{ type: 'output_text', text: 'done' }],
+      providerData: {
+        messageId: 'm2', requestModelId: 'hy4flash-free',
+        usage: { inputTokens: 42000, outputTokens: 500, totalTokens: 42500, inputTokensDetails: [{ cached_tokens: 30000 }] },
+      },
+    },
+    { type: 'context-usage', cwd, timestamp: 1700000004000, contextTokens: 43098 },
+  ]
+  await writeFile(join(folder, `${id}.jsonl`), rows.map(r => JSON.stringify(r)).join('\n') + '\n')
+
+  const reader = new WorkbuddyHistory('workbuddy', cwd, vendor)
+  try {
+    const metrics = await reader.metrics(id)
+    assert.ok(metrics)
+    assert.deepEqual(metrics.usage.tokens, { input: 72000, output: 1500, total: 73500, cacheRead: 39000, cacheWrite: null })
+    assert.deepEqual(metrics.usage.context, { used: 43098, limit: 300000, basis: 'agent' })
+    assert.equal(metrics.observedAt, 1700000004000)
+
+    // Explicit contextWindow override takes precedence over snapshot default
+    const overridden = await reader.metrics(id, 600000)
+    assert.deepEqual(overridden?.usage.context, { used: 43098, limit: 600000, basis: 'agent' })
+  } finally {
+    await reader.close()
+    await rm(home, { recursive: true, force: true })
+  }
+})
