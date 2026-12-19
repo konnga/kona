@@ -16,8 +16,40 @@ export const imageViewerActionsKey: InjectionKey<{
   addToChat(image: ViewerImage): Promise<() => void>
 }> = Symbol('image-viewer-actions')
 
+const MAX_OBJECT_URLS = 64
+const objectUrlCache = new Map<string, string>()
+
+function base64ToBlob(base64: string, mime: string): Blob {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 export function imageSource(file: ImageFilePreview): string {
-  return 'data:' + file.mime + ';base64,' + file.data
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof atob !== 'function') {
+    return 'data:' + file.mime + ';base64,' + file.data
+  }
+  const key = `${file.mime}:${file.revision}:${file.size}:${file.path}`
+  const cached = objectUrlCache.get(key)
+  if (cached) {
+    objectUrlCache.delete(key)
+    objectUrlCache.set(key, cached)
+    return cached
+  }
+  try {
+    const url = URL.createObjectURL(base64ToBlob(file.data, file.mime))
+    objectUrlCache.set(key, url)
+    while (objectUrlCache.size > MAX_OBJECT_URLS) {
+      const oldest = objectUrlCache.entries().next().value
+      if (!oldest) break
+      objectUrlCache.delete(oldest[0])
+      URL.revokeObjectURL(oldest[1])
+    }
+    return url
+  } catch {
+    return 'data:' + file.mime + ';base64,' + file.data
+  }
 }
 
 export function utf8ToBase64(text: string): string {
