@@ -2,17 +2,21 @@
 import { t, intlLocale } from '../i18n'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSkeleton, BSpinner, BTextField, BVirtualList, type BVirtualListExpose, type VirtualListItem } from '@buddy-ui/vue'
-import { ArrowLeftRight, ArrowRight, Cloud, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, RefreshCw, Tag, X } from '@lucide/vue'
+import { ArrowLeftRight, ArrowRight, Cloud, Download, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, GitPullRequest, RefreshCw, Tag, Trash2, Upload, X } from '@lucide/vue'
 import ActionButton from './ActionButton.vue'
+import { useAppToast } from '../toast'
 import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeFileTree from './ChangeFileTree.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import PanelFrame from './PanelFrame.vue'
 import GitRemotePanel from './GitRemotePanel.vue'
+import GitPushPanel from './GitPushPanel.vue'
+import PullRequestPanel from './PullRequestPanel.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
-import type { WorkspaceContext } from '../../../shared/workspace'
+import { workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
 import type { GitCommit, GitComparison, GitHistoryPatch, GitLogPage, GitRepository } from '../../../shared/git-history'
 import type { GitBranchAction, GitBranchPlan } from '../../../shared/git-branches'
+import type { GitRemoteState } from '../../../shared/git-remotes'
 import { workspaceDirtyFiles } from '../file-drafts'
 import { splitSourceLines } from '../diff-highlight'
 import { parseUnifiedDiff, unifiedDiffLineCounts } from '../diff-review'
@@ -41,7 +45,6 @@ const showBranchDetail = computed(() =>
   !!branch.value && (
     !!branch.value.upstream
     || extraWorktrees.value.length > 0
-    || (!branch.value.remote && branch.value.ref !== repository.value?.currentRef)
   ),
 )
 const showGraph = computed(() => !applied.value.search && !applied.value.path && commits.value.length > 0)
@@ -261,9 +264,25 @@ const showDetailExtras = computed(() =>
 const actionOpen = ref(false), actionKind = ref<GitBranchAction['kind']>('create'), branchName = ref(''), startPoint = ref(''), targetRef = ref('')
 const actionTitle = computed(() => ({ create: t('新建分支'), switch: t('切换分支'), delete: t('删除分支') })[actionKind.value])
 const plan = ref<GitBranchPlan | null>(null), actionError = ref(''), actionBusy = ref(false), notice = ref('')
+const toast = useAppToast()
 const unsaved = computed(() => repository.value ? workspaceDirtyFiles(repository.value.root, props.sessions) : [])
 const remoteOpen = ref(false)
-const cannotWrite = computed(() => loading.value || stale.value || actionBusy.value || !!props.session?.archived || !!props.session && ['starting','running','awaiting','stopping'].includes(props.session.state))
+const syncing = ref(false)
+const pushOpen = ref(false), pushLoading = ref(false), pushState = ref<GitRemoteState | null>(null), pushSourceRef = ref(''), pushRemote = ref(''), pushTarget = ref('')
+const prOpen = ref(false), prInitialRef = ref('')
+const cannotWrite = computed(() => loading.value || stale.value || actionBusy.value || syncing.value || !!props.session?.archived || !!props.session && ['starting','running','awaiting','stopping'].includes(props.session.state))
+const activeLocalBranch = computed(() => {
+  const repo = repository.value
+  if (!repo?.isGit) return null
+  if (branch.value && !branch.value.remote) return branch.value
+  if (repo.currentRef) return repo.branches.find(item => !item.remote && item.ref === repo.currentRef) ?? null
+  return null
+})
+const canQuickSwitch = computed(() => !!branch.value && !branch.value.remote && branch.value.ref !== repository.value?.currentRef)
+const canQuickDelete = computed(() => canQuickSwitch.value)
+const canQuickSync = computed(() => !!repository.value?.isGit && !loading.value && !actionBusy.value && !syncing.value && !props.session?.archived && !(props.session && ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state)))
+const canQuickPush = computed(() => !!activeLocalBranch.value && !cannotWrite.value && !pushLoading.value)
+const canQuickPr = computed(() => !!activeLocalBranch.value && !!props.session && workspaceProjectId(props.session.id) === null && !loading.value && !actionBusy.value && !syncing.value && !props.session.archived)
 let actionGeneration = 0
 let generation = 0, detailGeneration = 0, patchGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined, skeletonTimer: ReturnType<typeof setTimeout> | undefined
 function clearSkeletonTimer() {
@@ -421,6 +440,74 @@ function beginCreate() {
   if (cannotWrite.value) return
   actionGeneration++; actionKind.value = 'create'; branchName.value = ''; startPoint.value = selected.value?.oid ?? tip.value ?? ''; actionError.value = ''; plan.value = null; actionOpen.value = true
 }
+async function syncRemote() {
+  const id = props.session?.id
+  if (!id || !canQuickSync.value) return
+  syncing.value = true; error.value = ''; notice.value = ''
+  try {
+    const mode = unsaved.value.length ? 'fetch' : 'pull'
+    const result = await api().gitSync(id, mode)
+    notice.value = unsaved.value.length
+      ? t('检测到未保存文件，仅获取远程引用，未更新本地工作目录。')
+      : result.message
+    toast.notify({
+      title: result.status === 'updated' ? t('已同步远程最新代码') : result.status === 'up-to-date' ? t('代码已是最新') : t('已获取远程最新记录'),
+      description: notice.value,
+      tone: result.status === 'diverged' || result.status === 'blocked' ? 'info' : 'success',
+      duration: 4500,
+    })
+    if (result.workspaceChanged) emit('workspaceChanged', result.root)
+    await refresh()
+  } catch (cause) {
+    error.value = failure(cause)
+  } finally {
+    syncing.value = false
+  }
+}
+async function beginQuickPush() {
+  const id = props.session?.id, target = activeLocalBranch.value
+  if (!id || !target || !canQuickPush.value) return
+  pushLoading.value = true; error.value = ''
+  try {
+    const state = await api().gitRemotes(id)
+    if (!state.remotes.length) {
+      remoteOpen.value = true
+      return
+    }
+    let remote = state.remotes[0]?.name ?? ''
+    let remoteRef = target.ref
+    if (target.upstream?.startsWith('refs/remotes/')) {
+      const rest = target.upstream.slice('refs/remotes/'.length)
+      const slash = rest.indexOf('/')
+      if (slash > 0) {
+        const remoteName = rest.slice(0, slash)
+        const branchPart = rest.slice(slash + 1)
+        if (state.remotes.some(item => item.name === remoteName)) {
+          remote = remoteName
+          if (branchPart) remoteRef = `refs/heads/${branchPart}`
+        }
+      }
+    }
+    pushState.value = state
+    pushSourceRef.value = target.ref
+    pushRemote.value = remote
+    pushTarget.value = remoteRef
+    pushOpen.value = true
+  } catch (cause) {
+    error.value = failure(cause)
+  } finally {
+    pushLoading.value = false
+  }
+}
+function beginQuickPr() {
+  const target = activeLocalBranch.value
+  if (!target || !canQuickPr.value) return
+  prInitialRef.value = target.ref
+  prOpen.value = true
+}
+async function quickPushFinished() {
+  await refresh()
+}
 async function beginSwitch() {
   if (!branch.value || branch.value.remote || cannotWrite.value) return
   actionGeneration++; actionKind.value = 'switch'; targetRef.value = branch.value.ref; actionError.value = ''; plan.value = null; actionOpen.value = true
@@ -465,6 +552,8 @@ watch(branchName, () => { plan.value = null })
 watch(actionOpen, open => { if (!open && !actionBusy.value) { actionGeneration++; plan.value = null } })
 watch([() => props.open, () => props.session?.id], () => {
   remoteOpen.value = false
+  syncing.value = false
+  pushOpen.value = false; pushLoading.value = false; pushState.value = null; prOpen.value = false
   actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''; notice.value = ''
   generation++; clearSkeletonTimer(); showSkeleton.value = false; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; path.value = ''; applied.value = { search: '', path: '' }; commits.value = []; stale.value = false; error.value = ''; loading.value = false; loadingMore.value = false
   if (props.open) void refresh()
@@ -491,13 +580,29 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           <span v-if="repoName" class="history-repo-name" :title="repoPath">{{ repoName }}</span>
         </div>
         <div class="history-toolbar-actions">
-          <BButton variant="ghost" size="sm" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">
-            <Cloud aria-hidden="true" />{{ t('远程') }}
+          <BButton v-if="canQuickSwitch" variant="ghost" size="sm" :disabled="cannotWrite" @click="beginSwitch">
+            <ArrowLeftRight aria-hidden="true" />{{ t('切换分支') }}
           </BButton>
+          <BButton v-if="canQuickDelete" variant="ghost" size="sm" class="history-danger-btn" :disabled="cannotWrite" @click="beginDelete">
+            <Trash2 aria-hidden="true" />{{ t('删除分支') }}
+          </BButton>
+          <ActionButton variant="ghost" size="sm" :label="t('同步远程最新代码')" :disabled="!canQuickSync" @click="syncRemote">
+            <BSpinner v-if="syncing" size="sm" :label="t('正在同步')" />
+            <Download v-else aria-hidden="true" />{{ syncing ? t('同步中…') : t('同步') }}
+          </ActionButton>
+          <ActionButton v-if="activeLocalBranch" variant="ghost" size="sm" :label="t('推送当前分支到远程')" :disabled="!canQuickPush" @click="beginQuickPush">
+            <Upload aria-hidden="true" />{{ t('推送') }}
+          </ActionButton>
+          <ActionButton v-if="activeLocalBranch && session && workspaceProjectId(session.id) === null" variant="ghost" size="sm" :label="t('创建或关联 Pull Request')" :disabled="!canQuickPr" @click="beginQuickPr">
+            <GitPullRequest aria-hidden="true" />PR
+          </ActionButton>
+          <ActionButton variant="ghost" size="sm" :label="t('查看远程配置与待推送提交')" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">
+            <Cloud aria-hidden="true" />{{ t('远程') }}
+          </ActionButton>
           <BButton variant="ghost" size="sm" :disabled="cannotWrite || !(selected?.oid || tip || repository?.head)" @click="beginCreate">
             <GitBranchPlus aria-hidden="true" />{{ t('新建分支') }}
           </BButton>
-          <ActionButton variant="ghost" size="sm" icon-only :label="t('刷新历史')" :disabled="loading || actionBusy" @click="refresh">
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('刷新历史')" :disabled="loading || actionBusy || syncing" @click="refresh">
             <RefreshCw aria-hidden="true" />
           </ActionButton>
         </div>
@@ -601,10 +706,6 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                 {{ t('上游') }} {{ branch.upstream.replace(/^refs\/(heads|remotes)\//, '') }}{{ !branch.upstreamOid ? t('（本机引用已不存在）') : '' }}<template v-if="tracking"> {{ t('· 领先') }} {{ tracking.ahead }} {{ t('/ 落后') }} {{ tracking.behind }}</template>
               </span>
               <code v-for="directory in extraWorktrees" :key="directory" class="history-worktree-path" :title="directory">{{ directory }}</code>
-            </div>
-            <div v-if="!branch.remote && branch.ref !== repository.currentRef" class="branch-actions">
-              <BButton variant="secondary" size="sm" :disabled="cannotWrite" @click="beginSwitch">{{ t('切换到此分支') }}</BButton>
-              <BButton variant="ghost" size="sm" class="history-danger-btn" :disabled="cannotWrite" @click="beginDelete">{{ t('删除此分支') }}</BButton>
             </div>
           </div>
           <div v-else-if="selectedTag?.message && selectedTag.message.trim() !== selectedTag.name.trim()" class="history-branch-detail">
@@ -851,6 +952,8 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
     </div>
   </PanelFrame>
   <GitRemotePanel v-if="session" v-model:open="remoteOpen" :session="session" :initial-ref="selectedRef === 'ALL' || selectedTag ? (repository?.currentRef ?? 'HEAD') : selectedRef" @inspect="inspectOutgoing" />
+  <GitPushPanel v-if="session && pushState" v-model:open="pushOpen" :session="session" :state="pushState" :source-ref="pushSourceRef" :initial-remote="pushRemote" :initial-target="pushTarget" @finished="quickPushFinished" />
+  <PullRequestPanel v-if="session && workspaceProjectId(session.id) === null" v-model:open="prOpen" :session="session" :initial-ref="prInitialRef" />
   <BSheet v-model:open="actionOpen" :title="actionTitle" description="" class="branch-operation">
     <div class="branch-operation-content">
       <p v-if="actionError" role="alert" class="inspection-error">{{ actionError }}</p>

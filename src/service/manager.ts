@@ -55,6 +55,7 @@ import type { WorkbuddyAgent } from '../shared/workbuddy-account'
 import * as gitWorkspace from './git-workspace'
 import * as gitHistory from './git-history'
 import * as gitRemotes from './git-remotes'
+import { syncGitRemote } from './git-sync'
 import { preparePush, applyPush, type PushPlan } from './git-push'
 import type { GitPushInput, GitPushPlan } from '../shared/git-push'
 import { PullRequests } from './pull-requests'
@@ -70,7 +71,7 @@ import { AgentCapabilities } from './agent-capabilities'
 import { AgentInstructions } from './agent-instructions'
 import { readSkillBundle } from './installed-skill'
 import { capabilityContext, capabilityContextId } from './capability-context'
-import type { GitOutgoingInput } from '../shared/git-remotes'
+import type { GitOutgoingInput, GitSyncMode } from '../shared/git-remotes'
 import type { GitLogInput } from '../shared/git-history'
 import { prepareBranch, applyBranch, type BranchPlan } from './git-branches'
 import type { GitBranchAction, GitBranchPlan } from '../shared/git-branches'
@@ -1878,6 +1879,13 @@ export class Manager {
   gitRepository(id: string) { return gitHistory.gitRepository(this.store.workspace(id).cwd) }
   gitRemotes(id: string) { return gitRemotes.gitRemotes(this.store.workspace(id).cwd) }
   gitOutgoing(id: string, input: GitOutgoingInput) { return gitRemotes.gitOutgoing(this.store.workspace(id).cwd, input) }
+  gitSync(id: string, mode: GitSyncMode = 'pull') {
+    return this.gitWrite(id, async cwd => {
+      const result = await syncGitRemote(cwd, mode)
+      if (result.workspaceChanged) this.changed({})
+      return result
+    })
+  }
   prepareGitPush(id: string, requestId: string, input: GitPushInput): Promise<GitPushPlan> {
     this.store.workspace(id)
     if (this.pushPlans.has(requestId)) return Promise.reject(new Error(t('推送检查标识已使用，请重新检查。')))

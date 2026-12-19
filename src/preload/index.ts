@@ -262,6 +262,7 @@ const desktop: DesktopBridge = {
   discardGitOperation: (id, planId) => runtimeCall({ method: 'git.operation-discard', id, planId }),
   gitRepository: id => runtimeCall({ method: 'git.repository', id }),
   gitRemotes: id => runtimeCall({ method: 'git.remotes', id }),
+  gitSync: (id, mode) => runtimeCall({ method: 'git.sync', id, ...(mode ? { mode } : {}) }),
   pullRequestContext: id => runtimeCall({ method: 'pr.context', id }),
   configureGitHub: command => runtimeCall({ method: 'pr.configure', command }),
   preparePullRequest: (id, requestId, input) => runtimeCall({ method: 'pr.prepare', id, requestId, input }),

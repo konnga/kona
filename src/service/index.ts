@@ -259,6 +259,7 @@ const requestSchema = z.discriminatedUnion('method', [
   z.object({ method: z.enum(['git.operation-apply', 'git.operation-discard']), id: short, planId: z.string().uuid() }),
   z.object({ method: z.literal('git.repository'), id: short }),
   z.object({ method: z.literal('git.remotes'), id: short }),
+  z.object({ method: z.literal('git.sync'), id: short, mode: z.enum(['fetch', 'pull']).optional() }),
   z.object({ method: z.literal('pr.context'), id: short }),
   z.object({ method: z.literal('pr.configure'), command: z.string().min(1).max(4096) }),
   z.object({ method: z.literal('pr.prepare'), id: short, requestId: z.string().uuid(), input: z.discriminatedUnion('kind', [
@@ -543,6 +544,7 @@ async function dispatch(value: unknown, privateInput: boolean): Promise<unknown>
     case 'git.operation-discard': return manager.discardGitOperation(p.id, p.planId)
     case 'git.repository': return manager.gitRepository(p.id)
     case 'git.remotes': return manager.gitRemotes(p.id)
+    case 'git.sync': return manager.gitSync(p.id, p.mode)
     case 'pr.context': return manager.pullRequestContext(p.id)
     case 'pr.configure': return manager.configureGitHub(p.command)
     case 'pr.prepare': return manager.preparePullRequest(p.id, p.requestId, p.input)

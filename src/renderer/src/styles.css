@@ -1087,22 +1087,23 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
   .git-remote-list { max-height: 200px; }
   .git-history-panel .git-toolbar { flex-wrap: wrap; }
 }
-.history-toolbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 8px; border-bottom: 1px solid var(--au-line); background: var(--au-surface); }
-.history-toolbar-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.history-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; min-height: 44px; padding: 6px 8px; border-bottom: 1px solid var(--au-line); background: var(--au-surface); }
+.history-toolbar-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 0 auto; max-width: 100%; }
 .history-toolbar-title strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-toolbar-icon { flex: none; width: 14px; height: 14px; color: var(--au-text-secondary); }
-.history-scope-pill { display: inline-flex; align-items: center; min-height: 32px; min-width: 0; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); transition: border-color 140ms ease; }
+.history-scope-pill { display: inline-flex; align-items: center; flex: none; min-height: 32px; min-width: 0; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--au-line); border-radius: 999px; background: var(--au-surface); transition: border-color 140ms ease; }
 .history-scope-pill:has([data-state='open']) { border-color: var(--au-control-hover-border); }
 .history-scope-pill .change-scope-select.au-button.au-select-button.au-select-trigger { min-height: 26px; height: 26px; min-width: 0; padding: 0 7px 0 9px; gap: 4px; border: 0; border-radius: 999px; box-shadow: none; background: transparent; font-size: 13px; font-weight: 550; color: var(--au-text); }
 .history-scope-pill .change-scope-select.au-button.au-select-button.au-select-trigger:is(:hover, :active, [data-state='open']):not(:disabled) { border: 0; box-shadow: none; background: var(--au-bg); }
 .history-scope-pill .change-scope-select .au-select-value { color: var(--au-text); }
 .history-scope-pill .change-scope-select .au-select-chevron { width: 12px; height: 12px; color: var(--au-text-secondary); }
-.history-scope-branch { display: inline-flex; align-items: center; gap: 5px; min-width: 0; margin-inline-start: 2px; padding-inline: 7px 9px; border-inline-start: 1px solid var(--au-line); font-size: 14px; color: var(--au-text-secondary); }
+.history-scope-branch { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 160px; margin-inline-start: 2px; padding-inline: 7px 9px; border-inline-start: 1px solid var(--au-line); font-size: 14px; color: var(--au-text-secondary); }
 .history-scope-branch strong { font-size: 14px; font-weight: 550; color: var(--au-text); }
 .history-repo-name { font-size: 14px; font-weight: 500; color: var(--au-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.history-toolbar-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.history-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; margin-inline-start: auto; flex: 0 1 auto; }
 .history-toolbar-actions .au-button { gap: 5px; font-size: 12.5px; font-weight: 450; color: var(--au-text-secondary); --au-icon-size: 14px; }
 .history-toolbar-actions .au-button:hover:not(:disabled) { color: var(--au-text); }
+.history-toolbar-actions .au-button.history-danger-btn:hover:not(:disabled) { color: var(--au-danger); }
 .history-banners { flex: none; display: grid; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--au-line); background: var(--au-surface-muted); font-size: 12px; }
 .history-banners p { margin: 0; }
 .history-state-empty { display: flex; align-items: center; justify-content: center; flex: 1; padding: 28px 16px; margin: 0; font-size: 12.5px; color: var(--au-text-secondary); }
