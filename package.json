@@ -13,6 +13,7 @@
     "dev": "pnpm skillbuddy:build && node scripts/dev.mjs",
     "dev:renderer": "vite --config vite.renderer.config.ts",
     "buddy:check": "node scripts/check-buddy.mjs",
+    "arch:check": "node scripts/check-architecture.mjs",
     "verify:buddy-hmr": "node scripts/verify-buddy-hmr.mjs",
     "notes:check": "node scripts/verify-agent-notes.mjs",
     "buddy:build": "pnpm --dir ../apple-ui --filter @buddy-ui/vue... --workspace-concurrency=1 run build",
