@@ -32,4 +32,4 @@ Status: implemented
 
 用户可审阅并撤销当前项目 MCP 的启停；恢复文件含原始配置，具有私有权限但并未加密，需要与 Kona 数据目录一并保护。Windows 权限模型及崩溃／磁盘故障尚未完整验证，当前交付验证为 macOS arm64。原子替换前后均检查，但无法阻止其他应用在最终系统调用瞬间并发写入；检测到结果变化时不自动回滚或重试。
 
-完整读写行为见[能力配置说明](../../../../docs/agent-capabilities.md)，测试、实际 Codex CLI 配置读取和 Electron 证据见[验收记录](../../../../docs/verification.md)。CLI 能读取 enabled 不等于真实 MCP 服务已连接或会话工具可用。
+完整读写行为见[能力配置说明](../../../../docs/agent-capabilities.md)，测试、实际 Codex CLI 配置读取和 Electron 证据见[验收记录](../../../../docs/readiness.md)。CLI 能读取 enabled 不等于真实 MCP 服务已连接或会话工具可用。

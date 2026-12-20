@@ -34,4 +34,4 @@ Manager 复用 Git 写操作的 Agent／PTY／文件保存／升级准入，冲�
 
 用户能在 Kona 检查并手动解决普通 UTF-8 文件冲突。阶段／工作文本限制 1 MB；二进制、软硬链接、不同阶段权限、子模块和路径结构冲突保留检查但拒绝写入。文件缺失时只能标记已有删除，不能由此入口新建文件。保存继承原编辑器对权限、混合换行、ACL／扩展属性与外部并发的边界；内存草稿在异常强杀时仍可能丢失。
 
-Git 属性及 clean 过滤沿用原生 add 语义，过滤器的工作目录副作用不会自动回滚；未引用 blob 交给 Git 后续回收。[继续／中止控制](2026-12-04-git-operation-control.md)已独立实现，保存／标记解决不会自动调用它。stash、推送和 PR 未在此决定中实现。真实 Git、Electron 和打包验证分别记录在[验收记录](../../../../docs/verification.md)，操作和完整限制见[Git 工作区](../../../../docs/git-workspace.md)。
+Git 属性及 clean 过滤沿用原生 add 语义，过滤器的工作目录副作用不会自动回滚；未引用 blob 交给 Git 后续回收。[继续／中止控制](2026-12-04-git-operation-control.md)已独立实现，保存／标记解决不会自动调用它。stash、推送和 PR 未在此决定中实现。真实 Git、Electron 和打包验证分别记录在[验收记录](../../../../docs/readiness.md)，操作和完整限制见[Git 工作区](../../../../docs/git-workspace.md)。

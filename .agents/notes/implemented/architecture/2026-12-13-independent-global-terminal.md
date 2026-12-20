@@ -24,4 +24,4 @@ Status: implemented
 
 ## Consequences
 
-用户可以在同一工作目录一边保持终端常驻运行，一边自由使用 Agent、保存文件与执行 Git 提交。外部与终端并发修改由文件保存和 Git 自身的 revision 乐观校验兜底；详情见[终端说明](../../../../docs/terminal.md)。
+用户可以在同一工作目录一边保持终端常驻运行，一边自由使用 Agent、保存文件与执行 Git 提交。外部与终端并发修改由文件保存和 Git 自身的 revision 乐观校验兜底；详情见[终端说明](../../../../docs/workspace.md)。

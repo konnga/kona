@@ -1,89 +1,39 @@
-# Git 变更与提交
+# Git Workspace, History & PR
 
-打开「工作区 → 变更」或从会话底部的 Git 状态进入。左侧是可筛选、可调整宽度的文件树，右侧显示差异。顶部选择比较范围，新标签默认打开「未暂存」。大变更按文件查看，可用差异标题旁的箭头切换。
+**English** · [简体中文](zh-CN/git-workspace.md)
 
-「未暂存」比较暂存区与工作目录，「已暂存」比较 HEAD 与暂存区。部分暂存的文件会出现在两个范围。顶部和文件旁的 `+ / −` 统计当前范围的文本增删，二进制文件单独标识。未跟踪文本按当前内容计新增行，冲突与子模块不显示行数。后台使用真实 Git 和文件读取生成统计，写入使用独立的审阅版本校验。
+Open **Workspace → Changes / History** or click the Git indicator in the session status bar. All Git reads and writes operate directly on the real repository, verifying `HEAD`, index, and file snapshots before mutating anything and coordinating cleanly with active Agents in the same worktree.
 
-「会话变更」以会话起点为基线，支持行级批注。「提交」查看选中的提交与其第一个父提交的差异。「分支」以所选基准分支和 HEAD 的共同祖先比较 HEAD。「最近一轮」在原生文件补丁记录可用时出现，按原始顺序显示同一文件的多次编辑。
+## Diff Review & Granular Staging
 
-从工具栏的省略号打开提交表单或分支与提交历史。旁边的按钮可聚焦文件筛选、刷新变更，并切换自动换行、折叠未修改行和并排对照。单分支推送通过「历史 → 远程」的独立检查与确认流程完成，见 [推送说明](git-push.md)。
+- **Comparison scopes**: Switch between **Unstaged**, **Staged**, **Session changes**, **Commit**, **Branch**, and **Latest turn** (when native patch records exist), with exact text `+ / −` counts and binary markers per file.
+- **Inline review comments**: In **Session changes**, hover a line number (`+`) to write line-level feedback and send it to the Agent via the composer draft; `⌘` / `Ctrl`-click any diff line to jump straight to that line in the editor.
+- **File, hunk & line staging**:
+  - Stage/unstage individual files or entire scopes, and **Revert all** (saves unstaged changes including untracked files to `git stash` before restoring).
+  - For tracked UTF-8 text files, stage or unstage individual hunks or check specific added/deleted lines (`Space` to toggle, `Shift` for ranges, across multiple hunks, up to 2,000 lines at once).
+- **Atomic commits**: Kona holds the native `index.lock`, applies changes onto a temporary index, and swaps it atomically; commits run existing repository hooks and signing configs without skipping checks.
 
-## 操作
+## Three-Way Conflict Editor & Operation Control
 
-- 「暂存整个文件」把该文件当前完整修改加入暂存区。「取消暂存文件」将该路径的暂存内容恢复到 HEAD，工作目录内容保留。首次提交前使用空基线。
-- 「暂存全部」和「取消暂存全部」在一次 index 事务中处理所在范围的全部文件。文件名筛选只控制树中可见的项目。
-- 「还原全部」在确认后将未暂存内容恢复到暂存区版本，并把原内容（含未跟踪文件）保存到 Git stash。完成时复核 HEAD 和暂存内容。它需要已有提交，并检查当前仓库是否有冲突、子模块变更或未保存文件草稿。
-- 普通已跟踪文本文件的每个差异块旁显示「暂存此块」或「取消暂存此块」。操作只改变选中块的 index 内容，刷新当前范围的文件树与差异。差异使用三行上下文，紧邻修改可能属于同一块。
-- 改动行旁的复选框可独立选择新增／删除，支持 Space 切换、Shift 连选，也可选择同一文件的多个差异块中的行；上下文行不可选择。点击「暂存所选行」或「取消暂存所选行」一次处理全部选择，最多 2000 行。
-- 删除行与新增行分别表示操作，不自动配对。只选新增会保留旧行，只选删除不会补入新行；完整替换应选择相应的删除和新增。相邻多行被 Git 合为一组删除／新增时，保留的旧行仍在新增行之前，不按行号猜测一一替换；可在「已暂存」检查实际结果。
-- 文件或方向切换、刷新、成功写入后清空选行；检测到外部变化时保留旧片段与选择，但禁止写入，需刷新后重新选择。选行只在当前窗口内保留，不持久化。
-- 填写提交信息，点击「提交已暂存内容（数量）」。包含整个暂存区中显示的文件，不只是当前选中的文件。文件原有的部分暂存由 Git 保留；块／行操作只增减所选内容，整个文件操作会覆盖该文件的部分选择。
-- 提交成功显示新提交 ID，清空提交信息；失败时保留信息和错误，刷新后再处理。
+- **Conflict resolution**: When unmerged paths exist, select **Conflicts** to inspect stages 2 & 3 with labels matched to the real operation (e.g. clearly distinguishing rebase target vs. replaying commit) and optional stage-1 common ancestor. Accept left, right, or both per conflict block or whole file, or edit directly.
+- **Separated save & resolve**: **Save result** (`⌘S`) writes the working file while keeping the unmerged index entry; once no conflict markers remain, explicitly click **Mark resolved** to stage it.
+- **Continue & abort**: Supports standard `merge`, `rebase` (merge backend), `cherry-pick`, and `revert` (including multi-commit sequences) at repository root. Every action requires a preview confirmation and automatically writes a pre-operation recovery backup to `git-recovery` (up to 128 MB) for manual recovery if needed. Complex interactive todos, submodules, and sparse checkouts remain in native Git.
 
-## 冲突编辑
+## Branch History & Commit Comparison
 
-存在未合并文件时，范围菜单提供「冲突」。选择文件查看 index 的真实第 2／3 阶段，并可展开第 1 阶段的共同祖先；add/add 没有共同祖先，modify/delete 的一侧可能没有文件。两侧版本依据实际 Git 操作标注，rebase 时明确显示「变基目标与已重放提交」「正在重放的提交」，不固定把 ours／theirs 解释成当前／外来分支。
+- **Read-only browser**: Lists local/remote branches, worktree ownership, and locally cached ahead/behind counts (no implicit `fetch`). Paginates commits in topological order (50 per page, up to 10,000) with commit-message search, single-file path history, merge-parent selection, and fixed two-commit tree diffs.
+- **Branch actions**:
+  - **Create branch**: Creates a local ref from the selected commit without switching the working tree.
+  - **Safe checkout**: Requires a clean index, clean working tree, and no unsaved drafts in the same worktree; recycles idle Agent processes while keeping native session IDs and task baselines.
+  - **Safe delete**: Only deletes non-current local branches fully merged into the current branch (and local upstream if configured) via `git branch --delete`; never force-deletes.
 
-可采用一侧全文，或对完整冲突标记块采用左侧、右侧、双方；也可直接编辑合并结果。支持 diff3／zdiff3 及自定义标记长度。剩余冲突计数与不完整标记会阻止解决。
+## Remote Inspection & Single-Branch Push
 
-「保存结果」或 Cmd+S 只写工作文件，保留未合并 index 阶段；保存后检查结果，再单独点击「标记已解决」暂存当前磁盘结果。Git clean 过滤正常生效，过滤后仍有冲突标记时拒绝发布 index。仅解决选定文件，保留其他文件的部分暂存和未暂存内容。工作文件已由外部删除时，明确点击「标记删除已解决」暂存已有删除；此入口不新建或删除工作文件。
+- **Read-only remote view**: **History → Remotes** displays expanded fetch/push URLs (with credentials and query strings redacted) and local pending-push commits without contacting the network.
+- **Single-branch push**: Click **Check push** to query the real remote ref (fetching only needed target objects without touching local tracking refs). Confirmation unlocks only for new branches or proven fast-forwards, protected by exact remote-tip preconditions with **no force-push path**. Authentication reuses local Git credential helpers and SSH agents.
 
-冲突草稿按会话和文件保留在窗口内，文件／会话／面板切换不丢失，最多 16 个未保存冲突草稿。外部变化或过期拒绝会保留草稿与磁盘两份内容，刷新后比较「新的磁盘结果」，显式采用新基准继续编辑；放弃草稿需确认且不改磁盘。普通编辑器或其他冲突面板中的同文件未保存草稿会阻止冲突写入。正文不写 localStorage 或数据库，正常窗口关闭提示继续编辑；异常强杀仍可能丢失内存草稿。
+## GitHub Pull Requests
 
-保存和标记解决复用原 index.lock 与后台 Agent／PTY 准入，重验文件身份、阶段 blob、HEAD、index 以及 Git 操作元数据。仅元数据变化也使旧冲突版本失效，显式刷新会重新读取。操作后撤销同工作副本旧的待验收状态，保留任务基线。读取冲突新版本期间暂停编辑和选块，保留原草稿；读完后继续。保存或标记解决不自动结束 Git 操作；普通暂存、提交与任务验收要求整个操作结束。
-
-## 继续与中止 Git 操作
-
-工作区顶部在操作进行中显示「继续合并／变基／拣选提交／还原提交」和「中止」。点击后先检查当前操作，确认页显示仓库、当前分支与提交、涉及文件及提交；中止还显示将回到的原始分支与提交。检查和取消都不执行 Git。计划五分钟有效，取消或新的检查会撤销旧计划，执行后不能重用；文件、index、HEAD、分支引用、配置或操作元数据变化时要求重新检查。
-
-继续要求全部冲突已标记解决，已跟踪文件没有未暂存修改。会提交整个当前暂存区，包含外部工具已暂存的内容；确认页可展开原生提交说明，沿用仓库钩子与签名。merge 创建真实合并提交，rebase／cherry-pick／revert 会继续原有序列，可能在下一处冲突停下；面板按真实结果显示新的冲突文件，再次继续需要新的检查与确认。
-
-中止执行原生 --abort，可能移除已保存的冲突结果及暂存修改。继续和中止执行前都会在 Kona 数据目录的 git-recovery 中保存恢复副本；保存失败不启动 Git。副本包含操作前 index／split index 共享文件、受影响工作文件、已列出的未跟踪文件、相关暂存 blob、Git 操作元数据和引用记录。结果页可展开「本次恢复副本」查看路径，供手动恢复；不会自动还原或删除副本，也不替代整个仓库备份。没有复制整个对象库、所有忽略文件或 ACL／扩展属性，历史仍依赖仓库对象与 reflog。
-
-同 worktree 的普通编辑器或冲突面板未保存草稿会禁用确认；Agent、终端和其他文件／Git 写操作由后台协调。执行前关闭同 worktree 的空闲 Agent Driver，保留原生会话 ID 与任务基线；实际操作返回后记录任务事件并撤销旧验收，文件预览和 Git 状态刷新。
-
-完整操作使用真实 index 与原生 Git 的锁，不使用暂存区副本或强制 reset／stash 回退。退出后核对原始恢复目标，或首个新提交的 tree／父提交和分支，分别显示完成、下一处冲突、仍在进行、失败及结果待核对。非零退出可能已经产生提交或文件变化，界面保留真实状态与恢复副本，不自动重试或回滚；外部 Git 和钩子的全程副作用仍需核对。
-
-目前支持仓库根目录会话中的标准 merge、merge 后端普通 rebase、cherry-pick／revert 及多提交序列。apply 后端／git am、autostash、交互或 exec／merge 等 todo 指令、update-refs、no-commit、skip／quit、稀疏工作区、特殊索引标记、子模块、涉及软硬链接或特殊权限的路径、未跟踪／忽略文件占用的操作路径，均留在原工具。partial clone 和 grafts 继承历史读取限制。非 merge 的空提交需要在原工具选择保留或跳过。
-
-## 状态和并发
-
-面板可见时每四秒检查状态，回到窗口时也检查。外部修改后提示刷新，保留当前审阅片段；每次写入还会核对 HEAD、分支、暂存区字节、改动文件状态与内容指纹，拒绝过期操作。网络或 IPC 失联不自动重放提交。
-
-Kona 在 Git 写操作进入后台时暂缓新的 Agent 消息，并拒绝操作仍有 Agent 执行的同一 Git 工作副本（包括该工作副本内子目录的会话）。首版同时只进行一项 Git 写操作，其他 worktree 的新任务也会短暂等待；既有其他 worktree 任务不被停止。该限制不阻止外部编辑器或终端读写，不能称为全局文件锁。
-
-暂存和提交持有原 index.lock，在同目录的临时 index 中操作；检查成功后原子替换 index。已有锁不删除。Git 原生 worktree index 和 split index 已验证。复制 index 时处理文件时间戳缓存，已有文件暂存重新执行 clean 过滤，删除文件走普通 add；避免同一时间戳内的等长改动被误判为未变。
-
-块级预览由后台解析原始 Git diff，为每块生成绑定仓库快照、路径、方向和完整 patch 的标识。渲染进程只提交该标识；后台在持锁期间重新生成差异，以 `git apply --cached` 或反向应用修改临时 index。不会接受渲染进程提供的补丁、修复空白、使用三方自动合并或改写工作文件。预览固定前缀、上下文和 diff 算法，禁用外部 diff 与 textconv；配置变化导致 patch 不同时，旧块标识失效。
-
-行标识进一步绑定块与 patch 中的位置。后台重建差异后读取当前 index 的原始 blob，按精确行位置逐行核对上下文和源内容；仅应用选中的增删，用新 blob 更新临时 index，不做模糊匹配。内容已按 Git 属性规范化，不再次应用 clean 过滤或文本换行转换。取消暂存按当前 index 反向处理，保留其他已暂存内容。失败不发布临时 index；已写入但未引用的 blob 可能由 Git 后续垃圾回收。
-
-提交运行仓库原有钩子和签名配置，不设置跳过检查。若钩子拒绝且 HEAD 未变，原 index 保留；钩子自行修改工作目录的副作用不会自动回滚。提交结束后检查新 HEAD 的 tree、父提交和分支是否与审阅状态一致。不一致时明确说明 HEAD 已变化、保留原 index，要求刷新检查，不静默重置或自动重提。若提交成功但随后的结果确认或 index 写入失败，也应先核对 Git 状态。
-
-「历史」入口已提供只读分支浏览、提交 Log、路径历史和固定提交比较，以及独立的分支创建／安全切换／已合入分支删除操作，详见[分支与提交历史](git-history.md)。
-
-## 当前边界
-
-- 文件按真实仓库根目录列出；会话位于子目录时界面显示并操作整个仓库的改动。
-- 暂未提供普通差异的并排编辑、Changelist、PR、stash 或新建 rebase／cherry-pick／revert 的入口；已有原生操作可按上述范围继续／中止。冲突两侧并排查看，结果单独编辑；重命名显示为删除＋新增。
-- 块／行操作仅用于所选一侧已跟踪、权限不变的 UTF-8 普通文本修改。新增／删除文件、重命名、软链接、二进制、非 UTF-8 内容、权限或类型变化，以及超过 200000 字符或 5000 展示行的差异仅提供整个文件操作。CRLF 与末尾无换行保留，文本规范化按 Git 属性生效。
-- 按行操作的源／结果 blob 最多 8 MB；带 skip-worktree／assume-unchanged 等特殊暂存标记的文件拒绝按行写入。若部分选择会把无末尾换行的行放到文件中间，操作失败并保留原 index，需同时选择相关末行的删除和新增；不会静默插入换行。
-- merge／rebase／cherry-pick／revert 等进行中或存在冲突时，允许专门的冲突保存／标记解决及独立继续／中止；普通暂存和提交要求整个操作结束。冲突阶段及工作文本最多 1 MB；非 UTF-8、二进制、软硬链接、混合换行、只读／特殊权限、不同阶段模式、路径结构和子模块冲突不能在冲突编辑器写入。缺失阶段不推断版本，外部删除只允许显式暂存删除。
-- 读取上限：1000 个改动文件、单文件 32 MB、总文件内容 128 MB、Git 单命令输出 8 MB；差异展示最多 200000 字符和 5000 行。截断显示不改变“整个文件”暂存语义。非 UTF-8 文件名明确拒绝。
-- 新增软链接预览显示链接目标路径，不跟随读取目标内容；文件父目录越出工作副本时拒绝操作。未提供任意路径读写或 shell 命令接口。
-- Git 查询／暂存超时为 15 秒，提交为 45 秒，继续／中止为 60 秒；超时会终止 Git 进程组，不自动重试。完整操作最多涉及 200 个提交、1000 个路径；每次文件快照与恢复副本上限 128 MB，元数据最多 100 个文件／每个 1 MB／总计 4 MB，提交说明最多 10000 字符。签名要求交互或钩子运行较长时可改用原 Git 工具。Windows 子进程回收未实测。
-- 后台异常退出可能留下 index.lock 或临时 index；不会自动删除未知锁或猜测未确认提交是否成功。恢复时先核对仓库，必要时人工清理确定失效的锁。
-
-## 验证
-
-`tests/git-workspace.test.ts` 使用真实临时 Git 仓库，覆盖首次提交、已有部分暂存中的独立块选择、行数变化后的反向取消、只提交选中块、CRLF／无末尾换行／规范化属性、自定义 diff 设置、过期及跨文件／方向的块标识、不可按块处理的类型与截断差异、文件暂存／取消暂存、特殊文件名、删除目录、软链接、过期文件／index／HEAD、外部锁、实际 merge 冲突、暂存重命名、钩子拒绝／改变提交内容、提交期间外部 index 写入、worktree、split index 和 Agent 并发准入。
-
-`pnpm verify:git-workspace` 使用真实 Electron、preload、后台和临时 Git 仓库，完成上述核心 UI 操作，检查选块操作后的实际 index 与最终提交 tree、未暂存内容、任务基线、钩子失败后的草稿和 index，并检查桌面／深色／窄屏。测试不提交 Kona 开发仓库，不调用模型，不推送远端。
-
-`tests/git-lines.test.ts` 通过真实 Git 验证同块四个增删行的全部 30 种正／反向选择组合、跨块行号移动、空已跟踪文件、既有部分暂存、精确提交、BOM／CRLF／无末尾换行、可执行权限、特殊文件名、文本规范化过滤、错误及过期行标识、外部锁、worktree 和 split index。`pnpm verify:git-lines` 验证复选框、Space／Shift、跨块选择、取消暂存、过期拒绝、选择生命周期、实际提交与桌面／深色／窄屏。
-
-`tests/git-conflicts.test.ts` 用真实 merge／rebase／cherry-pick／revert 验证索引阶段来源、保存不改 index、仅解决所选文件、原生操作元数据保留、add/add 与 modify/delete、外部删除、文件／index／元数据过期、外部锁、特殊文件拒绝、worktree／split index、clean 过滤失败和 Manager 准入与验收失效。`pnpm verify:git-conflicts` 用真实 Electron、preload、后台与 Git 验证逐块／全文选择、Cmd+S、草稿与过期保护、独立标记解决、其他编辑器草稿、二进制拒绝和 merge／rebase 两侧来源，检查桌面／深色／390 像素窄屏。没有模型请求或远端操作。
-
-`tests/git-operations.test.ts` 使用真实 merge／rebase／cherry-pick／revert 验证继续和中止、多提交进入下一处冲突、精确原始恢复目标、恢复文件／index／blob／共享 index、副本失败拒绝启动、元数据／配置／引用／同字节文件替换过期、外部锁、autostash／exec／忽略文件占用拒绝、钩子失败或改变提交内容、真实 worktree／split index 与 Manager 的取消／一次性计划／准入／原生 ID 和基线保留。`pnpm verify:git-operations` 通过真实 Electron、preload、后台与 Git 验证检查／取消、草稿保护、过期／锁拒绝、确认后 merge／rebase 继续／中止、下一处冲突与恢复副本，并查看桌面／深色／390 像素窄屏。没有模型请求或远端操作。
-
-2026-12-06 变更列表与图标验证：`pnpm check` 通过（279 项测试）；`pnpm verify:git-workspace` 使用真实 Electron／Git 验证去重文件数量、修改／删除／未跟踪状态、二进制标识、各侧增删行数、键盘折叠以及原暂存／提交流程；已查看桌面、深色和 390px 窄屏截图。`pnpm verify:workspace` 通过，覆盖图标替换后的工作区键盘操作、文件与计划草稿、复制／引用消息。Agent 消息为现有协议替身，本次没有新增 Agent 接入。
+- Available from Task details or **History → Remotes** for `github.com`, reusing your local `gh` CLI login (Kona stores only the binary path).
+- **Create & link**: Requires the source branch to be pushed and matching the local commit; previews all parameters before sending a single REST request (draft by default) without auto-pushing or merging. Link new or existing PRs to tasks (up to 20 per task) and refresh status on demand.
+- **Interrupt safety**: Persists a pending-verification record before submitting so network drops or crashes never trigger duplicate PR creation; users reconcile against GitHub before retrying.

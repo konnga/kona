@@ -1,89 +1,34 @@
-# Skills 与 MCP
+# Skills & MCP
 
-点击窗口底部状态栏右端的 **Skills** 或 **MCP**，在右侧工作区侧栏打开对应标签页。桌面分屏中，会话和管理页可以同时查看。有会话时默认选中该 Agent，可从「项目 → 当前会话」查看该会话的实际工作目录和用户配置。
+**English** · [简体中文](zh-CN/agent-capabilities.md)
 
-再次点击底栏按钮会回到已打开的标签，键盘焦点也随之移动。切回 Skills 后，若正文和附属文件均未改变，会保留正在阅读的文件；内容发生变化或无法核对时会收起旧预览。
+Click **Skills** or **MCP** at the right end of the bottom status bar to open the capability manager in the right-hand workspace pane. Filter by Agent or project on the left to browse Skills, Skill Packs, and MCP Servers, and inspect details, cross-source drift, and actions on the right.
 
-左侧栏显示 Skills、技能包和 MCP Servers，并提供 Agent 与项目筛选。点击 Agent 会展示其全局安装和已登记项目中的安装，点击项目则查看该项目内各 Agent 的配置。窄视图会把侧栏收成图标，可用右侧工具栏的按钮展开。右侧空间充足时，MCP 会并排显示服务清单与当前配置。
+## Source & Scope
 
-Skills 默认按 Agent 和来源显示树形列表，可切换为平铺。清单顶部可按名称、说明和路径搜索，按名称或最近修改排序，并筛选来源和漂移。条目右侧显示安装数量和操作菜单。点开条目可查看各份安装的 Agent、来源和路径。配置启停状态可在管理菜单筛选。
+Platform directory conventions, MCP config codecs (JSON / JSONC / TOML), and instruction scanning are pruned and vendored directly into Kona (`src/service/skillbuddy/` and browser-safe `src/shared/skillbuddy/`) with no external repository dependency.
 
-## 来源与范围
+- **Scan scope**: User view scans user-level roots; project and session views walk upward from the real `cwd` to the current Git worktree root (or `cwd` only for non-Git projects), honoring `CODEX_HOME`, `DSH_HOME`, and Kona's isolated account directories.
+- **Interpreting results**: The panel displays on-disk configuration candidates; actual runtime loading depends on each Agent's launch boundary:
 
-复用本地 `../../konnga/skill-buddy/packages/core` 的包 exports，构建前确认其工作树为干净的 `main` 核心源码，构建报告记录提交、源码哈希和包版本。当前核查提交为 `2bf11b9a144a032ae0307bdd1af5fa2b9d7af8ce`。运行时版本标识包含共享核心的源码与构建哈希；正式包内置依赖并附带 MIT 许可，不依赖相邻仓库。
-
-复用内容是平台目录规则、插件／系统来源、停用链接目录约定、MCP 来源与 JSON／JSONC／TOML codec、归一化和定义比较。Kona 不复制 SkillBuddy 的业务源码，也不依赖 ContextInspector 分支。Skill 元数据使用对已读取文本的 YAML core schema 解析，拒绝语言选择、执行型标签、重复键、损坏和超限内容；不使用会重新打开路径且支持执行型 frontmatter 的 `readSkillFile`。
-
-后台根据已登记的项目 ID 或实际会话选择目录。用户配置仅枚举用户来源。选择项目时仅展示项目及项目本地配置，当前会话视图也包含用户来源。项目和会话从真实 cwd 向上扫描至当前 Git worktree 根，非 Git 项目只扫描 cwd。平台用户目录及补充来源遵循 SkillBuddy main，尊重 CODEX_HOME、DSH_HOME 和 Kona 的 WorkBuddy／WorkBuddy AI 自定义配置目录，并适配 Claude 与 Pi 普通配置根。Claude 自定义目录的插件清单仍受上游默认目录发现规则限制，面板明确提示。插件缓存存在不代表已启用；额外 CLI 参数、信任、远程配置、动态插件和完整原生覆盖链尚未核验。
-
-## 如何解释结果
-
-Skills 和 MCP Servers 展示磁盘配置。打开管理菜单中的「扫描来源」可检查发现位置和 Kona 启动策略。「运行时」页另行查询已有 Codex 进程的原生清单，并显示查询时间与结果。
-
-| Agent | 当前 Kona 启动边界 |
+| Agent | Kona Launch & Loading Boundary |
 | --- | --- |
-| Codex | 原生 CLI 按会话 cwd 启动，扫描清单为配置候选；已有空闲会话可显式核验原生 Skills 与 MCP 状态，见下文 |
-| Claude Code | 原生 CLI 按会话 cwd 启动，清单为配置候选；未注入此清单，当前没有对应的原生运行时核验入口 |
-| Pi | 使用 `--no-mcp --no-extensions`；Skills 为原生配置候选，MCP 在当前启动策略下禁用 |
-| WorkBuddy／WorkBuddy AI | 使用独立 CODEBUDDY_CONFIG_DIR，仅关联 projects／blobs；严格 MCP 配置和空 settings 来源，ACP 的 mcpServers 为空。桌面 Skills／MCP 只作候选 |
-| Antigravity／DSH | ACP 使用空 mcpServers，不能据此判断原生配置是否加载；按平台规则展示候选 |
-| ZCode | 本机配置候选，具体运行接口的加载范围待核验 |
-| ChatGPT／豆包 | 当前接口没有接入本机发现规则，明确显示无可用扫描范围 |
+| Codex | Native CLI starts in session `cwd`; supports explicit runtime verification of loaded Skills / MCP on an idle process |
+| Claude Code | Native CLI starts in session `cwd`; panel lists on-disk candidates |
+| Pi | Launched with `--no-mcp --no-extensions`; Skills apply natively while MCP is disabled |
+| WorkBuddy / Antigravity / DSH | ACP starts with empty `mcpServers`; displays platform-level on-disk candidates |
+| ZCode / Others | Displays local configuration candidates; runtime loading is governed by each binary |
 
-MCP 只展示名称、来源、传输、配置启用信息、引用名称和缺失状态。命令、参数、URL、环境变量／Header 值以及原始解析错误不返回界面。「未发现缺失引用」不表示认证成功、服务连接或工具可调用；OAuth 仅显示需要核验。Codex bearer_token_env_var 补充环境引用检查。
+## Management, Sync & Discovery
 
-管理页在限额内比较 Skill 正文及附属文件，正文比较忽略换行格式。附属文件无法读取时会提示比较不完整。角色的运行前检查沿用只读正文扫描。MCP 比较归一化定义、启停与认证引用状态。扫描版本另包含源文件内容指纹，私密值变化也使版本变化。
+- **Skills**: Import a single `SKILL.md` or multi-skill directory, edit content inline, enable/disable or remove entries, and manage reusable Skill Packs (SkillBuddy v1 JSON import/export). Up to 128 files per skill and 8 MiB per import; bundled scripts are never executed.
+- **MCP**: Add, edit (stdio / HTTP / SSE / WebSocket), toggle, or remove entries in writable user or project configs. Existing commands, URLs, and plaintext secrets are never echoed back into forms; cross-source transfers use environment variable references.
+- **Distribute & sync**: Install or sync a skill/MCP entry to other scopes and Agents (preserving each target's enabled state), or use **Batch manage** to preview and apply changes together.
+- **Discovery**: Search `skills.sh`, SkillHub, and GitHub repositories for Skills (with full file preview before import); search ModelScope / `mcp.so`, scan local npm / npx packages, or paste JSON / JSONC configs to import MCP servers.
+- **Role references & runtime check**: Agent roles can declare required Skills / MCP names that are validated before task execution. For idle Codex sessions, **Runtime → Verify current process** inspects live Skills and MCP connection status without calling tools or sending model prompts.
 
-## 只读与限额
+## Safety & Recovery Boundaries
 
-扫描不会连接 MCP、执行 Skill 脚本、启动 Agent 或修改配置，不改变已验收任务、权限、队列和原生会话。仅调用只读 Git 根目录查询和独立扫描进程。正文请求只接受会话 ID、扫描版本和清单内 Skill ID，后台核验缓存、路径真实目标及内容哈希；页面关闭、切换会话或取消后不显示迟到结果。
-
-独立扫描进程限 256 MiB 堆、20 秒请求期限；最多同时两项、每会话一项，取消后待进程退出才释放名额。缓存最多 16 个会话、有效期 5 分钟，关闭或取消清除对应缓存。普通文件读取不跟随最终路径的替换软链，拒绝 FIFO／设备和非 UTF-8；Skill 最大 512 KiB，MCP 文件最大 2 MiB，累计正文阈值 32 MiB、最多 1000 Skills／1000 MCP、单来源 200 MCP、目录最多处理 2000 项。达到限额显示清单不完整；上游插件来源枚举还受进程总时限／内存约束。
-
-## Codex 项目 MCP 启停（原入口）
-
-当前会话 cwd 属于 Git 工作副本，并且其 `.codex/config.toml` 已有 MCP 条目时，MCP 行提供「启用配置…／停用配置…」。点击先显示名称、文件路径和前后启用状态，显式「应用此修改」后才写入。省略 enabled 的原配置按原生默认启用处理，恢复时还原省略状态。
-
-只修改当前目录内该条目的 enabled，用户级、祖先目录、插件和其他 Agent 配置仍只读。命令、参数、凭据及其他设置保持；不新增／删除条目，不连接 MCP，不修改用户的真实测试配置。已有 disabled 非原生字段或 enabled 类型不明确时拒绝。预览保留两分钟、绑定会话和文件版本，取消／关闭后作废；文件在预览后变化或被同字节新文件替换时也拒绝覆盖。
-
-应用前保存完整原始文件到 Kona 数据目录的 `mcp-recovery`，目录权限 0700，副本与 receipt 为 0600，最多 100 份；不自动删除旧副本。副本可能包含原配置密钥，不在界面展示正文。MCP 页「恢复副本」显示当前会话记录，重启后仍可访问。选择「检查恢复」再确认，只有当前文件仍为该次修改结果且备份核验通过才恢复；后续编辑不会被覆盖。恢复是完整原文件字节，包括原本省略的 enabled。备份不是加密存储，达到上限需自行妥善归档数据目录中的旧记录。
-
-同工作副本有 Agent 运行或终端打开时拒绝写入，已验收任务需先继续修改，界面有未保存草稿时不能应用。待审任务在写入后重新进入进行中。空闲 Codex 进程下次发送时重启并使用原生会话 ID 恢复；信任、覆盖和实际工具加载仍未核验。配置影响该项目的其他原生 Codex 使用者；Windows／Linux 写入与恢复尚未实测。
-
-## Skills 与 MCP 管理
-
-Skills 清单右上角的「⋯ → 导入 Skill」和 MCP 页的「新增 MCP」可选择 SkillBuddy main 声明可写的用户或当前项目来源。点开已有条目，从对应安装的「安装操作」中编辑、启停、分发或移除。项目目录不存在时在应用阶段创建；仅预览不会创建文件。祖先项目、插件／系统维护内容及只读原生 profile 不提供写入。
-
-- MCP：新增／编辑 stdio、HTTP、SSE 或 WebSocket（取决于目标平台），移除条目，支持的原生启停。已有命令／参数／地址不回显，留空保留；新值明确替换。环境引用每行 KEY=ENV_NAME，Codex stdio 仅支持相同名称引用。已有明文凭据默认后台保留，取消勾选才移除旧凭据；切换传输方式需明确新连接值和引用。其他条目、未知字段与配置正文不进入编辑表单。
-- Skills 支持导入单个 SKILL.md 或从包含多个 Skill 的目录选择成员，也可编辑正文、启用／停用或移除整个 Skill。每个 Skill 最多 128 个文件（含 SKILL.md），一次选中的全部 Skill 合计不超过 8 MiB；支持文本与二进制附属文件，不执行脚本。已有目录最多读取 256 项、12 层、8 MiB；编辑仅替换 SKILL.md，资源保留。根链接只能启停／摘除引用，不能编辑上游正文；嵌套链接不支持。SKILL.md 需含有效 YAML 的 name 和 description。
-- 恢复记录：统一记录新增／编辑／移除／启停。应用前保存完整快照到 `capability-recovery`（0700／0600），记录带 HMAC 完整性校验，重启后可访问。恢复与应用均需预览和明确确认，按原会话、来源和修改后文件版本核验；后续编辑不会覆盖。新建资源恢复为不存在，但可能保留空父目录。最多 100 份／512 MiB，不自动清理。原单字段启停的旧副本仍在「恢复副本」入口。
-
-同一后台有 Agent 任务／连接检查／终端或文件写入时拒绝应用。用户级来源会影响多个项目，因此保护范围包括本后台全部会话；项目来源保护同工作副本。已接受任务需先继续修改，待审任务在保存后回到进行中。空闲进程下次发送时重新初始化。多个路径的链接移动可能部分完成；遇到不确定结果先刷新并核对恢复记录，不自动重放。
-
-能力管理改变磁盘资源，不修改原生工具权限。恢复副本可能含原配置凭据，并未加密；保护整个 Kona 数据目录。平台来源支持取决于当前 SkillBuddy main：Codex／Claude 项目格式和 Codex 原生运行时已实测，其他可写 profile 的格式投影与候选范围不等于运行时加载通过。
-
-## 分发、同步和技能包
-
-在某份安装的操作菜单中选择「安装到其他位置…」或「同步到其他位置…」，选择目标范围和 Agent。安装会跳过已经存在的条目。同步以所选源为基准，替换同名目标的内容，也可安装缺失项。Skill 的附属文件随目录一起更新，目标保留自己的启停状态。MCP 使用目标平台的原生格式，预览会列出不支持的投影。原生私密值只在本地处理，跨来源传递使用变量引用。
-
-打开顶部「批量管理」可对多个安装一次预览启用、停用、移除或分发。分发同名条目时只选择一个基准安装。共享相同位置的目标只写一次，同一 MCP 文件中的变更合并后保存。每个目标范围有自己的应用结果和恢复记录。
-
-在 Skills 左侧栏打开「技能包」，可保存常用 Skill 名称组合、查看缺失成员、导入和导出 SkillBuddy v1 的 preset JSON。在清单中选中多个安装也可以直接保存为技能包。
-
-## 发现与导入
-
-Skills 的「发现」提供 skills.sh、SkillHub 和 GitHub 搜索，并接受 GitHub 仓库地址。选择条目后可在导入前查看 SKILL.md 和附属文件。包读取在限时工作进程中进行，HTTPS 来源、ZIP 大小、文件类型、路径及校验值均经过检查。单个导入最多 128 个文件、8 MiB。
-
-MCP 的「发现」提供魔搭和 mcp.so。若 mcp.so 拒绝目录请求或要求网站验证，可点击「在魔搭查找」继续使用原搜索词。「本机 npm / npx」在独立进程中扫描全局 npm、npx 缓存和已登记项目的包清单。候选列出固定包版本的启动参数，项目候选同时显示工作目录。也可以在「新增 MCP → 粘贴 MCP 配置」中解析 JSON／JSONC。选择候选后核对参数、地址、凭据引用和目标，再预览并应用。
-
-MCP 包发现和 mcp.so 页面解析来自已核对版本的 SkillBuddy 只读帮助模块，与核心包一起打入应用。市场服务的网络状态、限流和上游页面结构会影响可用性。
-
-## 角色能力引用
-
-「角色与模板」的角色可填写所需 Skills 和 MCP 名称。创建任务时固定引用，之后修改角色库不影响已有任务和排队目标。运行前检查实际候选，缺失、停用、凭据引用缺失或策略无法确认时阻止启动，避免角色带着无法满足的配置进入执行。引用作为普通任务输入，不作为工具白名单，不自动启用或获取权限。
-
-## 原生运行时核验
-
-「运行时 → 核验当前进程」读取已有空闲 Codex 会话的原生 Skills 清单及 MCP 状态／工具名。配置修改后先执行下一轮，让进程更新，再核验。不存在进程时不会自动启动；其他 Agent 没有对应可核对接口时明确提示不支持。核验可能进行 MCP 初始化／工具发现，但不调用工具、不发送模型消息、不登录 OAuth。
-
-真实 Codex 0.172.0 已用隔离项目验证：Kona 新建的 MCP 被加载并显示 connected，真实本地 MCP 收到 initialize／tools/list；Kona 的 Skill 停用／恢复反映在原生 forceReload 结果。没有 tools/call 或模型请求。状态表示本次查询时的原生事实，不保证后续工具调用成功。
+- **Read-only & redacted**: Scanning runs in an isolated, bounded worker (256 MiB heap, 20 s timeout; 512 KiB max skill, 2 MiB max MCP file, 1,000 items max) without connecting to external MCP servers, executing scripts, or following unsafe symlinks. Secret values and raw parse errors are never returned to the UI.
+- **Preview & recovery snapshots**: Every write (including Codex `.codex/config.toml` single-field toggle) requires preview and explicit confirmation. Prior to writing, Kona saves an integrity-checked snapshot under `capability-recovery` / `mcp-recovery` (`0700`/`0600`, up to 100 snapshots) for verified rollback.
+- **Concurrency protection**: Writes are blocked when an Agent, terminal, or unsaved editor draft is active in the same worktree; user-level writes protect all active sessions in the daemon.

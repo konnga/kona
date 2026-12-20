@@ -38,4 +38,4 @@ Status: implemented
 
 用户可以显式安排多个 Agent 会话在独立目录处理一个父目标，并把验收后的结果回流。代价是 worktree 与分支需要后续管理；子任务任何版本变化都会保守地要求父任务复核。非 Git、复杂工作副本、[同级依赖与有界队列](2026-12-05-task-dependency-queue.md)已独立补充；[角色模板](2026-12-05-task-role-template-snapshots.md)已在分派表单支持，嵌套委派与自动拆分／合并仍未提供。
 
-行为见[分派说明](../../../../docs/delegations.md)；[协议及 Git 测试](../../../../tests/delegations.test.ts)、[桌面验证](../../../../scripts/verify-delegations.mjs)与[真实模型验证](../../../../scripts/verify-delegations-live.mjs)分别记录。供应商额度或运行结束不等于任务结果正确，真实文件与原生历史必须单独核对。
+行为见[分派说明](../../../../docs/work-overview.md)；[协议及 Git 测试](../../../../tests/delegations.test.ts)、[桌面验证](../../../../scripts/verify-delegations.mjs)与[真实模型验证](../../../../scripts/verify-delegations-live.mjs)分别记录。供应商额度或运行结束不等于任务结果正确，真实文件与原生历史必须单独核对。

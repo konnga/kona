@@ -34,4 +34,4 @@ Status: implemented
 
 用户可以从本机检查进入真实目标预览和单次推送。成本是重复远端读取以及必要的对象下载；取消可能留下已下载对象。首版拒绝浅／partial clone、grafts、镜像／多地址／显式 remote.push、自定义传输／服务端命令、push options 和签名推送。原生钩子与外部配置仍不受 Kona 本地锁完整隔离。
 
-行为见[推送说明](../../../../docs/git-push.md)。验证使用[真实 Git 测试](../../../../tests/git-push.test.ts)、原生 git-http-backend 与[Electron 流程](../../../../scripts/verify-git-push.mjs)，不将本机认证服务当作实际托管平台账号或云端 Agent 验收。
+行为见[推送说明](../../../../docs/git-workspace.md)。验证使用[真实 Git 测试](../../../../tests/git-push.test.ts)、原生 git-http-backend 与[Electron 流程](../../../../scripts/verify-git-push.mjs)，不将本机认证服务当作实际托管平台账号或云端 Agent 验收。

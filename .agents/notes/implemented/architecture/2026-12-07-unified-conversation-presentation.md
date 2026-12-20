@@ -28,7 +28,7 @@ Status: implemented
 
 Codex 的轮次耗时、最终回复 phase、结构化工具动作、延迟输出、记录差异与类型详情按[原生信息展示决定](2026-12-08-codex-conversation-fidelity.md)补齐；未知事件仍可核对有上限原字段。
 
-当前行为见[原生会话说明](../../../../docs/native-sessions.md)。[单元验证](../../../../tests/conversation-presentation.test.ts)覆盖并发调用配对、边界、不丢原文、失败与不同读取器；[界面验证](../../../../scripts/verify-unified-chat.mjs)使用临时协议历史，不代表新增 Agent 运行能力。
+当前行为见[原生会话说明](../../../../docs/workspace.md)。[单元验证](../../../../tests/conversation-presentation.test.ts)覆盖并发调用配对、边界、不丢原文、失败与不同读取器；[界面验证](../../../../scripts/verify-unified-chat.mjs)使用临时协议历史，不代表新增 Agent 运行能力。
 
 ## Alternatives considered
 
@@ -40,4 +40,4 @@ Codex 的轮次耗时、最终回复 phase、结构化工具动作、延迟输�
 
 第二轮[界面验证](../../../../scripts/verify-conversation-runtime.mjs)覆盖实时分段更新、阅读位置、完成／停止／失败与历史回看；使用协议替身，不将此等同于云端模型验收。
 
-第三轮[阅读验证](../../../../scripts/verify-conversation-reading.mjs)覆盖真实文件／行号／当前差异、附件、剪贴板、图片按需读取、分页锚点和搜索窗口；使用明确注入的会话记录。云端验收与协议替身分别记录在[验证说明](../../../../docs/verification.md)。
+第三轮[阅读验证](../../../../scripts/verify-conversation-reading.mjs)覆盖真实文件／行号／当前差异、附件、剪贴板、图片按需读取、分页锚点和搜索窗口；使用明确注入的会话记录。云端验收与协议替身分别记录在[验证说明](../../../../docs/readiness.md)。

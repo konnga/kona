@@ -32,6 +32,6 @@ ZCode 选择模型先读取原生候选，再用 session/setModel 发送 provide
 
 ## Consequences
 
-已用真实 Claude、Codex、Antigravity、DeepSeek Harness、临时配置的真实 Pi 和社区分发中的真实 ZCode 运行时验证目录读取，不发送模型 prompt；这不证明账户有额度或每个候选模型都能调用。独立协议回归验证项目作用域、并发合并、分页重复、目录限额、敏感配置不回传和 Kona 本地会话不增加。界面验收记录见 [验证说明](../../../../docs/verification.md)。
+已用真实 Claude、Codex、Antigravity、DeepSeek Harness、临时配置的真实 Pi 和社区分发中的真实 ZCode 运行时验证目录读取，不发送模型 prompt；这不证明账户有额度或每个候选模型都能调用。独立协议回归验证项目作用域、并发合并、分页重复、目录限额、敏感配置不回传和 Kona 本地会话不增加。界面验收记录见 [验证说明](../../../../docs/readiness.md)。
 
 目录读取需要启动原生进程；ACP 的空会话元数据由供应商管理。模型目录能力继续按实际接口扩展，不能把当前六类读取器称为所有 Agent 的完整模型管理。

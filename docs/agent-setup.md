@@ -1,24 +1,39 @@
-# 选择 Agent 并开始任务
+# Agent Setup, Accounts & Model Providers
 
-新会话和新建任务均保留尚未安装／登录的已接入 Agent。选择后显示所缺条件；原草稿、项目和任务目标在设置期间保留。没有程序时使用「选择已有程序」打开系统文件选择器，或对已核实来源的 Codex／Claude／Pi／WorkBuddy 使用独立安装器。包名与版本先显示，再由用户执行安装。
+**English** · [简体中文](zh-CN/agent-setup.md)
 
-「设置 → Agent」按程序检测结果列出 Agent。展开对应行可安装或选择程序、管理账号与模型服务、查看执行路径和进行诊断。开放平台配置保留独立入口。支持原生账号状态的 Codex／Claude，在选择或展开设置时只读检查登录。检查未知仍可尝试现有配置，已明确未登录时先完成登录。已具备程序与原生配置的 Agent 可直接开始任务。
+Kona manages local Agent CLI discovery, installation, authentication, model providers, and multi-account profiles in **Settings → Agent**. When starting a new session or task with an Agent that is not yet ready, you can complete installation or setup inline without losing your draft or task goal.
 
-## 登录与模型
+## Installation & Executable Path
 
-- Codex：通过安装的 app-server 读取 `account/read`，以 `account/login/start` 发起 ChatGPT 登录，打开校验过的 HTTPS 登录链接，收到同一 loginId 的完成通知后再次检查原生账号。取消调用原生取消接口并回收进程。
-- Claude Code：调用安装的 `claude auth status --json` 检查原生状态；登录使用 `claude auth login --claudeai`，由 CLI 打开原生页面，Kona 可显示其输出的官方链接供重新打开。取消结束登录进程组。订阅账号由 CLI 管理；可添加独立账号或 API 服务，保留默认原生配置。
-- WorkBuddy 国内／国际版：在同一设置面板内复用已有独立账号入口，两者分别登录。实际账号完整授权／续期／模型验证仍待用户完成，详见 [兼容说明](workbuddy-runtime.md)。
-- 其他 Agent：沿用原生登录和模型配置；未接入的登录方式没有伪造通用表单。配置或模型调用失败后，任务旁提供「检查与修复」，可检查程序、账号和模型。
+- **Auto-discovery**: Click **Detect local Agents** to scan supported local binaries and read their versions.
+- **Built-in installer**: Install Codex (`@openai/codex`), Claude Code (`@anthropic-ai/claude-code`), Pi (`@earendil-works/pi-coding-agent`), or WorkBuddy CLI (`@tencent-ai/codebuddy-code`) from the official npm registry into Kona's isolated directory. Kona displays the exact package name and version first, validates the binary with `--version` before enabling it, and never overwrites system installations.
+- **Custom path**: Point any CLI-based Agent directly to an existing executable on disk.
+- **Separated checks**: **Check connection** verifies the protocol handshake only; **Verify default model** sends an explicit user-triggered model request. Finding a binary is never reported as model availability.
 
-原生凭据由 Agent 自己保存。Kona 登录状态只在后台内存保留，不返回邮箱、密钥、令牌和原始命令输出；官方登录链接仅在当前登录期间提供。已有运行或账号检查未结束时拒绝开始登录；登录中禁止同 Agent 的新执行、模型目录／检查、改路径和终端启动。空闲原生进程在重新登录前回收，已有 native ID 保留。此约束仅管理 Kona 内的进程，不控制外部客户端。
+## Model Providers (Zero-Drift Routing)
 
-「检查连接」验证协议；「验证默认模型」是用户主动发起的一条模型请求，可能消耗额度，结果标记时间。安装、登录、握手和模型调用分别表达，不将“找到程序”展示为模型已可用。验证失败不强制阻止用户修复配置后直接尝试任务，也不会自动重试或批准工具。
+Add named API providers in **Settings → Agent → Accounts & Model Providers** or **Settings → Model Providers**. Credentials and endpoints are injected per child process via environment variables **without touching global CLI config files**. Selecting a default provider affects new sessions only; existing sessions stay bound to their original profile, and profiles referenced by existing sessions cannot be deleted.
 
-Kona 发起的登录、账号变化或程序路径／版本变化会使旧检查失效，并更新模型缓存上下文。外部原生配置变化没有完整通知机制，可重新检查或刷新模型。模型选择仍使用 Agent 提供的原始 ID；已新增加密 API 服务配置和独立账号，已有会话固定账号，不自动换号。见[账号与安装](agent-profiles.md)。
+| Agent | Wire Protocol | Notes |
+| --- | --- | --- |
+| Codex | OpenAI Responses | Enter the provider's model ID |
+| Claude Code | Anthropic Messages | Enter a supported Claude model ID |
+| Pi | OpenAI Chat Completions | Enter the provider's model ID (runs as `kona/<model>`) |
+| DeepSeek Harness | Anthropic Messages | Select an exact model ID supported by the runtime |
 
-## 验证范围
+- **Endpoint & secret safety**: Only `https://` or local loopback `http://` URLs are allowed (embedded credentials, query parameters, and fragments are rejected). API keys are encrypted via Electron `safeStorage`, decrypted only in background memory, and passed to child processes through environment variables. Keys are never stored in SQLite or returned to the renderer, and Kona refuses plaintext fallback when OS keychain storage is unavailable.
 
-`verify:agent-setup` 使用真实 Electron／preload／后台、文件与协议替身验证程序选择、登录／取消、可选模型验证、草稿／目标保留和开始执行，包含桌面、窄屏与深色。系统文件对话框的选择由测试模拟。
+## Authentication & Multi-Account Profiles
 
-`verify:agent-setup-native` 使用实际安装的 Codex 与 Claude CLI，只读识别现有配置，在隔离原生目录发起登录并取消；没有提交账号授权或调用模型。真实完整登录须用户在供应商页面完成，不能由协议替身通过推定。
+- **Codex**: Reads native account status via `app-server` and launches browser ChatGPT sign-in; supports additional isolated login accounts with separate native home directories.
+- **Claude Code**: Reads status via `claude auth status --json` and signs in via `claude auth login --claudeai`; supports isolated login accounts and multiple API provider profiles.
+- **WorkBuddy (CN / International)**: Supports independent browser sign-in and multi-account isolation over the public `@tencent-ai/codebuddy-code` (`codebuddy --acp`) runtime, with encrypted credentials stored in `workbuddy-account.credentials` / `workbuddy-ai-account.credentials` and native sessions mapped to `~/.workbuddy` / `~/.workbuddy-ai` (overridable via env vars). A separate developer-owned Local Assistant open-platform configuration entry is retained for CN OAuth testing.
+- **Doubao (Open Platform, in progress)**: Provides a developer-owned app configuration entry (App ID / App Secret, OAuth + S256 PKCE) and polling session client under **Settings → Agent → Doubao**; kept separate from local CLI sessions pending open-platform app qualification.
+- **Other Agents**: Reuse their native login and configuration (including Antigravity, ZCode, and 18+ ACP ecosystem agents).
+
+## Runtime Boundaries
+
+- While login or account checks are active, new runs, path edits, and account switching for the same Agent are locked to prevent account mix-ups.
+- After a background daemon restart, bound API keys are restored from the OS keychain before launching runs; if the keychain is unavailable, new runs fail cleanly while stop actions and read-only views remain usable.
+- Native credentials and logs remain managed by each Agent; signing out inside Kona does not remotely revoke sessions with the vendor.

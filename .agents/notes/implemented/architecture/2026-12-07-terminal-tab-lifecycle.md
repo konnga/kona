@@ -26,6 +26,6 @@ Status: implemented
 
 ## Consequences
 
-显式关闭标签会停止该终端内正在运行的普通命令。关闭其他标签或隐藏工作区不会中断它；后台崩溃、版本更新与刻意脱离进程树的守护进程仍遵循既有边界。当前行为见[终端说明](../../../../docs/terminal.md)，验证覆盖真实 PTY、Ctrl+C、普通子进程退出、独立标签、创建中关闭与失败重试。
+显式关闭标签会停止该终端内正在运行的普通命令。关闭其他标签或隐藏工作区不会中断它；后台崩溃、版本更新与刻意脱离进程树的守护进程仍遵循既有边界。当前行为见[终端说明](../../../../docs/workspace.md)，验证覆盖真实 PTY、Ctrl+C、普通子进程退出、独立标签、创建中关闭与失败重试。
 
-[控制器测试](../../../../tests/workspace-terminals.test.ts)覆盖创建／接管／关闭的时序与失败，[真实 PTY 测试](../../../../tests/workspace-terminals-native.test.ts)确认卸载保留、重开接管与按 ID 关闭；Electron 工作区专项增加关闭完成／失败期间跨会话切换的检查。本次为[职责优化](2026-12-08-runtime-and-workspace-responsibilities.md)的第二批，验证事实见[验证记录](../../../../docs/verification.md)。
+[控制器测试](../../../../tests/workspace-terminals.test.ts)覆盖创建／接管／关闭的时序与失败，[真实 PTY 测试](../../../../tests/workspace-terminals-native.test.ts)确认卸载保留、重开接管与按 ID 关闭；Electron 工作区专项增加关闭完成／失败期间跨会话切换的检查。本次为[职责优化](2026-12-08-runtime-and-workspace-responsibilities.md)的第二批，验证事实见[验证记录](../../../../docs/readiness.md)。

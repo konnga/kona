@@ -1,56 +1,43 @@
-# 多 Agent 工作总览
+# Work Overview & Multi-Agent Collaboration
 
-侧栏按项目组织会话，直接显示执行 Agent。项目旁的加号在该项目开始新会话；搜索同时匹配项目、会话和 Agent。上次使用的项目、Agent、会话及总览／任务视图会恢复。消息草稿按会话保存在当前窗口内存，运行中可以先写下一步，结束后再发送；重启不恢复未发送草稿。
+**English** · [简体中文](zh-CN/work-overview.md)
 
-「总览」将工作分成需要处理、正在执行、等待执行和最近工作。可按项目与 Agent 筛选或搜索，离开总览处理工作后返回会保留当前筛选。等待确认可以直接定位到原请求；停止只作用于选中的会话。队列卡片提供父任务入口，沿用已有依赖与暂停规则。
+Kona brings everyday chats and formal deliverable tasks into one workbench and background daemon, supporting cross-project monitoring, explicit review receipts, isolated worktree delegations, and bounded dependency queues.
 
-总览中的活动摘要来自后台当前运行的工具、文件改动和待回答事件。执行工具时显示名称或协议提供的命令／文件；等待回答时显示问题，模型明确报告重试时显示重试原因。已完成工具、已处理请求、停止的运行和旧轮次不再作为当前活动。搜索可匹配摘要、请求标题和目标文件。
+## Work Overview
 
-多项待处理可展开逐项定位原请求。返回总览时恢复筛选、滚动位置和原操作焦点；请求已处理、按钮消失时回到该工作标题。处理审批和移交均沿用原会话，已有草稿继续保留。
+The sidebar **Overview** aggregates live activity across all projects into **Needs Attention → Running → Queued → Recent**, with project, Agent, and keyword filters that persist when you jump into a session and return.
 
-停止或失败等需要处理的工作，在执行已结束、目录没有其他运行且存在可用接手 Agent 时显示「移交」。选择接手者并确认后才运行。原生会话仍要求可读取的原生标识，已接受任务需先继续修改；后台在执行前重新检查状态。模型额度、登录原因未被明确报告时不做推断。
+- **Live activity summaries**: Shows active tool/command execution, pending approvals, open questions, and failure summaries (kept in daemon memory only; private questions and raw tool output stay redacted).
+- **Direct intervention**: Jump straight from an attention card to the exact approval, question, or diff annotation; **Stop** targets only the selected session.
+- **Cross-Agent handoff**: After a stop or failure, explicitly hand off visible conversation context and working directory to another available Agent (provider-internal state is not transferred; accepted tasks require clicking **Continue editing** first).
 
-活动摘要只保留在后台内存，不新增原生正文持久化。失败摘要有界保留，后台重启后仍可查看运行失败状态，但不补造已释放的错误正文。私密问题及该轮后续活动使用通用提示；工具输出与思考正文不会进入总览摘要。
+## Tasks, Run Results & Manual Acceptance
 
-成功结束但尚未检查的当前任务出现在「需要处理」。点击「检查结果」打开原会话的「工作区 → 结果」；待验收任务也进入这里。可查看目标、工作目录文件、本轮回复与可核对的工具记录，打开文件后返回结果，并提交验收、接受或继续修改。普通会话也有结果视图，保留原回复和文件入口。旧执行会话不提供当前任务的验收按钮。
+The **Tasks** view offers list and board layouts. New tasks focus on the goal and acceptance criteria (title auto-fills from the first line if omitted) and can be saved as backlog or launched immediately.
 
-结果按运行选择，展示当时的目标、计划、观察到的文件版本、原生回复和工具依据。可读取结束快照、查看当前文件是否已变化、保存副本，也可检查人工验收时另存的版本。旧运行不能验收当前任务。工具退出码只采用协议事实，不从自然语言推断测试通过，详见[每轮结果与验收记录](run-results.md)。
+- **Four statuses**: `Todo` → `In Progress` → `Pending Review` → `Accepted`. Finishing a run does not auto-accept a task; users inspect diffs, submit for review, and explicitly accept. Accepted tasks must be reopened via **Continue editing** before further runs.
+- **Plan line feedback**: Attach line-level comments to any line of a task plan and insert them into the composer draft, with jump-back links from the draft to the referenced plan line.
+- **Per-run results & snapshots**: **Workspace → Results** records observed file snapshots (exportable via native save dialog; common secret/env files are skipped), structured tool exit codes, and links to native replies. Submitting for review binds exact file versions and Git fingerprints that are re-verified on acceptance; acceptance never auto-commits, pushes, or merges.
 
-「工作目录文件」按需展开，最多预列当前根目录 12 个文件，完整目录树在「文件」；它与本轮文件记录分别呈现。
+## Subtask Delegation & Collaboration Bar
 
-任务仍由用户明确验收。运行结束、人工接受、Git 提交和推送分别进行；共享目录的改动也沿用原比较范围。继续修改会回到会话输入框，保留草稿并恢复焦点。接受前的文件／Git 核验、子任务回传条件及原生历史归属见[任务说明](tasks.md)。
+From a parent task's **Subtasks** section, delegate isolated Git worktree subtasks branched from the parent's current `HEAD` (single level, up to 16 subtasks per parent).
 
-「任务 → 新建任务」先填写目标，任务名称可留空并取目标首行。选择「开始执行」后直接进入执行会话；「创建任务」仅保存待办。角色、模板、模型和独立副本沿用已有设置。普通问答仍可直接从新会话开始。
+- **Isolated execution**: Each subtask gets its own worktree, session, Agent, and approval stream. Uncommitted changes in the parent directory are not copied, and creation neither launches the Agent nor grants tools.
+- **Parent collaboration bar**: Displays each child's Agent, live status, pending approvals, and estimated token savings directly above the parent chat, with quick jump/return (preserving search and scroll position) and individual stop controls.
+- **Review & handback**: Once a subtask is accepted, write a human-verified summary and **Send result back**; in the parent session, **Verify & add to draft** re-checks subtask files before appending the reference to your composer draft (no automatic code merge). Accepting the parent task requires all subtasks to be accepted and handed back with up-to-date results.
 
-## 设计走查
+## Sibling Dependencies & Bounded Queue
 
-本轮沿用原会话的竞品研究，比较 Kona 的源码和实际操作路径，没有真人可用性测试，也没有实际操作竞品安装版。下表描述可复现的路径变化，不报告用户耗时或体验收益百分比。
+Configure a sibling DAG and schedule a batch execution queue within a parent task (1–16 items per batch, concurrency limit 1–4, one active or paused batch globally):
 
-| 场景 | 原路径中的阻碍 | 当前完整路径 |
-| --- | --- | --- |
-| 两个项目使用不同 Agent 并行 | 会话列表需要逐项打开才能核对执行者 | 项目分组与总览同时显示执行者和状态，分别打开或停止 |
-| 一项工作等待确认，另一项继续 | 从列表进入后需要查找具体请求；运行中无法写草稿 | 总览直达请求，其他 Agent 继续；草稿可编辑而发送仍受控 |
-| 分派后核对回传结果 | 协作能力已有，任务入口和执行状态分散 | 总览连接任务详情；已有分派、独立验收和结果回传流程继续复用 |
-| 离开后检查文件、反馈并确认 | 返回项目后需重新寻找会话，结果和验收分开进入 | 恢复最近工作，总览一次进入结果，文件回跳，人工验收与继续修改 |
+- **Strict gating**: Downstream subtasks unlock only after upstream dependencies are manually accepted and handed back; modifying an upstream result invalidates downstream runs.
+- **Controlled scheduling**: The daemon dispatches ready subtasks within the concurrency cap, supporting pause, resume, item cancellation, and targeted stop. Any failure, stop, or daemon restart automatically pauses remaining items without auto-replaying.
 
-比较过两种组织方式：在现有会话导航旁补充总览和结果工作区；将所有会话改造成任务卡片并替换应用首页。本轮采用前者，普通问答、原生会话和需要明确验收的任务仍分别存在，并沿用同一个后台。新增导航不要求重建既有历史。
+## Agent Roles & Task Templates
 
-方案一的布局草图（采用）：
+Save reusable local **Agent Roles** (name, instructions, default Agent/model, required Skills/MCP) and **Task Templates** (default goal, plan, role, and isolated worktree toggle) under **Tasks → Roles & Templates**.
 
-```text
-项目／会话导航  │  总览：需要处理 → 正在执行 → 等待执行 → 最近工作
-               │  打开工作后：原会话 │ 结果、文件、改动、任务
-```
-
-方案二的布局草图（未采用）：
-
-```text
-项目导航       │  统一任务卡片：待办 → 执行 → 检查 → 接受
-               │  全部问答与原生会话都需先映射到任务，再打开详情
-```
-
-两者都能汇总状态。方案一直接复用已有会话、任务与工作区；方案二需要额外定义普通问答的目标、验收与历史迁移，因此本轮选择前者。
-
-界面证据来自 [Electron 走查脚本](../scripts/verify-work-overview.mjs)，包括真实窗口、后台、SQLite 和协议替身进程。真实模型证据单独来自 [Codex 任务验证](../scripts/verify-tasks-live.mjs)与[多 Agent 分派验证](../scripts/verify-delegations-live.mjs)，以实际报告为准。能力接入与发布边界见[验收记录](verification.md)。
-
-活动摘要与介入路径的界面证据见 [Electron 专项脚本](../scripts/verify-work-activity.mjs)，真实 Codex 命令事件证据见[模型验证脚本](../scripts/verify-work-activity-live.mjs)；两者的范围分别记录在[验收记录](verification.md)。
+- Tasks snapshot the exact role/template version at creation time so later edits or archiving never mutate existing or queued tasks.
+- Role instructions are passed as regular task input and never bypass or elevate native Agent permissions (up to 100 roles and 100 templates; archived items can be restored).

@@ -1,0 +1,46 @@
+# Sessions & Workspace
+
+**English** · [简体中文](zh-CN/workspace.md)
+
+Kona uses a three-column desktop workbench by default: **Project & Session Navigation** on the left, **Conversation & Split Panes** in the center, and the **Universal Workspace** on the right. The sidebar collapses to a 64 px icon rail and resizes freely; up to 3 live Agent sessions can run side by side in split panes. Narrow windows automatically switch to drawers and view toggles while preserving drafts and open tabs.
+
+## Native Sessions & History Retention
+
+- **Unified grouping & discovery**: The sidebar groups local and native sessions by **Project → Agent → Session** (with optional flat sorting and drag-and-drop ordering). Kona automatically scans native history for registered projects by canonical `cwd` without importing transcripts or making model requests.
+- **Native retention by default (`native` mode)**: New sessions for Codex, Claude Code, Antigravity, Pi, ZCode, DeepSeek Harness, and WorkBuddy keep conversation transcripts exclusively in the Agent's native storage. Kona's SQLite stores only the native ID, project, title, run status, and uploaded attachment references; only the active turn lives in background memory. Legacy or explicitly local sessions remain supported.
+- **Unified reading experience**:
+  - Long conversations use dynamic-height virtual scrolling and on-demand paging; sessions with 4+ user messages display a clickable/draggable conversation timeline with local bookmarks on the left.
+  - Completed tool calls and thinking steps fold into a **Turn steps** summary with explicit failure counts; toggle **View raw items** or search loaded messages (`⌘F` / `Ctrl+F`) at any time.
+  - Code blocks include syntax highlighting and collapse when long; file links support `:line` and `#Lline` jumps into the editor. Markdown renders strictly through whitelisted Vue nodes with no raw HTML execution or automatic remote image fetches.
+- **Codex live follow & mid-turn takeover**:
+  - External Codex sessions poll native updates every 2 s and lazy-load local screenshots; active turns support asynchronous questions without blocking output.
+  - Sessions running on a shared local Codex App Server (`codex app-server --listen unix://` or experimental `pnpm codex:shared`) offer **Take over active turn**, letting Kona handle live approvals, questions, stops, and follow-ups on the same native ID.
+
+## Session Status Bar
+
+Pinned above the composer for the active session:
+- **Git**: Current branch, change breakdown (`M / A / D / R / ? / !`), and locally known ahead/behind counts; click to open Changes.
+- **Context & Cumulative Tokens**: Native runtime metrics (input includes cache; tooltip breaks down categories without double counting; missing fields show `Not provided` rather than estimates).
+- **Execution Time & Per-Turn Usage**: Tracks cumulative active run time initiated in Kona (excluding idle gaps), while each completed turn footer displays its own token usage, finish time, and duration.
+
+## File Workspace & Code Editor
+
+The right-hand workspace hosts up to 24 universal tabs per session. Click `+` to search project files or open Terminal, Files, Changes, Browser, History, Results, or Tasks.
+
+- **File tree & search**: On-demand directory tree (excluding `.git`) with keyboard navigation, `? query` project-wide filename search, local image preview (PNG / JPEG / GIF / WebP up to 5 MB), and Markdown preview.
+- **Code editor**: Powered by CodeMirror with syntax highlighting, line numbers, folding, undo/redo, in-file find/replace, and line-range quoting into the composer draft (up to 200 lines / 12,000 chars).
+- **Atomic save & conflict protection**: Supports UTF-8 text files up to 1 MB with in-memory drafts. Saving (`⌘S` / `Ctrl+S`) verifies file hash and identity before atomic temp-file replacement; external modifications preserve your draft for manual side-by-side merging instead of overwriting. Saving is blocked while an Agent or terminal is active in the same worktree.
+
+## Built-in Terminal
+
+Real `node-pty` + `xterm.js` shells (up to 3 per workspace, 8 app-wide) in workspace tabs or the bottom dock, with split panes (`⌘D`), history search (`⌘F`), clear (`⌘K`), OSC 7 live working-directory sync, and clickable file/URL links.
+
+- **Daemon persistence**: Background PTYs survive tab switches, pane collapse, and window closes with a 1,000-line screen buffer; output stays in daemon memory and is never written to SQLite.
+- **Non-blocking & independent**: Runs as a manual local shell alongside active Agents, file edits, and Git writes (checked only before deleting a Git worktree), outside Agent tool approvals.
+- **Platform support**: Verified end-to-end on macOS arm64; Linux (Bash/Zsh) and Windows (Git Bash → PowerShell → `cmd.exe`) adapters are implemented and pending native desktop verification.
+
+## Built-in Browser
+
+Isolated Electron `WebContentsView` tabs (up to 12 shared across the window) supporting `http://`, `https://`, `localhost` dev servers, and explicit local `file://` pages. Markdown and terminal URLs open here by default, with one-click **Quote page link** into your draft.
+
+- **Security isolation**: Uses a dedicated browser partition (separate from system browser sessions), exposes no local file/terminal/Agent APIs, blocks remote-to-`file://` navigation, and disables automatic downloads and camera/mic/location permissions. Manual browsing only; Agents cannot drive the browser.

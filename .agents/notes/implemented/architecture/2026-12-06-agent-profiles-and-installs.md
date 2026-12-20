@@ -34,6 +34,6 @@ Status: implemented
 
 ## Consequences
 
-已验证真实安装、四类真实运行时的账户环境与原生历史、多账号隔离，以及生产桌面加密与交互。实际云端授权、额度和分发证书仍是外部条件，见[账号配置说明](../../../../docs/agent-profiles.md)与[验收盘点](../../../../docs/readiness.md)。配置删除受会话引用约束，原生账号续期和第三方自身存储仍遵循供应商行为；未提供自动账户轮换或伪造统一用量。
+已验证真实安装、四类真实运行时的账户环境与原生历史、多账号隔离，以及生产桌面加密与交互。实际云端授权、额度和分发证书仍是外部条件，见[账号配置说明](../../../../docs/agent-setup.md)与[验收盘点](../../../../docs/readiness.md)。配置删除受会话引用约束，原生账号续期和第三方自身存储仍遵循供应商行为；未提供自动账户轮换或伪造统一用量。
 
 账号职责提取属于[分批优化](2026-12-08-runtime-and-workspace-responsibilities.md)的第一批。回归入口包含[主进程准备](../../../../tests/runtime-request.test.ts)、[账号生命周期](../../../../tests/agent-accounts.test.ts)、[Manager 异步边界](../../../../tests/agent-account-lifecycle.test.ts)与[后台重启后执行](../../../../tests/agent-profile-runtime.test.ts)；采用隔离数据和协议替身验证控制流程，不代表重新完成真实云端账号授权。

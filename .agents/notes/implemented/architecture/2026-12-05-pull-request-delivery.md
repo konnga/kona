@@ -32,4 +32,4 @@ Status: implemented
 
 首版提供 github.com 同仓库／fork 网络内的创建预览、显式创建和任务关联。默认草稿、不自动添加维护者编辑许可，没有自动 fork、推送、审阅、合并、CI 轮询或其他托管平台。关联元数据可以过期；CLI／认证和服务器策略仍需真实账号验收。
 
-验证见[使用说明](../../../../docs/pull-requests.md)与[验收记录](../../../../docs/verification.md)：真实 Git／SQLite／Electron 配合明确的托管协议替身，另使用官方 gh 与隔离 TLS API 核对真实 CLI 行为；不作为线上 GitHub 账号或新增云端 Agent 验收。
+验证见[使用说明](../../../../docs/git-workspace.md)与[验收记录](../../../../docs/readiness.md)：真实 Git／SQLite／Electron 配合明确的托管协议替身，另使用官方 gh 与隔离 TLS API 核对真实 CLI 行为；不作为线上 GitHub 账号或新增云端 Agent 验收。

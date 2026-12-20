@@ -52,4 +52,4 @@ Status: implemented
 
 外部运行提示后续通过[原生生命周期观察](../bug-fix/2026-12-08-external-codex-turn-activity.md)补充，和正文历史及 Kona 自身运行状态分开。
 
-这不接管外部客户端审批，不制造工具成功、文件修改或 token 用量。未提供的音频／远程图片正文、交互式 MCP App、跨客户端逐 token 订阅仍有明确边界。验证区分实际原生数据回放、用户实际 Kona 窗口与协议替身的 Electron 行为，详见[对照说明](../../../../docs/codex-conversation.md)和[验收记录](../../../../docs/verification.md)。
+这不接管外部客户端审批，不制造工具成功、文件修改或 token 用量。未提供的音频／远程图片正文、交互式 MCP App、跨客户端逐 token 订阅仍有明确边界。验证区分实际原生数据回放、用户实际 Kona 窗口与协议替身的 Electron 行为，详见[对照说明](../../../../docs/workspace.md)和[验收记录](../../../../docs/readiness.md)。

@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-采用 [Orca／Antumi 源码对照](../../../../docs/codex-live-comparison.md)中的分离原则，在已有后台上实施以下范围：
+采用 [Orca／Antumi 源码对照](../../../../docs/workspace.md)中的分离原则，在已有后台上实施以下范围：
 
 - [共享问答结构](../../../../src/shared/conversation-questions.ts)保存问题身份、选项、回答和解决状态。显示状态与操作能力分开；只读历史没有 requestId，不从日志恢复审批权限。
 - [Codex 问答转换](../../../../src/service/agents/codex-async-questions.ts)仅接受完整、已知、限长的回答包装，按 questionItemId 与原问题核对。原始正文继续保留；普通阅读使用问答卡片，逐条记录保留原文。与卡片完全重复的助手替代文本不重复展示。
@@ -36,4 +36,4 @@ Status: implemented
 
 当前仍是外部历史观察与 Kona 自有连接两条路径。没有接管 Codex 桌面的内存状态、逐 token 连接或阻塞审批；外部“尚未观察到回答”不是有效待处理请求的证明。当前轮次结束后的异步问题需要后续消息继续回答，本次不新增跨轮次的请求操作权，也不引入跨后台重启的进程接管。
 
-验证区分真实 Codex 调用、真实历史只读对照、协议测试和界面样例，见 [验证记录](../../../../docs/verification.md)。不将隔离样例显示成功表述为外部 Codex 全量实时同步已经完成。
+验证区分真实 Codex 调用、真实历史只读对照、协议测试和界面样例，见 [验证记录](../../../../docs/readiness.md)。不将隔离样例显示成功表述为外部 Codex 全量实时同步已经完成。

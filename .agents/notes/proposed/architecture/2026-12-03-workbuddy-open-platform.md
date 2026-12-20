@@ -36,4 +36,4 @@ Local Assistant 是账号共享消息流。当前不加入 CLI 会话适配器�
 
 ## Risks
 
-本机 HTTP 回调可能被平台拒绝；开发者权限还可能需要审核。safeStorage 只能保护磁盘存储，不将用户输入密钥变成服务端保密应用。共享消息可能来自多个入口，不能自动关联到一个 Kona 项目。当前证据与操作边界见 [WorkBuddy 说明](../../../../docs/workbuddy.md)和 [验收记录](../../../../docs/verification.md)，协议替身不计真实接入成功。
+本机 HTTP 回调可能被平台拒绝；开发者权限还可能需要审核。safeStorage 只能保护磁盘存储，不将用户输入密钥变成服务端保密应用。共享消息可能来自多个入口，不能自动关联到一个 Kona 项目。当前证据与操作边界见 [WorkBuddy 说明](../../../../docs/agent-setup.md)和 [验收记录](../../../../docs/readiness.md)，协议替身不计真实接入成功。

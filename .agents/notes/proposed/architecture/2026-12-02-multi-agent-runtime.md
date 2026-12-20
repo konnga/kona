@@ -12,7 +12,7 @@ Status: proposed
 
 独立后台、SQLite schema／迁移和结构化聊天已实施，范围见上述决定。后续补充协议异常、进程强杀与恢复、完整权限能力，以及未接入产品的真实适配；Buddy UI 继续保持受控 UI 组件边界。
 
-用户进一步明确 Antumi 为主要对标，Orca 和 Zed 作为专项参考。产品主线采用“项目 → 任务 → 计划 → 执行 → 审阅 → 人工验收”，按[开发计划](../../../../docs/development-plan.md)的 P1–P5 顺序推进。任务组织和日常工作台继续开发，各 Agent 的真实账号验收另行跟踪，不能把某个产品的凭据缺失当作全部产品工作的阻塞。[任务与人工验收](../../implemented/architecture/2026-12-04-task-acceptance.md)以及[只读文件与消息工作区](../../implemented/architecture/2026-12-04-file-preview.md)已实施。[后台 PTY 与文件分屏](../../implemented/architecture/2026-12-04-terminal-workspace.md)也已落地；[基础编辑与冲突保存](../../implemented/architecture/2026-12-04-file-editing.md)已落地；委派队列、语言服务和全局搜索仍待实施。
+用户进一步明确 Antumi 为主要对标，Orca 和 Zed 作为专项参考。产品主线采用“项目 → 任务 → 计划 → 执行 → 审阅 → 人工验收”，按[开发计划](../../../../docs/readiness.md)的 P1–P5 顺序推进。任务组织和日常工作台继续开发，各 Agent 的真实账号验收另行跟踪，不能把某个产品的凭据缺失当作全部产品工作的阻塞。[任务与人工验收](../../implemented/architecture/2026-12-04-task-acceptance.md)以及[只读文件与消息工作区](../../implemented/architecture/2026-12-04-file-preview.md)已实施。[后台 PTY 与文件分屏](../../implemented/architecture/2026-12-04-terminal-workspace.md)也已落地；[基础编辑与冲突保存](../../implemented/architecture/2026-12-04-file-editing.md)已落地；委派队列、语言服务和全局搜索仍待实施。
 
 用户指定 Git 部分参考 JetBrains IDE。2026-12-04 已交付[文件与差异块暂存工作区](../../implemented/architecture/2026-12-04-git-staging-workspace.md)，实现 index／工作目录分别预览、文件／差异块／所选行暂存及取消暂存、本地提交、过期状态拒绝写入与 Agent 准入协调。任务总差异以任务基线为准，提交视图以 Git index／工作区为准。[只读分支与历史比较](../../implemented/architecture/2026-12-04-git-history.md)及[本地分支创建／切换／安全删除](../../implemented/architecture/2026-12-04-git-branch-operations.md)已落地；[三方冲突编辑](../../implemented/architecture/2026-12-04-git-conflict-editing.md)已落地，保存结果与标记解决分开；[标准继续／中止](../../implemented/architecture/2026-12-04-git-operation-control.md)也已落地，使用一次性确认与本地恢复副本；[只读远程与待推送检查](../../implemented/architecture/2026-12-05-git-remote-inspection.md)已补充配置快照、地址隐藏和目标缓存比较，不执行实际推送；复杂序列和 Changelist 仍待实施；Changelist 仅是可选逻辑分组，不能混同原生暂存区。现有行级反馈决定继续约束审阅批注，完整产品目标仍未完成。
 
@@ -32,7 +32,7 @@ Status: proposed
 
 2026-12-12 对齐 Antumi 与 Orca 的标准 ACP 平台清单，新增 18 个 ACP Agent 入口：Antumi 的 `cursor`、`opencode`、`gemini`、`kimi`、`codebuddy`、`trae`、`qoder`、`qoder-cn`、`kiro`、`omp`、`hermes`、`mcode`，以及 Orca 额外支持原生 ACP 的 `qwen-code`、`copilot`、`goose`、`kilo`、`cline`、`auggie`。通过 `catalog.ts` 统一维护各平台 CLI 别名、ACP 启动参数与安装提示，复用 `AcpDriver`、`AcpHistory`、模型目录、`@skillbuddy/core` 能力发现与 LobeHub 品牌图标；其中仅对无 `postinstall` 脚本的公开 npm 包（`gemini`、`codebuddy`、`qwen-code`、`copilot`、`auggie`）开启受控 `--ignore-scripts` 自动安装。已在临时隔离目录实际验证 `@google/gemini-cli`（`gemini --acp`）与 `@qwen-code/qwen-code`（`qwen --acp`）的真实 ACP v1 握手及 `qwen-code` 原生会话列表读取；其余 16 个新增平台当前仅完成协议与参数契约验证，真实执行与账号轮次验收待对应 CLI 在目标环境安装后逐项补齐。Orca 其余纯 TUI/PTY CLI 与 Antumi 的 HTTP 桥接 `codearts` 暂不纳入本次 ACP 范围。
 
-普通目录与 Git worktree、diff、附件和跨 Agent 交接已落地；目录隔离与执行权限继续分别处理。逐 Agent 验收见 [验证记录](../../../../docs/verification.md)。用户已经授权按计划开发和必要的验证；提案本身不单独授权登录或外部发送。
+普通目录与 Git worktree、diff、附件和跨 Agent 交接已落地；目录隔离与执行权限继续分别处理。逐 Agent 验收见 [验证记录](../../../../docs/readiness.md)。用户已经授权按计划开发和必要的验证；提案本身不单独授权登录或外部发送。
 
 ## Alternatives considered
 

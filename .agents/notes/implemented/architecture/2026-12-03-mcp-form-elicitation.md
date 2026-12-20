@@ -28,6 +28,6 @@ Codex 的 MCP 工具可以发出补充信息表单。原有 question 卡片只�
 
 ## Consequences
 
-真实 Codex app-server 配合本地 stdio MCP 服务与本地 Responses 模型替身，已验证标准表单转发、原值和类型保持、accept／decline 返回至服务端。协议回归覆盖未知字段、默认值校验、撤销、停止、重复请求和跨会话拒绝。该证据不等同于云端模型选择 MCP 工具成功，也不覆盖所有第三方表单或 URL 授权，详见 [验收记录](../../../../docs/verification.md)。
+真实 Codex app-server 配合本地 stdio MCP 服务与本地 Responses 模型替身，已验证标准表单转发、原值和类型保持、accept／decline 返回至服务端。协议回归覆盖未知字段、默认值校验、撤销、停止、重复请求和跨会话拒绝。该证据不等同于云端模型选择 MCP 工具成功，也不覆盖所有第三方表单或 URL 授权，详见 [验收记录](../../../../docs/readiness.md)。
 
 后台、preload 和 UI 共享新表单类型，已有普通问题仍使用原字符串接口。组件库不承担协议、验证或持久化，依赖方向保持不变。

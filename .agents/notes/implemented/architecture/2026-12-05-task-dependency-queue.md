@@ -34,4 +34,4 @@ schema v9 保存依赖、输入版本、批次与执行项。调度先持久声�
 
 用户可显式安排有依赖的多个子任务，以有限并发执行并随时控制调度。代价是依赖变更和结果版本变化会保守要求重新执行／验收；首版只有一个活动批次，没有优先级、自动重试、任务拆分、定时或自动合并。外部客户端和原生 Agent 配置不在队列全局隔离保证中。
 
-行为见[使用说明](../../../../docs/task-queue.md)。[队列测试](../../../../tests/task-queue.test.ts)、[Electron 流程](../../../../scripts/verify-task-queue.mjs)与[真实 Codex 运行时／云端验证](../../../../scripts/verify-task-queue-runtime.mjs)分别记录；本机模型替身不当作云端结果。
+行为见[使用说明](../../../../docs/work-overview.md)。[队列测试](../../../../tests/task-queue.test.ts)、[Electron 流程](../../../../scripts/verify-task-queue.mjs)与[真实 Codex 运行时／云端验证](../../../../scripts/verify-task-queue-runtime.mjs)分别记录；本机模型替身不当作云端结果。

@@ -1,47 +1,39 @@
-# 设置
+# Settings & Keyboard Shortcuts
 
-侧栏底部只提供归档和设置。Agent 配置统一在「设置 → Agent」管理，外观在「设置 → 外观」选择。桌面收起侧栏后保留 64px 图标栏，可直接切换新会话、总览、任务和用量；底部操作纵向排列，悬停图标可查看名称。顶部按钮展开完整导航并恢复原宽度；归档入口会展开对应列表。窄屏会话导航继续使用抽屉，并共用归档和设置两个入口。点击齿轮进入独立设置页面，左侧导航顶部显示「返回应用」和搜索框，搜索可筛选设置分类；右侧显示设置内容。窄屏分类横向排列。返回后保留原视图、会话草稿、文件编辑与工作区标签。
+**English** · [简体中文](zh-CN/settings.md)
 
-| 分类 | 内容 |
+Click the gear icon at the bottom of the sidebar to open Settings. Press `/` to search categories, use arrow keys to navigate, and press `Esc` to clear search or return to the workbench (preserving drafts, open files, and workspace tabs).
+
+## Settings Categories
+
+| Category | Options |
 | --- | --- |
-| 通用 | 界面语言（默认跟随系统，支持简体中文 / English / 繁體中文 / 日本語 / 한국어）、发送消息快捷键、默认展开思考与工具过程、后台会话完成与确认提醒；费用换算货币、新会话历史保存和独立工作副本默认值 |
-| 外观 | 主题模式与预设/自定义方案、实时微缩工作台预览、WCAG 对比度校验、行内编辑 HEX/RGB 色值、自定义本机字体与代码连字、对比度；界面密度、字号、指针光标；单主题与浅/深配色对 JSON／文件导入导出 |
-| 工作区 | 会话导航、桌面工作区、新会话默认工作区视图、对话栏宽度与恢复默认布局；代码自动换行、编辑器行号与默认差异视图 |
-| 键盘快捷键 | 按当前平台、发送键习惯和操作位置查看组合键 |
-| Agent | 检测本机程序、查看版本、安装或选择程序、连接与账号、开放平台配置 |
-| 项目 | 已添加项目与路径、添加项目、按项目打开原生会话 |
-| 关于 | 当前应用版本、后台连接状态与重新连接 |
+| General | UI language (Follow system / English / 简体中文 / 繁體中文 / 日本語 / 한국어), send-message shortcut, default expand thinking/tools, background completion & approval notifications, display currency, default history retention & isolated worktree for new sessions |
+| Appearance | Light / Dark / System mode, built-in & custom themes, live miniature workbench preview, WCAG 4.5:1 contrast check & one-click fix, inline HEX/RGB editing, custom local fonts & code ligatures, density/font size, single-theme (v1) & light/dark pair (v2) JSON import/export |
+| Workspace | Sidebar & workspace layout, default workspace tab, conversation column width, reset layout, word wrap, editor line numbers, default diff view |
+| Shortcuts | Full platform-aware keyboard shortcut reference |
+| Agent | Local binary detection, versions, built-in installer or custom path, connection/model checks, multi-account & API providers, open-platform entries |
+| Projects | Manage registered project folders and browse native sessions per project |
+| Usage & Pricing | Manage model aliases and custom token pricing with 365-day impact previews |
+| About | App version, background daemon status, and reconnect action |
 
-「检测本机 Agent」会查找 Kona 支持的可执行程序并尝试读取版本。展开已找到的 Agent 可管理账号及模型服务、检查连接或默认模型、查看及更换执行路径。展开未找到的 Agent 可选择已有程序，已接入独立安装的 Agent 也可查看包名和版本并确认安装。新建会话和新建任务遇到配置缺项时，可以在当前界面补齐后继续。
+- **Sidebar ordering & width**: Project/Agent drag-and-drop ordering is shared across the sidebar, bottom status bar, and Agent settings. The desktop sidebar resizes via drag or keyboard arrows (default 232 px, max 420 px; double-click divider to reset).
+- **Local persistence**: Language saves to `locale-preference.json`; currency and cached rates save to `currency-preference.json` / `currency-rates.json`. New-session defaults never alter existing sessions.
 
-可拖动会话侧栏的 Agent 分组、底部状态栏的 Agent，或设置中同一分组内的 Agent 名称来排序。各处共用本地顺序，项目菜单的 Agent 列表也按此排列。拖动时按 Escape 可以取消。
+## Key Shortcuts
 
-外观页按当前生效的主题展示对应的浅色或深色主题设置（选择「跟随系统」时随系统外观切换），提供内置预设与自定义主题方案管理、实时微缩工作台预览以及背景/前景 WCAG 4.5:1 对比度检查与一键校正。浅色和深色主题分别保存强调色、背景、前景、界面字体、代码字体和对比度；色值支持行内 HEX/RGB 输入，字体支持选择或输入本机已安装字体名称。主题配置支持单主题（v1）与浅/深配色对（v2）JSON 复制、文件下载及上传／拖放导入。界面密度、代码连字、字号、指针光标、布局和新会话默认值保存在本机，重启后继续生效；滑块支持双击恢复默认，重置和归档操作均提供可撤销 Toast 提示。
+On Windows and Linux, replace `⌘` with `Ctrl`.
 
-桌面侧边栏右缘可拖动调宽，默认 232px，最大 420px；窗口变窄时临时收紧上限，为对话与工作区保留至少 720px。双击分隔线恢复默认；聚焦分隔线后左右方向键每次调整 8px，Shift 加方向键调整 32px，Home／End 到最小／最大宽度，拖拽时 Esc 取消。折叠导航、窄屏抽屉和窗口缩小不会覆盖已保存的桌面宽度。
-
-历史保存和独立副本默认值只用于创建新会话，不修改已有会话的保存方式、工作目录或权限；独立副本继续要求 Git 项目，未支持原生历史的 Agent 沿用既有保存规则。恢复默认布局重置导航显示与宽度、桌面工作区及两栏比例。
-
-项目原生会话入口固定项目上下文，不切换正在编辑的会话。读取、分页、关联与继续执行沿用[原生会话](native-sessions.md)接口。打开设置不会发送模型请求，也不启用新的 Agent 权限。
-
-通用设置中的「语言」默认跟随系统语言（支持简体中文、English、繁體中文、日本語、한국어，其他系统语言回退为 English），修改后即时切换主进程弹窗、渲染层界面与后台文案，并保存在应用数据目录的 `locale-preference.json`。
-
-通用设置中的「费用换算货币」默认跟随系统区域，使用 Unicode CLDR 区域映射（例如中国大陆为 CNY、美国为 USD、日本为 JPY），语言只作为没有明确区域时的回退。可以显式选择币种，修改后立即影响用量页并保存在应用数据目录的 `currency-preference.json`，重启保留。这里使用系统区域而非 IP 定位，不读取精确位置。
-
-用量页保留美元原始估价，在下方显示对应币种金额。汇率来自 Frankfurter 的 USD 参考汇率，每 12 小时可更新一次，金额悬停可查看数据日期；网络失败使用有日期且不超过 30 天的缓存，没有有效汇率时显示不可用，不采用固定换算比例。汇率缓存为 `currency-rates.json`。参考汇率不代表银行卡结算价。
-
-验证入口：`pnpm verify:settings`。使用真实 Electron、preload、后台和临时项目；原生历史由明确标注的协议替身提供，验证项目隔离、关联、设置持久化、草稿保留以及桌面、深色和窄屏。该验证不作为新增 Agent 接入证据。
-
-`pnpm verify:navigation-width` 验证侧边栏指针／键盘调宽、图标栏导航／选中态／提示、展开与宽度恢复、取消与恢复默认、状态持久化、窗口约束、草稿保留和桌面／深色／窄屏，不运行 Agent 任务。
-
-## 键盘快捷键
-
-在「设置 → 键盘快捷键」查看完整列表，或按 `⌘/`（Windows、Linux 使用 `Ctrl+/`）直接打开。支持快捷键的操作按钮会在悬停或键盘聚焦时显示组合键。
-
-`⌘N` 新建会话，`⇧⌘N` 打开新建任务弹窗，`⌘K` 聚焦项目与会话搜索，`⇧⌘P` 打开命令面板，`⇧⌘L` 快速切换外观模式。`⌘F` 在对话中搜索已加载消息，在代码编辑器中查找当前文件。在设置页中按 `/` 可聚焦设置搜索、方向键切换分类、按 `Esc` 优先清空搜索再关闭设置。Windows 和 Linux 上这些操作使用 Ctrl 代替 ⌘。
-
-`⌘P` 聚焦工作区文件搜索并复用已有的新标签页，`⌘T` 新建标签页。工作区显示时，`⌘W` 关闭当前标签页，含未保存修改的标签仍需先处理草稿。用 Ctrl+Tab 和 Ctrl+Shift+Tab 切换当前会话或项目的工作区标签，按 Ctrl 加反引号显示或隐藏终端，隐藏后可回到同一个终端。弹窗保留自己的按键操作，终端聚焦时常用的 Ctrl 字母组合交给 shell。
-
-## 用量与价格
-
-管理模型别名与自定义标准单价。保存或恢复默认前可预览近 365 天的记录、Token 和费用变化；规则应用于所有匹配历史，来源上报费用优先保留。明细抽屉可携带当前来源和模型进入同一编辑器，见[用量说明](usage-dashboard.md#用量明细与计价管理)。
+| Shortcut | Action |
+| --- | --- |
+| `⌘N` / `⇧⌘N` | New session / New task dialog |
+| `⌘K` | Focus project & session search |
+| `⇧⌘P` | Open command palette |
+| `⇧⌘L` | Toggle light / dark appearance |
+| `⌘/` | Open keyboard shortcuts settings |
+| `⌘F` | Search loaded messages, or find inside the editor / terminal |
+| `⌘P` / `⌘T` / `⌘W` | Focus workspace file search / New workspace tab / Close active tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle workspace tabs |
+| `` Ctrl+` `` | Toggle built-in terminal |
+| `⌘D` (in terminal) | Split terminal side by side |
+| `⌘S` | Save current editor file or conflict merge result |

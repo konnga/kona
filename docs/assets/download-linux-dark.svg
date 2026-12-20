@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="38" viewBox="0 0 168 38" role="img" aria-label="Download for Linux">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, Helvetica, Arial, sans-serif; }
+  </style>
+  <rect x="0.75" y="0.75" width="166.5" height="36.5" rx="10" fill="#231f1c" stroke="#3e3630" stroke-width="1.2"/>
+  <g transform="translate(13, 11)" fill="none" stroke="#f59e0b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 2.5v8.5"/>
+    <path d="M4.5 7.5L8 11l3.5-3.5"/>
+    <path d="M2.5 13.5h11"/>
+  </g>
+  <text x="36" y="23.5" font-size="13" font-weight="600" fill="#f5f0e6">Linux</text>
+  <rect x="87.4" y="10" width="71.6" height="18" rx="6" fill="#312922"/>
+  <text x="123.2" y="22.5" text-anchor="middle" font-size="10.5" font-weight="500" fill="#a8a095">.AppImage</text>
+</svg>

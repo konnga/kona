@@ -34,4 +34,4 @@ Status: implemented
 
 当前支持范围内的本机资源管理流程可闭环，并保留平台来源限制。恢复内容未加密，需保护 Kona 数据目录；同目录 HMAC 防止误改与未持有密钥的篡改，不作为本机同用户恶意进程的隔离边界。多文件原子性和跨平台权限仍受 OS 限制，Windows／Linux 未实测。市场下载、OAuth 登录托管和原生插件安装不是这些本地资源操作的隐式副作用。
 
-行为与平台边界见[能力说明](../../../../docs/agent-capabilities.md)，源码／协议替身、真实 Codex＋本地 MCP、Electron 与包验收分别记录在[验收记录](../../../../docs/verification.md)。
+行为与平台边界见[能力说明](../../../../docs/agent-capabilities.md)，源码／协议替身、真实 Codex＋本地 MCP、Electron 与包验收分别记录在[验收记录](../../../../docs/readiness.md)。
