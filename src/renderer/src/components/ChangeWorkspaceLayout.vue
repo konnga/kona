@@ -187,8 +187,6 @@ async function searchFiles() {
 .change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }
 .change-split > :deep(.au-split-primary) { min-width: 0; }
 .change-split > :deep(.au-split-secondary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
-.change-split > :deep(.au-split-handle) { flex-basis: 5px; background: linear-gradient(to right, transparent 2px, var(--au-line) 2px 3px, transparent 3px); }
-.change-split > :deep(.au-split-handle:not(:hover, :focus-visible) > span) { opacity: 0; }
 .change-split > :deep(.au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 100%; }
 .change-split > :deep(.au-split-secondary > .au-scroll-area-viewport) { overflow: hidden !important; }
 .change-split > :deep(.au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content) { width: 100%; height: 100%; min-width: 0; }

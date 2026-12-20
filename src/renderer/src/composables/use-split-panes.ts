@@ -231,6 +231,8 @@ export function useSplitPanes(host: SplitPanesHost) {
     const totalWidth = container.getBoundingClientRect().width
     if (totalWidth <= 0) return
     cancelResize?.()
+    const handle = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+    handle?.setAttribute('data-dragging', '')
     const startX = event.clientX
     const startWeights = normalizeSplitWeights(1 + secondaryPanes.value.length, paneWeights.value)
     const move = (moveEvent: PointerEvent) => {
@@ -241,6 +243,7 @@ export function useSplitPanes(host: SplitPanesHost) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
+      handle?.removeAttribute('data-dragging')
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
       if (cancelResize === cleanup) cancelResize = null
@@ -267,6 +270,8 @@ export function useSplitPanes(host: SplitPanesHost) {
     if (!container || event.button !== 0) return
     event.preventDefault()
     cancelResize?.()
+    const handle = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+    handle?.setAttribute('data-dragging', '')
     const containerWidth = container.getBoundingClientRect().width
     const currentWidth = overlayWorkspaceWidth.value ?? Math.round((containerWidth * DEFAULT_OVERLAY_WORKSPACE_PERCENT) / 100)
     const startX = event.clientX
@@ -278,6 +283,7 @@ export function useSplitPanes(host: SplitPanesHost) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
+      handle?.removeAttribute('data-dragging')
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
       if (cancelResize === cleanup) cancelResize = null

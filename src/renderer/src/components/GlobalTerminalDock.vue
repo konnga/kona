@@ -1333,9 +1333,16 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   pointer-events: none;
 }
 .global-terminal-split-handle:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--au-accent);
+}
+.global-terminal-split-handle:focus-visible::after {
   width: 2px;
   left: -0.5px;
-  background: var(--au-accent);
+}
+@media (forced-colors: active) {
+  .global-terminal-split-handle:is(:hover, :focus-visible, [data-dragging])::after {
+    background: Highlight;
+  }
 }
 .workspace:has(.global-terminal-split-handle[data-dragging]),
 .workspace:has(.global-terminal-split-handle[data-dragging]) * {
