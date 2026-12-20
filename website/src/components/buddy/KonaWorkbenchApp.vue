@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { BProvider, BSegmentedControl } from '@buddy-ui/vue'
+import { BProvider } from '@buddy-ui/vue'
+import { Pause, Play } from '@lucide/vue'
 import type { Locale, WorkbenchShotId, WorkbenchTab } from '../../i18n/content'
 import './buddy-theme.css'
 import BuddySidebar from './BuddySidebar.vue'
-import BuddyStatusBar, { type PresetId } from './BuddyStatusBar.vue'
+import BuddyStatusBar from './BuddyStatusBar.vue'
 import BuddyViewWorkbench from './BuddyViewWorkbench.vue'
 import BuddyViewDiff from './BuddyViewDiff.vue'
 import BuddyViewOverview from './BuddyViewOverview.vue'
@@ -15,42 +16,43 @@ import BuddyViewTerminal from './BuddyViewTerminal.vue'
 const props = defineProps<{
   lang: Locale
   tabs: WorkbenchTab[]
+  embedded?: boolean
 }>()
 
+const SCENE_MS = 5400
+
+const rootRef = ref<HTMLElement | null>(null)
 const activeTab = ref<WorkbenchShotId>('orchestrate')
 const siteTheme = ref<'light' | 'dark'>('light')
-const preset = ref<PresetId>('')
 const approvalState = ref<'pending' | 'approved' | 'denied'>('pending')
 const isNarrow = ref(false)
 
+// Auto-play reel state (Apple Highlights style)
+const playing = ref(true)
+const hoverPaused = ref(false)
+const inView = ref(true)
+const elapsed = ref(0)
+
+const sceneProgress = computed(() => Math.min(1, elapsed.value / SCENE_MS))
+const demoStep = computed(() => {
+  const p = sceneProgress.value
+  if (p < 0.34) return 0
+  if (p < 0.68) return 1
+  return 2
+})
+
 const pendingCount = computed(() => (approvalState.value === 'pending' ? 1 : 0))
 
-const effectiveTheme = computed<'light' | 'dark'>(() => {
-  if (preset.value === 'warm' || preset.value === 'midnight') return 'dark'
-  if (preset.value === 'paper' || preset.value === 'mist' || preset.value === 'sage') return 'light'
-  return siteTheme.value
-})
-
-const tabOptions = computed(() =>
-  props.tabs.map((t) => ({
-    value: t.id,
-    label: isNarrow.value ? t.shortLabel : t.label,
-  })),
-)
-
-const activeTabModel = computed({
-  get: () => activeTab.value,
-  set: (v: string) => {
-    activeTab.value = v as WorkbenchShotId
-  },
-})
-
-function togglePreset(p: Exclude<PresetId, ''>) {
-  preset.value = preset.value === p ? '' : p
+function jumpToScene(id: WorkbenchShotId) {
+  activeTab.value = id
+  elapsed.value = 0
+  if (id !== 'worktrees') {
+    approvalState.value = 'pending'
+  }
 }
 
-function openPalette() {
-  document.dispatchEvent(new CustomEvent('kona:open-palette'))
+function togglePlaying() {
+  playing.value = !playing.value
 }
 
 function readSiteTheme(): 'light' | 'dark' {
@@ -61,21 +63,59 @@ function readSiteTheme(): 'light' | 'dark' {
 }
 
 let themeObserver: MutationObserver | null = null
+let visObserver: IntersectionObserver | null = null
 let onSelectTabEvent: ((e: Event) => void) | null = null
 let onResize: (() => void) | null = null
+let rafId = 0
+let lastTs = 0
+
+function tick(ts: number) {
+  if (!lastTs) lastTs = ts
+  const dt = Math.min(64, ts - lastTs)
+  lastTs = ts
+
+  if (playing.value && !hoverPaused.value && inView.value) {
+    elapsed.value += dt
+    if (elapsed.value >= SCENE_MS) {
+      elapsed.value = 0
+      const list = props.tabs
+      const idx = list.findIndex((t) => t.id === activeTab.value)
+      const next = list[(idx + 1) % list.length]
+      if (next) {
+        activeTab.value = next.id
+        if (next.id !== 'worktrees') approvalState.value = 'pending'
+      }
+    }
+  }
+  rafId = requestAnimationFrame(tick)
+}
 
 onMounted(() => {
   siteTheme.value = readSiteTheme()
   isNarrow.value = window.innerWidth <= 720
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduced) playing.value = false
 
   themeObserver = new MutationObserver(() => {
     siteTheme.value = readSiteTheme()
   })
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
+  if (rootRef.value && typeof IntersectionObserver !== 'undefined') {
+    visObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (entry) inView.value = entry.isIntersecting
+      },
+      { threshold: 0.12 },
+    )
+    visObserver.observe(rootRef.value)
+  }
+
   onSelectTabEvent = (e: Event) => {
     const tab = (e as CustomEvent<{ tab?: WorkbenchShotId }>).detail?.tab
-    if (tab) activeTab.value = tab
+    if (tab) jumpToScene(tab)
   }
   document.addEventListener('kona:select-tab', onSelectTabEvent)
 
@@ -83,113 +123,180 @@ onMounted(() => {
     isNarrow.value = window.innerWidth <= 720
   }
   window.addEventListener('resize', onResize)
+
+  rafId = requestAnimationFrame(tick)
 })
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(rafId)
   themeObserver?.disconnect()
+  visObserver?.disconnect()
   if (onSelectTabEvent) document.removeEventListener('kona:select-tab', onSelectTabEvent)
   if (onResize) window.removeEventListener('resize', onResize)
 })
 </script>
 
 <template>
-  <div class="kona-au-scope" :data-theme="effectiveTheme" :data-preset="preset || undefined" data-hero-workbench>
-    <BProvider :theme="effectiveTheme" layout="desktop" material="glass" :locale="lang === 'zh' ? 'zh-CN' : 'en-US'">
-      <!-- Real Buddy UI Tactile Segmented Tab Switcher -->
-      <div class="kw-tabs-wrap">
-        <BSegmentedControl
-          v-model="activeTabModel"
-          :options="tabOptions"
-          :label="lang === 'zh' ? '切换 Kona 视图' : 'Switch Kona view'"
-          class="kw-seg"
-        />
-      </div>
-
-      <!-- Buddy UI Desktop Application Window -->
-      <div class="kw-frame-shell">
-        <div class="kw-frame">
+  <div
+    ref="rootRef"
+    class="kona-au-scope"
+    :class="{ 'is-embedded': embedded }"
+    :data-theme="siteTheme"
+    data-hero-workbench
+  >
+    <BProvider :theme="siteTheme" layout="desktop" material="glass" locale="en-US">
+      <!-- Pure, Non-Interactive Auto-Playing macOS Desktop Showcase (pauses on hover) -->
+      <div
+        class="kw-frame-shell"
+        :data-hover-paused="hoverPaused || undefined"
+        @mouseenter="hoverPaused = true"
+        @mouseleave="hoverPaused = false"
+      >
+        <div
+          class="kw-frame"
+          aria-hidden="true"
+          inert
+        >
           <div class="kw-main">
             <BuddySidebar
-              :lang="lang"
+              lang="en"
               :active-tab="activeTab"
               :pending-count="pendingCount"
-              @select-tab="activeTab = $event"
-              @open-search="openPalette"
             />
 
             <div class="kw-stage">
-              <BuddyViewWorkbench v-if="activeTab === 'orchestrate'" :lang="lang" @select-tab="activeTab = $event" />
-              <BuddyViewDiff v-else-if="activeTab === 'diff'" :lang="lang" />
-              <BuddyViewOverview
-                v-else-if="activeTab === 'worktrees'"
-                :lang="lang"
-                :approval-state="approvalState"
-                @select-tab="activeTab = $event"
-                @decide="approvalState = $event ? 'approved' : 'denied'"
-                @reset-approval="approvalState = 'pending'"
-              />
-              <BuddyViewProviders v-else-if="activeTab === 'routing'" :lang="lang" />
-              <BuddyViewUsage v-else-if="activeTab === 'usage'" :lang="lang" />
-              <BuddyViewTerminal v-else :lang="lang" @select-tab="activeTab = $event" />
+              <Transition name="kw-view" mode="out-in">
+                <BuddyViewWorkbench
+                  v-if="activeTab === 'orchestrate'"
+                  key="orchestrate"
+                  lang="en"
+                  :demo-step="demoStep"
+                />
+                <BuddyViewDiff
+                  v-else-if="activeTab === 'diff'"
+                  key="diff"
+                  lang="en"
+                  :demo-step="demoStep"
+                />
+                <BuddyViewOverview
+                  v-else-if="activeTab === 'worktrees'"
+                  key="worktrees"
+                  lang="en"
+                  :approval-state="approvalState"
+                  :demo-step="demoStep"
+                  @decide="approvalState = $event ? 'approved' : 'denied'"
+                  @reset-approval="approvalState = 'pending'"
+                />
+                <BuddyViewProviders
+                  v-else-if="activeTab === 'routing'"
+                  key="routing"
+                  lang="en"
+                  :demo-step="demoStep"
+                />
+                <BuddyViewUsage
+                  v-else-if="activeTab === 'usage'"
+                  key="usage"
+                  lang="en"
+                  :demo-step="demoStep"
+                />
+                <BuddyViewTerminal
+                  v-else
+                  key="terminal"
+                  lang="en"
+                  :demo-step="demoStep"
+                />
+              </Transition>
             </div>
           </div>
 
           <BuddyStatusBar
-            :lang="lang"
+            lang="en"
             :pending-count="pendingCount"
-            :preset="preset"
-            @select-tab="activeTab = $event"
-            @toggle-preset="togglePreset"
+            preset=""
+            :hide-swatches="true"
           />
         </div>
       </div>
     </BProvider>
+
+    <!-- External Apple-Style Highlights Switcher + Play/Pause Control (OUTSIDE the device frame) -->
+    <div class="kw-controls" role="region" :aria-label="lang === 'zh' ? '实机演示播放控制' : 'Showcase playback controls'">
+      <button
+        type="button"
+        class="kw-play-btn"
+        :aria-label="playing ? (lang === 'zh' ? '暂停自动演示' : 'Pause showcase') : (lang === 'zh' ? '播放自动演示' : 'Play showcase')"
+        @click="togglePlaying"
+      >
+        <Pause v-if="playing" :size="15" />
+        <Play v-else :size="15" class="kw-play-ic" />
+      </button>
+
+      <div class="kw-rail" role="tablist" :aria-label="lang === 'zh' ? '切换演示场景' : 'Switch showcase scene'">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="kw-pill"
+          :class="{ active: activeTab === tab.id }"
+          :aria-selected="activeTab === tab.id"
+          @click="jumpToScene(tab.id)"
+        >
+          <span class="kw-pill-label">{{ isNarrow ? tab.shortLabel : tab.label }}</span>
+          <span class="kw-pill-track" aria-hidden="true">
+            <span
+              class="kw-pill-fill"
+              :style="{
+                transform: `scaleX(${activeTab === tab.id ? sceneProgress : 0})`,
+              }"
+            />
+          </span>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .kona-au-scope {
-  margin-top: 44px;
+  margin-top: 32px;
   text-align: left;
-}
-
-.kw-tabs-wrap {
   display: flex;
-  justify-content: center;
-  margin-bottom: 18px;
+  flex-direction: column;
+  gap: 22px;
 }
 
-.kw-seg {
-  max-width: 100%;
+.kona-au-scope.is-embedded {
+  margin-top: 0;
 }
 
 .kw-frame-shell {
-  padding: 1px;
-  border-radius: calc(var(--radius-lg) + 1px);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 28%, var(--line-strong)),
-    var(--line) 42%,
-    var(--line-strong)
-  );
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--au-surface);
   box-shadow: var(--shadow-window);
+  overflow: hidden;
 }
 
 .kw-frame {
-  border-radius: var(--radius-lg);
-  background: var(--au-bg);
+  border-radius: 17px;
+  background: var(--au-surface);
   color: var(--au-text);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: 644px;
+  height: clamp(860px, 90vh, 980px);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background-color 200ms ease, color 200ms ease;
 }
 
 .kw-main {
   flex: 1;
   display: grid;
-  grid-template-columns: 218px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -200,15 +307,137 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+/* ============================================================================
+   External Apple-Style Highlights Playback Bar (Outside the Desktop Window)
+   ============================================================================ */
+.kw-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kw-play-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--card-raised) 86%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 4px 16px -6px rgba(27, 24, 21, 0.18);
+  transition: transform 180ms var(--ease-spring), border-color 160ms ease, background-color 160ms ease;
+}
+
+.kw-play-btn:hover {
+  transform: scale(1.06);
+  border-color: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+.kw-play-btn:active {
+  transform: scale(0.96);
+}
+
+.kw-play-ic {
+  transform: translateX(1px);
+}
+
+.kw-rail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--card-raised) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 4px 20px -8px rgba(27, 24, 21, 0.16);
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.kw-pill {
+  position: relative;
+  border: 0;
+  background: transparent;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink2);
+  cursor: pointer;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+.kw-pill:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.kw-pill.active {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--bg2);
+}
+
+.kw-pill-label {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.kw-pill-track {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.kw-pill.active .kw-pill-track {
+  opacity: 1;
+}
+
+.kw-pill-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transform-origin: left center;
+}
+
 @media (max-width: 960px) {
   .kw-frame { height: auto; min-height: 540px; }
   .kw-main { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 720px) {
-  .kw-tabs-wrap :deep(.au-segmented) {
-    flex-wrap: wrap;
-    justify-content: center;
+  .kw-rail {
+    border-radius: 18px;
+    padding: 5px 6px;
+  }
+  .kw-pill {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
   }
 }
 </style>

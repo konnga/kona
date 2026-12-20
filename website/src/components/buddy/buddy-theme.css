@@ -1,44 +1,46 @@
 @import '@buddy-ui/vue/styles';
 
 /* Kona × Buddy UI (--au-*) Theme Token Bridge
-   Mirrors src/renderer/src/workbench-theme.css & appearance.ts presets */
+   Mirrors src/renderer/src/workbench-theme.css & appearance.ts exact color math and native typography */
 
 .kona-au-scope[data-theme='light'],
 .kona-au-scope[data-theme='light'] [data-theme][data-layout],
 .kona-au-scope[data-preset='paper'],
 .kona-au-scope[data-preset='paper'] [data-theme][data-layout] {
   --au-accent: #b45309;
-  --au-accent-hover: #964205;
-  --au-accent-subtle: rgba(180, 83, 9, 0.11);
-  --au-accent-border: rgba(180, 83, 9, 0.34);
-  --au-accent-text: #9a3f06;
-  --au-on-accent: #fffdf9;
-  --au-action-accent-start: #c75f0e;
-  --au-action-accent-end: #9d4506;
-  --au-action-foreground: #fffdf9;
+  --au-accent-hover: #9e4808;
+  --au-accent-subtle: color-mix(in srgb, #b45309 12%, #f6f2ea);
+  --au-accent-border: color-mix(in srgb, #b45309 36%, transparent);
+  --au-accent-text: #9e4808;
+  --au-on-accent: #ffffff;
+  --au-action-accent-start: #bf5c10;
+  --au-action-accent-end: #954307;
+  --au-action-foreground: #ffffff;
 
+  /* Exact appearance.ts light-paper (contrast 50):
+     sidebar = --au-bg (#f6f2ea), main workspace = --au-surface (#fbf9f5) */
   --au-bg: #f6f2ea;
-  --au-surface: #fcfaf6;
-  --au-surface-muted: #eee8dc;
-  --au-surface-raised: #ffffff;
-  --au-surface-inset: #f1ece2;
-  --au-surface-code: #efeae0;
-  --au-sidebar-bg: #f1ece2;
+  --au-surface: #fbf9f5;
+  --au-surface-muted: #ece7de;
+  --au-surface-raised: #fdfcf9;
+  --au-surface-inset: #eeeae1;
+  --au-surface-code: #f2eee6;
+  --au-sidebar-bg: #f6f2ea;
 
-  --au-text: #1c1917;
-  --au-text-secondary: #575049;
-  --au-text-tertiary: #847a70;
-  --au-line: rgba(28, 25, 23, 0.09);
-  --au-selection-surface: rgba(180, 83, 9, 0.12);
-  --au-focus: #b45309;
-  --au-control-surface: #fcfaf6;
-  --au-control-border: rgba(28, 25, 23, 0.13);
-  --au-control-hover: #f3ede3;
-  --au-control-hover-border: rgba(28, 25, 23, 0.22);
-  --au-control-track: #eae3d5;
-  --au-menu-surface: #ffffff;
-  --au-popover-surface: #ffffff;
-  --au-shadow-card: 0 1px 2px rgba(28, 25, 23, 0.04);
+  --au-text: #292524;
+  --au-text-secondary: #6d6762;
+  --au-text-tertiary: #8f8880;
+  --au-line: rgba(41, 37, 36, 0.10);
+  --au-selection-surface: color-mix(in srgb, #b45309 14%, #fbf9f5);
+  --au-focus: rgba(180, 83, 9, 0.58);
+  --au-control-surface: #fbf9f5;
+  --au-control-border: rgba(41, 37, 36, 0.14);
+  --au-control-hover: rgba(41, 37, 36, 0.045);
+  --au-control-hover-border: rgba(41, 37, 36, 0.24);
+  --au-control-track: #eae5dc;
+  --au-menu-surface: #fdfcf9;
+  --au-popover-surface: #fdfcf9;
+  --au-shadow-card: 0 0 0 transparent;
 
   --kona-syn-kw: #9a3412;
   --kona-syn-str: #2f6f4e;
@@ -55,8 +57,8 @@
 .kona-au-scope[data-preset='mist'] [data-theme][data-layout] {
   --au-accent: #2563eb;
   --au-accent-hover: #1d4ed8;
-  --au-accent-subtle: rgba(37, 99, 235, 0.10);
-  --au-accent-border: rgba(37, 99, 235, 0.32);
+  --au-accent-subtle: color-mix(in srgb, #2563eb 11%, #f3f6fb);
+  --au-accent-border: color-mix(in srgb, #2563eb 34%, transparent);
   --au-accent-text: #1d4ed8;
   --au-on-accent: #ffffff;
   --au-action-accent-start: #3270f5;
@@ -64,25 +66,26 @@
   --au-action-foreground: #ffffff;
 
   --au-bg: #f3f6fb;
-  --au-surface: #ffffff;
-  --au-surface-muted: #e8eef7;
+  --au-surface: #fafcff;
+  --au-surface-muted: #e7edf6;
   --au-surface-raised: #ffffff;
-  --au-surface-inset: #edf2f8;
-  --au-surface-code: #e8eef6;
-  --au-sidebar-bg: #ebf0f7;
+  --au-surface-inset: #ebf0f8;
+  --au-surface-code: #eef3fa;
+  --au-sidebar-bg: #f3f6fb;
 
-  --au-text: #162032;
-  --au-text-secondary: #475569;
-  --au-text-tertiary: #6e7f96;
-  --au-line: rgba(22, 32, 50, 0.09);
-  --au-selection-surface: rgba(37, 99, 235, 0.11);
+  --au-text: #1e293b;
+  --au-text-secondary: #53647a;
+  --au-text-tertiary: #79899f;
+  --au-line: rgba(30, 41, 59, 0.10);
+  --au-selection-surface: color-mix(in srgb, #2563eb 13%, #fafcff);
   --au-focus: #2563eb;
   --au-control-surface: #ffffff;
-  --au-control-border: rgba(22, 32, 50, 0.13);
-  --au-control-hover: #f1f5fb;
-  --au-control-track: #e1e8f3;
+  --au-control-border: rgba(30, 41, 59, 0.14);
+  --au-control-hover: rgba(30, 41, 59, 0.045);
+  --au-control-track: #e4ebf5;
   --au-menu-surface: #ffffff;
   --au-popover-surface: #ffffff;
+  --au-shadow-card: 0 0 0 transparent;
 
   --kona-syn-kw: #7c3aed;
   --kona-syn-str: #0f766e;
@@ -99,8 +102,8 @@
 .kona-au-scope[data-preset='sage'] [data-theme][data-layout] {
   --au-accent: #15803d;
   --au-accent-hover: #166534;
-  --au-accent-subtle: rgba(21, 128, 61, 0.10);
-  --au-accent-border: rgba(21, 128, 61, 0.32);
+  --au-accent-subtle: color-mix(in srgb, #15803d 11%, #f1f6f2);
+  --au-accent-border: color-mix(in srgb, #15803d 34%, transparent);
   --au-accent-text: #166534;
   --au-on-accent: #ffffff;
   --au-action-accent-start: #1a9247;
@@ -108,25 +111,26 @@
   --au-action-foreground: #ffffff;
 
   --au-bg: #f1f6f2;
-  --au-surface: #fcfefd;
-  --au-surface-muted: #e4eee7;
+  --au-surface: #f9fcfa;
+  --au-surface-muted: #e5efe8;
   --au-surface-raised: #ffffff;
   --au-surface-inset: #eaf2ec;
-  --au-surface-code: #e5efe8;
-  --au-sidebar-bg: #e9f1eb;
+  --au-surface-code: #ebf3ed;
+  --au-sidebar-bg: #f1f6f2;
 
-  --au-text: #17271e;
-  --au-text-secondary: #425a4c;
-  --au-text-tertiary: #6c8475;
-  --au-line: rgba(23, 39, 30, 0.09);
-  --au-selection-surface: rgba(21, 128, 61, 0.11);
+  --au-text: #1b2a22;
+  --au-text-secondary: #4c6457;
+  --au-text-tertiary: #728b7c;
+  --au-line: rgba(27, 42, 34, 0.10);
+  --au-selection-surface: color-mix(in srgb, #15803d 13%, #f9fcfa);
   --au-focus: #15803d;
-  --au-control-surface: #fcfefd;
-  --au-control-border: rgba(23, 39, 30, 0.13);
-  --au-control-hover: #ebf3ed;
-  --au-control-track: #dce8e0;
+  --au-control-surface: #f9fcfa;
+  --au-control-border: rgba(27, 42, 34, 0.14);
+  --au-control-hover: rgba(27, 42, 34, 0.045);
+  --au-control-track: #e1ece4;
   --au-menu-surface: #ffffff;
   --au-popover-surface: #ffffff;
+  --au-shadow-card: 0 0 0 transparent;
 
   --kona-syn-kw: #7e3af2;
   --kona-syn-str: #15803d;
@@ -146,40 +150,40 @@
   --au-accent: #f5a623;
   --au-accent-hover: #fbbf49;
   --au-accent-subtle: rgba(245, 166, 35, 0.15);
-  --au-accent-border: rgba(245, 166, 35, 0.38);
+  --au-accent-border: rgba(245, 166, 35, 0.36);
   --au-accent-text: #fbbf49;
   --au-on-accent: #171411;
   --au-action-accent-start: #f7b035;
   --au-action-accent-end: #dd8f14;
   --au-action-foreground: #171411;
 
-  --au-bg: #181613;
-  --au-surface: #201d19;
-  --au-surface-muted: #28241f;
-  --au-surface-raised: #2b2621;
+  --au-bg: #171512;
+  --au-surface: #1e1b18;
+  --au-surface-muted: #27231f;
+  --au-surface-raised: #2a2621;
   --au-surface-inset: #13110f;
-  --au-surface-code: #12100e;
-  --au-sidebar-bg: #13110f;
+  --au-surface-code: #23201c;
+  --au-sidebar-bg: #171512;
 
-  --au-text: #f5f0e6;
-  --au-text-secondary: #b7aea2;
-  --au-text-tertiary: #867c70;
-  --au-line: rgba(245, 240, 230, 0.09);
-  --au-selection-surface: rgba(245, 166, 35, 0.16);
+  --au-text: #f1ece4;
+  --au-text-secondary: #b4aba0;
+  --au-text-tertiary: #877d72;
+  --au-line: rgba(241, 236, 228, 0.10);
+  --au-selection-surface: rgba(245, 166, 35, 0.17);
   --au-focus: #f5a623;
-  --au-control-surface: #231f1b;
-  --au-control-border: rgba(245, 240, 230, 0.13);
-  --au-control-hover: #2d2823;
-  --au-control-hover-border: rgba(245, 240, 230, 0.22);
+  --au-control-surface: #221f1b;
+  --au-control-border: rgba(241, 236, 228, 0.14);
+  --au-control-hover: rgba(241, 236, 228, 0.06);
+  --au-control-hover-border: rgba(241, 236, 228, 0.22);
   --au-control-track: #26221d;
   --au-menu-surface: #26221d;
   --au-popover-surface: #26221d;
-  --au-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --au-shadow-card: 0 0 0 transparent;
 
-  --kona-syn-kw: #f472b6;
-  --kona-syn-str: #86efac;
-  --kona-syn-num: #fbbf24;
-  --kona-syn-fn: #93c5fd;
+  --kona-syn-kw: #d48be6;
+  --kona-syn-str: #6bd197;
+  --kona-syn-num: #f0ab5e;
+  --kona-syn-fn: #7db7ff;
 
   --kona-hm-1: #064e3b;
   --kona-hm-2: #047857;
@@ -192,35 +196,36 @@
   --au-accent: #60a5fa;
   --au-accent-hover: #93c5fd;
   --au-accent-subtle: rgba(96, 165, 250, 0.15);
-  --au-accent-border: rgba(96, 165, 250, 0.38);
+  --au-accent-border: rgba(96, 165, 250, 0.36);
   --au-accent-text: #93c5fd;
   --au-on-accent: #091220;
   --au-action-accent-start: #70affc;
   --au-action-accent-end: #3d84e8;
   --au-action-foreground: #091220;
 
-  --au-bg: #111827;
-  --au-surface: #182235;
-  --au-surface-muted: #1e2a40;
-  --au-surface-raised: #212f48;
+  --au-bg: #101726;
+  --au-surface: #162033;
+  --au-surface-muted: #1d2940;
+  --au-surface-raised: #202d46;
   --au-surface-inset: #0c1220;
-  --au-surface-code: #0b101d;
-  --au-sidebar-bg: #0c1220;
+  --au-surface-code: #1a253b;
+  --au-sidebar-bg: #101726;
 
   --au-text: #edf2f9;
   --au-text-secondary: #a8b7ce;
   --au-text-tertiary: #7789a4;
-  --au-line: rgba(237, 242, 249, 0.09);
-  --au-selection-surface: rgba(96, 165, 250, 0.16);
+  --au-line: rgba(237, 242, 249, 0.10);
+  --au-selection-surface: rgba(96, 165, 250, 0.17);
   --au-focus: #60a5fa;
   --au-control-surface: #1a253a;
   --au-control-border: rgba(237, 242, 249, 0.14);
-  --au-control-hover: #24334d;
+  --au-control-hover: rgba(237, 242, 249, 0.06);
   --au-control-track: #1b263b;
   --au-menu-surface: #1e2b42;
   --au-popover-surface: #1e2b42;
+  --au-shadow-card: 0 0 0 transparent;
 
-  --kona-syn-kw: #c084fc;
+  --kona-syn-kw: #d48be6;
   --kona-syn-str: #6ee7b7;
   --kona-syn-num: #fbbf24;
   --kona-syn-fn: #7dd3fc;
@@ -231,29 +236,93 @@
   --kona-hm-4: #34d399;
 }
 
-.kona-au-scope .au-provider {
+/* Native macOS / desktop system typography — exact match to Kona Electron app */
+.kona-au-scope .au-provider,
+.kona-au-scope .au-root {
   background: transparent;
-  font-family: var(--font-sans);
-  --au-font: var(--font-sans);
-  --au-font-mono: var(--font-mono);
+  min-height: 0;
+  --au-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --au-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --au-type-body: 14px;
+  --au-type-control: 13.5px;
+  --au-type-caption: 12px;
+  font-family: var(--au-font);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Keep Buddy UI controls tuned to Kona's calm workbench proportions */
+.kona-au-scope code,
+.kona-au-scope pre {
+  font-family: var(--au-font-mono);
+}
+
+/* Crisp segmented control inside workbench titlebar across all 5 presets */
+.kona-au-scope .kw-seg.au-segmented {
+  background: var(--au-control-track);
+  border: 1px solid var(--au-line);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.kona-au-scope .kw-seg .au-segment-indicator,
+.kona-au-scope .kw-seg:not([data-sliding]) .au-segment[data-state='checked'] {
+  background: var(--au-surface-raised);
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--au-line), 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.kona-au-scope .kw-seg .au-segment {
+  color: var(--au-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  min-height: 26px;
+  padding: 0 11px;
+}
+
+.kona-au-scope .kw-seg .au-segment[data-state='checked'] {
+  color: var(--au-text);
+  font-weight: 580;
+}
+
+/* Real Kona UsageDashboard accent segmented control pill (mirrors UsageDashboard.vue:321-324) */
+.kona-au-scope .bvu-accent-seg.au-segmented {
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--au-surface-muted);
+  border: 0;
+}
+
+.kona-au-scope .bvu-accent-seg .au-segment {
+  min-height: 26px;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--au-text-secondary);
+}
+
+.kona-au-scope .bvu-accent-seg .au-segment-indicator,
+.kona-au-scope .bvu-accent-seg:not([data-sliding]) .au-segment[data-state='checked'] {
+  background: var(--au-accent);
+  color: var(--au-on-accent, #ffffff);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.kona-au-scope .bvu-accent-seg .au-segment[data-state='checked'] {
+  color: var(--au-on-accent, #ffffff);
+  font-weight: 560;
+}
+
+.kona-au-scope .bvu-accent-seg[data-sliding] .au-segment[data-state='checked'] {
+  background: transparent;
+}
+
+/* Keep Buddy UI controls tuned to Kona's calm flat desktop proportions */
 .kona-au-scope .au-group-box {
-  background: var(--au-surface);
+  background: var(--au-surface-raised);
   border-color: var(--au-line);
-}
-
-.kona-au-scope .au-stat-cards {
-  gap: 10px;
-}
-
-.kona-au-scope .au-stat-card {
-  padding: 11px 13px;
-}
-
-.kona-au-scope .au-stat-value {
-  font-size: 20px;
+  box-shadow: none;
 }
 
 .kona-au-scope .au-split-view {
@@ -261,68 +330,45 @@
   min-height: 0;
   border: 0;
   border-radius: 0;
-  background: var(--au-bg);
+  background: var(--au-surface);
 }
 
 .kona-au-scope .au-split-primary,
 .kona-au-scope .au-split-secondary {
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
+.kona-au-scope .au-split-primary > .au-scroll-area-viewport,
+.kona-au-scope .au-split-secondary > .au-scroll-area-viewport {
+  overflow: hidden;
+}
+
+.kona-au-scope .au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content,
+.kona-au-scope .au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
 .kona-au-scope .au-split-handle {
-  flex: 0 0 6px;
+  flex: 0 0 5px;
   background: transparent;
   border-left: 1px solid var(--au-line);
 }
 
 .kona-au-scope .au-split-handle > span {
-  opacity: 0.4;
+  opacity: 0;
   transition: opacity 140ms ease, background-color 140ms ease;
 }
 
 .kona-au-scope .au-split-handle:hover > span {
   opacity: 1;
   background: var(--au-accent);
-}
-
-/* Crisp compact AgentApproval matching Kona Overview */
-.kona-au-scope .au-agent-approval {
-  padding: 13px 16px;
-  border-color: var(--au-accent-border);
-}
-
-.kona-au-scope .au-agent-approval > header {
-  margin-bottom: 6px;
-}
-
-.kona-au-scope .au-agent-approval .au-approval-target {
-  margin: 0 0 8px;
-  font-family: var(--au-font-mono);
-  font-size: 11.5px;
-  color: var(--au-text-tertiary);
-}
-
-.kona-au-scope .au-agent-approval ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.kona-au-scope .au-agent-approval ul li {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--au-surface-muted);
-  font-size: 11px;
-  color: var(--au-text-secondary);
-}
-
-.kona-au-scope .au-agent-approval > footer {
-  margin-top: 10px;
 }
 
 @media (max-width: 960px) {

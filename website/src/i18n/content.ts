@@ -7,11 +7,12 @@ export interface AgentEntry {
   name: string
   brand: BrandKey
   tier: 'native' | 'acp'
+  protocol?: string
   customProvider?: boolean
-  note?: string
 }
 
 export interface FaqItem {
+  id: string
   q: string
   a: string
 }
@@ -33,552 +34,600 @@ export interface SiteContent {
     description: string
   }
   nav: {
-    capabilities: string
-    daemon: string
+    workbench: string
+    hive: string
+    workflow: string
     agents: string
     faq: string
+    docs: string
     download: string
     github: string
-    switchLangLabel: string
-    switchLangHref: string
-    switchLangShort: string
-    themeToggleLabel: string
     paletteHint: string
     menuLabel: string
+    languageLabel: string
+    themeTitles: {
+      system: string
+      light: string
+      dark: string
+    }
   }
   palette: {
+    title: string
     placeholder: string
     empty: string
+    close: string
     groups: {
+      sections: string
       workbench: string
       actions: string
     }
     actions: {
-      closeWindow: string
-      toggleTheme: string
+      simulateClose: string
+      cycleTheme: string
       switchLang: string
       download: string
+      github: string
     }
-    footerNav: string
-    footerSelect: string
-    footerClose: string
   }
   hero: {
-    title: string
+    titleLine1: string
+    titleLine2Before: string
+    titleLine2Accent: string
+    titleLine2After: string
     subtitle: string
     primaryCta: string
     secondaryCta: string
+    metaItems: string[]
   }
   workbench: {
     tabs: WorkbenchTab[]
-    controls: {
-      compare: string
-      compareActive: string
-      zoom: string
-      close: string
-      prev: string
-      next: string
-      lightLabel: string
-      darkLabel: string
-    }
   }
-  daemonBand: {
+  ecosystem: {
     title: string
-    copy: string
-    closeBtn: string
-    reopenBtn: string
-    closedHeadline: string
-    closedMeta: string
-    handoffBtn: string
-    handoffDone: string
-    uptimePrefix: string
-    shotAlt: string
+    filters: { id: 'all' | 'native' | 'provider' | 'acp'; label: string }[]
+    items: AgentEntry[]
   }
-  gallery: {
+  hive: {
     title: string
     subtitle: string
-    cards: {
-      id: 'diff' | 'worktree' | 'browser' | 'search' | 'routing' | 'usage'
-      shot: string
-      targetTab: WorkbenchShotId
+    modes: {
+      reel: string
+      worktree: string
+      daemon: string
+      handoff: string
+    }
+  }
+  chapters: {
+    diff: {
+      title: string
+      sub: string
+      alt: string
+      bullets: { bold: string; text: string }[]
+      demoFile: string
+      demoLineOld: string
+      demoLineNew: string
+      demoComment: string
+      demoBtn: string
+      demoDone: string
+    }
+    routing: {
+      title: string
+      sub: string
+      tabProviders: string
+      tabUsage: string
+      altProviders: string
+      altUsage: string
+      bullets: { bold: string; text: string }[]
+    }
+    terminal: {
+      title: string
+      sub: string
+      alt: string
+      bullets: { bold: string; text: string }[]
+    }
+  }
+  blueprint: {
+    title: string
+    items: {
+      icon: 'config' | 'shield' | 'snapshot' | 'queue' | 'sync' | 'home'
       title: string
       body: string
     }[]
   }
-  agents: {
-    title: string
-    filters: { id: 'all' | 'core' | 'provider' | 'acp'; label: string }[]
-    acpBadge: string
-    items: AgentEntry[]
-  }
   faq: {
     title: string
+    sub: string
     items: FaqItem[]
   }
-  download: {
+  final: {
     title: string
-    subtitle: string
-    macosBtn: string
-    githubBtn: string
-    platformNote: string
+    sub: string
+    primaryCta: string
+    secondaryCta: string
+    meta: string
   }
   footer: {
-    tagline: string
-    columns: {
-      title: string
-      links: { label: string; href: string; external?: boolean }[]
-    }[]
-    bottom: string
+    links: { label: string; href: string; external?: boolean }[]
+    legal: string
+    licenseNote: string
   }
 }
 
 export const GITHUB_REPO_URL = 'https://github.com/konnga/kona'
 export const GITHUB_RELEASES_URL = 'https://github.com/konnga/kona/releases'
 
+const AGENTS_ZH: AgentEntry[] = [
+  { id: 'codex', name: 'Codex CLI', brand: 'codex', tier: 'native', protocol: '恢复 · 审批', customProvider: true },
+  { id: 'claude', name: 'Claude Code', brand: 'claude', tier: 'native', protocol: '目录 · 路由', customProvider: true },
+  { id: 'pi', name: 'Pi 1.7+', brand: 'pi', tier: 'native', protocol: '写入审批', customProvider: true },
+  { id: 'deepseek', name: 'DeepSeek Harness', brand: 'deepseek', tier: 'native', protocol: '原生历史', customProvider: true },
+  { id: 'antigravity', name: 'Antigravity', brand: 'antigravity', tier: 'native', protocol: '跨 Agent 交接' },
+  { id: 'workbuddy', name: 'WorkBuddy', brand: 'workbuddy', tier: 'native', protocol: '多配置切换', customProvider: true },
+  { id: 'zcode', name: 'ZCode', brand: 'zcode', tier: 'native', protocol: '原生运行时' },
+  { id: 'doubao', name: '豆包', brand: 'doubao', tier: 'native', protocol: '开放协议' },
+  { id: 'cursor', name: 'Cursor', brand: 'cursor', tier: 'acp' },
+  { id: 'opencode', name: 'OpenCode', brand: 'opencode', tier: 'acp' },
+  { id: 'gemini', name: 'Gemini CLI', brand: 'gemini', tier: 'acp' },
+  { id: 'kimi', name: 'Kimi CLI', brand: 'kimi', tier: 'acp' },
+  { id: 'qwen', name: 'Qwen Code', brand: 'qwen', tier: 'acp' },
+  { id: 'codebuddy', name: 'CodeBuddy', brand: 'codebuddy', tier: 'acp' },
+  { id: 'trae', name: 'Trae', brand: 'trae', tier: 'acp' },
+  { id: 'qoder', name: 'Qoder', brand: 'qoder', tier: 'acp' },
+  { id: 'kiro', name: 'Kiro', brand: 'kiro', tier: 'acp' },
+  { id: 'copilot', name: 'Copilot CLI', brand: 'copilot', tier: 'acp' },
+  { id: 'goose', name: 'Goose', brand: 'goose', tier: 'acp' },
+  { id: 'cline', name: 'Cline', brand: 'cline', tier: 'acp' },
+]
+
+const AGENTS_EN: AgentEntry[] = [
+  { id: 'codex', name: 'Codex CLI', brand: 'codex', tier: 'native', protocol: 'Resume', customProvider: true },
+  { id: 'claude', name: 'Claude Code', brand: 'claude', tier: 'native', protocol: 'Catalog', customProvider: true },
+  { id: 'pi', name: 'Pi 1.7+', brand: 'pi', tier: 'native', protocol: 'Approvals', customProvider: true },
+  { id: 'deepseek', name: 'DeepSeek Harness', brand: 'deepseek', tier: 'native', protocol: 'History', customProvider: true },
+  { id: 'antigravity', name: 'Antigravity', brand: 'antigravity', tier: 'native', protocol: 'Handoff' },
+  { id: 'workbuddy', name: 'WorkBuddy', brand: 'workbuddy', tier: 'native', protocol: 'Profiles', customProvider: true },
+  { id: 'zcode', name: 'ZCode', brand: 'zcode', tier: 'native', protocol: 'Runtime' },
+  { id: 'doubao', name: 'Doubao', brand: 'doubao', tier: 'native', protocol: 'Open API' },
+  { id: 'cursor', name: 'Cursor', brand: 'cursor', tier: 'acp' },
+  { id: 'opencode', name: 'OpenCode', brand: 'opencode', tier: 'acp' },
+  { id: 'gemini', name: 'Gemini CLI', brand: 'gemini', tier: 'acp' },
+  { id: 'kimi', name: 'Kimi CLI', brand: 'kimi', tier: 'acp' },
+  { id: 'qwen', name: 'Qwen Code', brand: 'qwen', tier: 'acp' },
+  { id: 'codebuddy', name: 'CodeBuddy', brand: 'codebuddy', tier: 'acp' },
+  { id: 'trae', name: 'Trae', brand: 'trae', tier: 'acp' },
+  { id: 'qoder', name: 'Qoder', brand: 'qoder', tier: 'acp' },
+  { id: 'kiro', name: 'Kiro', brand: 'kiro', tier: 'acp' },
+  { id: 'copilot', name: 'Copilot CLI', brand: 'copilot', tier: 'acp' },
+  { id: 'goose', name: 'Goose', brand: 'goose', tier: 'acp' },
+  { id: 'cline', name: 'Cline', brand: 'cline', tier: 'acp' },
+]
+
 export const CONTENT: Record<Locale, SiteContent> = {
   zh: {
     langAttr: 'zh-CN',
     meta: {
-      title: 'Kona — 属于本机 Coding Agents 的协同工作台',
+      title: 'Kona — 属于本机 Coding Agents 的桌面协同工作台',
       description:
-        '并行驱动 Codex、Claude Code、DeepSeek Harness、Pi 等本机 CLI，每个任务拥有独立 Worktree；关窗不中断、Diff 行级批注回传、零侵入模型路由与多来源 Token 用量。',
+        '把你本机已装好的 Claude Code、Codex、DeepSeek Harness、Pi 聚进同一个桌面工作台：独立 Worktree 并发、关窗不中断、Diff 行级批注回传、零侵入路由与全量 Token 用量。',
     },
     nav: {
-      capabilities: '核心能力',
-      daemon: '后台与接力',
-      agents: 'Agent 生态',
+      workbench: '工作台',
+      hive: '并发与后台',
+      workflow: '审阅闭环',
+      agents: '运行时',
       faq: 'FAQ',
+      docs: '文档',
       download: '下载',
       github: 'GitHub',
-      switchLangLabel: 'Switch to English',
-      switchLangHref: '/en/',
-      switchLangShort: 'EN',
-      themeToggleLabel: '切换深浅色主题',
       paletteHint: '命令面板',
       menuLabel: '导航菜单',
+      languageLabel: '切换语言',
+      themeTitles: {
+        system: '主题：跟随系统',
+        light: '主题：暖纸浅色',
+        dark: '主题：暖碳深色',
+      },
     },
     palette: {
-      placeholder: '搜索工作台视图或快速操作…',
+      title: 'Kona 命令面板',
+      placeholder: '跳转章节、切换工作台视图或执行操作…',
       empty: '没有匹配的命令',
+      close: '关闭',
       groups: {
+        sections: '页面章节',
         workbench: '工作台视图',
-        actions: '快速操作',
+        actions: '快捷操作',
       },
       actions: {
-        closeWindow: '关闭窗口并保持后台服务运行',
-        toggleTheme: '切换深色 / 浅色外观',
+        simulateClose: '体验关窗后后台保活',
+        cycleTheme: '切换外观（跟随系统 / 暖纸 / 暖碳）',
         switchLang: 'Switch to English',
         download: '前往下载 Kona',
+        github: '打开 GitHub 仓库',
       },
-      footerNav: '选择',
-      footerSelect: '执行',
-      footerClose: '关闭',
     },
     hero: {
-      title: '用一个工作台，并行驱动你所有的 Coding Agents',
+      titleLine1: '多 Agent 并行，',
+      titleLine2Before: '终于有了',
+      titleLine2Accent: '正经工作台',
+      titleLine2After: '。',
       subtitle:
-        '把本机已装好的 Codex、Claude Code、DeepSeek 与 Pi 聚进同一窗口，在独立 Worktree 里并行推进，看 Diff 直接批注返工，关窗任务也不停。',
-      primaryCta: '下载 macOS 版本',
+        '把本机已装好的 Claude Code、Codex、DeepSeek 与 Pi 收进同一窗口——独立 Worktree 并发不打架，看 Diff 点行号直接批注返工，关掉窗口任务照跑。',
+      primaryCta: '下载 macOS 版',
       secondaryCta: '查看 GitHub',
+      metaItems: ['免费 · AGPL-3.0 开源', 'macOS 14+ Apple Silicon', '零改写本机 CLI 配置'],
     },
     workbench: {
       tabs: [
-        { id: 'orchestrate', label: '三栏工作台', shortLabel: '工作台', shot: 'workbench', alt: 'Kona 三栏协同工作台：会话导航、对话与代码编辑器' },
-        { id: 'diff', label: 'Diff 批注', shortLabel: 'Diff', shot: 'diff', alt: 'Kona 变更审阅：单行暂存与行级批注反馈' },
-        { id: 'worktrees', label: '工作总览', shortLabel: '总览', shot: 'overview', alt: 'Kona 工作总览：独立 Worktree 并发与集中审批' },
-        { id: 'routing', label: '模型路由', shortLabel: '路由', shot: 'providers', alt: 'Kona 模型供应商与零侵入 Agent 路由' },
-        { id: 'usage', label: '用量看板', shortLabel: '用量', shot: 'usage', alt: 'Kona 多来源 Token 热力图、趋势与费用看板' },
-        { id: 'terminal', label: '内置终端', shortLabel: '终端', shot: 'terminal', alt: 'Kona 内置真实 PTY 终端与工作区联动' },
+        { id: 'orchestrate', label: '三栏工作台', shortLabel: '工作台', shot: 'workbench', alt: 'Kona 三栏协同工作台' },
+        { id: 'diff', label: 'Diff 批注', shortLabel: 'Diff', shot: 'diff', alt: 'Kona 变更审阅与行级批注' },
+        { id: 'worktrees', label: '工作总览', shortLabel: '总览', shot: 'overview', alt: 'Kona 工作总览与集中审批' },
+        { id: 'routing', label: '模型路由', shortLabel: '路由', shot: 'providers', alt: 'Kona 零侵入模型供应商路由' },
+        { id: 'usage', label: '用量看板', shortLabel: '用量', shot: 'usage', alt: 'Kona 多来源 Token 热力图与费用看板' },
+        { id: 'terminal', label: '内置终端', shortLabel: '终端', shot: 'terminal', alt: 'Kona 内置真实 PTY 终端' },
       ],
-      controls: {
-        compare: '深浅对比',
-        compareActive: '退出对比',
-        zoom: '全屏查看',
-        close: '关闭',
-        prev: '上一张',
-        next: '下一张',
-        lightLabel: '暖纸浅色',
-        darkLabel: '暖碳深色',
+    },
+    ecosystem: {
+      title: '直接驱动你本机装好的真实 CLI',
+      filters: [
+        { id: 'all', label: '全部 20' },
+        { id: 'native', label: '原生集成 8' },
+        { id: 'provider', label: '自定义路由 5' },
+        { id: 'acp', label: 'ACP 扩展 12' },
+      ],
+      items: AGENTS_ZH,
+    },
+    hive: {
+      title: '一个后台，多间独立工坊。',
+      subtitle:
+        '独立后台服务持有全部子进程、PTY 与 Worktree 写入锁。先看 60fps 全景动效演示，再随时切进右侧标签亲手操作审批、红灯关窗保活与跨 Agent 接力。',
+      modes: {
+        reel: '全景动效',
+        worktree: 'Worktree 分室',
+        daemon: '关窗保活',
+        handoff: '跨 Agent 接力',
       },
     },
-    daemonBand: {
-      title: '窗口关了，活没停。换个 Agent，上下文不断。',
-      copy: 'Kona 用独立后台服务托管所有真实进程。随时关掉窗口腾出屏幕，或把 Claude Code 排查到一半的现场一键移交给 Codex 接着干。',
-      closeBtn: '模拟关闭窗口',
-      reopenBtn: '重新打开窗口，接回现场',
-      closedHeadline: '窗口已关闭 · 后台服务持续托管中',
-      closedMeta: 'worktree/release-check · PTY 与审批会话保持活跃',
-      handoffBtn: '切换总览 / 工作台',
-      handoffDone: '已切回三栏工作台',
-      uptimePrefix: '后台运行',
-      shotAlt: 'Kona 桌面工作台深色实机界面',
+    chapters: {
+      diff: {
+        title: '看完 Diff 直接批注，发回修订。',
+        sub: '不用来回复制代码段。在变更面板里按文件、按块或单行精细暂存，点行号写意见一键发回当前会话修订，满意后直接发起 GitHub PR。',
+        alt: 'Kona 实机变更审阅界面：单行暂存与行级批注反馈',
+        bullets: [
+          { bold: '按块或单行精细暂存', text: '把确认无误的部分先收进暂存区，只退回有瑕疵的那几行。' },
+          { bold: '精确行号上下文回传', text: '每条意见自动附带文件路径与行号范围，Agent 改得准、不跑偏。' },
+          { bold: '外部冲突自动保草稿', text: '文件在外部被改写时保留当前草稿并支持直观对比合并。' },
+        ],
+        demoFile: 'src/auth/refresh-queue.ts · L42',
+        demoLineOld: '  if (inflight) return inflight',
+        demoLineNew: '  if (inflight) return withTimeoutGuard(inflight, signal)',
+        demoComment: '复用 inflight 时也透传 AbortSignal，避免调用方取消后悬空等待。',
+        demoBtn: '发送批注给 Claude Code',
+        demoDone: '已按批注修订并更新 Diff',
+      },
+      routing: {
+        title: '零侵入模型路由与全量用量。',
+        sub: '支持从 cc-switch 只读导入供应商配置，仅在启动子进程时注入隔离配置目录与环境变量——绝不改写 ~/.claude 或 ~/.codex。同时自动聚合本机日志呈献年度热力图与费用估算。',
+        tabProviders: '模型路由',
+        tabUsage: '用量看板',
+        altProviders: 'Kona 模型供应商与零侵入 Agent 路由界面',
+        altUsage: 'Kona 多来源 Token 年度热力图、趋势与费用看板',
+        bullets: [
+          { bold: '子进程级隔离注入', text: '终端里单独运行 CLI 照样走原生配置，Kona 会话互不串味。' },
+          { bold: '跨 Agent 同步 Skills 与 MCP', text: '集中查看、对比并同步各 Agent 能力配置，不再手工折腾 JSON。' },
+          { bold: '多来源日志自动聚合', text: '按日/按模型拆解缓存命中与预估费用，年度活跃热力图一目了然。' },
+        ],
+      },
+      terminal: {
+        title: '内置真实 PTY 与隔离预览。',
+        sub: '内置真实交互式 PTY，窗口缩放自适应且关窗重连不断；消息和终端里的 localhost 链接一键在权限隔离的内置浏览器打开，搭配目录树与 ⌘⇧F 树形/列表搜索。',
+        alt: 'Kona 实机内置 PTY 终端与工作区联动界面',
+        bullets: [
+          { bold: 'PTY 随后台服务保活', text: '关窗再重开，dev server 和构建日志现场原封不动。' },
+          { bold: 'localhost 一键隔离预览', text: '核对前端界面无需切走，且与本机 Agent 文件权限隔离。' },
+          { bold: '多语言与 Shebang 高亮', text: '支持 TypeScript、Vue、Go、SQL、TOML、Dockerfile 及无后缀脚本。' },
+        ],
+      },
     },
-    gallery: {
-      title: '为多 Agent 打造，从头到尾。',
-      subtitle: '传统 IDE 是为你一个人设计的；Kona 是为你和并行干活的多个 Agent 一起设计的。',
-      cards: [
-        {
-          id: 'diff',
-          shot: 'crop-diff',
-          targetTab: 'diff',
-          title: 'Diff 上批注，直接发回改',
-          body: '按块或单行精细暂存，点行号写意见一键发回当前会话修订，直接发起 GitHub PR。',
-        },
-        {
-          id: 'worktree',
-          shot: 'crop-overview',
-          targetTab: 'worktrees',
-          title: '独立 Worktree 并发不打架',
-          body: '从固定提交派生隔离副本，配合角色模板与依赖队列，所有审批汇总在侧栏总览。',
-        },
-        {
-          id: 'browser',
-          shot: 'crop-terminal',
-          targetTab: 'terminal',
-          title: '真实 PTY 终端与隔离预览',
-          body: '终端尺寸自适应且重连不断；消息里的 localhost 链接在权限隔离的内置浏览器打开。',
-        },
-        {
-          id: 'search',
-          shot: 'crop-editor',
-          targetTab: 'orchestrate',
-          title: '内置代码编辑器与目录树',
-          body: '内置目录树、⌘⇧F 树形/列表搜索与多语言高亮；外部改写文件时自动保留草稿对比。',
-        },
-        {
-          id: 'routing',
-          shot: 'crop-providers',
-          targetTab: 'routing',
-          title: '零侵入模型路由与能力同步',
-          body: '支持 cc-switch 只读导入，仅在进程启动时隔离注入；可视化映射每个供应商与目标 Agent。',
-        },
-        {
-          id: 'usage',
-          shot: 'crop-usage',
-          targetTab: 'usage',
-          title: '多来源 Token 热力图与账单',
-          body: '自动聚合本机各 Agent 日志，一张图看清年度活跃热力分布、趋势曲线与预估费用。',
-        },
-      ],
-    },
-    agents: {
-      title: '直接驱动你装好的真实运行时',
-      filters: [
-        { id: 'all', label: '全部' },
-        { id: 'core', label: '原生集成' },
-        { id: 'provider', label: '自定义供应商' },
-        { id: 'acp', label: 'ACP 扩展' },
-      ],
-      acpBadge: 'ACP',
+    blueprint: {
+      title: '本地优先，每一处边界都克制。',
       items: [
-        { id: 'codex', name: 'Codex CLI', brand: 'codex', tier: 'native', customProvider: true, note: '原生恢复、审批、自定义供应商与跨 Agent 交接' },
-        { id: 'claude', name: 'Claude Code', brand: 'claude', tier: 'native', customProvider: true, note: '原生模型目录、会话继续与隔离供应商注入' },
-        { id: 'pi', name: 'Pi', brand: 'pi', tier: 'native', customProvider: true, note: '真实进程、写入审批扩展与自定义供应商' },
-        { id: 'deepseek', name: 'DeepSeek Harness', brand: 'deepseek', tier: 'native', customProvider: true, note: '原生历史留存与自定义模型路由' },
-        { id: 'antigravity', name: 'Antigravity', brand: 'antigravity', tier: 'native', note: '原生历史读取与跨 Agent 交接' },
-        { id: 'workbuddy', name: 'WorkBuddy', brand: 'workbuddy', tier: 'native', customProvider: true, note: 'WorkBuddy 运行时接入与多配置切换' },
-        { id: 'zcode', name: 'ZCode', brand: 'zcode', tier: 'native', note: '原生历史读取与真实 Runtime 驱动' },
-        { id: 'doubao', name: '豆包', brand: 'doubao', tier: 'native', note: '开放平台接口与会话协议接入' },
-        { id: 'cursor', name: 'Cursor', brand: 'cursor', tier: 'acp' },
-        { id: 'opencode', name: 'OpenCode', brand: 'opencode', tier: 'acp' },
-        { id: 'gemini', name: 'Gemini CLI', brand: 'gemini', tier: 'acp' },
-        { id: 'kimi', name: 'Kimi CLI', brand: 'kimi', tier: 'acp' },
-        { id: 'qwen', name: 'Qwen Code', brand: 'qwen', tier: 'acp' },
-        { id: 'codebuddy', name: 'CodeBuddy', brand: 'codebuddy', tier: 'acp' },
-        { id: 'trae', name: 'Trae', brand: 'trae', tier: 'acp' },
-        { id: 'qoder', name: 'Qoder', brand: 'qoder', tier: 'acp' },
-        { id: 'kiro', name: 'Kiro', brand: 'kiro', tier: 'acp' },
-        { id: 'copilot', name: 'Copilot CLI', brand: 'copilot', tier: 'acp' },
-        { id: 'goose', name: 'Goose', brand: 'goose', tier: 'acp' },
-        { id: 'cline', name: 'Cline', brand: 'cline', tier: 'acp' },
+        {
+          icon: 'config',
+          title: '绝不改写全局 CLI 配置',
+          body: '自定义供应商通过独立配置目录与子进程环境变量隔离注入，终端里原有工作流零干扰。',
+        },
+        {
+          icon: 'shield',
+          title: '沙箱隔离与钥匙串加密',
+          body: '渲染进程默认开启 contextIsolation 与 sandbox，API 密钥存进系统钥匙串，代码不出本机。',
+        },
+        {
+          icon: 'snapshot',
+          title: '每轮快照与人工验收留痕',
+          body: '自动记录每轮文件变动快照与执行命令依据，支持人工打标验收与结果导出。',
+        },
+        {
+          icon: 'queue',
+          title: '角色模板与有界并发队列',
+          body: '沉淀常用角色职责、默认 Agent 与模型为模板，按同级依赖关系有序推进复杂任务。',
+        },
+        {
+          icon: 'sync',
+          title: '原生会话无缝续聊',
+          body: '直接读取各 CLI 原生历史记录，终端里聊到一半的对话随时接回 Kona 继续推进。',
+        },
+        {
+          icon: 'home',
+          title: 'KONA_HOME 多实例隔离',
+          body: '指定独立数据目录即可在同一台电脑并行跑多个互不干扰的 Kona 实例。',
+        },
       ],
     },
     faq: {
       title: '常见问题',
+      sub: '关于本机登录、配置隔离、后台保活与安全边界的直接说明。',
       items: [
         {
+          id: 'account',
           q: '要另外注册账号或购买 API 吗？',
-          a: '不用。Kona 直接复用各个 Agent CLI 本机的登录与订阅，本身不需要注册账号。需要自定义中转或模型时，在「设置 → 模型供应商」添加或从 cc-switch 只读导入即可。',
+          a: '不用。Kona 直接复用各个 Agent CLI 本机的登录与订阅，本身不需要注册账号。想接第三方中转或自定义模型时，在「设置 → 模型供应商」添加或从 cc-switch 只读导入即可。',
         },
         {
+          id: 'config',
           q: '会改我本机 CLI 的配置吗？终端里还能照常用吗？',
-          a: '不会改写，终端里照常用。自定义供应商通过独立配置目录和进程级环境变量注入，仅对 Kona 启动的会话生效；终端里聊到一半的原生会话也能直接在 Kona 继续。',
+          a: '不会改写，终端里照常用。自定义模型供应商通过独立配置目录和进程级环境变量注入，仅对 Kona 启动的会话生效；终端里聊到一半的原生会话也可以直接在 Kona 里继续。',
         },
         {
+          id: 'daemon',
           q: '关掉窗口，正在跑的 Agent 会停吗？',
           a: '不会。Agent 子进程与 PTY 终端由独立的后台服务托管，关闭窗口不中断任务，重新打开就能接着看流式输出、连回终端并处理审批。',
         },
         {
+          id: 'worktree',
           q: '多个会话同时改同一个项目会不会打架？',
-          a: '同一工作目录同一时间只允许一个活跃会话，避免互相覆盖。需要并行改动同一仓库时，打开 Worktree 模式或派发子任务，每个任务运行在独立目录与分支中；临时问答也可在独立空目录里并行。',
+          a: '同一工作目录同一时间只允许运行一个活跃会话，避免互相覆盖。需要并行修改同一仓库时，打开 Worktree 模式或通过子任务分派，每个任务运行在独立目录与分支中；临时问答也可以选「不在项目中工作」在独立空目录里并行。',
         },
         {
+          id: 'security',
           q: '密钥和本地数据的安全边界是什么？',
           a: '渲染进程默认开启 contextIsolation 与 sandbox，API 密钥通过系统钥匙串加密存储，对话和代码全部留在本机，并支持通过 KONA_HOME 隔离多实例数据。',
         },
       ],
     },
-    download: {
-      title: '把你的本机 Agents 收进一个窗口',
-      subtitle: '复用你已装好的 CLI 与订阅，不锁专有格式，不改本机配置。',
-      macosBtn: '下载 macOS 版本',
-      githubBtn: '查看 GitHub',
-      platformNote: 'macOS 14+ · Apple Silicon',
+    final: {
+      title: '把本机 Agents 收进一间顺手的工坊。',
+      sub: '复用你已装好的 CLI 与登录，不锁专有格式，不碰全局配置。',
+      primaryCta: '下载 macOS 版',
+      secondaryCta: '在 GitHub 查看源码',
+      meta: 'macOS 14+ · Apple Silicon · AGPL-3.0-only 开源',
     },
     footer: {
-      tagline: '让你的本机 Coding Agents 在同一个工作台里协同干活。',
-      columns: [
-        {
-          title: '产品',
-          links: [
-            { label: '下载 macOS 版', href: GITHUB_RELEASES_URL, external: true },
-            { label: '核心能力', href: '#capabilities' },
-            { label: '支持的 Agent', href: '#agents' },
-            { label: '常见问题', href: '#faq' },
-          ],
-        },
-        {
-          title: '文档',
-          links: [
-            { label: '快速上手', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
-            { label: 'Agent 接入指南', href: `${GITHUB_REPO_URL}/blob/main/docs/agent-setup.md`, external: true },
-            { label: 'Git 工作区', href: `${GITHUB_REPO_URL}/blob/main/docs/git-workspace.md`, external: true },
-            { label: '用量看板', href: `${GITHUB_REPO_URL}/blob/main/docs/usage-dashboard.md`, external: true },
-          ],
-        },
-        {
-          title: '社区',
-          links: [
-            { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
-            { label: '问题反馈', href: `${GITHUB_REPO_URL}/issues`, external: true },
-            { label: '更新日志', href: GITHUB_RELEASES_URL, external: true },
-          ],
-        },
+      links: [
+        { label: '快速上手', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
+        { label: 'Agent 接入', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/agent-setup.md`, external: true },
+        { label: 'Git 工作区', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/git-workspace.md`, external: true },
+        { label: '用量看板', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/usage-dashboard.md`, external: true },
+        { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
+        { label: '版本发布', href: GITHUB_RELEASES_URL, external: true },
+        { label: '问题反馈', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
-      bottom: '© 2026 Kona · Local-first Coding Agents Workbench',
+      legal: '© 2026 Kona · AGPL-3.0-only',
+      licenseNote: '本地优先的多 Coding Agent 桌面工作台。所有品牌图标归各自权利人所有。',
     },
   },
 
   en: {
     langAttr: 'en',
     meta: {
-      title: 'Kona — One desktop workbench for all your local Coding Agents',
+      title: 'Kona — A real desktop workbench for parallel coding agents',
       description:
-        'Run Codex, Claude Code, DeepSeek Harness, and Pi side by side in isolated Git worktrees. Background daemon survives window close, inline diff comments steer agents directly, zero-intrusion routing, and unified token analytics.',
+        'Bring your installed Claude Code, Codex, DeepSeek Harness, and Pi into one calm workbench: isolated Git worktrees, background daemon that survives closing, inline diff comments, zero-drift routing, and unified token usage.',
     },
     nav: {
-      capabilities: 'Capabilities',
-      daemon: 'Daemon & Handoff',
-      agents: 'Agents',
+      workbench: 'Workbench',
+      hive: 'Parallel & Daemon',
+      workflow: 'Workflow',
+      agents: 'Runtimes',
       faq: 'FAQ',
+      docs: 'Docs',
       download: 'Download',
       github: 'GitHub',
-      switchLangLabel: '切换到简体中文',
-      switchLangHref: '/',
-      switchLangShort: '中文',
-      themeToggleLabel: 'Toggle light and dark theme',
       paletteHint: 'Command palette',
-      menuLabel: 'Navigation menu',
+      menuLabel: 'Menu',
+      languageLabel: 'Language',
+      themeTitles: {
+        system: 'Theme: system',
+        light: 'Theme: Warm Paper',
+        dark: 'Theme: Warm Dark',
+      },
     },
     palette: {
-      placeholder: 'Jump to workbench view or run an action…',
+      title: 'Kona Command Palette',
+      placeholder: 'Jump to a section, switch workbench view, or run an action…',
       empty: 'No matching commands',
+      close: 'Close',
       groups: {
+        sections: 'Sections',
         workbench: 'Workbench Views',
         actions: 'Quick Actions',
       },
       actions: {
-        closeWindow: 'Close window while keeping daemon live',
-        toggleTheme: 'Toggle Light / Dark appearance',
+        simulateClose: 'Try closing window with live daemon',
+        cycleTheme: 'Cycle theme (System / Paper / Dark)',
         switchLang: '切换到简体中文',
-        download: 'Jump to Download',
+        download: 'Go to Download',
+        github: 'Open GitHub repository',
       },
-      footerNav: 'Navigate',
-      footerSelect: 'Run',
-      footerClose: 'Close',
     },
     hero: {
-      title: 'Run every local coding agent in one calm workbench',
+      titleLine1: 'A real workbench for',
+      titleLine2Before: '',
+      titleLine2Accent: 'parallel coding agents',
+      titleLine2After: '.',
       subtitle:
-        'Drive your installed Codex, Claude Code, DeepSeek Harness, and Pi side by side in isolated worktrees. Annotate diffs inline to steer revisions—and close the window without stopping a run.',
+        'Drive your installed Claude Code, Codex, DeepSeek, and Pi side by side in isolated Git worktrees. Annotate diffs inline to steer revisions—and close the window without stopping a run.',
       primaryCta: 'Download for Mac',
       secondaryCta: 'View on GitHub',
+      metaItems: ['Free · AGPL-3.0', 'macOS 14+ Apple Silicon', 'Zero global config drift'],
     },
     workbench: {
       tabs: [
-        { id: 'orchestrate', label: 'Workbench', shortLabel: 'Workbench', shot: 'workbench', alt: 'Kona three-column desktop workbench with sidebar, conversation, and code editor' },
-        { id: 'diff', label: 'Inline Diff', shortLabel: 'Diff', shot: 'diff', alt: 'Kona inline diff review with line comments and staging' },
-        { id: 'worktrees', label: 'Overview', shortLabel: 'Overview', shot: 'overview', alt: 'Kona work overview showing parallel worktrees and pending approvals' },
-        { id: 'routing', label: 'Providers', shortLabel: 'Routing', shot: 'providers', alt: 'Kona zero-drift model provider routing mapped to local agents' },
-        { id: 'usage', label: 'Usage', shortLabel: 'Usage', shot: 'usage', alt: 'Kona multi-source token usage heatmap, trends, and cost dashboard' },
-        { id: 'terminal', label: 'Terminal', shortLabel: 'Terminal', shot: 'terminal', alt: 'Kona integrated real PTY terminal docked below conversation' },
+        { id: 'orchestrate', label: 'Workbench', shortLabel: 'Workbench', shot: 'workbench', alt: 'Kona three-column desktop workbench' },
+        { id: 'diff', label: 'Inline Diff', shortLabel: 'Diff', shot: 'diff', alt: 'Kona inline diff review and line annotations' },
+        { id: 'worktrees', label: 'Overview', shortLabel: 'Overview', shot: 'overview', alt: 'Kona overview and centralized approvals' },
+        { id: 'routing', label: 'Providers', shortLabel: 'Routing', shot: 'providers', alt: 'Kona zero-drift model provider routing' },
+        { id: 'usage', label: 'Usage', shortLabel: 'Usage', shot: 'usage', alt: 'Kona multi-source token heatmap and cost dashboard' },
+        { id: 'terminal', label: 'Terminal', shortLabel: 'Terminal', shot: 'terminal', alt: 'Kona integrated real PTY terminal' },
       ],
-      controls: {
-        compare: 'Light / Dark',
-        compareActive: 'Exit split',
-        zoom: 'Expand',
-        close: 'Close',
-        prev: 'Previous',
-        next: 'Next',
-        lightLabel: 'Warm Paper',
-        darkLabel: 'Warm Dark',
+    },
+    ecosystem: {
+      title: 'Runs your real local CLIs out of the box',
+      filters: [
+        { id: 'all', label: 'All 20' },
+        { id: 'native', label: 'Native 8' },
+        { id: 'provider', label: 'Custom Routing 5' },
+        { id: 'acp', label: 'ACP 12' },
+      ],
+      items: AGENTS_EN,
+    },
+    hive: {
+      title: 'One daemon. Isolated cells for every task.',
+      subtitle:
+        'An independent local daemon owns every child process, PTY, and worktree write-lock. Watch the 60fps spring reel or switch tabs to test approvals, close-window survival, and cross-agent handoff live.',
+      modes: {
+        reel: 'Motion Reel',
+        worktree: 'Worktrees',
+        daemon: 'Close-Window',
+        handoff: 'Handoff',
       },
     },
-    daemonBand: {
-      title: 'Close the window. Runs keep going. Switch agents without losing state.',
-      copy: 'An independent background service hosts every process and terminal. Close Kona to clear your screen, or jump between Overview approvals and active workspaces without losing state.',
-      closeBtn: 'Close window',
-      reopenBtn: 'Reopen & reconnect live',
-      closedHeadline: 'Window closed · background daemon active',
-      closedMeta: 'worktree/release-check · PTY & approvals stay live',
-      handoffBtn: 'Toggle Overview / Workbench',
-      handoffDone: 'Viewing three-column workbench',
-      uptimePrefix: 'Daemon live',
-      shotAlt: 'Kona desktop app running in warm dark theme',
+    chapters: {
+      diff: {
+        title: 'Annotate diffs inline. Send them straight back.',
+        sub: 'Stop pasting code blocks back into chat. Stage changes by file, hunk, or single line, drop notes right on line numbers to steer revisions, and open GitHub PRs in place.',
+        alt: 'Kona diff review with single-line staging and inline feedback',
+        bullets: [
+          { bold: 'Stage by hunk or single line', text: 'Keep clean lines staged while returning only the rough spots for revision.' },
+          { bold: 'Exact line anchors attached', text: 'Every comment includes file path and line context so agents edit the exact target.' },
+          { bold: 'External edit draft guard', text: 'When a file changes on disk, Kona preserves your draft for visual comparison.' },
+        ],
+        demoFile: 'src/auth/refresh-queue.ts · L42',
+        demoLineOld: '  if (inflight) return inflight',
+        demoLineNew: '  if (inflight) return withTimeoutGuard(inflight, signal)',
+        demoComment: 'Forward AbortSignal when reusing inflight so canceled callers never hang.',
+        demoBtn: 'Send comment to Claude Code',
+        demoDone: 'Revised from comment & diff updated',
+      },
+      routing: {
+        title: 'Zero-drift routing and unified token spend.',
+        sub: 'Import custom providers read-only from cc-switch and inject them per child process via isolated config dirs—never mutating ~/.claude or ~/.codex. Local logs aggregate into heatmaps and spend trends.',
+        tabProviders: 'Model Routing',
+        tabUsage: 'Usage Dashboard',
+        altProviders: 'Kona zero-drift model provider routing mapped to local agents',
+        altUsage: 'Kona multi-source token heatmap, daily trends, and estimated spend',
+        bullets: [
+          { bold: 'Per-process isolated injection', text: 'Your terminal CLIs keep their native config untouched.' },
+          { bold: 'Sync Skills & MCP across agents', text: 'Inspect, compare, and sync capabilities in one calm view.' },
+          { bold: 'Automatic local log aggregation', text: 'Track annual activity heatmaps, cache hits, and estimated cost.' },
+        ],
+      },
+      terminal: {
+        title: 'Real PTY terminals and a sandboxed preview pane.',
+        sub: 'Adaptive PTYs survive closing and reopening the window; localhost URLs in chat or logs open inside a permission-isolated preview browser alongside the file tree and ⌘⇧F search.',
+        alt: 'Kona integrated PTY terminal docked inside the workspace',
+        bullets: [
+          { bold: 'Daemon-hosted PTYs', text: 'Dev servers and test output stay alive across window closes.' },
+          { bold: 'Isolated localhost preview', text: 'Verify UI changes in place without sharing local agent permissions.' },
+          { bold: 'Multi-language & shebang editor', text: 'Highlights TypeScript, Vue, Go, SQL, TOML, Dockerfile, and extensionless scripts.' },
+        ],
+      },
     },
-    gallery: {
-      title: 'Agent-first, end to end.',
-      subtitle: 'Traditional IDEs were built for one person typing. Kona is built for you and your parallel agents together.',
-      cards: [
-        {
-          id: 'diff',
-          shot: 'crop-diff',
-          targetTab: 'diff',
-          title: 'Annotate diffs, steer the agent',
-          body: 'Stage by hunk or single line, drop review notes directly on code lines to send back, and ship GitHub PRs.',
-        },
-        {
-          id: 'worktree',
-          shot: 'crop-overview',
-          targetTab: 'worktrees',
-          title: 'Isolated worktrees, zero collisions',
-          body: 'Branch parallel subtasks from a pinned commit with role presets and queues—every approval lands in Overview.',
-        },
-        {
-          id: 'browser',
-          shot: 'crop-terminal',
-          targetTab: 'terminal',
-          title: 'Real PTY & isolated preview browser',
-          body: 'Adaptive terminals reconnect across closes; localhost URLs open in a permission-isolated built-in browser.',
-        },
-        {
-          id: 'search',
-          shot: 'crop-editor',
-          targetTab: 'orchestrate',
-          title: 'Built-in code editor & file tree',
-          body: 'Built-in file tree, ⌘⇧F tree/list search, multi-language highlighting, and draft diffing on external edits.',
-        },
-        {
-          id: 'routing',
-          shot: 'crop-providers',
-          targetTab: 'routing',
-          title: 'Zero-drift routing & Skills sync',
-          body: 'Read-only cc-switch imports injected per child process, with visual mapping from each provider to its agents.',
-        },
-        {
-          id: 'usage',
-          shot: 'crop-usage',
-          targetTab: 'usage',
-          title: 'Unified token heatmap & spend',
-          body: 'Aggregates local logs from every agent into annual heatmaps, daily trends, and estimated spend.',
-        },
-      ],
-    },
-    agents: {
-      title: 'Runs your real local CLIs',
-      filters: [
-        { id: 'all', label: 'All' },
-        { id: 'core', label: 'Native' },
-        { id: 'provider', label: 'Custom Providers' },
-        { id: 'acp', label: 'ACP' },
-      ],
-      acpBadge: 'ACP',
+    blueprint: {
+      title: 'Local-first, with clear boundaries.',
       items: [
-        { id: 'codex', name: 'Codex CLI', brand: 'codex', tier: 'native', customProvider: true, note: 'Native resume, approvals, custom providers & handoff' },
-        { id: 'claude', name: 'Claude Code', brand: 'claude', tier: 'native', customProvider: true, note: 'Native model catalog, resume & isolated provider routing' },
-        { id: 'pi', name: 'Pi', brand: 'pi', tier: 'native', customProvider: true, note: 'Live process runtime, write approvals & custom providers' },
-        { id: 'deepseek', name: 'DeepSeek Harness', brand: 'deepseek', tier: 'native', customProvider: true, note: 'Native history retention & custom model routing' },
-        { id: 'antigravity', name: 'Antigravity', brand: 'antigravity', tier: 'native', note: 'Native history reading & cross-agent handoff' },
-        { id: 'workbuddy', name: 'WorkBuddy', brand: 'workbuddy', tier: 'native', customProvider: true, note: 'WorkBuddy runtime & multi-profile switching' },
-        { id: 'zcode', name: 'ZCode', brand: 'zcode', tier: 'native', note: 'Native history reading & real runtime driver' },
-        { id: 'doubao', name: 'Doubao', brand: 'doubao', tier: 'native', note: 'Open-platform API & session protocol integration' },
-        { id: 'cursor', name: 'Cursor', brand: 'cursor', tier: 'acp' },
-        { id: 'opencode', name: 'OpenCode', brand: 'opencode', tier: 'acp' },
-        { id: 'gemini', name: 'Gemini CLI', brand: 'gemini', tier: 'acp' },
-        { id: 'kimi', name: 'Kimi CLI', brand: 'kimi', tier: 'acp' },
-        { id: 'qwen', name: 'Qwen Code', brand: 'qwen', tier: 'acp' },
-        { id: 'codebuddy', name: 'CodeBuddy', brand: 'codebuddy', tier: 'acp' },
-        { id: 'trae', name: 'Trae', brand: 'trae', tier: 'acp' },
-        { id: 'qoder', name: 'Qoder', brand: 'qoder', tier: 'acp' },
-        { id: 'kiro', name: 'Kiro', brand: 'kiro', tier: 'acp' },
-        { id: 'copilot', name: 'Copilot CLI', brand: 'copilot', tier: 'acp' },
-        { id: 'goose', name: 'Goose', brand: 'goose', tier: 'acp' },
-        { id: 'cline', name: 'Cline', brand: 'cline', tier: 'acp' },
+        {
+          icon: 'config',
+          title: 'Never mutates global CLI configs',
+          body: 'Custom providers inject through isolated directories and child-process env vars only.',
+        },
+        {
+          icon: 'shield',
+          title: 'Sandboxed renderer & OS keychain',
+          body: 'contextIsolation and sandbox stay enabled; API keys live in encrypted OS storage.',
+        },
+        {
+          icon: 'snapshot',
+          title: 'Per-turn snapshots & sign-off',
+          body: 'Records file snapshots and command evidence for human review and export.',
+        },
+        {
+          icon: 'queue',
+          title: 'Role presets & bounded queues',
+          body: 'Save roles, default agents, and models as presets to drive dependent subtasks.',
+        },
+        {
+          icon: 'sync',
+          title: 'Native session continuity',
+          body: 'Reads native CLI histories directly so terminal sessions can continue inside Kona.',
+        },
+        {
+          icon: 'home',
+          title: 'Multi-instance KONA_HOME',
+          body: 'Point KONA_HOME to separate directories to isolate dev and daily workbenches.',
+        },
       ],
     },
     faq: {
-      title: 'Frequently asked questions',
+      title: 'Questions & answers',
+      sub: 'Direct answers on local logins, config isolation, background runs, and security.',
       items: [
         {
+          id: 'account',
           q: 'Do I need a Kona account or separate API credits?',
           a: 'No. Kona directly reuses your existing local CLI logins and subscriptions. Add custom providers anytime under Settings → Model Providers or import read-only from cc-switch.',
         },
         {
+          id: 'config',
           q: 'Will Kona modify my local CLI configs?',
           a: 'Never. Custom providers use isolated directories and child-process environment variables strictly for Kona sessions. Your terminal works normally, and you can resume native terminal sessions inside Kona.',
         },
         {
+          id: 'daemon',
           q: 'What happens if I close the window while an agent is working?',
           a: 'Nothing stops. Agent processes and PTY terminals live in an independent background service—reopen Kona anytime to reconnect to live output and pending approvals.',
         },
         {
+          id: 'worktree',
           q: 'Can multiple sessions edit the same repository safely?',
-          a: 'Each working directory allows one active session to prevent overwrites. For parallel edits, enable Worktree mode or delegate subtasks—each runs in its own branch and folder.',
+          a: 'Each working directory allows one active session at a time to prevent overwrites. For parallel edits, enable Worktree mode or delegate subtasks—each runs in its own branch and folder.',
         },
         {
+          id: 'security',
           q: 'How are secrets and local data isolated?',
           a: 'Renderer processes enforce contextIsolation and sandbox by default, API keys live in OS encrypted storage, all code stays on your machine, and KONA_HOME isolates multiple instances.',
         },
       ],
     },
-    download: {
-      title: 'Ready to bring your agents together?',
-      subtitle: 'Runs your local CLIs and logins—no proprietary lock-in, zero config drift.',
-      macosBtn: 'Download for Mac',
-      githubBtn: 'View on GitHub',
-      platformNote: 'macOS 14+ · Apple Silicon',
+    final: {
+      title: 'Give your local agents a proper workbench.',
+      sub: 'Built around your installed CLIs and logins—no proprietary lock-in, zero config drift.',
+      primaryCta: 'Download for Mac',
+      secondaryCta: 'Browse source on GitHub',
+      meta: 'macOS 14+ · Apple Silicon · Open source under AGPL-3.0-only',
     },
     footer: {
-      tagline: 'One calm desktop workbench for all your local Coding Agents.',
-      columns: [
-        {
-          title: 'Product',
-          links: [
-            { label: 'Download for Mac', href: GITHUB_RELEASES_URL, external: true },
-            { label: 'Capabilities', href: '#capabilities' },
-            { label: 'Agents', href: '#agents' },
-            { label: 'FAQ', href: '#faq' },
-          ],
-        },
-        {
-          title: 'Docs',
-          links: [
-            { label: 'Quick Start', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
-            { label: 'Agent Setup', href: `${GITHUB_REPO_URL}/blob/main/docs/agent-setup.md`, external: true },
-            { label: 'Git Workspace', href: `${GITHUB_REPO_URL}/blob/main/docs/git-workspace.md`, external: true },
-            { label: 'Usage Dashboard', href: `${GITHUB_REPO_URL}/blob/main/docs/usage-dashboard.md`, external: true },
-          ],
-        },
-        {
-          title: 'Community',
-          links: [
-            { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
-            { label: 'Issues', href: `${GITHUB_REPO_URL}/issues`, external: true },
-            { label: 'Changelog', href: GITHUB_RELEASES_URL, external: true },
-          ],
-        },
+      links: [
+        { label: 'Quick Start', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
+        { label: 'Agent Setup', href: `${GITHUB_REPO_URL}/blob/main/docs/agent-setup.md`, external: true },
+        { label: 'Git Workspace', href: `${GITHUB_REPO_URL}/blob/main/docs/git-workspace.md`, external: true },
+        { label: 'Usage Dashboard', href: `${GITHUB_REPO_URL}/blob/main/docs/usage-dashboard.md`, external: true },
+        { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
+        { label: 'Releases', href: GITHUB_RELEASES_URL, external: true },
+        { label: 'Issues', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
-      bottom: '© 2026 Kona · Local-first Coding Agents Workbench',
+      legal: '© 2026 Kona · AGPL-3.0-only',
+      licenseNote: 'Local-first workbench for coding agents. All vendor logos belong to their respective owners.',
     },
   },
 }

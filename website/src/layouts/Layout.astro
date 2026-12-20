@@ -23,9 +23,9 @@ const canonical = lang === 'zh' ? altZh : altEn
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#13110f" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" href="/kona-icon.png" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f6f2ea" />
+    <link rel="icon" type="image/png" href="/kona-logo.png" />
     <link rel="apple-touch-icon" href="/kona-icon.png" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="zh-CN" href={altZh} />
@@ -33,6 +33,7 @@ const canonical = lang === 'zh' ? altZh : altEn
     <link rel="alternate" hreflang="x-default" href={altZh} />
 
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kona" />
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -41,59 +42,22 @@ const canonical = lang === 'zh' ? altZh : altEn
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-
     <script is:inline>
       ;(function () {
         try {
           var saved = localStorage.getItem('kona-site-theme')
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          var resolved = saved === 'light' || saved === 'dark' ? saved : prefersDark ? 'dark' : 'light'
           if (saved === 'light' || saved === 'dark') {
             document.documentElement.setAttribute('data-theme', saved)
           }
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#110f0d' : '#f6f2ea')
         } catch (e) {}
       })()
     </script>
   </head>
   <body>
     <slot />
-
-    <script>
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const targets = Array.from(document.querySelectorAll<HTMLElement>('.reveal'))
-
-      function revealIfVisible() {
-        const vh = window.innerHeight || 900
-        targets.forEach((el) => {
-          if (el.classList.contains('is-visible')) return
-          const rect = el.getBoundingClientRect()
-          if (rect.top <= vh + 80) el.classList.add('is-visible')
-        })
-      }
-
-      if (prefersReduced || !('IntersectionObserver' in window)) {
-        targets.forEach((el) => el.classList.add('is-visible'))
-      } else {
-        const io = new IntersectionObserver(
-          (entries) => {
-            entries.forEach((entry) => {
-              if (entry.isIntersecting) {
-                entry.target.classList.add('is-visible')
-                io.unobserve(entry.target)
-              }
-            })
-          },
-          { rootMargin: '80px 0px 80px 0px', threshold: 0.01 },
-        )
-        targets.forEach((el) => io.observe(el))
-        window.addEventListener('scroll', revealIfVisible, { passive: true })
-        window.addEventListener('hashchange', revealIfVisible)
-        revealIfVisible()
-      }
-    </script>
   </body>
 </html>
