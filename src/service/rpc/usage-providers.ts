@@ -16,7 +16,6 @@ export function registerUsageProviderRoutes(router: RpcRouter): void {
     .add('usage.price-settings', z.object({ method: z.literal('usage.price-settings') }).strict(), (_p, { manager }) => manager.usagePriceSettings())
     .add('usage.price-preview', z.object({ method: z.literal('usage.price-preview'), rule: usagePriceRuleSchema, remove: z.boolean(), query: usageQuerySchema }).strict(), (p, { manager }) => manager.usagePricePreview(p.rule, p.remove, p.query))
     .add('usage.price-save', z.object({ method: z.literal('usage.price-save'), rule: usagePriceRuleSchema, remove: z.boolean(), revision: hash64 }).strict(), (p, { manager }) => manager.usagePriceSave(p.rule, p.remove, p.revision))
-    .add('usage.retry-source', z.object({ method: z.literal('usage.retry-source'), id: z.string().min(1).max(200) }).strict(), (p, { manager }) => manager.usageRetrySource(p.id))
 
   // Internal main -> service bridge calls
   router

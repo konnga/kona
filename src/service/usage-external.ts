@@ -35,20 +35,12 @@ export class ExternalUsageCollector {
     this.pending = this.scan(force).finally(() => { this.pending = null })
     return this.pending
   }
-  async retry(id: string) {
-    while (this.pending) await this.pending
-    const root = this.roots.find(root => root.id === id)
-    if (!root || this.closing) return
-    this.pending = this.scan(true, id).finally(() => { this.pending = null })
-    await this.pending
-  }
-  private async scan(force: boolean, only?: string) {
+  private async scan(force: boolean) {
     const deadline = Date.now() + 45000, queue: UsageRoot[] = []
     for (let i = 0; i < this.roots.length; i++) {
       const root = this.roots[(this.next + i) % this.roots.length]!
-      if (only && root.id !== only) continue
       const cooldown = ['cursor', 'trae'].includes(root.agent) ? 600000 : 60000
-      if (only || (force && !['cursor', 'trae'].includes(root.agent)) || Date.now() - (this.last.get(root.agent) ?? 0) >= cooldown) queue.push(root)
+      if ((force && !['cursor', 'trae'].includes(root.agent)) || Date.now() - (this.last.get(root.agent) ?? 0) >= cooldown) queue.push(root)
     }
     let index = 0
     const work = async () => {

@@ -29,7 +29,7 @@ export function usageDays(query: UsageQuery, now: number) {
   return { date, days, from: days[0]!, to }
 }
 
-export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[], runs: ReturnType<UsageStore['runs']>, sessions: Session[], projects: Project[], now = Date.now(), prices?: PricingData | null, options?: { rules?: readonly UsagePriceRule[]; observe?: (record: ResolvedUsageRecord) => void }): Omit<UsageDashboard, 'sources' | 'collectedAt'> {
+export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[], runs: ReturnType<UsageStore['runs']>, sessions: Session[], projects: Project[], now = Date.now(), prices?: PricingData | null, options?: { rules?: readonly UsagePriceRule[]; observe?: (record: ResolvedUsageRecord) => void }): Omit<UsageDashboard, 'collectedAt'> {
   const { date, days, from, to } = usageDays(query, now)
   const price = usagePricer(prices, options?.rules)
   const totals = emptyUsageTotals(), daily = new Map<string, UsageDay>(days.map(day => [day, { id: day, label: day, ...emptyUsageTotals(), models: [] }]))
@@ -186,7 +186,7 @@ export class UsageDashboardService {
     if (refresh) await Promise.all([this.collector.refresh(roots, true), this.external.refresh(true), this.pricing.refresh()])
     const sources = this.store.usage.statuses([...roots, ...this.external.roots])
     const updated = sources.flatMap(s => s.updatedAt === null ? [] : [s.updatedAt])
-    return { ...aggregateDashboard(query, [...this.store.usage.files(roots), ...this.external.files()], this.store.usage.runs(), this.store.sessions(), this.store.projects(), Date.now(), this.pricing.data, { rules: this.rules.rules }), priceVersion: this.pricing.version, sources, collectedAt: updated.length ? Math.max(...updated) : null }
+    return { ...aggregateDashboard(query, [...this.store.usage.files(roots), ...this.external.files()], this.store.usage.runs(), this.store.sessions(), this.store.projects(), Date.now(), this.pricing.data, { rules: this.rules.rules }), priceVersion: this.pricing.version, collectedAt: updated.length ? Math.max(...updated) : null }
   }
   async details(input: UsageDetailInput) {
     await this.pricing.load()
@@ -216,13 +216,6 @@ export class UsageDashboardService {
     await this.pricing.load()
     if (revision !== this.priceRevision()) throw new Error(t('价格表或计价设置已变化，请重新预览后保存。'))
     this.rules.save(rule, remove, this.rules.revision, this.pricing.data); this.detailCache.clear()
-  }
-  async retrySource(id: string) {
-    const roots = this.roots(), native = roots.find(root => root.id === id)
-    if (native) { while (this.collector.active) await this.collector.refresh([], true); await this.collector.refresh([native], true) }
-    else if (this.external.roots.some(root => root.id === id)) await this.external.retry(id)
-    else throw new Error(t('来源已变化，请刷新后重试。'))
-    return this.store.usage.statuses([...roots, ...this.external.roots])
   }
   async close() { this.detailCache.clear(); await Promise.all([this.collector.close(), this.pricing.close(), this.external.close()]) }
 }

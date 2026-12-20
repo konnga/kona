@@ -122,7 +122,6 @@ export class Manager {
   usagePriceSettings() { return this.usageDashboardService.priceSettings() }
   usagePricePreview(rule: import('../shared/usage-dashboard').UsagePriceRule, remove: boolean, query: UsageQuery) { return this.usageDashboardService.previewPrice(rule, remove, query) }
   async usagePriceSave(rule: import('../shared/usage-dashboard').UsagePriceRule, remove: boolean, revision: string) { await this.usageDashboardService.savePrice(rule, remove, revision); this.changed({ reason: 'usage-pricing' }) }
-  async usageRetrySource(id: string) { const result = await this.usageDashboardService.retrySource(id); this.changed({ reason: 'usage-collected' }); return result }
   private usage = new AgentUsageReader()
   readonly providers: ModelProviders
   readonly profiles: AgentProfiles

@@ -15,7 +15,7 @@ const query: UsageQuery = { days: 7, timeZone: 'UTC' }
 const root: UsageRoot = { id: 'claude-test', agent: 'claude', profileId: '', path: '/logs', label: 'Claude' }
 const fact: UsageFact = { id: 'fact', nativeId: 'native', at: Date.now() - 1000, model: 'claude-sonnet-4-5', tokens: { input: 150, output: 20, total: 170, cacheRead: 40, cacheWrite: 10 }, requests: 1 }
 const file: UsageFile = { nativeId: 'native', cwd: '/project', parentId: null, facts: [fact], issues: [] }
-const dashboard = (q = query): UsageDashboard => ({ ...aggregateDashboard(q, [], [], [], []), collectedAt: Date.now(), sources: [] })
+const dashboard = (q = query): UsageDashboard => ({ ...aggregateDashboard(q, [], [], [], []), collectedAt: Date.now() })
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
 
 test('cached dashboard reads finish while collection is waiting on a slow source', async () => {

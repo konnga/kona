@@ -6,7 +6,6 @@ import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings, Spa
 import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
-import UsageCollectionStatus from './UsageCollectionStatus.vue'
 const UsageDetailsSheet = defineAsyncComponent(() => import('./UsageDetailsSheet.vue'))
 import UsageDistribution from './UsageDistribution.vue'
 import UsageHeatmap from './UsageHeatmap.vue'
@@ -127,7 +126,7 @@ function showDetails(filter: Partial<UsageQuery> = {}, heading = t('当前范围
 function dayDetails(id: string) { showDetails({ date: id.slice(0,10), ...(id.includes('T') ? { hour: Number(id.slice(11,13)) } : {}) }, id.replace('T', ' ')) }
 function usageChanged() { usageDashboardLoader.invalidate(); if (detailOpen.value && detailQuery.value) detailQuery.value = { ...detailQuery.value }; void load() }
 let unsubscribeUsage: (() => void) | undefined
-onMounted(() => { unsubscribeUsage = window.desktop?.onChange?.(notice => { if (notice.reason === 'usage-pricing' || notice.reason === 'usage-collected') usageChanged() }) })
+onMounted(() => { unsubscribeUsage = window.desktop?.onChange?.(notice => { if (notice.reason === 'usage-pricing') usageChanged() }) })
 onUnmounted(() => unsubscribeUsage?.())
 const collected = computed(() => data.value?.collectedAt ? new Date(data.value.collectedAt).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' }) : '')
 async function load(refresh = false) {
@@ -195,7 +194,6 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
         <span v-if="collected" class="usage-updated">{{ collected }} {{ t('更新') }}</span>
         <ActionButton variant="ghost" size="sm" icon-only :label="t('查看用量明细')" :hint="t('用量明细')" :disabled="!data" @click="showDetails()"><List aria-hidden="true" /></ActionButton>
         <ActionButton variant="ghost" size="sm" icon-only :label="t('用量与价格设置')" @click="emit('pricing')"><Settings aria-hidden="true" /></ActionButton>
-        <UsageCollectionStatus v-if="data" :sources="data.sources" :available="available" @changed="usageChanged" />
         <BButton variant="ghost" size="sm" :disabled="loading || refreshing || !available" :aria-label="t('刷新用量')" @click="collect(true)"><BSpinner v-if="loading || refreshing" :label="t('正在更新用量')" size="sm" /><RefreshCw v-else aria-hidden="true" />{{ t('刷新') }}</BButton>
       </div>
     </header>
@@ -309,6 +307,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 <style>
 .usage-dashboard { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 0; gap: 16px; background: var(--au-bg); }
 /* Current Juejin Tauri dashboard: 960px shell with 48px desktop side padding. */
+.usage-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content, .usage-benchmarks-shell { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
 .usage-benchmarks-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
 .usage-dashboard .usage-heading h1 { margin: 0; font-size: 22px; flex: none; }

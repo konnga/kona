@@ -23,7 +23,7 @@ export interface UsageDashboard {
   query: UsageQuery; from: string; to: string; totals: UsageTotals; daily: UsageDay[]
   hourly: UsageDay[]; comparison: UsageComparison; projectModels: Record<string, UsageGroup[]>
   agents: UsageGroup[]; models: UsageGroup[]; projects: UsageGroup[]; sessions: UsageSession[]
-  sources: UsageSourceStatus[]; collectedAt: number | null; runs: number; executionMs: number
+  collectedAt: number | null; runs: number; executionMs: number
   priceVersion: string; notices: string[]
 }
 export interface UsageRate { input?: number | undefined; output?: number | undefined; cache_read?: number | undefined; cache_write?: number | undefined }
@@ -56,7 +56,6 @@ export interface UsageDashboardBridge {
   usagePriceSettings(): Promise<UsagePriceSettings>
   usagePricePreview(rule: UsagePriceRule, remove: boolean, query: UsageQuery): Promise<UsagePricePreview>
   usagePriceSave(rule: UsagePriceRule, remove: boolean, revision: string): Promise<void>
-  usageRetrySource(id: string): Promise<UsageSourceStatus[]>
 }
 
 /** Internal numeric facts. Input includes cache; neither cache nor reasoning is added to total again. */

@@ -54,7 +54,6 @@ const desktop: DesktopBridge = {
   usagePriceSettings: () => runtimeCall({ method: 'usage.price-settings' }),
   usagePricePreview: (rule, remove, query) => runtimeCall({ method: 'usage.price-preview', rule, remove, query }),
   usagePriceSave: (rule, remove, revision) => runtimeCall({ method: 'usage.price-save', rule, remove, revision }),
-  usageRetrySource: id => runtimeCall({ method: 'usage.retry-source', id }),
   platformSettings: () => runtimeCall({ method: 'platform.settings' }),
   savePlatformSettings: settings => runtimeCall({ method: 'platform.settings-save', settings }),
   platformBudgetStatus: () => runtimeCall({ method: 'platform.budget' }),

@@ -99,26 +99,12 @@ test('failed/partial attempts preserve last success and never advance collectedA
   store.usage.status(root, { agent: 'codex', label: 'Codex', files: 1, updatedAt: 1000, issues: [], state: 'success' })
   store.usage.status(root, { agent: 'codex', label: 'Codex', files: 1, updatedAt: 2000, issues: ['读取失败'], state: 'failed' })
   const failed = (await service.read(query))
-  assert.equal(failed.collectedAt, 1000); assert.equal(failed.sources[0]!.attemptedAt, 2000); assert.equal(failed.sources[0]!.succeededAt, 1000)
+  assert.equal(failed.collectedAt, 1000)
   store.usage.status(root, { agent: 'codex', label: 'Codex', files: 1, updatedAt: 3000, issues: ['分批采集'], state: 'partial' })
   assert.equal((await service.read(query)).collectedAt, 1000)
   store.usage.status(root, { agent: 'codex', label: 'Codex', files: 1, updatedAt: 4000, issues: [], state: 'success' })
   assert.equal((await service.read(query)).collectedAt, 4000)
 }))
-
-test('native retry refreshes only its selected source and rejects arbitrary source paths', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'kona-usage-retry-')), store = new Store(join(home, 'data'))
-  const roots = ['a', 'b'].map(id => ({ ...root, id, path: join(home, id) }))
-  const service = new UsageDashboardService(store, new AgentProfiles(store), () => roots)
-  try {
-    for (const item of roots) { mkdirSync(item.path); writeFileSync(join(item.path, 'log.jsonl'), [
-      { type: 'session_meta', payload: { id: item.id, cwd: '/project' } }, { type: 'turn_context', payload: { model: 'gpt-6-astra' } },
-      { type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 }, last_token_usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 } } } },
-    ].map(row => JSON.stringify(row)).join('\n')) }
-    await service.retrySource('a'); assert.equal(store.usage.files([roots[0]!]).length, 1); assert.equal(store.usage.files([roots[1]!]).length, 0)
-    await assert.rejects(service.retrySource('/private/path'), /来源已变化/)
-  } finally { await service.close(); store.close(); rmSync(home, { recursive: true, force: true }) }
-})
 
 test('usage request schemas bound pages, prices and query fields', () => {
   assert(!usageDetailSchema.safeParse({ query, view: 'records', limit: 10000 }).success)
