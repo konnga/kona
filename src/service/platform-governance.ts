@@ -226,18 +226,6 @@ function sanitizeAutoReview(raw: unknown): AutoReviewConfig {
   }
 }
 
-function sanitizeProxy(raw: unknown): PlatformSettings['proxy'] {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_PLATFORM_SETTINGS.proxy }
-  const r = raw as Record<string, unknown>
-  const url = typeof r.url === 'string' ? r.url.trim().slice(0, 500) : ''
-  const noProxy = typeof r.noProxy === 'string' ? r.noProxy.trim().slice(0, 500) : DEFAULT_PLATFORM_SETTINGS.proxy.noProxy
-  return {
-    mode: r.mode === 'custom' && /^(?:https?|socks5h?):\/\//i.test(url) ? 'custom' : 'system',
-    url,
-    noProxy,
-  }
-}
-
 function sanitizeBranchPrefix(raw: unknown): string {
   if (typeof raw !== 'string') return 'kona'
   const clean = raw.trim().replace(/[^a-zA-Z0-9._/-]/g, '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '')
@@ -265,7 +253,6 @@ function sanitizeSettings(raw: unknown): PlatformSettings {
     autoReview: sanitizeAutoReview(record.autoReview),
     autoInjectOrchestrationMcp: Boolean(record.autoInjectOrchestrationMcp),
     autoFailoverProfile: Boolean(record.autoFailoverProfile),
-    proxy: sanitizeProxy(record.proxy),
     autoArchiveDays,
     disabledAgents,
     isolateNativeMemory: Boolean(record.isolateNativeMemory),

@@ -50,8 +50,6 @@ const blockedText = ref('')
 const sessionLimitInput = ref('')
 const dailyLimitInput = ref('')
 const monthlyLimitInput = ref('')
-const proxyUrlInput = ref('')
-const proxyNoProxyInput = ref('')
 const terminalShellInput = ref('')
 const worktreePrefixInput = ref('')
 
@@ -90,8 +88,6 @@ function hydrateLocalFields() {
   sessionLimitInput.value = s.budget.sessionLimitUsd !== null ? String(s.budget.sessionLimitUsd) : ''
   dailyLimitInput.value = s.budget.dailyLimitUsd !== null ? String(s.budget.dailyLimitUsd) : ''
   monthlyLimitInput.value = s.budget.monthlyLimitUsd !== null ? String(s.budget.monthlyLimitUsd) : ''
-  proxyUrlInput.value = s.proxy.url
-  proxyNoProxyInput.value = s.proxy.noProxy
   terminalShellInput.value = s.terminalShell
   worktreePrefixInput.value = s.worktreeBranchPrefix
   hydrateWorktreeConfig()
@@ -118,21 +114,6 @@ async function setProjectApprovalMode(value: string) {
     }
   }
   await persist(next, t('项目级审批策略已更新'))
-}
-
-async function setProxyMode(mode: string) {
-  const next = structuredClone(platformSettingsState.value)
-  next.proxy.mode = mode === 'custom' ? 'custom' : 'system'
-  next.proxy.url = proxyUrlInput.value.trim()
-  next.proxy.noProxy = proxyNoProxyInput.value.trim()
-  await persist(next, t('网络代理模式已更新'))
-}
-
-async function saveProxyAndMaintenance() {
-  const next = structuredClone(platformSettingsState.value)
-  next.proxy.url = proxyUrlInput.value.trim()
-  next.proxy.noProxy = proxyNoProxyInput.value.trim()
-  await persist(next, t('网络代理配置已保存'))
 }
 
 async function saveWorkspaceRuntime() {
@@ -620,36 +601,6 @@ onMounted(async () => {
     </template>
 
     <template v-else-if="mode === 'network'">
-      <section class="settings-group" data-setting-id="general-proxy">
-        <h2 class="settings-group-title">{{ t('Agent 网络代理') }}</h2>
-        <div class="settings-card">
-          <div class="settings-row">
-            <div class="settings-row-copy">
-              <span>{{ t('代理模式') }}</span>
-              <p class="muted">{{ t('自定义模式将自动向新建 Agent 子进程注入 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 与 NO_PROXY') }}</p>
-            </div>
-            <BSegmentedControl
-              :model-value="platformSettingsState.proxy.mode"
-              :label="t('Agent 网络代理')"
-              :options="[
-                { value: 'system', label: t('跟随系统') },
-                { value: 'custom', label: t('自定义代理') },
-              ]"
-              @update:model-value="setProxyMode"
-            />
-          </div>
-          <div v-if="platformSettingsState.proxy.mode === 'custom'" class="settings-row gov-stack-row">
-            <div class="gov-two-col">
-              <BTextField v-model="proxyUrlInput" :label="t('代理地址')" :placeholder="t('http://127.0.0.1:7890 或 socks5://127.0.0.1:7891')" :disabled="!available" />
-              <BTextField v-model="proxyNoProxyInput" :label="t('NO_PROXY 例外列表')" placeholder="localhost,127.0.0.1,.local" :disabled="!available" />
-            </div>
-            <div class="gov-row-end">
-              <BButton size="sm" :disabled="!available || platformSettingsSaving" @click="saveProxyAndMaintenance"><Save aria-hidden="true" />{{ t('保存代理配置') }}</BButton>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section class="settings-group" data-setting-id="general-companion">
         <h2 class="settings-group-title">{{ t('移动 / Web 审批伴侣（局域网）') }}</h2>
         <div class="settings-card">

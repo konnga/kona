@@ -1793,7 +1793,7 @@ const settingsSectionCommands = liveI18n(() => ([
   { id: 'agents', label: t('Agent 设置'), keywords: ['codex', 'claude', 'agent'] },
   { id: 'security', label: t('审批与协作设置'), keywords: ['审批', '安全', '信任命令', '编排', 'code review', 'security'] },
   { id: 'usage', label: t('用量与价格'), keywords: ['usage', 'token', '费用', '预算'] },
-  { id: 'network', label: t('网络与远程设置'), keywords: ['代理', 'proxy', '伴侣', 'ssh', '远程', 'network'] },
+  { id: 'network', label: t('网络与远程设置'), keywords: ['伴侣', 'ssh', '远程', 'network'] },
   { id: 'about', label: t('关于 Kona'), keywords: ['版本', '重连', '备份', 'about'] },
 ]))
 

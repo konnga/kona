@@ -131,7 +131,7 @@ const sectionGroups: SectionGroup[] = liveI18n(() => ([
     id: 'system',
     label: t('系统'),
     items: [
-      { id: 'network', label: t('网络与远程'), icon: Globe, terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络', '伴侣', '手机', '移动', 'companion', '局域网', 'ssh', '远程', '主机', 'remote'] },
+      { id: 'network', label: t('网络与远程'), icon: Globe, terms: ['网络', '伴侣', '手机', '移动', 'companion', '局域网', 'ssh', '远程', '主机', 'remote'] },
       { id: 'about', label: t('关于'), icon: Info, terms: ['版本', 'git', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
     ],
   },
@@ -169,7 +169,6 @@ const settingEntries: SettingEntry[] = liveI18n(() => ([
   { id: 'projects-gates', section: 'governance', sectionLabel: t('治理与巡检'), label: t('项目质量门禁（Verification Gates）'), terms: ['门禁', '验证', 'typecheck', 'test', '自动修复'] },
   { id: 'projects-schedules', section: 'governance', sectionLabel: t('治理与巡检'), label: t('定时巡检任务'), terms: ['定时', '巡检', 'schedule', 'cron'] },
   { id: 'usage-budget', section: 'usage', sectionLabel: t('用量与价格'), label: t('费用预算护栏与单会话/日/月上限'), terms: ['预算', '上限', '单会话', '预警', 'budget'] },
-  { id: 'general-proxy', section: 'network', sectionLabel: t('网络与远程'), label: t('Agent 网络代理（HTTP / SOCKS）'), terms: ['代理', 'proxy', 'http_proxy', 'https_proxy', 'no_proxy', '网络'] },
   { id: 'general-companion', section: 'network', sectionLabel: t('网络与远程'), label: t('移动 / Web 审批伴侣（局域网）'), terms: ['伴侣', '手机', '移动', 'companion', '局域网', '审批'] },
   { id: 'general-remote-hosts', section: 'network', sectionLabel: t('网络与远程'), label: t('远程执行主机（SSH）'), terms: ['ssh', '远程', '主机', 'remote', 'worktree'] },
   { id: 'appearance-mode', section: 'appearance', sectionLabel: t('外观'), label: t('主题模式（跟随系统 / 浅色 / 深色）'), terms: ['浅色', '深色', '跟随系统', 'theme', 'light', 'dark'] },
@@ -375,23 +374,9 @@ async function openLocalDataDirectory() {
   }
 }
 
-function stripProxyCredentials(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ''
-  try {
-    const parsed = new URL(trimmed)
-    parsed.username = ''
-    parsed.password = ''
-    return parsed.toString().replace(/\/$/, '')
-  } catch {
-    return trimmed.replace(/\/\/[^/@]+@/, '//')
-  }
-}
-
 function exportSettingsBackup() {
   const sanitizedPlatform = structuredClone(platformSettingsState.value)
   sanitizedPlatform.webhook.url = ''
-  sanitizedPlatform.proxy.url = stripProxyCredentials(sanitizedPlatform.proxy.url)
   const payload = {
     schema: 'kona-settings-backup',
     version: 1,
@@ -411,7 +396,7 @@ function exportSettingsBackup() {
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
-  toast.notify({ title: t('已导出脱敏配置备份'), description: t('Webhook 地址与代理凭据已自动脱敏'), tone: 'success', duration: 3500 })
+  toast.notify({ title: t('已导出脱敏配置备份'), description: t('Webhook 地址已自动脱敏'), tone: 'success', duration: 3500 })
 }
 
 async function importSettingsBackup(event: Event) {
@@ -454,10 +439,6 @@ async function importSettingsBackup(event: Event) {
           ...platformSettingsState.value.webhook,
           ...(incoming.webhook ?? {}),
           url: incoming.webhook?.url?.trim() ? incoming.webhook.url : platformSettingsState.value.webhook.url,
-        },
-        proxy: {
-          ...platformSettingsState.value.proxy,
-          ...(incoming.proxy ?? {}),
         },
       }
       await savePlatformSettings(merged)
@@ -952,7 +933,7 @@ defineExpose({ select })
               <div class="settings-row">
                 <div class="settings-row-copy">
                   <span>{{ t('全量配置备份（脱敏 JSON）') }}</span>
-                  <p class="muted">{{ t('导出或恢复主题、工作台偏好、审批策略与治理规则（自动剔除 Webhook 与代理凭据）') }}</p>
+                  <p class="muted">{{ t('导出或恢复主题、工作台偏好、审批策略与治理规则（自动剔除 Webhook 地址）') }}</p>
                 </div>
                 <div class="settings-row-inline-controls">
                   <input ref="backupInput" type="file" accept="application/json,.json" hidden @change="importSettingsBackup">

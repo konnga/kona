@@ -1367,21 +1367,11 @@ export class Manager {
         const injectMcp = (govSettings.autoInjectOrchestrationMcp || this.orchestration.shouldInjectMcp(session.id)) && process.env.KONA_TEST_MODE !== '1'
         const mcpServer = injectMcp ? this.orchestration.mcpConfig() : undefined
         const extraDirs = this.attachedProjects.writableDirs(session.id)
-        const proxyEnv = govSettings.proxy.mode === 'custom' && govSettings.proxy.url
-          ? {
-              HTTP_PROXY: govSettings.proxy.url,
-              HTTPS_PROXY: govSettings.proxy.url,
-              ALL_PROXY: govSettings.proxy.url,
-              http_proxy: govSettings.proxy.url,
-              https_proxy: govSettings.proxy.url,
-              ...(govSettings.proxy.noProxy ? { NO_PROXY: govSettings.proxy.noProxy, no_proxy: govSettings.proxy.noProxy } : {}),
-            }
-          : {}
         const launch = {
           ...launchBase,
           ...(codexSelection?.effort ? { effort: codexSelection.effort } : {}),
           ...(codexSelection?.contextWindow ? { contextWindow: codexSelection.contextWindow } : {}),
-          env: { ...launchBase.env, ...proxyEnv, KONA_HOME: this.store.home, KONA_SESSION_ID: session.id },
+          env: { ...launchBase.env, KONA_HOME: this.store.home, KONA_SESSION_ID: session.id },
           ...(mcpServer ? { mcpServer: { ...mcpServer, env: { ...mcpServer.env, KONA_SESSION_ID: session.id } } } : {}),
           ...(extraDirs.length ? { extraDirs } : {}),
           ...(govSettings.isolateNativeMemory ? { isolateNativeMemory: true } : {}),

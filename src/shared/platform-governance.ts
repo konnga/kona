@@ -119,12 +119,6 @@ export interface AgentBenchmarkRow {
   totalSpendUsd: number
 }
 
-export interface ProxySettings {
-  mode: 'system' | 'custom'
-  url: string
-  noProxy: string
-}
-
 export interface PlatformSettings {
   approvalPolicy: ApprovalPolicy
   verificationGates: VerificationGate[]
@@ -136,7 +130,6 @@ export interface PlatformSettings {
   autoReview: AutoReviewConfig
   autoInjectOrchestrationMcp: boolean
   autoFailoverProfile: boolean
-  proxy: ProxySettings
   autoArchiveDays: number | null
   disabledAgents: AgentId[]
   isolateNativeMemory: boolean
@@ -302,11 +295,6 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   },
   autoInjectOrchestrationMcp: false,
   autoFailoverProfile: false,
-  proxy: {
-    mode: 'system',
-    url: '',
-    noProxy: 'localhost,127.0.0.1,::1',
-  },
   autoArchiveDays: null,
   disabledAgents: [],
   isolateNativeMemory: false,
