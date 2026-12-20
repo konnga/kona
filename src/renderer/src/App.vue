@@ -10,7 +10,7 @@ import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
 import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowReactive, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
@@ -25,6 +25,9 @@ import { useConversationReading } from './use-conversation-reading'
 import { useCollaborationNavigation } from './use-collaboration-navigation'
 import { useWorkbench } from './use-workbench'
 import { useWorkspaceLayout } from './use-workspace-layout'
+import { useAppearance } from './composables/use-appearance'
+import { useSplitPanes } from './composables/use-split-panes'
+import { useProjectRemoval } from './composables/use-project-removal'
 import { shortcutText, useWorkbenchShortcuts } from './keyboard-shortcuts'
 import type { ConversationWorkspace } from './conversation-workspace'
 import { openBrowserKey } from './browser-context'
@@ -63,21 +66,8 @@ import SessionTitleEditor from './components/SessionTitleEditor.vue'
 import SidebarAgentOverview from './components/SidebarAgentOverview.vue'
 import SplitConversationPane from './components/SplitConversationPane.vue'
 import {
-  clampOverlayWorkspaceWidth,
-  DEFAULT_OVERLAY_WORKSPACE_PERCENT,
-  MAX_SPLIT_PANES,
-  normalizeSplitWeights,
-  readOverlayWorkspaceWidth,
-  readPersistedSplitState,
-  resizeSplitWeights,
-  saveOverlayWorkspaceWidth,
-  savePersistedSplitState,
-  type SplitPaneEntry,
-} from './split-panes'
-import {
   cancelSessionDrag,
   registerSessionDropHandler,
-  resolveSessionDropTarget,
   sessionDragState,
   type SessionDragPayload,
   type SessionDropTarget,
@@ -92,7 +82,7 @@ import AgentIcon from './components/AgentIcon.vue'
 import AgentStatusBar from './components/AgentStatusBar.vue'
 import SessionStatusBar from './components/SessionStatusBar.vue'
 import { sessionStatusReadable } from './session-status-read'
-import { APPEARANCE_PRESETS, appearanceRootStyle, appearanceStyle, readAppearance, type AppearanceMode } from './appearance'
+import { APPEARANCE_PRESETS } from './appearance'
 import { platformSettingsState, refreshPlatformSettings } from './platform-governance'
 import { provideAppMessage } from './message'
 import { provideAppToast } from './toast'
@@ -201,42 +191,11 @@ watch(() => session.value?.id, id => {
   if (id !== restoredNavigationSession) revealSessionInNavigation(session.value)
   restoredNavigationSession = null
 })
-const savedTheme = localStorage.getItem('kona.theme')
-const theme = ref<'system' | 'light' | 'dark'>(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : 'system')
-watch(theme, value => localStorage.setItem('kona.theme', value))
-const appearance = ref(readAppearance())
-watch(appearance, value => localStorage.setItem('kona.appearance', JSON.stringify(value)), { deep: true })
-const systemColorScheme = window.matchMedia('(prefers-color-scheme: dark)')
-const systemDark = ref(systemColorScheme.matches)
-const effectiveAppearanceMode = computed<AppearanceMode>(() => theme.value === 'system' ? (systemDark.value ? 'dark' : 'light') : theme.value)
-const rootAppearanceStyle = computed(() => appearanceRootStyle(appearance.value))
-const workspaceStyle = computed(() => ({
-  '--kona-navigation-width': navigationDisplayWidth.value + 'px',
-  ...appearanceStyle(effectiveAppearanceMode.value, appearance.value),
-}))
-const updateSystemAppearance = (event: MediaQueryListEvent) => { systemDark.value = event.matches }
-watch(rootAppearanceStyle, style => {
-  for (const [key, value] of Object.entries(style)) document.documentElement.style.setProperty(key, value)
-}, { immediate: true, deep: true })
-watch(() => appearance.value.pointerCursors, enabled => {
-  document.documentElement.dataset.pointerCursors = enabled ? 'enabled' : 'disabled'
-}, { immediate: true })
-watch(() => workbenchPreferences.uiZoom, zoom => {
-  window.desktop?.setZoomFactor?.(zoom)
-}, { immediate: true })
-const anySessionRunning = computed(() =>
-  snapshot.value.sessions.some(s => ['starting', 'running', 'awaiting'].includes(s.state)),
-)
-watch([() => workbenchPreferences.keepAwake, anySessionRunning], ([mode, active]) => {
-  window.desktop?.setKeepAwake?.(mode === 'always' || (mode === 'running' && active))
-}, { immediate: true })
-onMounted(() => {
-  systemDark.value = systemColorScheme.matches
-  systemColorScheme.addEventListener('change', updateSystemAppearance)
-  void refreshPlatformSettings()
+const { theme, appearance, effectiveAppearanceMode, workspaceStyle } = useAppearance({
+  snapshot, get navigationDisplayWidth() { return navigationDisplayWidth.value },
 })
-onUnmounted(() => {
-  systemColorScheme.removeEventListener('change', updateSystemAppearance)
+onMounted(() => {
+  void refreshPlatformSettings()
 })
 const setupOpen = ref(false), setupAgentId = ref<AgentId>('codex')
 const setupAgent = computed(() => snapshot.value.agents.find(agent => agent.id === setupAgentId.value))
@@ -312,146 +271,21 @@ watch(activeId, id => { if (handoffOpen.value && id !== handoffSourceId.value) h
 const { root: conversationRoot, compact, navigationCollapsed, navigationWidth, navigationDisplayWidth, navigationMax, navigationDesktop, workspaceOpen, desktopOpen, preferredSplit, splitWidth, splitMin, splitMax, revealConversation: revealConversationLayout } = useWorkspaceLayout()
 
 // Multi-column split panes & right-side workspace overlay drawer
-const secondaryPanes = ref<SplitPaneEntry[]>([])
-const focusedPaneId = ref<string>('primary')
-const zoomedPaneId = ref<string | null>(null)
-const paneWeights = ref<number[]>([100])
-const paneItemsMap = shallowReactive<Record<string, import('../../shared/protocol').ChatItem[]>>({})
-const splitPaneRefs = new Map<string, InstanceType<typeof SplitConversationPane>>()
-const overlayWorkspaceWidth = ref<number | null>(readOverlayWorkspaceWidth())
-const panesContainer = ref<HTMLElement>()
-let restoredSplitPanes = false
-
-const isMultiPane = computed(() => secondaryPanes.value.length > 0 && !compact.value)
-const workspaceOverlayMode = computed(() => isMultiPane.value)
-const canAddSplitPane = computed(() => !compact.value && secondaryPanes.value.length + 1 < MAX_SPLIT_PANES)
-const openSessionIds = computed(() => [activeId.value, ...secondaryPanes.value.map(pane => pane.sessionId)].filter(Boolean))
-const focusedSecondaryPane = computed(() => secondaryPanes.value.find(pane => pane.id === focusedPaneId.value) ?? null)
-const focusedSessionId = computed(() => focusedSecondaryPane.value ? focusedSecondaryPane.value.sessionId : activeId.value)
-const focusedWorkspaceSession = computed(() => (
-  focusedSecondaryPane.value
-    ? (snapshot.value.sessions.find(item => item.id === focusedSecondaryPane.value!.sessionId) ?? null)
-    : session.value
-))
-const focusedWorkspaceProject = computed(() => {
-  const pane = focusedSecondaryPane.value
-  if (!pane) return !activeId.value ? activeProject.value ?? null : null
-  if (pane.sessionId) return null
-  const pid = pane.projectId || projectId.value
-  return snapshot.value.projects.find(project => project.id === pid) ?? null
+const {
+  secondaryPanes, focusedPaneId, zoomedPaneId, paneItemsMap, splitPaneRefs, panesContainer,
+  isMultiPane, workspaceOverlayMode, canAddSplitPane, openSessionIds, focusedSecondaryPane, focusedSessionId,
+  focusedWorkspaceSession, focusedWorkspaceProject, focusedWorkspaceItems, focusedWorkspaceTask, focusedWorkspaceRefreshing,
+  workspaceOverlayContext, conversationStyle,
+  persistSplitLayout, focusPane, openInSplitPane, closePane, toggleZoomPane, paneFlexStyle, startPaneResize, resetPaneWeights,
+  startOverlayResize, resetOverlayWidth, handleSecondarySessionCreated, resolveDropAt, dropSessionAtTarget,
+} = useSplitPanes({
+  activeId, projectId, session, snapshot, compact, conversationRoot, workspaceOpen, loading, transcript,
+  get activeProject() { return activeProject.value }, get displayedItems() { return displayedItems.value },
+  overlaysOpen: () => preferencesOpen.value || overviewOpen.value || tasksOpen.value || usageOpen.value,
+  closeOverlays: () => { preferencesOpen.value = false; usageOpen.value = false; overviewOpen.value = false; tasksOpen.value = false; sidebarOpen.value = false },
+  collapseWorkspace: () => { workspaceOpen.value = false; workspaceExpanded.value = false },
+  select, refresh: () => work.refresh(),
 })
-const focusedWorkspaceItems = computed(() => (
-  focusedSecondaryPane.value
-    ? (paneItemsMap[focusedSecondaryPane.value.id] ?? [])
-    : displayedItems.value
-))
-const focusedWorkspaceTask = computed(() => {
-  const sid = focusedSessionId.value
-  return sid ? snapshot.value.tasks?.find(task => task.sessionIds.includes(sid)) ?? null : null
-})
-const focusedWorkspaceRefreshing = computed(() => (
-  focusedSecondaryPane.value
-    ? (splitPaneRefs.get(focusedSecondaryPane.value.id)?.isRefreshing() ?? false)
-    : (loading.value || transcript.loading || transcript.waitingForRuntime)
-))
-const workspaceOverlayContext = computed(() => {
-  if (!workspaceOverlayMode.value) return null
-  const target = focusedWorkspaceSession.value
-  if (target) {
-    const project = snapshot.value.projects.find(item => item.id === target.projectId)?.name
-    return { title: target.title || t('新会话'), ...(project ? { project } : {}), agentId: target.agentId }
-  }
-  const proj = focusedWorkspaceProject.value
-  return { title: t('新会话'), ...(proj ? { project: proj.name } : {}) }
-})
-const conversationStyle = computed(() => (
-  workspaceOverlayMode.value
-    ? { '--kona-overlay-workspace-width': overlayWorkspaceWidth.value ? `${overlayWorkspaceWidth.value}px` : `${DEFAULT_OVERLAY_WORKSPACE_PERCENT}%` }
-    : undefined
-))
-
-function persistSplitLayout() {
-  savePersistedSplitState({
-    sessionIds: secondaryPanes.value.map(pane => pane.sessionId).filter(Boolean),
-    weights: paneWeights.value,
-  })
-}
-
-watch(() => snapshot.value.sessions, sessions => {
-  if (!restoredSplitPanes && sessions.length) {
-    restoredSplitPanes = true
-    const persisted = readPersistedSplitState()
-    const validIds = persisted.sessionIds.filter(id => id && id !== activeId.value && sessions.some(item => item.id === id && !item.archived))
-    if (validIds.length) {
-      secondaryPanes.value = validIds.map(id => ({ id: 'pane-' + crypto.randomUUID().slice(0, 8), sessionId: id }))
-      paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length, persisted.weights)
-    }
-    return
-  }
-  if (!secondaryPanes.value.length) return
-  const activeSessionIds = new Set(sessions.filter(item => !item.archived).map(item => item.id))
-  const remaining = secondaryPanes.value.filter(pane => !pane.sessionId || activeSessionIds.has(pane.sessionId))
-  if (remaining.length !== secondaryPanes.value.length) {
-    secondaryPanes.value = remaining
-    paneWeights.value = normalizeSplitWeights(1 + remaining.length)
-    if (!remaining.some(pane => pane.id === focusedPaneId.value)) focusedPaneId.value = 'primary'
-    if (zoomedPaneId.value && zoomedPaneId.value !== 'primary' && !remaining.some(pane => pane.id === zoomedPaneId.value)) zoomedPaneId.value = null
-    persistSplitLayout()
-  }
-})
-
-function focusPane(id: string) {
-  if (id === 'primary' || secondaryPanes.value.some(pane => pane.id === id)) {
-    focusedPaneId.value = id
-  }
-}
-
-function openInSplitPane(sessionId = '', projectOverride?: string) {
-  preferencesOpen.value = false
-  usageOpen.value = false
-  overviewOpen.value = false
-  tasksOpen.value = false
-  sidebarOpen.value = false
-
-  if (sessionId) {
-    if (activeId.value === sessionId) {
-      focusedPaneId.value = 'primary'
-      if (zoomedPaneId.value && zoomedPaneId.value !== 'primary') zoomedPaneId.value = null
-      return
-    }
-    const existing = secondaryPanes.value.find(pane => pane.sessionId === sessionId)
-    if (existing) {
-      focusedPaneId.value = existing.id
-      if (zoomedPaneId.value && zoomedPaneId.value !== existing.id) zoomedPaneId.value = null
-      return
-    }
-  }
-
-  const enteringMultiPane = secondaryPanes.value.length === 0
-  if (enteringMultiPane && workspaceOpen.value) {
-    workspaceOpen.value = false
-    workspaceExpanded.value = false
-  }
-
-  zoomedPaneId.value = null
-  if (secondaryPanes.value.length + 1 < MAX_SPLIT_PANES) {
-    const id = 'pane-' + crypto.randomUUID().slice(0, 8)
-    secondaryPanes.value = [...secondaryPanes.value, { id, sessionId, ...(projectOverride ? { projectId: projectOverride } : activeProject.value ? { projectId: activeProject.value.id } : {}) }]
-    paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
-    focusedPaneId.value = id
-    persistSplitLayout()
-    if (!sessionId) void nextTick(() => splitPaneRefs.get(id)?.focusComposer())
-    return
-  }
-
-  const target = [...secondaryPanes.value].reverse().find(pane => pane.id !== focusedPaneId.value) ?? secondaryPanes.value.at(-1)
-  if (target) {
-    target.sessionId = sessionId
-    focusedPaneId.value = target.id
-    persistSplitLayout()
-    if (!sessionId) void nextTick(() => splitPaneRefs.get(target.id)?.focusComposer())
-  }
-}
 
 async function selectFromNavigation(id: string) {
   if (completedUnreadIds.value.includes(id)) {
@@ -483,107 +317,6 @@ async function selectFromNavigation(id: string) {
     return
   }
   await select(id)
-}
-
-async function closePane(paneId: string) {
-  if (paneId === 'primary') {
-    const promoted = secondaryPanes.value[0]
-    if (!promoted) return
-    const rest = secondaryPanes.value.slice(1)
-    delete paneItemsMap[promoted.id]
-    secondaryPanes.value = rest
-    paneWeights.value = normalizeSplitWeights(1 + rest.length)
-    if (focusedPaneId.value === promoted.id || !rest.some(pane => pane.id === focusedPaneId.value)) focusedPaneId.value = 'primary'
-    if (zoomedPaneId.value === promoted.id || rest.length === 0) zoomedPaneId.value = null
-    persistSplitLayout()
-    await select(promoted.sessionId)
-    return
-  }
-  const index = secondaryPanes.value.findIndex(pane => pane.id === paneId)
-  if (index < 0) return
-  delete paneItemsMap[paneId]
-  const next = secondaryPanes.value.filter(pane => pane.id !== paneId)
-  secondaryPanes.value = next
-  paneWeights.value = normalizeSplitWeights(1 + next.length)
-  if (focusedPaneId.value === paneId) {
-    focusedPaneId.value = next[index - 1]?.id ?? 'primary'
-  }
-  if (zoomedPaneId.value === paneId || next.length === 0) zoomedPaneId.value = null
-  persistSplitLayout()
-}
-
-function toggleZoomPane(paneId: string) {
-  zoomedPaneId.value = zoomedPaneId.value === paneId ? null : paneId
-  focusPane(paneId)
-}
-
-function paneFlexStyle(index: number) {
-  if (!isMultiPane.value || zoomedPaneId.value) return undefined
-  const weight = paneWeights.value[index] ?? (100 / (1 + secondaryPanes.value.length))
-  return { flex: `${weight} 1 0%` }
-}
-
-function startPaneResize(dividerIndex: number, event: PointerEvent) {
-  const container = panesContainer.value
-  if (!container || event.button !== 0) return
-  event.preventDefault()
-  const totalWidth = container.getBoundingClientRect().width
-  if (totalWidth <= 0) return
-  const startX = event.clientX
-  const startWeights = normalizeSplitWeights(1 + secondaryPanes.value.length, paneWeights.value)
-  const move = (moveEvent: PointerEvent) => {
-    const deltaPercent = ((moveEvent.clientX - startX) / totalWidth) * 100
-    paneWeights.value = resizeSplitWeights(startWeights, dividerIndex, deltaPercent)
-  }
-  const stop = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-    window.removeEventListener('pointercancel', stop)
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    persistSplitLayout()
-  }
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
-  window.addEventListener('pointercancel', stop)
-}
-
-function resetPaneWeights() {
-  paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
-  persistSplitLayout()
-}
-
-function startOverlayResize(event: PointerEvent) {
-  const container = conversationRoot.value
-  if (!container || event.button !== 0) return
-  event.preventDefault()
-  const containerWidth = container.getBoundingClientRect().width
-  const currentWidth = overlayWorkspaceWidth.value ?? Math.round((containerWidth * DEFAULT_OVERLAY_WORKSPACE_PERCENT) / 100)
-  const startX = event.clientX
-  const move = (moveEvent: PointerEvent) => {
-    const delta = startX - moveEvent.clientX
-    overlayWorkspaceWidth.value = clampOverlayWorkspaceWidth(currentWidth + delta, containerWidth)
-  }
-  const stop = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-    window.removeEventListener('pointercancel', stop)
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    if (overlayWorkspaceWidth.value) saveOverlayWorkspaceWidth(overlayWorkspaceWidth.value)
-  }
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
-  window.addEventListener('pointercancel', stop)
-}
-
-function resetOverlayWidth() {
-  overlayWorkspaceWidth.value = null
-  try { localStorage.removeItem('kona.layout.overlayWorkspaceWidth') } catch {}
 }
 
 function handleOverlayEscape(event: KeyboardEvent) {
@@ -623,35 +356,6 @@ function handlePaneOpenChanges(paneId: string, path?: string) {
   void nextTick(() => workspace.value?.openChanges(path))
 }
 
-function handleSecondarySessionCreated(pane: SplitPaneEntry, id: string) {
-  pane.sessionId = id
-  persistSplitLayout()
-  void work.refresh()
-}
-
-function resolveDropAt(x: number, y: number): SessionDropTarget | null {
-  if (compact.value || preferencesOpen.value || overviewOpen.value || tasksOpen.value || usageOpen.value) return null
-  const host = conversationRoot.value
-  if (!host) return null
-  const hostRect = host.getBoundingClientRect()
-  const paneEls = panesContainer.value
-    ? Array.from(panesContainer.value.querySelectorAll<HTMLElement>(':scope > .conversation-primary, :scope > .split-pane'))
-        .filter(el => el.getClientRects().length > 0)
-    : []
-  const paneRects = paneEls.map(el => {
-    const r = el.getBoundingClientRect()
-    return { left: r.left, top: r.top, width: r.width, height: r.height }
-  })
-  const paneCount = isMultiPane.value && !zoomedPaneId.value ? 1 + secondaryPanes.value.length : 1
-  return resolveSessionDropTarget(
-    x,
-    y,
-    { left: hostRect.left, top: hostRect.top, width: hostRect.width, height: hostRect.height },
-    paneRects,
-    paneCount,
-  )
-}
-
 const sessionDropTarget = computed<SessionDropTarget | null>(() => {
   if (!sessionDragState.active || !sessionDragState.payload) return null
   return resolveDropAt(sessionDragState.x, sessionDragState.y)
@@ -665,82 +369,6 @@ const sessionDragGhostStyle = computed(() => (
       }
     : undefined
 ))
-
-async function dropSessionAtTarget(sessionId: string, target: SessionDropTarget) {
-  if (!sessionId) return
-  preferencesOpen.value = false
-  usageOpen.value = false
-  overviewOpen.value = false
-  tasksOpen.value = false
-  sidebarOpen.value = false
-
-  if (activeId.value === sessionId) {
-    focusPane('primary')
-    if (zoomedPaneId.value && zoomedPaneId.value !== 'primary') zoomedPaneId.value = null
-    return
-  }
-  const existing = secondaryPanes.value.find(pane => pane.sessionId === sessionId)
-  if (existing) {
-    focusPane(existing.id)
-    if (zoomedPaneId.value && zoomedPaneId.value !== existing.id) zoomedPaneId.value = null
-    return
-  }
-
-  if (target.mode === 'replace') {
-    if (target.paneIndex === 0) {
-      focusPane('primary')
-      await select(sessionId)
-      return
-    }
-    const pane = secondaryPanes.value[target.paneIndex - 1]
-    if (pane) {
-      pane.sessionId = sessionId
-      focusPane(pane.id)
-      persistSplitLayout()
-    }
-    return
-  }
-
-  if (secondaryPanes.value.length + 1 >= MAX_SPLIT_PANES) {
-    const pane = secondaryPanes.value[Math.min(secondaryPanes.value.length - 1, Math.max(0, target.paneIndex - 1))]
-    if (pane) {
-      pane.sessionId = sessionId
-      focusPane(pane.id)
-      persistSplitLayout()
-    }
-    return
-  }
-
-  const enteringMultiPane = secondaryPanes.value.length === 0
-  if (enteringMultiPane && workspaceOpen.value) {
-    workspaceOpen.value = false
-    workspaceExpanded.value = false
-  }
-  zoomedPaneId.value = null
-
-  if (target.insertIndex === 0) {
-    const previousPrimaryId = activeId.value
-    const shiftedId = 'pane-' + crypto.randomUUID().slice(0, 8)
-    secondaryPanes.value = [
-      { id: shiftedId, sessionId: previousPrimaryId, ...(activeProject.value ? { projectId: activeProject.value.id } : {}) },
-      ...secondaryPanes.value,
-    ]
-    paneWeights.value = normalizeSplitWeights(1 + secondaryPanes.value.length)
-    focusPane('primary')
-    await select(sessionId)
-    persistSplitLayout()
-    return
-  }
-
-  const newPaneId = 'pane-' + crypto.randomUUID().slice(0, 8)
-  const insertAt = Math.min(secondaryPanes.value.length, Math.max(0, target.insertIndex - 1))
-  const next = [...secondaryPanes.value]
-  next.splice(insertAt, 0, { id: newPaneId, sessionId })
-  secondaryPanes.value = next
-  paneWeights.value = normalizeSplitWeights(1 + next.length)
-  focusPane(newPaneId)
-  persistSplitLayout()
-}
 
 async function handleSessionDrop(payload: SessionDragPayload, x: number, y: number) {
   const target = resolveDropAt(x, y)
@@ -1465,32 +1093,10 @@ function openNative(target: Session | null = null, id = target?.projectId ?? ses
   nativeOpen.value = true; sidebarOpen.value = false
 }
 function openProjectHistory(id: string) { openNative(null, id) }
-const removeProjectTarget = ref<Project | null>(null)
-const removeProjectOpen = ref(false)
-const removeProjectBusy = ref(false)
-const removeProjectDescription = computed(() => {
-  const target = removeProjectTarget.value
-  if (!target) return ''
-  return t('仅从 Kona 项目列表中移除，不会删除本地项目文件、Agent 原生历史，也不会删除 Kona 中已保存的会话与任务记录；以后重新添加该目录即可恢复。')
-})
-function requestRemoveProject(id: string) {
-  const target = snapshot.value.projects.find(item => item.id === id)
-  if (!target) return
-  removeProjectTarget.value = target
-  removeProjectOpen.value = true
-}
-async function confirmRemoveProject() {
-  const target = removeProjectTarget.value
-  if (!target || removeProjectBusy.value) return
-  removeProjectBusy.value = true
-  const removedSessionIds = snapshot.value.sessions.filter(item => item.projectId === target.id).map(item => item.id)
-  const removedSet = new Set(removedSessionIds)
-  try {
-    const ok = await work.removeProject(target.id)
-    if (!ok) {
-      appMessage.error(work.error.value || t('移除项目失败'), { duration: 4500, closable: true })
-      return
-    }
+const { removeProjectTarget, removeProjectOpen, removeProjectBusy, removeProjectDescription, requestRemoveProject, confirmRemoveProject } = useProjectRemoval({
+  snapshot, error, message: appMessage, removeProject: id => work.removeProject(id),
+  async onRemoved(target, removedSessionIds) {
+    const removedSet = new Set(removedSessionIds)
     sessionNavigation.forgetProject(target.id, removedSessionIds)
     for (const pane of [...secondaryPanes.value]) {
       if (removedSet.has(pane.sessionId)) await closePane(pane.id)
@@ -1499,13 +1105,8 @@ async function confirmRemoveProject() {
       nativeOpen.value = false
       nativeProjectId.value = ''
     }
-    appMessage.success(t('已移除项目「{0}」', { 0: target.name }), { duration: 2800 })
-  } finally {
-    removeProjectBusy.value = false
-    removeProjectOpen.value = false
-    removeProjectTarget.value = null
-  }
-}
+  },
+})
 
 type DeleteSessionTarget =
   | { kind: 'session'; session: Session }
