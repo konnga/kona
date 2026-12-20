@@ -119,16 +119,3 @@ pnpm notes:check
 检查只读：验证目录分类、日期与文件名、状态、必需章节、活跃 notes Markdown 的本地链接，以及相对 Git HEAD 已提交归档正文的不可变性。不访问外网、不检查锚点或技术结论，不替代人工审阅。
 
 检查命令按需执行，不额外挂入产品构建。尚未初始化 Git 或没有 HEAD 时，仍检查结构与链接，并明确报告归档基线不可用；不会自动初始化仓库或声称冻结历史已验证。在已有 Git 仓库中，无法读取基线按失败处理。
-
-## 参考来源
-
-直接参考相邻 duanju 项目的 [Notes 约定](../../../duanju/.agents/notes/README.md)、[目录维护](../../../duanju/.agents/notes/AGENTS.md)与[检查器](../../../duanju/scripts/verify-agent-notes.mjs)，本次核查日期为 2026-12-03，duanju HEAD 为 `160d89f`。
-
-同时直接核查用户提供的 `deepseek-ai/deepseek-harness` 上游，2026-12-03 获取的 master 提交为 `841f76d3c51966375ebed9b25512ebce4ac02079`。以下链接固定到该提交：
-
-- [目录、格式、分类与生命周期](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/.agents/notes/README.md)
-- [Notes 维护与替代检查](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/.agents/notes/AGENTS.md)
-- [已实施决定的事实维护](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/.agents/notes/implemented/AGENTS.md)
-- [冻结历史](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/.agents/notes/archived/AGENTS.md)
-
-Kona 沿用分类、决策理由、替代检查、事实维护与冻结归档，使用 duanju 的中文单文件方式；检查器针对尚无 Git 的初始工程补充显式跳过报告。上游使用英文／中文／一致性记录三文件组、维护技能及追加式哈希封存，Kona 当前只按 Git HEAD 检查已提交归档，没有引入那些配套机制，也不宣称具备同等的长期封存校验能力。开发 notes 不自动成为产品 Agent 的用户记忆。
