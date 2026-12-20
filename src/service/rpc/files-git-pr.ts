@@ -39,7 +39,6 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
     .add('git.push-prepare', z.object({ method: z.literal('git.push-prepare'), id: short, requestId: z.string().uuid(), input: z.object({ ref: z.string().min(1).max(500), tip: commitId, revision: hash64, remote: z.string().min(1).max(240), remoteRef: z.string().min(1).max(500) }) }), (p, { manager }) => manager.prepareGitPush(p.id, p.requestId, p.input))
     .add('git.push-discard', z.object({ method: z.literal('git.push-discard'), id: short, requestId: z.string().uuid() }), (p, { manager }) => manager.discardGitPush(p.id, p.requestId))
     .add('git.push-apply', z.object({ method: z.literal('git.push-apply'), id: short, planId: z.string().uuid() }), (p, { manager }) => manager.applyGitPush(p.id, p.planId))
-    .add('git.outgoing', z.object({ method: z.literal('git.outgoing'), id: short, input: z.object({ ref: z.string().min(1).max(500), tip: commitId, revision: hash64, offset: z.number().int().min(0).max(9950) }) }), (p, { manager }) => manager.gitOutgoing(p.id, p.input))
     .add('git.branch-prepare', z.object({
       method: z.literal('git.branch-prepare'),
       id: short,

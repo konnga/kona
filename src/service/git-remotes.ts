@@ -1,11 +1,10 @@
 import { t } from '../shared/i18n'
 import { createHash } from 'node:crypto'
 import type { GitRepository } from '../shared/git-history'
-import type { GitOutgoingInput, GitOutgoingPage, GitRemote, GitRemoteAddress, GitRemoteState, GitRemoteTarget } from '../shared/git-remotes'
+import type { GitRemote, GitRemoteAddress, GitRemoteState } from '../shared/git-remotes'
 import { git as command } from './git-command'
-import { gitRepository, readGitCommits } from './git-history'
+import { gitRepository } from './git-history'
 
-const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 const git = (cwd: string, args: string[]) => command(cwd, ['--no-replace-objects', ...args])
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const stale = () => new Error(t('分支、目标缓存或远程配置已变化，请刷新后重新检查。'))
@@ -84,87 +83,4 @@ export async function remoteSnapshot(cwd: string): Promise<Snapshot> {
   if (latest.revision !== repo.revision || !config.equals(bytes)) throw stale()
   return { view: { ...repo, remotes, revision: digest(JSON.stringify([repo.revision, digest(bytes), identities])) }, config: parsed.values, pushUrls }
 }
-const snapshot = remoteSnapshot
-export async function gitRemotes(cwd: string): Promise<GitRemoteState> { return (await snapshot(cwd)).view }
-function capture(pattern: string, value: string): string | null {
-  const parts = pattern.split('*'); if (parts.length > 2) return null
-  if (parts.length === 1) return pattern === value ? '' : null
-  const [start, end] = parts as [string, string]
-  return value.startsWith(start) && value.endsWith(end) && value.length >= start.length + end.length ? value.slice(start.length, value.length - end.length) : null
-}
-async function tracking(root: string, specs: string[], remoteRef: string): Promise<{ ref: string | null; problem: string | null }> {
-  if (specs.length > 128) return { ref: null, problem: t('获取规则超过 128 条，请在原 Git 工具中检查目标映射。') }
-  if (specs.some(spec => spec.startsWith('^') && capture(spec.slice(1), remoteRef) !== null)) return { ref: null, problem: t('获取规则排除了目标分支，不能用本机引用推断待推送范围。') }
-  const matches = new Set<string>()
-  for (const original of specs.filter(spec => !spec.startsWith('^'))) {
-    const spec = original.replace(/^\+/, ''), [source, dest, extra] = spec.split(':')
-    if (!source || !dest || extra !== undefined) continue
-    const part = capture(source, remoteRef); if (part === null) continue
-    if (source.split('*').length !== dest.split('*').length || dest.split('*').length > 2) return { ref: null, problem: t('获取规则不兼容，无法确定目标的本机缓存。') }
-    const ref = dest.replace('*', part)
-    if (!ref.startsWith('refs/remotes/')) return { ref: null, problem: t('获取规则没有映射到普通远程跟踪引用，暂不计算待推送范围。') }
-    try { await safeGit(root, ['check-ref-format', ref]) } catch { return { ref: null, problem: t('获取规则包含不兼容的目标引用。') } }
-    matches.add(ref)
-  }
-  if (matches.size !== 1) return { ref: null, problem: matches.size ? t('获取规则将目标映射到多个缓存引用，无法确定单一范围。') : t('没有获取规则映射目标分支，无法判断本机缓存。') }
-  return { ref: [...matches][0]!, problem: null }
-}
-async function target(value: Snapshot, input: GitOutgoingInput): Promise<Pick<GitOutgoingPage, 'mode' | 'pushRemote' | 'upstream' | 'upstreamProblem' | 'target' | 'reason'>> {
-  const { view, config } = value, branch = view.branches.find(branch => branch.ref === input.ref && !branch.remote)!
-  const last = (key: string) => config.get(key)?.at(-1), configured = last('push.default') ?? 'simple'
-  const mode: GitOutgoingPage['mode'] = configured === 'tracking' ? 'upstream' : ['simple', 'current', 'upstream', 'matching', 'nothing'].includes(configured) ? configured as GitOutgoingPage['mode'] : 'unknown'
-  const fields = utf8(await safeGit(view.root, ['for-each-ref', '--format=%(refname)%00%(push:remotename)%00%(upstream:remotename)%00%(upstream:remoteref)', input.ref])).replace(/\n$/, '').split('\0')
-  if (fields.length !== 4 || fields[0] !== input.ref) throw stale()
-  const pushName = fields[1]!, upstreamName = fields[2]!, merges = config.get(`branch.${branch.name}.merge`) ?? []
-  let upstream: GitRemoteTarget | null = null, upstreamProblem: string | null = null
-  if (merges.length > 1) upstreamProblem = t('配置了多个上游，不能将第一项当作唯一上游。')
-  else if (upstreamName && (upstreamName === '.' || view.remotes.some(remote => remote.name === upstreamName)) && fields[3]?.startsWith('refs/heads/')) upstream = { remote: upstreamName, remoteRef: fields[3]!, trackingRef: branch.upstream, oid: branch.upstreamOid }
-  else if (merges.length) upstreamProblem = t('上游配置或本机映射无法解析。')
-  const remote = view.remotes.find(remote => remote.name === pushName)
-  const result = { mode, pushRemote: remote?.name ?? null, upstream, upstreamProblem, target: null as GitRemoteTarget | null, reason: null as string | null }
-  if (!remote) return { ...result, reason: pushName === '.' ? t('推送配置指向本机仓库，此处不作为远程交付范围。') : t('没有可解析的已配置推送远程。') }
-  if (remote.pushProblem) return { ...result, reason: remote.pushProblem }
-  if (remote.push.length !== 1) return { ...result, reason: t('远程有多个推送地址，一份本机缓存不能代表全部目标。') }
-  if (config.has(`remote.${pushName}.mirror`)) {
-    const bool = utf8(await safeGit(view.root, ['config', '--bool', '--get', `remote.${pushName}.mirror`])).trim()
-    if (bool === 'true') return { ...result, reason: t('mirror 推送涉及多个引用，此处不推断单一待推送范围。') }
-  }
-  if (config.get(`remote.${pushName}.push`)?.length) return { ...result, mode: 'custom', reason: t('远程配置了显式推送规则，此处不自动拆解为单分支推送范围。') }
-  if (mode === 'matching' || mode === 'nothing' || mode === 'unknown') return { ...result, reason: mode === 'matching' ? t('matching 推送涉及多个分支，此处不推断完整推送范围。') : mode === 'nothing' ? t('push.default=nothing，未配置默认推送分支。') : t('push.default 无法解析，请在原 Git 工具中检查。') }
-  const pullName = last(`branch.${branch.name}.remote`) ?? (view.remotes.length === 1 ? view.remotes[0]!.name : 'origin')
-  let remoteRef: string
-  if (mode === 'current' || mode === 'simple' && pushName !== pullName) remoteRef = branch.ref
-  else {
-    if (!upstream || merges.length !== 1) return { ...result, reason: t('尚无可核对的唯一上游，本页未推断默认推送范围。') }
-    if (upstream.remote !== pushName) return { ...result, reason: t('上游与推送目标不在同一远程，当前默认推送范围无法确定。') }
-    if (mode === 'simple' && upstream.remoteRef !== branch.ref) return { ...result, reason: t('simple 默认推送要求本地分支与上游同名，当前配置不能默认推送。') }
-    remoteRef = upstream.remoteRef
-  }
-  const mapped = await tracking(view.root, config.get(`remote.${pushName}.fetch`) ?? [], remoteRef)
-  const cached = mapped.ref ? view.branches.find(branch => branch.ref === mapped.ref && branch.remote) : null
-  result.target = { remote: pushName, remoteRef, trackingRef: mapped.ref, oid: cached?.oid ?? null }
-  result.reason = mapped.problem ?? (!cached ? t('本机没有目标的普通跟踪引用，无法判断远端分支是否存在或需要推送多少提交。') : null)
-  return result
-}
-export async function gitOutgoing(cwd: string, input: GitOutgoingInput): Promise<GitOutgoingPage> {
-  if (!input.ref.startsWith('refs/heads/') || input.ref.length > 500 || /[\0\r\n]/.test(input.ref) || !oidPattern.test(input.tip) || !/^[a-f0-9]{64}$/.test(input.revision) || !Number.isInteger(input.offset) || input.offset < 0 || input.offset > 9950 || input.offset % 50) throw new Error(t('待推送检查参数无效，请重新选择本地分支。'))
-  const value = await snapshot(cwd), branch = value.view.branches.find(branch => branch.ref === input.ref && !branch.remote)
-  if (value.view.revision !== input.revision || branch?.oid !== input.tip) throw stale()
-  const resolved = await target(value, input), page: GitOutgoingPage = { ...resolved, revision: input.revision, ref: input.ref, tip: input.tip, status: 'unknown', ahead: null, behind: null, commits: [], nextOffset: null, capped: false }
-  if (value.view.shallow) page.reason = t('浅克隆无法完整判断提交关系，请使用完整本机历史或原 Git 工具检查。')
-  if (!page.reason && page.target?.oid) {
-    try {
-      await readGitCommits(value.view.root, [input.tip, page.target.oid])
-      const text = utf8(await git(value.view.root, ['rev-list', '--left-right', '--count', `${input.tip}...${page.target.oid}`, '--'])).trim(), match = /^(\d+)\s+(\d+)$/.exec(text)
-      if (!match) throw new Error('counts')
-      const ahead = Number(match[1]), behind = Number(match[2]); if (!Number.isSafeInteger(ahead) || !Number.isSafeInteger(behind)) throw new Error('counts')
-      const ids = utf8(await git(value.view.root, ['rev-list', '--topo-order', '--max-count=51', `--skip=${input.offset}`, `${page.target.oid}..${input.tip}`, '--'])).trim().split('\n').filter(Boolean)
-      page.commits = await readGitCommits(value.view.root, ids.slice(0, 50)); page.ahead = ahead; page.behind = behind
-      page.status = ahead && behind ? 'diverged' : ahead ? 'ahead' : behind ? 'behind' : 'equal'
-      const more = ids.length > 50; page.capped = more && input.offset + 50 >= 10000; page.nextOffset = more && !page.capped ? input.offset + 50 : null
-    } catch { page.reason = t('本机提交对象缺失、超限或无法完整比较，未推断待推送范围。'); page.status = 'unknown'; page.ahead = null; page.behind = null; page.commits = []; page.nextOffset = null; page.capped = false }
-  }
-  if (input.offset && page.status === 'unknown') throw new Error(t('当前没有可继续翻页的完整提交范围，请重新检查。'))
-  if ((await snapshot(cwd)).view.revision !== input.revision) throw stale()
-  return page
-}
+export async function gitRemotes(cwd: string): Promise<GitRemoteState> { return (await remoteSnapshot(cwd)).view }

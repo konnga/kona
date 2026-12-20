@@ -266,7 +266,6 @@ const desktop: DesktopBridge = {
   discardPullRequest: (id, requestId) => runtimeCall({ method: 'pr.discard', id, requestId }),
   applyPullRequest: (id, planId) => runtimeCall({ method: 'pr.apply', id, planId }),
   acknowledgePullRequestAttempt: (id, attemptId) => runtimeCall({ method: 'pr.acknowledge', id, attemptId }),
-  gitOutgoing: (id, input) => runtimeCall({ method: 'git.outgoing', id, input }),
   prepareGitPush: (id, requestId, input) => runtimeCall({ method: 'git.push-prepare', id, requestId, input }),
   discardGitPush: (id, requestId) => runtimeCall({ method: 'git.push-discard', id, requestId }),
   applyGitPush: (id, planId) => runtimeCall({ method: 'git.push-apply', id, planId }),

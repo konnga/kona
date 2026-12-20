@@ -2,14 +2,13 @@
 import { t, intlLocale } from '../i18n'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea, BSearchField, BSelectButton, BSheet, BSkeleton, BSpinner, BTextField, BVirtualList, type BVirtualListExpose, type VirtualListItem } from '@buddy-ui/vue'
-import { ArrowLeftRight, ArrowRight, Cloud, Download, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, GitPullRequest, RefreshCw, Tag, Trash2, Upload, X } from '@lucide/vue'
+import { ArrowLeftRight, ArrowRight, Download, GitBranch, GitBranchPlus, GitCommitHorizontal, GitGraph, GitPullRequest, RefreshCw, Tag, Trash2, Upload, X } from '@lucide/vue'
 import ActionButton from './ActionButton.vue'
 import { useAppToast } from '../toast'
 import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeFileTree from './ChangeFileTree.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import PanelFrame from './PanelFrame.vue'
-import GitRemotePanel from './GitRemotePanel.vue'
 import GitPushPanel from './GitPushPanel.vue'
 import PullRequestPanel from './PullRequestPanel.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
@@ -266,7 +265,6 @@ const actionTitle = computed(() => ({ create: t('新建分支'), switch: t('切�
 const plan = ref<GitBranchPlan | null>(null), actionError = ref(''), actionBusy = ref(false), notice = ref('')
 const toast = useAppToast()
 const unsaved = computed(() => repository.value ? workspaceDirtyFiles(repository.value.root, props.sessions) : [])
-const remoteOpen = ref(false)
 const syncing = ref(false)
 const pushOpen = ref(false), pushLoading = ref(false), pushState = ref<GitRemoteState | null>(null), pushSourceRef = ref(''), pushRemote = ref(''), pushTarget = ref('')
 const prOpen = ref(false), prInitialRef = ref('')
@@ -368,12 +366,6 @@ async function load(more = false) {
   }
 }
 async function chooseBranch(ref: string) { if (stale.value || ref === selectedRef.value) return; generation++; selectedRef.value = ref; await load() }
-async function inspectOutgoing(ref: string, commit: GitCommit) {
-  const id = props.session?.id; remoteOpen.value = false; selectedRef.value = ref
-  query.value = ''; path.value = ''; applied.value = { search: '', path: '' }
-  const seq = generation + 1; await refresh()
-  if (id === props.session?.id && seq === generation && !stale.value) await inspect(commit)
-}
 async function filter() { if (loading.value || stale.value) return; generation++; applied.value = { search: query.value.trim(), path: path.value }; await load() }
 async function inspect(commit: GitCommit) {
   selected.value = commit; parent.value = commit.parents[0] ?? 'empty'; bodyOpen.value = false
@@ -471,7 +463,7 @@ async function beginQuickPush() {
   try {
     const state = await api().gitRemotes(id)
     if (!state.remotes.length) {
-      remoteOpen.value = true
+      error.value = t('尚未配置远程。')
       return
     }
     let remote = state.remotes[0]?.name ?? ''
@@ -551,7 +543,6 @@ async function recheck() { if (actionBusy.value) return; if (stale.value) await 
 watch(branchName, () => { plan.value = null })
 watch(actionOpen, open => { if (!open && !actionBusy.value) { actionGeneration++; plan.value = null } })
 watch([() => props.open, () => props.session?.id], () => {
-  remoteOpen.value = false
   syncing.value = false
   pushOpen.value = false; pushLoading.value = false; pushState.value = null; prOpen.value = false
   actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''; notice.value = ''
@@ -595,9 +586,6 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           </ActionButton>
           <ActionButton v-if="activeLocalBranch && session && workspaceProjectId(session.id) === null" variant="ghost" size="sm" :label="t('创建或关联 Pull Request')" :disabled="!canQuickPr" @click="beginQuickPr">
             <GitPullRequest aria-hidden="true" />PR
-          </ActionButton>
-          <ActionButton variant="ghost" size="sm" :label="t('查看远程配置与待推送提交')" :disabled="loading || actionBusy || !repository?.isGit" @click="remoteOpen = true">
-            <Cloud aria-hidden="true" />{{ t('远程') }}
           </ActionButton>
           <BButton variant="ghost" size="sm" :disabled="cannotWrite || !(selected?.oid || tip || repository?.head)" @click="beginCreate">
             <GitBranchPlus aria-hidden="true" />{{ t('新建分支') }}
@@ -951,7 +939,6 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
       </div>
     </div>
   </PanelFrame>
-  <GitRemotePanel v-if="session" v-model:open="remoteOpen" :session="session" :initial-ref="selectedRef === 'ALL' || selectedTag ? (repository?.currentRef ?? 'HEAD') : selectedRef" @inspect="inspectOutgoing" />
   <GitPushPanel v-if="session && pushState" v-model:open="pushOpen" :session="session" :state="pushState" :source-ref="pushSourceRef" :initial-remote="pushRemote" :initial-target="pushTarget" @finished="quickPushFinished" />
   <PullRequestPanel v-if="session && workspaceProjectId(session.id) === null" v-model:open="prOpen" :session="session" :initial-ref="prInitialRef" />
   <BSheet v-model:open="actionOpen" :title="actionTitle" description="" class="branch-operation">

@@ -71,7 +71,7 @@ import { AgentCapabilities } from './agent-capabilities'
 import { AgentInstructions } from './agent-instructions'
 import { readSkillBundle } from './installed-skill'
 import { capabilityContext, capabilityContextId } from './capability-context'
-import type { GitOutgoingInput, GitSyncMode } from '../shared/git-remotes'
+import type { GitSyncMode } from '../shared/git-remotes'
 import type { GitLogInput } from '../shared/git-history'
 import { prepareBranch, applyBranch, type BranchPlan } from './git-branches'
 import type { GitBranchAction, GitBranchPlan } from '../shared/git-branches'
@@ -1878,7 +1878,6 @@ export class Manager {
   }
   gitRepository(id: string) { return gitHistory.gitRepository(this.store.workspace(id).cwd) }
   gitRemotes(id: string) { return gitRemotes.gitRemotes(this.store.workspace(id).cwd) }
-  gitOutgoing(id: string, input: GitOutgoingInput) { return gitRemotes.gitOutgoing(this.store.workspace(id).cwd, input) }
   gitSync(id: string, mode: GitSyncMode = 'pull') {
     return this.gitWrite(id, async cwd => {
       const result = await syncGitRemote(cwd, mode)
