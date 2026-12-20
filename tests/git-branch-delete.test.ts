@@ -5,8 +5,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import { applyBranch, prepareBranch } from '../src/service/git-branches.ts'
-import { gitRepository } from '../src/service/git-history.ts'
+import { applyBranch, prepareBranch } from '../src/service/git/branches.ts'
+import { gitRepository } from '../src/service/git/history.ts'
 import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
 function fixture() {

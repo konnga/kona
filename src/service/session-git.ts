@@ -1,6 +1,6 @@
 import { t } from '../shared/i18n'
 import type { SessionGit, SessionGitCounts } from '../shared/session-metrics'
-import { git, GitCommandError } from './git-command'
+import { git, GitCommandError } from './git/command'
 export function parseSessionGit(bytes: Buffer, now = Date.now()): SessionGit {
   const counts: SessionGitCounts = { modified: 0, added: 0, deleted: 0, renamed: 0, copied: 0, typeChanged: 0, untracked: 0, conflicted: 0 }
   const result: SessionGit = { state: 'ready', branch: '', changed: 0, staged: 0, unstaged: 0, untracked: 0, conflicts: 0, counts, ahead: 0, behind: 0, updatedAt: now, error: null }

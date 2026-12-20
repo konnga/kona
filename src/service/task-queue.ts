@@ -5,8 +5,8 @@ import type { AgentId } from '../shared/protocol'
 import type { DependencyInput, QueueEntry, QueueTarget, TaskQueuePlan } from '../shared/task-queue'
 import type { Store } from './store'
 import type { Delegations } from './delegations'
-import { gitState } from './git-workspace'
-import { gitRepository } from './git-history'
+import { gitState } from './git/workspace'
+import { gitRepository } from './git/history'
 import { taskPrompt } from '../shared/tasks'
 
 interface QueueHost {

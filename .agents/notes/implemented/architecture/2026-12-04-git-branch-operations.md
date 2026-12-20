@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[分支后台](../../../../src/service/git-branches.ts)提供 prepare／apply 两阶段能力，通过具名 preload 暴露。检查固定起点与目标提交、引用和工作区快照，后台保存绑定会话的单次计划，有效期五分钟；确认时重新核验。只创建分支不切换，不推断 upstream；切换仅接受已有本地分支及干净工作区。
+[分支后台](../../../../src/service/git/branches.ts)提供 prepare／apply 两阶段能力，通过具名 preload 暴露。检查固定起点与目标提交、引用和工作区快照，后台保存绑定会话的单次计划，有效期五分钟；确认时重新核验。只创建分支不切换，不推断 upstream；切换仅接受已有本地分支及干净工作区。
 
 Manager 使用既有 Git 写入准入，协调 Agent、终端、文件保存与后台升级；执行时持有独占 kona-branch.lock。原生 Git 自己获取 index／HEAD／ref 锁，拒绝覆盖忽略文件，不 force、不 stash、不自动重试或回滚。锁只在仍属于当前操作时移除，异常遗留锁留待人工核对。其他 worktree 占用、特殊 index 标记、稀疏目录、子模块及进行中的 Git 操作明确拒绝；从子目录切换需确认目标仍有该目录。
 

@@ -1,9 +1,9 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
-import type { GitRepository } from '../shared/git-history'
-import type { GitRemote, GitRemoteAddress, GitRemoteState } from '../shared/git-remotes'
-import { git as command } from './git-command'
-import { gitRepository } from './git-history'
+import type { GitRepository } from '../../shared/git-history'
+import type { GitRemote, GitRemoteAddress, GitRemoteState } from '../../shared/git-remotes'
+import { git as command } from './command'
+import { gitRepository } from './history'
 
 const git = (cwd: string, args: string[]) => command(cwd, ['--no-replace-objects', ...args])
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')

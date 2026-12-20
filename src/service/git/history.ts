@@ -1,10 +1,10 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
-import { git as command } from './git-command'
-import { gitLineTotals, parseGitNumstat } from './git-statistics'
-import type { GitBranch, GitCommit, GitComparison, GitHistoryFile, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository, GitTag } from '../shared/git-history'
+import { git as command } from './command'
+import { gitLineTotals, parseGitNumstat } from './statistics'
+import type { GitBranch, GitCommit, GitComparison, GitHistoryFile, GitHistoryPatch, GitLogInput, GitLogPage, GitRepository, GitTag } from '../../shared/git-history'
 
 // Reading a commit ID must mean that exact object, independent of replace refs.
 const git = (root: string, args: string[], input?: Buffer) => command(root, ['--no-replace-objects', ...args], undefined, 15000, input)

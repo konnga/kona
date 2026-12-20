@@ -1,13 +1,13 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import type { GitConflict, GitConflictStage } from '../shared/git-conflicts'
-import { conflictMarkers } from '../shared/git-conflicts'
-import type { FilePreview } from '../shared/files'
-import { git } from './git-command'
-import { gitIndexTransaction, gitState } from './git-workspace'
-import { readWorkspaceFile, saveWorkspaceFile } from './files'
+import type { GitConflict, GitConflictStage } from '../../shared/git-conflicts'
+import { conflictMarkers } from '../../shared/git-conflicts'
+import type { FilePreview } from '../../shared/files'
+import { git } from './command'
+import { gitIndexTransaction, gitState } from './workspace'
+import { readWorkspaceFile, saveWorkspaceFile } from '../files'
 
 const MAX_TEXT = 1024 * 1024
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')

@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-[后台操作模块](../../../../src/service/git-operations.ts)实现标准 merge、merge 后端的普通 rebase、cherry-pick／revert 及多提交序列的 continue／abort。仅允许仓库根目录会话发起，其他同 worktree 会话仍参与 Agent／PTY／草稿协调。执行前展示当前／原始提交与分支、涉及文件、待处理提交和原生提交说明。
+[后台操作模块](../../../../src/service/git/operations.ts)实现标准 merge、merge 后端的普通 rebase、cherry-pick／revert 及多提交序列的 continue／abort。仅允许仓库根目录会话发起，其他同 worktree 会话仍参与 Agent／PTY／草稿协调。执行前展示当前／原始提交与分支、涉及文件、待处理提交和原生提交说明。
 
 计划在后台绑定会话、动作、仓库／引用／worktree、HEAD、原 index、配置、完整操作元数据、文件内容与身份及已列出的未跟踪文件，五分钟有效，最多保留 16 个。新检查替换同会话旧计划，取消显式撤销，执行只消费一次。继续要求所有文件已标记解决、没有未暂存的已跟踪修改；非 merge 的空提交或 skip 留在原工具。界面阻止同 worktree 的普通文件及冲突脏草稿。
 

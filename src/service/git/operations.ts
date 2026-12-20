@@ -1,12 +1,12 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rm, unlink } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import type { GitOperationAction, GitOperationKind, GitOperationPlan, GitOperationResult } from '../shared/git-operations'
-import { git as command } from './git-command'
-import { gitState } from './git-workspace'
-import { gitCommitDetail, gitRepository } from './git-history'
+import type { GitOperationAction, GitOperationKind, GitOperationPlan, GitOperationResult } from '../../shared/git-operations'
+import { git as command } from './command'
+import { gitState } from './workspace'
+import { gitCommitDetail, gitRepository } from './history'
 
 const MAX_FILE = 32 * 1024 * 1024, MAX_TOTAL = 128 * 1024 * 1024
 const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/

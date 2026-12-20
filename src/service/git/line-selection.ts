@@ -1,6 +1,6 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
-import type { GitChangeLine, GitHunk, GitSide } from '../shared/git'
+import type { GitChangeLine, GitHunk, GitSide } from '../../shared/git'
 
 export function changeLines(patch: string, hunks: GitHunk[]): GitChangeLine[] {
   const rows = patch.split('\n'), result: GitChangeLine[] = []

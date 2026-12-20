@@ -34,7 +34,7 @@ import {
   type WorktreeMergeTarget,
 } from '../shared/orchestration'
 import type { PendingRequest } from '../shared/tasks'
-import { git } from './git-command'
+import { git } from './git/command'
 import { lookupRate } from './usage-pricing'
 import type { Store } from './store'
 import type { PlatformGovernanceService } from './platform-governance'

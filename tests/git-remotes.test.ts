@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { gitRemotes } from '../src/service/git-remotes.ts'
+import { gitRemotes } from '../src/service/git/remotes.ts'
 import { Manager } from '../src/service/manager.ts'
 import { Store } from '../src/service/store.ts'
 

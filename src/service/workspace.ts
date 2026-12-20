@@ -6,7 +6,7 @@ import { mkdir, open, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Session, WorkspaceChanges } from '../shared/protocol'
-import { addedLines, gitLineTotals, parseGitNumstat } from './git-statistics'
+import { addedLines, gitLineTotals, parseGitNumstat } from './git/statistics'
 
 const exec = promisify(execFile)
 const untrackedPreviewLimit = 200000

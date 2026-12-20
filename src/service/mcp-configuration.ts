@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { Session } from '../shared/protocol'
 import type { McpConfigurationPlan, McpConfigurationRecovery, McpConfigurationResult } from '../shared/mcp-configuration'
 import { readWorkspaceFile, saveWorkspaceFile } from './files'
-import { gitRoot } from './git-workspace'
+import { gitRoot } from './git/workspace'
 import { JsonProcess } from './agents/json-process'
 import type { AgentCapabilities } from './agent-capabilities'
 const relativePath = '.codex/config.toml', limit = 1024 * 1024

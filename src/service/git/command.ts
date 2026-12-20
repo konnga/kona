@@ -1,4 +1,4 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { spawn } from 'node:child_process'
 
 export class GitCommandError extends Error {

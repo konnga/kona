@@ -7,7 +7,7 @@ import type { SkillMarketItem, SkillMarketChoice, SkillMarketInspection } from '
 import type { CapabilityReport } from '../shared/agent-capabilities'
 import type { CapabilityContext as Session } from '../shared/agent-capabilities'
 import { JsonProcess } from './agents/json-process'
-import { gitRoot } from './git-workspace'
+import { gitRoot } from './git/workspace'
 import { workbuddyHome } from './agents/workbuddy'
 interface ScanLease {
   revision: string

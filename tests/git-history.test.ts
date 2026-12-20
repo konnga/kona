@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import { gitRepository, gitLog, gitCommitDetail, gitComparison, gitHistoryPatch } from '../src/service/git-history.ts'
+import { gitRepository, gitLog, gitCommitDetail, gitComparison, gitHistoryPatch } from '../src/service/git/history.ts'
 import type { GitLogInput, GitRepository } from '../src/shared/git-history.ts'
 
 function fixture(initial = true, sha256 = false) {

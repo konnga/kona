@@ -1,13 +1,13 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, open, readFile, realpath, unlink } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
-import type { GitPushInput, GitPushPlan, GitPushResult } from '../shared/git-push'
-import { git as command, GitCommandError } from './git-command'
-import { remoteSnapshot } from './git-remotes'
-import { readGitCommits } from './git-history'
-import { gitState } from './git-workspace'
+import type { GitPushInput, GitPushPlan, GitPushResult } from '../../shared/git-push'
+import { git as command, GitCommandError } from './command'
+import { remoteSnapshot } from './remotes'
+import { readGitCommits } from './history'
+import { gitState } from './workspace'
 
 const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')

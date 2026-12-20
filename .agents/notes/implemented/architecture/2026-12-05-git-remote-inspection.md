@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[只读后台](../../../../src/service/git-remotes.ts)通过具名 preload 与校验 RPC 提供远程配置和待推送提交范围。这些只读接口只使用本机 Git 配置、引用与提交对象，不运行 fetch、push、ls-remote、remote show 或 dry-run。读取无需 Git 写入准入，可以在 Agent 运行或终端打开时使用，不改变 HEAD、index、工作文件、任务验收、baseCommit 和原生 ID。
+[只读后台](../../../../src/service/git/remotes.ts)通过具名 preload 与校验 RPC 提供远程配置和待推送提交范围。这些只读接口只使用本机 Git 配置、引用与提交对象，不运行 fetch、push、ls-remote、remote show 或 dry-run。读取无需 Git 写入准入，可以在 Agent 运行或终端打开时使用，不改变 HEAD、index、工作文件、任务验收、baseCommit 和原生 ID。
 
 获取／推送地址通过原生 remote get-url --all 和 --push --all 读取，包含 insteadOf／pushInsteadOf 的实际展开。结构化 URL 隐藏 userinfo、查询参数与 fragment，scp 地址隐藏账号；自定义 helper、控制字符、超长或无法解析地址隐藏原值。原始配置与地址只参与后台内存计算和快照哈希，不发送到渲染进程，不传播可能含配置值的原始 Git 错误。地址以文本显示，不提供自动打开链接。
 

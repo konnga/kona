@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[后台冲突模块](../../../../src/service/git-conflicts.ts)读取原 index 的第 1／2／3 阶段及其精确 blob。共同祖先按需展开，两侧标签由实际操作决定；rebase 的第 2 阶段是变基目标与已重放提交，第 3 阶段是正在重放的提交。没有阶段的 add/add、modify/delete 明确显示缺失，不凭 HEAD 或分支名称重建版本。
+[后台冲突模块](../../../../src/service/git/conflicts.ts)读取原 index 的第 1／2／3 阶段及其精确 blob。共同祖先按需展开，两侧标签由实际操作决定；rebase 的第 2 阶段是变基目标与已重放提交，第 3 阶段是正在重放的提交。没有阶段的 add/add、modify/delete 明确显示缺失，不凭 HEAD 或分支名称重建版本。
 
 [冲突面板](../../../../src/renderer/src/components/GitConflictPanel.vue)复用 Buddy UI 与 CodeMirror，提供全文采用、完整标记块的左侧／右侧／双方选择和自由编辑。支持 diff3／zdiff3、自定义 conflict-marker-size；不完整标记仍阻止解决。两侧在窄屏纵向排列，编辑和解决能力保留。
 

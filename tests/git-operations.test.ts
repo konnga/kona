@@ -5,8 +5,8 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { applyOperation, prepareOperation } from '../src/service/git-operations.ts'
-import { gitState } from '../src/service/git-workspace.ts'
+import { applyOperation, prepareOperation } from '../src/service/git/operations.ts'
+import { gitState } from '../src/service/git/workspace.ts'
 import { Store } from '../src/service/store.ts'
 import { Manager } from '../src/service/manager.ts'
 

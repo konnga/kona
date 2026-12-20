@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[历史后台](../../../../src/service/git-history.ts)通过原生 Git 查询本地／远程分支、upstream、worktree 和提交对象，复用[有界 Git 命令执行器](../../../../src/service/git-command.ts)。所有操作只读，不 checkout、fetch、改 index 或写任务基线；考虑到 Apple Git 2.39 不支持 --no-lazy-fetch，先检查配置并拒绝 partial clone，避免对象读取隐式联网；旧式 grafts 也明确拒绝。
+[历史后台](../../../../src/service/git/history.ts)通过原生 Git 查询本地／远程分支、upstream、worktree 和提交对象，复用[有界 Git 命令执行器](../../../../src/service/git/command.ts)。所有操作只读，不 checkout、fetch、改 index 或写任务基线；考虑到 Apple Git 2.39 不支持 --no-lazy-fetch，先检查配置并拒绝 partial clone，避免对象读取隐式联网；旧式 grafts 也明确拒绝。
 
 分支查询生成绑定仓库、HEAD、引用、worktree 和 shallow 边界的 revision，历史页以固定分支 tip、搜索／路径过滤和偏移读取，前后重新核验。引用变化拒绝继续翻页，界面保留已选的固定比较并提示刷新。
 

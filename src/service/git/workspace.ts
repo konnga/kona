@@ -1,12 +1,12 @@
-import { t } from '../shared/i18n'
-import { git } from './git-command'
+import { t } from '../../shared/i18n'
+import { git } from './command'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readFile, readlink, realpath, rename, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { GitCommitResult, GitFile, GitHunk, GitLineStats, GitPreview, GitSide, GitState } from '../shared/git'
-import { changeLines, selectedContent } from './git-line-selection'
-import { addedLines, parseGitNumstat } from './git-statistics'
+import type { GitCommitResult, GitFile, GitHunk, GitLineStats, GitPreview, GitSide, GitState } from '../../shared/git'
+import { changeLines, selectedContent } from './line-selection'
+import { addedLines, parseGitNumstat } from './statistics'
 
 const MAX_FILE = 32 * 1024 * 1024, MAX_TOTAL = 128 * 1024 * 1024
 interface Context { root: string; index: string; gitDir: string }

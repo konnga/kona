@@ -1,5 +1,5 @@
-import { t } from '../shared/i18n'
-import type { GitLineStats, GitLineTotals } from '../shared/git'
+import { t } from '../../shared/i18n'
+import type { GitLineStats, GitLineTotals } from '../../shared/git'
 
 export function addedLines(bytes: Buffer): GitLineStats {
   const binary = bytes.includes(0) || !Buffer.from(bytes.toString('utf8')).equals(bytes)

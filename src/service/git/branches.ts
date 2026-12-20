@@ -1,13 +1,13 @@
-import { t } from '../shared/i18n'
+import { t } from '../../shared/i18n'
 import { open, readFile, realpath, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { relative, resolve, sep } from 'node:path'
-import { git as command } from './git-command'
-import { gitState } from './git-workspace'
-import { gitRepository, gitCommitDetail, gitComparison } from './git-history'
-import type { GitRepository } from '../shared/git-history'
-import type { GitState } from '../shared/git'
-import type { GitBranchAction, GitBranchDeletion, GitBranchPlan, GitBranchResult } from '../shared/git-branches'
+import { git as command } from './command'
+import { gitState } from './workspace'
+import { gitRepository, gitCommitDetail, gitComparison } from './history'
+import type { GitRepository } from '../../shared/git-history'
+import type { GitState } from '../../shared/git'
+import type { GitBranchAction, GitBranchDeletion, GitBranchPlan, GitBranchResult } from '../../shared/git-branches'
 
 const git = (cwd: string, args: string[]) => command(cwd, ['--no-replace-objects', '-c', 'core.fsmonitor=false', ...args])
 export interface BranchPlan extends GitBranchPlan { repositoryRevision: string; workspaceRevision: string }

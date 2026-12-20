@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildCommitRefs, buildGitGraph } from '../src/renderer/src/git-graph.ts'
-import { gitLog, gitRepository } from '../src/service/git-history.ts'
+import { gitLog, gitRepository } from '../src/service/git/history.ts'
 import type { GitCommit, GitRepository } from '../src/shared/git-history.ts'
 
 function commit(oid: string, parents: string[], subject = oid): GitCommit {

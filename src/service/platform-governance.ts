@@ -29,7 +29,7 @@ import {
   type WorktreeCleanupResult,
   type WorktreeRecord,
 } from '../shared/platform-governance'
-import { git } from './git-command'
+import { git } from './git/command'
 import { changes } from './workspace'
 import { parseWorktreeInclude, prepareWorktreeEnvironment, type WorktreeSetupOutcome } from './worktree-setup'
 import type { Store } from './store'

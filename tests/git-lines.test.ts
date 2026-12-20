@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { gitState, gitPreview, gitApplyLines, gitCommit } from '../src/service/git-workspace.ts'
+import { gitState, gitPreview, gitApplyLines, gitCommit } from '../src/service/git/workspace.ts'
 import type { GitPreview, GitSide } from '../src/shared/git.ts'
 function fixture(content = 'start\nold-a\nold-b\nend\n', name = 'file.txt') {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-git-lines-'))), cwd = join(home, 'repo'); mkdirSync(cwd)

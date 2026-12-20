@@ -8,7 +8,6 @@ import type { UsageQuery } from '../shared/usage-dashboard'
 import type { SessionTokens } from '../shared/session-metrics'
 import { runFileChangeSummary } from '../shared/run-results'
 import { SessionMetricsService } from './session-metrics'
-import { SessionGitReader } from './session-git'
 import { NativeHistoryService } from './native-history-service'
 import { AgentInstaller } from './agent-installer'
 import { AgentUsageReader } from './agent-usage'
@@ -28,7 +27,6 @@ import { CodexResumeBlocked } from './agents/codex-resume'
 import { CodexControlConnection, codexControlSocket } from './agents/codex-control'
 import { CodexTurnControls } from './codex-turn-controls'
 import type { NativeAccountAgent } from '../shared/agent-setup'
-import * as gitConflicts from './git-conflicts'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -52,11 +50,8 @@ import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type Codex
 import { checkDefaultModel } from './agents/model-check'
 import { isWorkbuddyAgent } from '../shared/workbuddy-runtime'
 import type { WorkbuddyAgent } from '../shared/workbuddy-account'
-import * as gitWorkspace from './git-workspace'
-import * as gitHistory from './git-history'
-import * as gitRemotes from './git-remotes'
-import { syncGitRemote } from './git-sync'
-import { preparePush, applyPush, type PushPlan } from './git-push'
+import { GitService } from './git'
+import * as gitWorkspace from './git/workspace'
 import type { GitPushInput, GitPushPlan } from '../shared/git-push'
 import { PullRequests } from './pull-requests'
 import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '../shared/workspace'
@@ -73,9 +68,7 @@ import { readSkillBundle } from './installed-skill'
 import { capabilityContext, capabilityContextId } from './capability-context'
 import type { GitSyncMode } from '../shared/git-remotes'
 import type { GitLogInput } from '../shared/git-history'
-import { prepareBranch, applyBranch, type BranchPlan } from './git-branches'
 import type { GitBranchAction, GitBranchPlan } from '../shared/git-branches'
-import { prepareOperation, applyOperation, type OperationPlan } from './git-operations'
 import type { GitOperationAction, GitOperationPlan } from '../shared/git-operations'
 import type { GitSide } from '../shared/git'
 import { pendingWork, type CreateTask, type PendingRequest, type TaskAction, type TaskContent } from '../shared/tasks'
@@ -141,9 +134,9 @@ export class Manager {
   private driverLastActive = new Map<string, number>()
   private idleDriverTimer: ReturnType<typeof setInterval> | undefined
   private codexPool = new CodexSharedServerPool()
-  private sessionGitReader = new SessionGitReader()
+  private git: GitService
   private metrics: SessionMetricsService
-  sessionGit(id: string, refresh = false) { return this.sessionGitReader.read(this.store.session(id).cwd, refresh) }
+  sessionGit(id: string, refresh = false) { return this.git.sessionGit(id, refresh) }
   sessionMetrics(id: string, refresh = false) { return this.metrics.read(id, refresh) }
   private runs = new Map<string, Running>()
   private activityFailures = new Map<string, WorkActivity>()
@@ -157,12 +150,8 @@ export class Manager {
   private modelDrivers = new Set<Driver>()
   private modelChecks = new Map<string, { abort: AbortController; job: Promise<void> }>()
   private staleDrivers = new Set<string>()
-  private gitWrites = new Set<Promise<unknown>>()
   private fileWrites = new Set<Promise<unknown>>()
   private resultJobs = new Map<Promise<unknown>, string>()
-  private branchPlans = new Map<string, { sessionId: string; plan: BranchPlan }>()
-  private operationPlans = new Map<string, { sessionId: string; plan: OperationPlan }>()
-  private pushPlans = new Map<string, { sessionId: string; abort: AbortController; plan: PushPlan | undefined }>()
   private terminalStarting = 0
   private terminalManager: Terminals
   private pullRequests: PullRequests
@@ -193,6 +182,11 @@ export class Manager {
     }
   }
   constructor(readonly store: Store, private changed: (notice: ServiceNotice) => void, onTerminalData?: (event: import('../shared/terminal').TerminalStreamEvent) => void) {
+    this.git = new GitService({
+      store, isClosing: () => this.closing, fileWriteCount: () => this.fileWrites.size, resultJobCount: () => this.resultJobs.size,
+      runningSessionIds: () => this.runs.keys(), guardAccount: id => this.guardAccount(id), checkProjectTasks: (id, cwd, root) => this.checkProjectTasks(id, cwd, root),
+      releaseDrivers: ids => this.releaseGitDrivers(ids), changed: notice => this.changed(notice),
+    })
     this.providers = new ModelProviders(store)
     this.profiles = new AgentProfiles(store, this.providers)
     this.usageDashboardService = new UsageDashboardService(store, this.profiles)
@@ -219,7 +213,7 @@ export class Manager {
     this.capabilityManagement = new CapabilityManagement(store.home, this.capabilities)
     this.taskQueue = new TaskQueue(store, this.delegations, {
       agent: id => this.agents.find(agent => agent.id === id), activeRuns: () => this.runs.size,
-      busy: () => this.closing || this.accounts.signingIn() || !!this.gitWrites.size || !!this.fileWrites.size || !!this.resultJobs.size,
+      busy: () => this.closing || this.accounts.signingIn() || !!this.git.writeCount || !!this.fileWrites.size || !!this.resultJobs.size,
       unavailable: id => { const session = this.store.session(id); return [...this.runs.keys(), ...this.codexTurns.ids()].some(key => this.store.session(key).cwd === session.cwd) },
       start: (entry, inputs, text) => { this.sendCore(entry.target.sessionId, text, [], entry, inputs) },
       stop: async (id, runId) => { if (this.runs.get(id)?.id === runId) await this.stop(id) }, changed: () => this.changed({}),
@@ -319,7 +313,7 @@ export class Manager {
   }
   private assertProfileIdle(id: string) {
     this.guardAccount(id)
-    if (this.closing || this.runs.size || this.codexTurns.ids().length || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size) throw new Error(t('请先结束正在进行的任务或检查，再修改账号配置。'))
+    if (this.closing || this.runs.size || this.codexTurns.ids().length || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.git.writeCount) throw new Error(t('请先结束正在进行的任务或检查，再修改账号配置。'))
   }
   async addAgentProfile(value: unknown) {
     if (this.closing) throw new Error(t('后台正在退出'))
@@ -425,7 +419,7 @@ export class Manager {
   async signInNativeAccount(id: NativeAccountAgent): Promise<void> {
     if (this.closing) throw new Error(t('后台正在退出'))
     this.guardAccount(id)
-    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.gitWrites.size) {
+    if (this.runs.size || this.probes.size || this.modelLoads.size || this.modelChecks.size || this.accounts.reading() || this.history.activeCount() || this.runtimeInspections.size || this.fileWrites.size || this.git.writeCount) {
       throw new Error(t('请先结束任务和 Agent 检查，再登录账号。'))
     }
     const command = this.agents.find(agent => agent.id === id)?.command
@@ -627,7 +621,7 @@ export class Manager {
       + this.accounts.activeCount() + this.history.activeCount() + this.terminalManager.activeCount() + this.taskQueue.activeCount()
       + this.capabilities.activeCount() + this.instructions.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount()
     const execution = this.runs.size + this.codexTurns.ids().length + this.jobs.size + this.probes.size + this.modelLoads.size + this.modelChecks.size
-    const workspace = this.gitWrites.size + this.fileWrites.size + this.resultJobs.size + this.terminalStarting
+    const workspace = this.git.writeCount + this.fileWrites.size + this.resultJobs.size + this.terminalStarting
     return services + execution + workspace + this.profileJobs.size + this.runtimeInspections.size
   }
   activeTerminalCount(): number {
@@ -725,7 +719,7 @@ export class Manager {
   prepareCapabilityRecovery(id: string, requestId: string, recoveryId: string) { return this.capabilityManagement.prepareRecovery(this.capabilitySession(id), requestId, recoveryId) }
   applyCapabilityChange(id: string, planId: string) {
     const session = this.capabilitySession(id), plan = this.capabilityManagement.take(session, planId)
-    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error(t('请先结束文件／Git 操作。')))
+    if (this.closing || this.resultJobs.size || this.git.writeCount || this.fileWrites.size) return Promise.reject(new Error(t('请先结束文件／Git 操作。')))
     if (this.runtimeInspections.size || this.runs.size || this.probes.size || this.modelChecks.size || this.modelLoads.size) return Promise.reject(new Error(t('请先结束 Agent 任务及连接检查。')))
     const job = (async () => {
       const affected: Session[] = [], root = await gitWorkspace.gitRoot(session.cwd)
@@ -749,7 +743,7 @@ export class Manager {
     if (this.closing || this.runtimeInspections.has(id) || this.runtimeInspections.size >= 2) return Promise.reject(new Error(t('请等待当前核验完成。')))
     const session = this.store.session(id), driver = this.drivers.get(id)
     if (!(driver instanceof CodexDriver) || !driver.process.alive) return Promise.reject(new Error(t('当前仅支持核验已有 Codex 会话进程；请先在此会话运行任务。')))
-    if (this.runs.has(id) || this.staleDrivers.has(id) || this.fileWrites.size || this.gitWrites.size) return Promise.reject(new Error(t('请等待运行结束；配置修改后需先运行新一轮再核验。')))
+    if (this.runs.has(id) || this.staleDrivers.has(id) || this.fileWrites.size || this.git.writeCount) return Promise.reject(new Error(t('请等待运行结束；配置修改后需先运行新一轮再核验。')))
     const job = (async (): Promise<CapabilityRuntimeReport> => {
       try {
         const inventory = await driver.capabilityInventory()
@@ -765,7 +759,7 @@ export class Manager {
   mcpConfigurationRecoveries(id: string) { return this.mcpConfiguration.recoveries(this.store.session(id)) }
   applyMcpConfiguration(id: string, planId: string) {
     const session = this.store.session(id), plan = this.mcpConfiguration.take(session, planId)
-    return this.gitWrite(id, async cwd => {
+    return this.git.write(id, async cwd => {
       const root = await gitWorkspace.gitRoot(cwd), affected: Session[] = []
       for (const candidate of this.store.sessions()) if (await gitWorkspace.gitRoot(candidate.cwd) === root) {
         this.store.tasks.assertCanRun(candidate.id); affected.push(candidate)
@@ -792,7 +786,7 @@ export class Manager {
   cancelCapabilityInspection(id: string) { this.capabilitySession(id); return this.capabilities.cancel(id) }
   checkAgentModel(id: string): void {
     this.guardAccount(id)
-    if (this.fileWrites.size || this.gitWrites.size) throw new Error(t('请等待文件或配置保存完成。'))
+    if (this.fileWrites.size || this.git.writeCount) throw new Error(t('请等待文件或配置保存完成。'))
     if (this.closing) throw new Error(t('后台正在退出'))
     const agent = this.agents.find(agent => agent.id === agentId(id))
     if (!agent?.supported || !agent.command) throw new Error(t('请先配置可用的 Agent 执行路径。'))
@@ -846,7 +840,7 @@ export class Manager {
   }
   private loadModels(id: import('../shared/protocol').AgentId, cwd: string, boundProfile?: string): Promise<AgentModel[]> {
     this.guardAccount(id)
-    if (this.fileWrites.size || this.gitWrites.size) return Promise.reject(new Error(t('请等待文件或配置保存完成。')))
+    if (this.fileWrites.size || this.git.writeCount) return Promise.reject(new Error(t('请等待文件或配置保存完成。')))
     if (this.closing) return Promise.reject(new Error(t('后台正在退出')))
     const selection = this.accounts.selection(id)
     const profileId = boundProfile ?? selection.profileId
@@ -989,7 +983,7 @@ export class Manager {
     if (this.closing) throw new Error(t('后台正在退出'))
     if (isScratchProject(id)) throw new Error(t('无法移除默认临时工作区。'))
     this.store.project(id)
-    if (this.fileWrites.size || this.gitWrites.size) throw new Error(t('请等待文件或 Git 操作完成后再移除项目。'))
+    if (this.fileWrites.size || this.git.writeCount) throw new Error(t('请等待文件或 Git 操作完成后再移除项目。'))
     const sessions = this.store.sessions().filter(session => session.projectId === id)
     if (sessions.some(session => this.runs.has(session.id) || this.codexTurns.has(session.id))) {
       throw new Error(t('请先停止该项目下正在运行的会话，再移除项目。'))
@@ -1006,9 +1000,7 @@ export class Manager {
       this.staleDrivers.delete(session.id)
       this.activityFailures.delete(session.id)
     }
-    for (const [key, value] of this.branchPlans) if (workspaceIds.has(value.sessionId)) this.branchPlans.delete(key)
-    for (const [key, value] of this.operationPlans) if (workspaceIds.has(value.sessionId)) this.operationPlans.delete(key)
-    for (const [key, value] of this.pushPlans) if (workspaceIds.has(value.sessionId)) { value.abort.abort(); this.pushPlans.delete(key) }
+    this.git.forget(sessionId => workspaceIds.has(sessionId))
     const terminals = this.terminalManager.list().filter(info => workspaceIds.has(info.sessionId))
     await Promise.allSettled(terminals.map(info => this.terminalManager.close(info.sessionId, info.id)))
     if (this.closing) throw new Error(t('后台正在退出'))
@@ -1036,7 +1028,7 @@ export class Manager {
   }
   probeAgent(id: string): Promise<AgentProbe> {
     this.guardAccount(id)
-    if (this.fileWrites.size || this.gitWrites.size) return Promise.reject(new Error(t('请等待文件或配置保存完成。')))
+    if (this.fileWrites.size || this.git.writeCount) return Promise.reject(new Error(t('请等待文件或配置保存完成。')))
     if (this.closing) return Promise.reject(new Error(t('后台正在退出')))
     agentId(id)
     const existing = this.probes.get(id)
@@ -1080,7 +1072,7 @@ export class Manager {
   }
   private async sessionWorkspace(input: CreateSession, selection: AccountSelection) {
     if (this.closing) throw new Error(t('后台正在退出'))
-    if (this.gitWrites.size) throw new Error(t('Git 操作正在进行，请完成后再创建会话。'))
+    if (this.git.writeCount) throw new Error(t('Git 操作正在进行，请完成后再创建会话。'))
     this.guardAccount(input.agentId)
     this.accounts.assertCurrent(selection)
     const agent = this.agents.find(a => a.id === input.agentId)
@@ -1092,7 +1084,7 @@ export class Manager {
     const project = this.store.project(input.projectId)
     if (historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
     this.accounts.assertCurrent(selection)
-    if (this.gitWrites.size) throw new Error(t('Git 操作正在进行，请完成后再创建会话。'))
+    if (this.git.writeCount) throw new Error(t('Git 操作正在进行，请完成后再创建会话。'))
     const workspace = scratch
       ? await (async () => {
         const cwd = join(this.store.ensureScratchDir(), randomUUID().slice(0, 12))
@@ -1157,11 +1149,11 @@ export class Manager {
   prepareDelegation(parentId: string, revision: number, input: DelegateInput) {
     this.delegationAgent(input)
     const parent = this.store.tasks.get(parentId)
-    return this.gitWrite(parent.currentSessionId, () => this.delegations.prepare(parentId, revision, input))
+    return this.git.write(parent.currentSessionId, () => this.delegations.prepare(parentId, revision, input))
   }
   async applyDelegation(parentId: string, planId: string) {
     this.delegationAgent(this.delegations.input(parentId, planId))
-    return this.gitWrite(this.store.tasks.get(parentId).currentSessionId, async () => {
+    return this.git.write(this.store.tasks.get(parentId).currentSessionId, async () => {
       const task = await this.delegations.apply(parentId, planId)
       const childSession = this.store.session(task.currentSessionId)
       const project = this.store.project(childSession.projectId)
@@ -1173,27 +1165,26 @@ export class Manager {
     })
   }
   discardDelegation(parentId: string, planId: string) { this.delegations.discard(parentId, planId) }
-  prepareTaskResult(childId: string, revision: number, summary: string) { return this.gitWrite(this.store.tasks.get(childId).currentSessionId, async () => { await this.taskQueue.assertReview(childId); return this.delegations.prepareResult(childId, revision, summary) }) }
-  applyTaskResult(childId: string, planId: string) { return this.gitWrite(this.store.tasks.get(childId).currentSessionId, async () => { await this.taskQueue.assertReview(childId); await this.delegations.applyResult(childId, planId); this.changed({}) }) }
+  prepareTaskResult(childId: string, revision: number, summary: string) { return this.git.write(this.store.tasks.get(childId).currentSessionId, async () => { await this.taskQueue.assertReview(childId); return this.delegations.prepareResult(childId, revision, summary) }) }
+  applyTaskResult(childId: string, planId: string) { return this.git.write(this.store.tasks.get(childId).currentSessionId, async () => { await this.taskQueue.assertReview(childId); await this.delegations.applyResult(childId, planId); this.changed({}) }) }
   discardTaskResult(childId: string, planId: string) { this.delegations.discardResult(childId, planId) }
   async taskResultFeedback(parentId: string, childId: string) { await this.taskQueue.assertReview(childId); return this.delegations.feedback(parentId, childId) }
   taskQueueView(parentId: string) { return this.store.taskQueue.view(parentId) }
   setTaskDependencies(childId: string, revision: number, dependencies: string[]) { this.store.taskQueue.setDependencies(childId, revision, dependencies); this.changed({}) }
-  prepareTaskQueue(parentId: string, revision: number, taskIds: string[], concurrency: number) { return this.gitWrite(this.store.tasks.get(parentId).currentSessionId, () => this.taskQueue.prepare(parentId, revision, taskIds, concurrency)) }
-  applyTaskQueue(parentId: string, planId: string) { return this.gitWrite(this.store.tasks.get(parentId).currentSessionId, () => this.taskQueue.apply(parentId, planId)) }
+  prepareTaskQueue(parentId: string, revision: number, taskIds: string[], concurrency: number) { return this.git.write(this.store.tasks.get(parentId).currentSessionId, () => this.taskQueue.prepare(parentId, revision, taskIds, concurrency)) }
+  applyTaskQueue(parentId: string, planId: string) { return this.git.write(this.store.tasks.get(parentId).currentSessionId, () => this.taskQueue.apply(parentId, planId)) }
   discardTaskQueue(parentId: string, planId: string) { this.taskQueue.discard(parentId, planId) }
   controlTaskQueue(parentId: string, batchId: string, revision: number, action: 'pause' | 'resume' | 'cancel') { this.taskQueue.control(parentId, batchId, revision, action) }
   cancelQueuedTask(parentId: string, entryId: string) { return this.taskQueue.cancel(parentId, entryId) }
   pullRequestContext(id: string) { return this.pullRequests.context(id) }
   configureGitHub(command: string) {
-    if (this.closing || this.gitWrites.size) return Promise.reject(new Error(t('请等待当前 Git／PR 操作完成。')))
-    const job = this.pullRequests.configure(command).finally(() => { this.gitWrites.delete(job); this.changed({}) })
-    this.gitWrites.add(job); return job
+    if (this.closing || this.git.writeCount) return Promise.reject(new Error(t('请等待当前 Git／PR 操作完成。')))
+    return this.git.trackWrite(this.pullRequests.configure(command), () => this.changed({}))
   }
-  preparePullRequest(id: string, requestId: string, input: PullRequestInput) { return this.gitWrite(id, () => this.pullRequests.prepare(id, requestId, input)) }
+  preparePullRequest(id: string, requestId: string, input: PullRequestInput) { return this.git.write(id, () => this.pullRequests.prepare(id, requestId, input)) }
   discardPullRequest(id: string, requestId: string) { this.pullRequests.discard(id, requestId) }
-  applyPullRequest(id: string, planId: string) { return this.gitWrite(id, () => this.pullRequests.apply(id, planId)) }
-  acknowledgePullRequestAttempt(id: string, attemptId: string) { return this.gitWrite(id, async () => this.pullRequests.acknowledge(id, attemptId)) }
+  applyPullRequest(id: string, planId: string) { return this.git.write(id, () => this.pullRequests.apply(id, planId)) }
+  acknowledgePullRequestAttempt(id: string, attemptId: string) { return this.git.write(id, async () => this.pullRequests.acknowledge(id, attemptId)) }
   editTask(id: string, revision: number, content: TaskContent) {
     const task = this.store.tasks.edit(id, revision, content); this.changed({}); return task
   }
@@ -1211,7 +1202,7 @@ export class Manager {
   private async transitionTaskCore(id: string, revision: number, action: TaskAction, note = '') {
     const task = this.store.tasks.get(id)
     this.store.tasks.assertRevision(task, revision); this.store.tasks.assertIdle(task)
-    if (this.gitWrites.size || this.fileWrites.size) throw new Error(t('请等待 Git 操作或文件保存完成后再验收。'))
+    if (this.git.writeCount || this.fileWrites.size) throw new Error(t('请等待 Git 操作或文件保存完成后再验收。'))
     let reviewRevision: string | null = null
     let prepared: Awaited<ReturnType<Manager['currentTaskResult']>> | undefined
     let receipt: TaskResultReceipt | null = null
@@ -1242,7 +1233,7 @@ export class Manager {
       const afterState = await gitWorkspace.gitState(this.store.session(task.currentSessionId).cwd)
       if (afterState.revision !== state.revision) throw new Error(t('采集期间工作目录已变化，请重新提交验收。'))
       reviewRevision = state.isGit ? state.revision : !receipt && action === 'accept' ? task.reviewRevision : 'run-files:' + createHash('sha256').update(JSON.stringify([task.latestRun?.id, checked])).digest('hex')
-      if (this.gitWrites.size || this.fileWrites.size) throw new Error(t('请等待 Git 操作或文件保存完成后再验收。'))
+      if (this.git.writeCount || this.fileWrites.size) throw new Error(t('请等待 Git 操作或文件保存完成后再验收。'))
     }
     if (this.closing) throw new Error(t('后台正在退出'))
     const result = this.store.tasks.transition(id, revision, action, note, reviewRevision, updated => {
@@ -1279,7 +1270,7 @@ export class Manager {
   private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection, executionMode: ExecutionMode = 'default'): string {
     if (this.runtimeInspections.has(id)) throw new Error(t('请等待此会话能力核验完成。'))
     if (this.closing) throw new Error(t('后台正在退出'))
-    if (this.gitWrites.size) throw new Error(t('Git 操作正在进行，请完成后再发送任务。'))
+    if (this.git.writeCount) throw new Error(t('Git 操作正在进行，请完成后再发送任务。'))
     if (this.fileWrites.size) throw new Error(t('文件正在保存，请完成后再发送任务。'))
     const session = this.store.session(id)
     const agent = this.agents.find(a => a.id === session.agentId)
@@ -1495,7 +1486,7 @@ export class Manager {
         this.activityFailures.set(id, run.activity.failure(failure.message))
         if (this.activityFailures.size > 200) this.activityFailures.delete(this.activityFailures.keys().next().value!)
       }
-      this.sessionGitReader.invalidate(this.store.session(id).cwd)
+      this.git.invalidate(this.store.session(id).cwd)
       this.runs.delete(id); this.taskQueue.finish(run.id, state); this.changed({ sessionId: id })
       const finishedSession = this.store.session(id)
       if (!run.cancelled) {
@@ -1702,7 +1693,7 @@ export class Manager {
   }
   rename(id: string, title: string): void { this.store.rename(id, title); this.changed({ sessionId: id }) }
   archive(id: string, archived: boolean): void {
-    if (this.gitWrites.size) throw new Error(t('请等待 Git 操作完成。'))
+    if (this.git.writeCount) throw new Error(t('请等待 Git 操作完成。'))
     if (this.fileWrites.size) throw new Error(t('请等待文件保存完成。'))
     if (this.runs.has(id)) throw new Error(t('请先停止会话'))
     this.drivers.get(id)?.dispose(); this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id)
@@ -1711,7 +1702,7 @@ export class Manager {
   }
   async deleteSession(id: string): Promise<void> {
     if (this.closing) throw new Error(t('后台正在退出'))
-    if (this.gitWrites.size) throw new Error(t('请等待 Git 操作完成。'))
+    if (this.git.writeCount) throw new Error(t('请等待 Git 操作完成。'))
     if (this.fileWrites.size) throw new Error(t('请等待文件保存完成。'))
     if (this.resultJobs.size) throw new Error(t('结果仍在处理，请完成后再操作。'))
     if (this.runs.has(id) || this.codexTurns.has(id)) throw new Error(t('请先停止正在运行的会话，再删除。'))
@@ -1723,9 +1714,7 @@ export class Manager {
     this.staleDrivers.delete(id)
     this.activityFailures.delete(id)
     this.codexTurns.detach(id)
-    for (const [key, value] of this.branchPlans) if (value.sessionId === id) this.branchPlans.delete(key)
-    for (const [key, value] of this.operationPlans) if (value.sessionId === id) this.operationPlans.delete(key)
-    for (const [key, value] of this.pushPlans) if (value.sessionId === id) { value.abort.abort(); this.pushPlans.delete(key) }
+    this.git.forget(sessionId => sessionId === id)
     const terminals = this.terminalManager.list(id)
     await Promise.allSettled(terminals.map(info => this.terminalManager.close(info.sessionId, info.id)))
     if (this.closing) throw new Error(t('后台正在退出'))
@@ -1756,7 +1745,7 @@ export class Manager {
   searchText(id: string, query: string, options?: import('../shared/files').TextSearchOptions) { return searchWorkspaceText(this.store.workspace(id).cwd, query, options) }
   readWorkspaceFile(id: string, path: string) { return readWorkspaceFile(this.store.workspace(id).cwd, path) }
   private runWorkspaceFileWrite<T>(id: string, work: (session: ReturnType<Store['workspace']>) => Promise<T>): Promise<T> {
-    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error(t('后台、Git 操作或文件保存尚未结束，请稍后重试。')))
+    if (this.closing || this.resultJobs.size || this.git.writeCount || this.fileWrites.size) return Promise.reject(new Error(t('后台、Git 操作或文件保存尚未结束，请稍后重试。')))
     const session = this.store.workspace(id)
     if (session.archived) return Promise.reject(new Error(t('请先恢复归档会话。')))
     this.store.tasks.assertCanRun(id)
@@ -1827,165 +1816,40 @@ export class Manager {
   resizeTerminal(id: string, terminalId: string, cols: number, rows: number) { return this.terminalManager.resize(id, terminalId, cols, rows) }
   closeTerminal(id: string, terminalId: string) { return this.terminalManager.close(id, terminalId) }
   diff(id: string, path: string) { return diff(this.store.workspace(id), path) }
-  gitConflict(id: string, path: string, revision: string) { return gitConflicts.gitConflict(this.store.workspace(id).cwd, path, revision) }
-  private conflictWrite(id: string, path: string, action: (cwd: string) => Promise<void>) {
-    this.store.tasks.assertCanRun(id)
-    return this.gitWrite(id, async cwd => {
-      const root = await gitWorkspace.gitRoot(cwd)
-      try { await action(cwd) }
-      finally {
-        // A file may have been saved even when the final verification fails.
-        // Invalidate acceptance conservatively without changing task baselines.
-        const affected = new Set<string>()
-        for (const session of this.store.sessions()) if (await gitWorkspace.gitRoot(session.cwd) === root) affected.add(session.id)
-        for (const task of this.store.tasks.list()) if (task.status === 'review' && task.sessionIds.some(key => affected.has(key))) this.store.tasks.fileSaved(task.id, id, path)
-      }
-    })
+  private async releaseGitDrivers(sessionIds: readonly string[]) {
+    for (const id of sessionIds) {
+      const driver = this.drivers.get(id)
+      if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); this.driverModes.delete(id); this.driverLastActive.delete(id) }
+    }
   }
-  saveGitConflict(id: string, path: string, revision: string, version: string, text: string) { return this.conflictWrite(id, path, cwd => gitConflicts.saveGitConflict(cwd, path, revision, version, text)) }
-  resolveGitConflict(id: string, path: string, revision: string, version: string) { return this.conflictWrite(id, path, cwd => gitConflicts.resolveGitConflict(cwd, path, revision, version)) }
-  gitState(id: string) { return gitWorkspace.gitState(this.store.workspace(id).cwd) }
-  prepareGitOperation(id: string, action: GitOperationAction, revision: string): Promise<GitOperationPlan> {
-    this.store.tasks.assertCanRun(id)
-    return this.gitWrite(id, async cwd => {
-      const plan = await prepareOperation(cwd, action, revision)
-      for (const [key, value] of this.operationPlans) if (value.sessionId === id || value.plan.expiresAt < Date.now()) this.operationPlans.delete(key)
-      if (this.operationPlans.size >= 16) this.operationPlans.delete(this.operationPlans.keys().next().value!)
-      this.operationPlans.set(plan.id, { sessionId: id, plan })
-      const { snapshotRevision: _snapshot, indexSignature: _index, ...publicPlan } = plan
-      return publicPlan
-    })
-  }
-  discardGitOperation(id: string, planId: string): void {
-    if (this.operationPlans.get(planId)?.sessionId === id) this.operationPlans.delete(planId)
-  }
-  applyGitOperation(id: string, planId: string) {
-    const pending = this.operationPlans.get(planId)
-    if (!pending || pending.sessionId !== id) return Promise.reject(new Error(t('Git 操作检查已失效，请重新检查。')))
-    this.store.tasks.assertCanRun(id); this.operationPlans.delete(planId)
-    return this.gitWrite(id, async cwd => {
-      const affected = [] as import('../shared/protocol').Session[]
-      for (const session of this.store.sessions()) if (await gitWorkspace.gitRoot(session.cwd) === pending.plan.root) affected.push(session)
-      for (const session of affected) {
-        const driver = this.drivers.get(session.id)
-        if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id); this.driverModes.delete(session.id); this.driverLastActive.delete(session.id) }
-      }
-      const result = await applyOperation(cwd, pending.plan, join(this.store.home, 'git-recovery'))
-      const ids = new Set(affected.map(session => session.id))
-      for (const task of this.store.tasks.list()) if (task.sessionIds.some(key => ids.has(key))) this.store.tasks.gitOperationChanged(task.id, id, `${pending.plan.action} ${pending.plan.kind} · ${result.status}`)
-      return result
-    })
-  }
-  gitRepository(id: string) { return gitHistory.gitRepository(this.store.workspace(id).cwd) }
-  gitRemotes(id: string) { return gitRemotes.gitRemotes(this.store.workspace(id).cwd) }
-  gitSync(id: string, mode: GitSyncMode = 'pull') {
-    return this.gitWrite(id, async cwd => {
-      const result = await syncGitRemote(cwd, mode)
-      if (result.workspaceChanged) this.changed({})
-      return result
-    })
-  }
-  prepareGitPush(id: string, requestId: string, input: GitPushInput): Promise<GitPushPlan> {
-    this.store.workspace(id)
-    if (this.pushPlans.has(requestId)) return Promise.reject(new Error(t('推送检查标识已使用，请重新检查。')))
-    for (const [key, value] of this.pushPlans) if (value.sessionId === id || value.plan && value.plan.view.expiresAt <= Date.now()) { value.abort.abort(); this.pushPlans.delete(key) }
-    if (this.pushPlans.size >= 16) return Promise.reject(new Error(t('待确认推送过多，请先关闭已有检查。')))
-    const pending = { sessionId: id, abort: new AbortController(), plan: undefined as PushPlan | undefined }
-    this.pushPlans.set(requestId, pending)
-    return this.gitWrite(id, async cwd => {
-      const plan = await preparePush(cwd, randomUUID(), input, pending.abort.signal)
-      if (pending.abort.signal.aborted || this.pushPlans.get(requestId) !== pending) throw new Error(t('推送检查已取消。'))
-      pending.plan = plan
-      return plan.view
-    }).catch(error => { if (this.pushPlans.get(requestId) === pending) this.pushPlans.delete(requestId); throw error })
-  }
-  discardGitPush(id: string, requestId: string): void {
-    const entry = [...this.pushPlans].find(([key, value]) => value.sessionId === id && (key === requestId || value.plan?.view.id === requestId))
-    if (entry) { entry[1].abort.abort(); this.pushPlans.delete(entry[0]) }
-  }
-  applyGitPush(id: string, planId: string) {
-    const entry = [...this.pushPlans].find(([, value]) => value.sessionId === id && value.plan?.view.id === planId), pending = entry?.[1]
-    if (!entry || !pending?.plan) return Promise.reject(new Error(t('推送检查已失效，请重新检查。')))
-    this.pushPlans.delete(entry[0])
-    const plan = pending.plan
-    return this.gitWrite(id, async cwd => {
-      const result = await applyPush(cwd, plan)
-      if (result.localChanged) {
-        const affected = new Set<string>()
-        for (const session of this.store.sessions()) if (await gitWorkspace.gitRoot(session.cwd) === plan.view.root) affected.add(session.id)
-        for (const task of this.store.tasks.list()) if (task.sessionIds.some(key => affected.has(key))) this.store.tasks.gitPushChanged(task.id, id)
-      }
-      return result
-    })
-  }
-  prepareGitBranch(id: string, action: GitBranchAction, revision: string): Promise<GitBranchPlan> {
-    this.store.tasks.assertCanRun(id)
-    return this.gitWrite(id, async cwd => {
-      const plan = await prepareBranch(cwd, action, revision)
-      for (const [key, value] of this.branchPlans) if (value.plan.expiresAt < Date.now() || value.sessionId === id) this.branchPlans.delete(key)
-      if (this.branchPlans.size >= 32) this.branchPlans.delete(this.branchPlans.keys().next().value!)
-      this.branchPlans.set(plan.id, { sessionId: id, plan })
-      const { repositoryRevision: _refs, workspaceRevision: _files, ...publicPlan } = plan
-      return publicPlan
-    })
-  }
-  applyGitBranch(id: string, planId: string) {
-    const pending = this.branchPlans.get(planId)
-    if (!pending || pending.sessionId !== id) return Promise.reject(new Error(t('分支操作检查已失效，请重新检查。')))
-    this.store.tasks.assertCanRun(id)
-    this.branchPlans.delete(planId)
-    return this.gitWrite(id, async cwd => {
-      const affected = [] as import('../shared/protocol').Session[]
-      if (pending.plan.action.kind === 'switch') {
-        for (const session of this.store.sessions()) if (await gitWorkspace.gitRoot(session.cwd) === pending.plan.root) affected.push(session)
-        // Idle adapters may cache directory state. Reconnect the same native
-        // sessions on the next send rather than reuse an old process after switch.
-        for (const session of affected) {
-          const driver = this.drivers.get(session.id)
-          if (driver) { driver.dispose(); await driver.process.closed; this.drivers.delete(session.id); this.driverModes.delete(session.id); this.driverLastActive.delete(session.id) }
-        }
-      }
-      try { return await applyBranch(cwd, pending.plan) }
-      finally {
-        if (pending.plan.action.kind === 'switch') {
-          const current = await gitHistory.gitRepository(cwd).catch(() => null)
-          if (!current || current.head !== pending.plan.fromOid || current.currentRef !== pending.plan.fromRef) {
-            const ids = new Set(affected.map(session => session.id))
-            for (const task of this.store.tasks.list()) if (task.status === 'review' && task.sessionIds.some(key => ids.has(key))) this.store.tasks.branchChanged(task.id, id, current?.currentRef ?? t('分离 HEAD／状态待核对'))
-          }
-        }
-      }
-    })
-  }
-  gitLog(id: string, input: GitLogInput) { return gitHistory.gitLog(this.store.workspace(id).cwd, input) }
-  gitComparison(id: string, from: string | null, to: string) { return gitHistory.gitComparison(this.store.workspace(id).cwd, from, to, true) }
-  gitBranchComparison(id: string, base: string, tip: string) { return gitHistory.gitBranchComparison(this.store.workspace(id).cwd, base, tip) }
-  gitHistoryPatch(id: string, from: string | null, to: string, path: string) { return gitHistory.gitHistoryPatch(this.store.workspace(id).cwd, from, to, path) }
-  gitHistoryFile(id: string, oid: string, path: string) { return gitHistory.gitHistoryFile(this.store.workspace(id).cwd, oid, path) }
-  gitPreview(id: string, path: string, side: GitSide, revision: string) { return gitWorkspace.gitPreview(this.store.workspace(id).cwd, path, side, revision) }
-  private gitWrite<T>(id: string, action: (cwd: string) => Promise<T>): Promise<T> {
-    if (this.closing || this.resultJobs.size || this.gitWrites.size || this.fileWrites.size) return Promise.reject(new Error(t('后台正在退出或已有 Git／文件保存操作，请稍后重试。')))
-    const session = this.store.workspace(id)
-    if ('agentId' in session) this.guardAccount(session.agentId)
-    if (this.resultJobs.size) throw new Error(t('结果仍在处理，请完成后再操作。'))
-    if (session.archived) return Promise.reject(new Error(t('请先恢复归档会话。')))
-    const job = (async () => {
-      const root = await gitWorkspace.gitRoot(session.cwd)
-      await this.checkProjectTasks(id, session.cwd, root)
-      if (!root) throw new Error(t('当前工作目录不属于 Git 仓库。'))
-      for (const key of this.runs.keys()) if (await gitWorkspace.gitRoot(this.store.session(key).cwd) === root) throw new Error(t('此工作副本仍有 Agent 任务运行，请先结束或停止任务。'))
-      if (this.closing) throw new Error(t('后台正在退出'))
-      return action(session.cwd)
-    })().finally(() => { this.gitWrites.delete(job); this.changed('agentId' in session ? { sessionId: id } : {}) })
-    this.gitWrites.add(job); return job
-  }
-  gitStage(id: string, path: string, revision: string, unstage = false) { return this.gitWrite(id, cwd => gitWorkspace.gitStage(cwd, path, revision, unstage)) }
-  gitStageAll(id: string, side: GitSide, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitStageAll(cwd, side, revision)) }
-  gitRestoreUnstaged(id: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitRestoreUnstaged(cwd, revision)) }
-  gitRestoreFile(id: string, path: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitRestoreFile(cwd, path, revision)) }
-  gitApplyHunk(id: string, path: string, side: GitSide, revision: string, hunkId: string) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyHunk(cwd, path, side, revision, hunkId)) }
-  gitApplyLines(id: string, path: string, side: GitSide, revision: string, lineIds: string[]) { return this.gitWrite(id, cwd => gitWorkspace.gitApplyLines(cwd, path, side, revision, lineIds)) }
-  gitCommit(id: string, message: string, revision: string) { return this.gitWrite(id, cwd => gitWorkspace.gitCommit(cwd, message, revision)) }
+  gitConflict(id: string, path: string, revision: string) { return this.git.gitConflict(id, path, revision) }
+  saveGitConflict(id: string, path: string, revision: string, version: string, text: string) { return this.git.saveGitConflict(id, path, revision, version, text) }
+  resolveGitConflict(id: string, path: string, revision: string, version: string) { return this.git.resolveGitConflict(id, path, revision, version) }
+  gitState(id: string) { return this.git.gitState(id) }
+  prepareGitOperation(id: string, action: GitOperationAction, revision: string): Promise<GitOperationPlan> { return this.git.prepareGitOperation(id, action, revision) }
+  discardGitOperation(id: string, planId: string): void { this.git.discardGitOperation(id, planId) }
+  applyGitOperation(id: string, planId: string) { return this.git.applyGitOperation(id, planId) }
+  gitRepository(id: string) { return this.git.gitRepository(id) }
+  gitRemotes(id: string) { return this.git.gitRemotes(id) }
+  gitSync(id: string, mode: GitSyncMode = 'pull') { return this.git.gitSync(id, mode) }
+  prepareGitPush(id: string, requestId: string, input: GitPushInput): Promise<GitPushPlan> { return this.git.prepareGitPush(id, requestId, input) }
+  discardGitPush(id: string, requestId: string): void { this.git.discardGitPush(id, requestId) }
+  applyGitPush(id: string, planId: string) { return this.git.applyGitPush(id, planId) }
+  prepareGitBranch(id: string, action: GitBranchAction, revision: string): Promise<GitBranchPlan> { return this.git.prepareGitBranch(id, action, revision) }
+  applyGitBranch(id: string, planId: string) { return this.git.applyGitBranch(id, planId) }
+  gitLog(id: string, input: GitLogInput) { return this.git.gitLog(id, input) }
+  gitComparison(id: string, from: string | null, to: string) { return this.git.gitComparison(id, from, to) }
+  gitBranchComparison(id: string, base: string, tip: string) { return this.git.gitBranchComparison(id, base, tip) }
+  gitHistoryPatch(id: string, from: string | null, to: string, path: string) { return this.git.gitHistoryPatch(id, from, to, path) }
+  gitHistoryFile(id: string, oid: string, path: string) { return this.git.gitHistoryFile(id, oid, path) }
+  gitPreview(id: string, path: string, side: GitSide, revision: string) { return this.git.gitPreview(id, path, side, revision) }
+  gitStage(id: string, path: string, revision: string, unstage = false) { return this.git.gitStage(id, path, revision, unstage) }
+  gitStageAll(id: string, side: GitSide, revision: string) { return this.git.gitStageAll(id, side, revision) }
+  gitRestoreUnstaged(id: string, revision: string) { return this.git.gitRestoreUnstaged(id, revision) }
+  gitRestoreFile(id: string, path: string, revision: string) { return this.git.gitRestoreFile(id, path, revision) }
+  gitApplyHunk(id: string, path: string, side: GitSide, revision: string, hunkId: string) { return this.git.gitApplyHunk(id, path, side, revision, hunkId) }
+  gitApplyLines(id: string, path: string, side: GitSide, revision: string, lineIds: string[]) { return this.git.gitApplyLines(id, path, side, revision, lineIds) }
+  gitCommit(id: string, message: string, revision: string) { return this.git.gitCommit(id, message, revision) }
   async handoff(id: string, target: string, instruction: string) {
     const source = this.store.session(id)
     this.store.tasks.assertCanRun(id)
@@ -2148,11 +2012,10 @@ export class Manager {
     await this.taskQueue.close()
     this.delegations.close()
     this.pullRequests.close()
-    for (const value of this.pushPlans.values()) value.abort.abort()
-    this.pushPlans.clear()
+    this.git.abortPending()
     await Promise.allSettled(this.fileWrites)
     await this.terminalManager.dispose()
-    await Promise.allSettled(this.gitWrites)
+    await this.git.drain()
     await Promise.allSettled(this.resultJobs.keys())
     // Drain executions and history before clearing credentials or closing SQLite.
     for (const check of this.modelChecks.values()) check.abort.abort()
@@ -2168,7 +2031,7 @@ export class Manager {
     await historyStopped
     await controlsStopped
     await this.metrics.close()
-    await this.sessionGitReader.close()
+    await this.git.close()
     await this.accounts.close()
     this.profiles.close()
     this.providers.close()

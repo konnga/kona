@@ -1,9 +1,9 @@
-import { t } from '../shared/i18n'
-import type { GitSyncMode, GitSyncResult } from '../shared/git-remotes'
-import { git as command, GitCommandError } from './git-command'
-import { gitRepository } from './git-history'
-import { remoteSnapshot } from './git-remotes'
-import { gitState } from './git-workspace'
+import { t } from '../../shared/i18n'
+import type { GitSyncMode, GitSyncResult } from '../../shared/git-remotes'
+import { git as command, GitCommandError } from './command'
+import { gitRepository } from './history'
+import { remoteSnapshot } from './remotes'
+import { gitState } from './workspace'
 
 const git = (root: string, args: string[]) => command(root, ['--no-replace-objects', '-c', 'core.fsmonitor=false', ...args])
 const networkOptions = [
