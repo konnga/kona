@@ -29,6 +29,7 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
     .add('git.conflict', z.object({ method: z.literal('git.conflict'), id: short, path: z.string().min(1).max(4096), revision: hash64 }), (p, { manager }) => manager.gitConflict(p.id, p.path, p.revision))
     .add('git.conflict-save', z.object({ method: z.literal('git.conflict-save'), id: short, path: z.string().min(1).max(4096), revision: hash64, version: hash64, text: z.string().max(1048576) }), (p, { manager }) => manager.saveGitConflict(p.id, p.path, p.revision, p.version, p.text))
     .add('git.conflict-resolve', z.object({ method: z.literal('git.conflict-resolve'), id: short, path: z.string().min(1).max(4096), revision: hash64, version: hash64 }), (p, { manager }) => manager.resolveGitConflict(p.id, p.path, p.revision, p.version))
+    .add('git.init', z.object({ method: z.literal('git.init'), id: short }), (p, { manager }) => manager.gitInit(p.id))
     .add('git.state', z.object({ method: z.literal('git.state'), id: short }), (p, { manager }) => manager.gitState(p.id))
     .add('git.operation-prepare', z.object({ method: z.literal('git.operation-prepare'), id: short, action: z.enum(['continue', 'abort']), revision: hash64 }), (p, { manager }) => manager.prepareGitOperation(p.id, p.action, p.revision))
     .add('git.operation-apply', z.object({ method: z.literal('git.operation-apply'), id: short, planId: z.string().uuid() }), (p, { manager }) => manager.applyGitOperation(p.id, p.planId))

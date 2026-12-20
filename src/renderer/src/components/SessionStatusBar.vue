@@ -4,19 +4,20 @@ import ActionButton from './ActionButton.vue'
 import SessionUsageChart from './SessionUsageChart.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover, BScrollArea, BSearchField, BSpinner } from '@buddy-ui/vue'
-import { Check, ChevronDown, ChevronLeft, Clock3, Coins, Folder, GitBranch, GitCompare, Lock, RefreshCw, X } from '@lucide/vue'
-import type { AgentInfo, Session } from '../../../shared/protocol'
+import { Check, ChevronDown, ChevronLeft, Clock3, Coins, Download, ExternalLink, Folder, GitBranch, GitCompare, Lock, RefreshCw, X } from '@lucide/vue'
+import type { AgentInfo, Project, Session } from '../../../shared/protocol'
+import type { GitEnvironment } from '../../../shared/desktop'
 import type { SessionGit, SessionGitCounts, SessionMetrics } from '../../../shared/session-metrics'
 import type { GitBranch as GitBranchInfo, GitRepository } from '../../../shared/git-history'
 import type { GitBranchPlan } from '../../../shared/git-branches'
 import { readSessionGit } from '../session-status-read'
 import { runtimeUpdateRequired, type RuntimeStatus } from '../../../shared/runtime'
-import { isScratchProject, type WorkspaceContext } from '../../../shared/workspace'
+import { isScratchProject, projectWorkspace, type WorkspaceContext } from '../../../shared/workspace'
 import type { NativeTurnActivity } from '../../../shared/native-history'
 import type { TaskRun } from '../../../shared/tasks'
 import { invalidateWorkspaceFiles, workspaceDirtyFiles } from '../file-drafts'
 import { useAppToast } from '../toast'
-const props = defineProps<{ nativeActivity?: NativeTurnActivity | null; session: Session; sessions?: WorkspaceContext[]; agent: AgentInfo | undefined; available: boolean; runtime: RuntimeStatus; active: boolean; latestRun: TaskRun | undefined }>()
+const props = defineProps<{ nativeActivity?: NativeTurnActivity | null; session?: Session | null; project?: Project | null; sessions?: WorkspaceContext[]; agent: AgentInfo | undefined; available: boolean; runtime: RuntimeStatus; active: boolean; latestRun?: TaskRun | undefined }>()
 const emit = defineEmits<{ changes: [] }>()
 const toast = useAppToast()
 const metrics = ref<SessionMetrics | null>(null), git = ref<SessionGit | null>(null), now = ref(Date.now()), metricError = ref('')
@@ -36,7 +37,18 @@ const switchPlan = ref<GitBranchPlan | null>(null)
 const switchError = ref('')
 const switchBusy = ref(false)
 const switchApplying = ref(false)
-const running = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
+const gitEnv = ref<GitEnvironment | null>(null)
+const gitEnvLoading = ref(false)
+const installingGitClt = ref(false)
+const gitInitializing = ref(false)
+const gitInitError = ref('')
+const gitGuideNotice = ref('')
+const gitGuideError = ref('')
+const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
+const workspaceId = computed(() => props.session?.id ?? (props.project && !isScratchProject(props.project.id) ? projectWorkspace(props.project).id : ''))
+const workspaceCwd = computed(() => props.session?.cwd ?? props.project?.path ?? '')
+const showGit = computed(() => props.session ? !isScratchProject(props.session.projectId) : Boolean(props.project && !isScratchProject(props.project.id)))
+const running = computed(() => props.session ? ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state) : false)
 const external = computed(() => !running.value ? props.nativeActivity ?? null : null)
 const externalConfirmed = computed(() => external.value?.state === 'running' && now.value - external.value.updatedAt < 120000)
 const externalTurnMs = computed(() => external.value ? Math.max(0, (external.value.endedAt ?? (externalConfirmed.value ? now.value : external.value.updatedAt)) - external.value.startedAt) : 0)
@@ -50,14 +62,32 @@ const usage = computed(() => metrics.value?.usage)
 const context = computed(() => usage.value?.context)
 const percentage = computed(() => context.value?.limit ? Math.round(context.value.used / context.value.limit * 100) : null)
 const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math.max(0, context.value.used / context.value.limit * 100)) : null)
-const usageTitle = computed(() => t('{0} · 会话用量', { 0: props.agent?.name ?? props.session.agentId }))
-const agentLabel = computed(() => props.agent?.name ?? props.session.agentId)
+const usageTitle = computed(() => t('{0} · 会话用量', { 0: props.agent?.name ?? props.session?.agentId ?? '' }))
+const agentLabel = computed(() => props.agent?.name ?? props.session?.agentId ?? '')
 const tokenCount = (value: number | null | undefined) => value == null ? '—' : value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${(value / 1e3).toFixed(1)}k` : String(value)
 function duration(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m` : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s` }
 const sampledNow = computed(() => metrics.value ? metrics.value.sampledAt + Math.max(0, now.value - receivedAt) : now.value)
 const executionMs = computed(() => { const timing = metrics.value?.timing; return timing ? timing.executionMs + (running.value && timing.activeStartedAt ? Math.max(0, sampledNow.value - timing.activeStartedAt) : 0) : null })
 const turnMs = computed(() => { const latest = props.latestRun ?? metrics.value?.timing.latest; return latest ? Math.max(0, (latest.endedAt ?? sampledNow.value) - latest.startedAt) : null })
-const gitLabel = computed(() => gitWaiting.value && !git.value ? t('Git 等待更新') : !props.available && !git.value ? props.runtime.state === 'updating' ? t('Git 更新中') : t('Git 离线') : !git.value ? 'Git —' : git.value.state === 'not-git' ? t('非 Git') : git.value.state === 'unavailable' ? t('Git 待更新') : git.value.branch || 'Git')
+const gitMissing = computed(() => git.value?.state === 'no-git' || (git.value?.state !== 'ready' && gitEnv.value?.installed === false))
+const gitNotRepo = computed(() => !gitMissing.value && git.value?.state === 'not-git')
+const gitLabel = computed(() =>
+  gitMissing.value ? t('未安装 Git')
+    : gitWaiting.value && !git.value ? t('Git 等待更新')
+      : !props.available && !git.value ? props.runtime.state === 'updating' ? t('Git 更新中') : t('Git 离线')
+        : !git.value ? 'Git —'
+          : git.value.state === 'not-git' ? t('初始化 Git')
+            : git.value.state === 'unavailable' ? t('Git 待更新')
+              : git.value.branch || 'Git',
+)
+const gitAttention = computed<'missing' | 'init' | undefined>(() =>
+  gitMissing.value ? 'missing' : gitNotRepo.value ? 'init' : undefined,
+)
+const initBlockReason = computed(() => {
+  if (running.value || externalConfirmed.value) return t('Agent 正在运行，请等待当前轮次结束后再初始化仓库。')
+  if (props.session?.archived) return t('已归档会话不支持初始化 Git 仓库。')
+  return ''
+})
 const gitKinds: { key: keyof SessionGitCounts; mark: string; label: string }[] = liveI18n(() => ([
   { key: 'modified', mark: 'M', label: t('修改') }, { key: 'added', mark: 'A', label: t('新增') },
   { key: 'deleted', mark: 'D', label: t('删除') }, { key: 'renamed', mark: 'R', label: t('重命名') },
@@ -66,10 +96,22 @@ const gitKinds: { key: keyof SessionGitCounts; mark: string; label: string }[] =
 ]))
 const gitChanges = computed(() => gitKinds.map(kind => ({ ...kind, count: git.value?.counts?.[kind.key] ?? 0 })).filter(kind => kind.count > 0))
 const gitChangeSum = computed(() => Math.max(1, gitChanges.value.reduce((sum, kind) => sum + kind.count, 0)))
-const gitSummary = computed(() => git.value?.state !== 'ready' ? gitLabel.value : `${git.value.branch} · ${git.value.changed ? gitChanges.value.length ? gitChanges.value.map(kind => `${kind.label} ${kind.count}`).join('，') : t('{0} 项改动', { 0: git.value.changed }) : t('工作目录干净')}`)
+const gitSummary = computed(() =>
+  gitMissing.value ? t('未检测到 Git，点击安装')
+    : gitNotRepo.value ? t('当前目录不是 Git 仓库，点击初始化')
+      : git.value?.state !== 'ready' ? gitLabel.value
+        : `${git.value.branch} · ${git.value.changed ? gitChanges.value.length ? gitChanges.value.map(kind => `${kind.label} ${kind.count}`).join('，') : t('{0} 项改动', { 0: git.value.changed }) : t('工作目录干净')}`,
+)
 const hasGitStats = computed(() => git.value?.state === 'ready' && (git.value.changed > 0 || git.value.ahead > 0 || git.value.behind > 0))
-const allSessions = computed<WorkspaceContext[]>(() => props.sessions?.length ? props.sessions : [props.session])
-const unsaved = computed(() => workspaceDirtyFiles(repository.value?.root || props.session.cwd, allSessions.value))
+const allSessions = computed<WorkspaceContext[]>(() => {
+  const list: WorkspaceContext[] = props.sessions?.length ? [...props.sessions] : (props.session ? [props.session] : [])
+  if (props.project && !isScratchProject(props.project.id)) {
+    const projectCtx = projectWorkspace(props.project)
+    if (!list.some(item => item.id === projectCtx.id)) list.push(projectCtx)
+  }
+  return list
+})
+const unsaved = computed(() => workspaceCwd.value ? workspaceDirtyFiles(repository.value?.root || workspaceCwd.value, allSessions.value) : [])
 const localBranches = computed(() => {
   const repo = repository.value
   if (!repo?.isGit) return []
@@ -86,7 +128,7 @@ const filteredBranches = computed(() => {
 })
 const switchBlockReason = computed(() => {
   if (running.value || externalConfirmed.value) return t('Agent 正在运行，请等待当前轮次结束后再切换分支。')
-  if (props.session.archived) return t('已归档会话不支持切换分支。')
+  if (props.session?.archived) return t('已归档会话不支持切换分支。')
   if (unsaved.value.length) return t('有未保存的文件，请先保存或放弃修改：{0}', { 0: unsaved.value.map(file => file.path).join('、') })
   return ''
 })
@@ -119,21 +161,22 @@ function resetSwitchState() {
   switchApplying.value = false
 }
 async function loadBranches(): Promise<GitRepository | null> {
-  if (!props.available || !window.desktop?.gitRepository) {
+  const id = workspaceId.value
+  if (!id || !props.available || !window.desktop?.gitRepository) {
     branchLoadError.value = !props.available ? t('后台未连接，无法读取分支列表。') : t('当前后台暂不支持切换分支。')
     return null
   }
-  const seq = ++branchGeneration, id = props.session.id
+  const seq = ++branchGeneration
   branchLoading.value = true
   branchLoadError.value = ''
   try {
     const repo = await window.desktop.gitRepository(id)
-    if (seq !== branchGeneration || id !== props.session.id) return null
+    if (seq !== branchGeneration || id !== workspaceId.value) return null
     repository.value = repo
     if (!repo.isGit) branchLoadError.value = t('当前目录不属于 Git 仓库。')
     return repo
   } catch (cause) {
-    if (seq === branchGeneration && id === props.session.id) {
+    if (seq === branchGeneration && id === workspaceId.value) {
       branchLoadError.value = failure(cause, t('无法读取分支列表。'))
     }
     return null
@@ -146,7 +189,8 @@ async function refreshBranchPopover() {
 }
 async function prepareSwitch(target: GitBranchInfo, repoOverride?: GitRepository | null) {
   if (branchItemDisabled(target) && !repoOverride) return
-  const id = props.session.id
+  const id = workspaceId.value
+  if (!id) return
   switchTarget.value = target
   switchPlan.value = null
   switchError.value = ''
@@ -167,10 +211,10 @@ async function prepareSwitch(target: GitBranchInfo, repoOverride?: GitRepository
   switchBusy.value = true
   try {
     const plan = await window.desktop.prepareGitBranch(id, { kind: 'switch', ref: target.ref }, repo.revision)
-    if (seq !== branchGeneration || id !== props.session.id) return
+    if (seq !== branchGeneration || id !== workspaceId.value) return
     switchPlan.value = plan
   } catch (cause) {
-    if (seq === branchGeneration && id === props.session.id) {
+    if (seq === branchGeneration && id === workspaceId.value) {
       switchError.value = failure(cause, t('切换分支校验失败。'))
       void loadGit(true)
     }
@@ -196,8 +240,8 @@ async function recheckSwitch() {
   await prepareSwitch(refreshed, repo)
 }
 async function confirmSwitch() {
-  const plan = switchPlan.value, id = props.session.id
-  if (!plan || switchBusy.value) return
+  const plan = switchPlan.value, id = workspaceId.value
+  if (!plan || !id || switchBusy.value) return
   if (running.value || externalConfirmed.value) {
     switchError.value = t('Agent 正在运行，请等待当前轮次结束后再切换分支。')
     switchPlan.value = null
@@ -221,14 +265,14 @@ async function confirmSwitch() {
     const result = await window.desktop.applyGitBranch(id, plan.id)
     invalidateWorkspaceFiles(plan.root, allSessions.value)
     void loadGit(true)
-    if (seq !== branchGeneration || id !== props.session.id) return
+    if (seq !== branchGeneration || id !== workspaceId.value) return
     const nextName = result.ref.replace(/^refs\/heads\//, '')
     branchOpen.value = false
     toast.notify({ title: t('已切换到分支 {0}', { 0: nextName }), duration: 2400 })
   } catch (cause) {
     invalidateWorkspaceFiles(plan.root, allSessions.value)
     void loadGit(true)
-    if (seq === branchGeneration && id === props.session.id) {
+    if (seq === branchGeneration && id === workspaceId.value) {
       switchError.value = failure(cause, t('切换分支失败。'))
     }
   } finally {
@@ -240,25 +284,110 @@ async function confirmSwitch() {
 }
 function visible() { return props.active && props.available && !document.hidden && !disposed }
 async function loadMetrics(force = false) {
-  if (!visible() || metricsBusy.value || metricsWaiting.value && !force) return
-  const seq = generation, id = props.session.id; metricsBusy.value = true; metricsAt = Date.now()
+  const id = props.session?.id
+  if (!id || !visible() || metricsBusy.value || metricsWaiting.value && !force) return
+  const seq = generation; metricsBusy.value = true; metricsAt = Date.now()
   try {
     if (!window.desktop?.sessionMetrics) { metricsWaiting.value = true; metricError.value = t('当前应用尚未提供统计接口，更新后自动读取。'); return }
     const value = await window.desktop.sessionMetrics(id, force)
-    if (seq === generation && value.sessionId === props.session.id) { metrics.value = value; metricsWaiting.value = false; metricError.value = ''; receivedAt = Date.now(); now.value = Date.now() }
+    if (seq === generation && value.sessionId === props.session?.id) { metrics.value = value; metricsWaiting.value = false; metricError.value = ''; receivedAt = Date.now(); now.value = Date.now() }
   } catch (error) { if (seq === generation) { metricsWaiting.value = runtimeUpdateRequired(error); metricError.value = metricsWaiting.value ? t('旧后台尚不支持此统计接口，更新后自动读取。') : t('会话状态暂时无法读取，请稍后刷新。') } }
   finally { if (seq === generation) metricsBusy.value = false }
 }
+async function loadGitEnv(force = false) {
+  if (gitEnvLoading.value || (!force && gitEnv.value) || !window.desktop?.gitEnvironment) return
+  gitEnvLoading.value = true
+  try {
+    gitEnv.value = await window.desktop.gitEnvironment()
+  } catch {
+    if (!gitEnv.value) gitEnv.value = { installed: false, version: null, path: null, canInstallClt: isMac }
+  } finally {
+    gitEnvLoading.value = false
+  }
+}
+async function recheckGitEnvironment() {
+  gitGuideNotice.value = ''
+  gitGuideError.value = ''
+  gitInitError.value = ''
+  await loadGitEnv(true)
+  await loadGit(true)
+  if (gitEnv.value?.installed && git.value?.state === 'ready') {
+    gitOpen.value = false
+    toast.notify({ title: t('已检测到 Git{0}', { 0: gitEnv.value.version ? ` ${gitEnv.value.version}` : '' }), duration: 2400 })
+  } else if (gitEnv.value?.installed) {
+    gitGuideNotice.value = t('已检测到 Git{0}，可以初始化当前目录。', { 0: gitEnv.value.version ? ` ${gitEnv.value.version}` : '' })
+  } else {
+    gitGuideNotice.value = t('仍未检测到 Git，安装完成后请再次检测。')
+  }
+}
+async function installGitClt() {
+  if (installingGitClt.value || !window.desktop?.installGitClt) return
+  installingGitClt.value = true
+  gitGuideNotice.value = ''
+  gitGuideError.value = ''
+  try {
+    const result = await window.desktop.installGitClt()
+    if (result.ok) gitGuideNotice.value = result.message
+    else gitGuideError.value = result.message
+  } catch (cause) {
+    gitGuideError.value = failure(cause, t('无法唤起命令行工具安装向导。'))
+  } finally {
+    installingGitClt.value = false
+  }
+}
+function openGitDownload() {
+  void window.desktop?.openExternal?.('https://git-scm.com/downloads')
+}
+async function initRepository() {
+  const id = workspaceId.value
+  if (!id || gitInitializing.value || !props.available || initBlockReason.value) return
+  if (!window.desktop?.gitInit) {
+    gitInitError.value = t('当前后台暂不支持初始化仓库，更新或重启后台后即可使用。')
+    return
+  }
+  gitInitializing.value = true
+  gitInitError.value = ''
+  try {
+    const result = await window.desktop.gitInit(id)
+    if (disposed || id !== workspaceId.value) return
+    await loadGit(true)
+    if (disposed || id !== workspaceId.value) return
+    gitOpen.value = false
+    toast.notify({
+      title: result.alreadyInitialized
+        ? t('当前目录已是 Git 仓库')
+        : t('已初始化 Git 仓库（分支 {0}）', { 0: result.branch }),
+      duration: 2800,
+    })
+  } catch (cause) {
+    if (disposed || id !== workspaceId.value) return
+    gitInitError.value = runtimeUpdateRequired(cause)
+      ? t('当前后台暂不支持初始化仓库，更新或重启后台后即可使用。')
+      : failure(cause, t('初始化 Git 仓库失败。'))
+  } finally {
+    gitInitializing.value = false
+  }
+}
 async function loadGit(force = false) {
-  if (isScratchProject(props.session.projectId) || !visible() || gitBusy || gitWaiting.value && !force) return
-  const seq = generation, id = props.session.id; gitBusy = true; gitAt = Date.now()
+  const id = workspaceId.value
+  if (!showGit.value || !id || !visible() || gitBusy || gitWaiting.value && !force) return
+  const seq = generation; gitBusy = true; gitAt = Date.now()
   try {
     const result = await readSessionGit(window.desktop!, id, force, gitCompatibility.value)
-    if (seq === generation) { git.value = result.value; gitCompatibility.value = result.compatibility; gitWaiting.value = false }
+    if (seq === generation) {
+      git.value = result.value
+      gitCompatibility.value = result.compatibility
+      gitWaiting.value = false
+      if (result.value.state === 'no-git' || result.value.state === 'not-git' || result.value.state === 'unavailable') void loadGitEnv()
+      else if (result.value.state === 'ready' && gitEnv.value && !gitEnv.value.installed) void loadGitEnv(true)
+    }
   } catch (error) {
     if (seq === generation) {
       gitWaiting.value = runtimeUpdateRequired(error)
-      if (!gitWaiting.value) git.value = { ...(git.value ?? { branch: '', changed: 0, staged: 0, unstaged: 0, untracked: 0, conflicts: 0, ahead: 0, behind: 0, updatedAt: Date.now() }), state: 'unavailable', error: t('Git 状态暂时无法读取。') }
+      if (!gitWaiting.value) {
+        git.value = { ...(git.value ?? { branch: '', changed: 0, staged: 0, unstaged: 0, untracked: 0, conflicts: 0, ahead: 0, behind: 0, updatedAt: Date.now() }), state: 'unavailable', error: t('Git 状态暂时无法读取。') }
+        void loadGitEnv()
+      }
     }
   }
   finally { if (seq === generation) gitBusy = false }
@@ -279,17 +408,25 @@ watch(branchOpen, open => {
     resetSwitchState()
   }
 })
-watch(() => [props.session.id, props.runtime.state] as const, ([id], previous) => {
-  generation++; branchGeneration++; metricsWaiting.value = false; gitWaiting.value = false; gitCompatibility.value = false; metricsBusy.value = false; gitBusy = false; metricError.value = ''; if (!previous || id !== previous[0]) { metrics.value = null; git.value = null; repository.value = null; branchSearch.value = ''; branchLoadError.value = ''; resetSwitchState(); usageOpen.value = false; timeOpen.value = false; gitOpen.value = false; branchOpen.value = false }; refresh()
+watch(gitOpen, open => {
+  if (open) {
+    gitInitError.value = ''
+    gitGuideNotice.value = ''
+    gitGuideError.value = ''
+    if (git.value?.state !== 'ready') void loadGitEnv()
+  }
+})
+watch(() => [workspaceId.value, props.runtime.state] as const, ([id], previous) => {
+  generation++; branchGeneration++; metricsWaiting.value = false; gitWaiting.value = false; gitCompatibility.value = false; metricsBusy.value = false; gitBusy = false; metricError.value = ''; if (!previous || id !== previous[0]) { metrics.value = null; git.value = null; repository.value = null; branchSearch.value = ''; branchLoadError.value = ''; gitInitError.value = ''; gitGuideNotice.value = ''; gitGuideError.value = ''; gitInitializing.value = false; resetSwitchState(); usageOpen.value = false; timeOpen.value = false; gitOpen.value = false; branchOpen.value = false }; refresh()
 }, { immediate: true })
-watch(() => [props.session.state, props.latestRun?.id, props.latestRun?.endedAt, props.active, props.available], refresh)
+watch(() => [props.session?.state, props.latestRun?.id, props.latestRun?.endedAt, props.active, props.available], refresh)
 function activate() { if (!document.hidden) refresh() }
 onMounted(() => { timer = setInterval(tick, 1000); window.addEventListener('focus', activate); document.addEventListener('visibilitychange', activate) })
 onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInterval(timer); window.removeEventListener('focus', activate); document.removeEventListener('visibilitychange', activate) })
 </script>
 <template>
-  <div class="session-status-bar" role="group" :aria-label="t('会话状态栏')" :data-agent="session.agentId">
-    <div v-if="!isScratchProject(session.projectId)" class="session-status-git-group">
+  <div class="session-status-bar" role="group" :aria-label="t('会话状态栏')" :data-agent="session?.agentId">
+    <div v-if="showGit" class="session-status-git-group">
       <BPopover v-if="git?.state === 'ready'" v-model:open="branchOpen" class="session-status-popover session-branch-popover" :label="t('切换分支')" side="top" align="start" :width="320" @open-auto-focus.prevent="branchHeading?.focus({ preventScroll: true })">
         <template #trigger>
           <BButton variant="ghost" size="sm" class="session-status-git session-status-branch-trigger" :aria-label="t('切换分支')" :aria-description="gitSummary" :title="`${git.branch || 'Git'} · ${t('点击切换分支')}`">
@@ -411,10 +548,10 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
       </BPopover>
       <BPopover v-if="git?.state !== 'ready' || hasGitStats" v-model:open="gitOpen" class="session-status-popover session-git-popover" :label="t('工作目录 Git')" side="top" align="start" :width="320" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
         <template #trigger>
-          <BButton variant="ghost" size="sm" class="session-status-git" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary" :title="gitSummary">
+          <BButton variant="ghost" size="sm" class="session-status-git" :data-attention="gitAttention" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary" :title="gitSummary">
             <template v-if="git?.state !== 'ready'">
               <GitBranch aria-hidden="true" />
-              <span class="session-status-branch">{{ gitLabel }}</span>
+              <span class="session-status-branch" :data-attention="gitAttention">{{ gitLabel }}</span>
             </template>
             <template v-else>
               <span v-if="gitChanges.length || (git.changed && !git.counts)" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" :title="t('重启后台后可查看改动分类')">{{ git.changed }} {{ t('项') }}</span></span>
@@ -425,12 +562,12 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
         <header class="session-usage-header session-branch-header">
           <h2 ref="gitHeading" tabindex="-1">{{ t('工作目录 Git') }}</h2>
           <div class="session-usage-actions">
-            <ActionButton size="sm" variant="ghost" icon-only :label="t('刷新')" :hint="t('刷新')" :disabled="!available || gitBusy" :aria-busy="gitBusy" @click="loadGit(true)"><RefreshCw aria-hidden="true" /></ActionButton>
+            <ActionButton size="sm" variant="ghost" icon-only :label="t('刷新')" :hint="t('刷新')" :disabled="!available || gitBusy || gitEnvLoading" :aria-busy="gitBusy || gitEnvLoading" @click="gitMissing ? recheckGitEnvironment() : loadGit(true)"><RefreshCw aria-hidden="true" /></ActionButton>
             <ActionButton size="sm" variant="ghost" icon-only :label="t('关闭')" @click="gitOpen = false"><X aria-hidden="true" /></ActionButton>
           </div>
         </header>
         <div class="session-status-details session-git-body">
-          <p v-if="!available || gitWaiting || git?.error" role="status" class="session-branch-warn">{{ !available ? runtime.state === 'updating' ? t('正在更新后台，显示上次状态。') : t('后台未连接，显示上次状态。') : gitWaiting ? t('旧后台尚不支持 Git 状态接口，更新后自动读取。') : git?.error }}</p>
+          <p v-if="!gitMissing && (!available || gitWaiting || git?.error)" role="status" class="session-branch-warn">{{ !available ? runtime.state === 'updating' ? t('正在更新后台，显示上次状态。') : t('后台未连接，显示上次状态。') : gitWaiting ? t('旧后台尚不支持 Git 状态接口，更新后自动读取。') : git?.error }}</p>
           <template v-if="git?.state === 'ready'">
             <section class="session-git-hero">
               <div class="session-git-hero-row">
@@ -441,9 +578,9 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                 <span v-if="git.ahead || git.behind" class="session-git-sync-pill">↑{{ git.ahead }} ↓{{ git.behind }}</span>
                 <span v-else-if="!git.changed" class="session-git-clean-pill">{{ t('工作目录干净') }}</span>
               </div>
-              <div class="session-git-hero-cwd" :title="session.cwd">
+              <div class="session-git-hero-cwd" :title="workspaceCwd">
                 <Folder aria-hidden="true" />
-                <span>{{ session.cwd }}</span>
+                <span>{{ workspaceCwd }}</span>
               </div>
             </section>
             <section v-if="git.changed" class="session-git-section">
@@ -482,16 +619,49 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
             </div>
           </template>
           <template v-else>
-            <div class="session-git-hero-cwd" :title="session.cwd">
+            <div class="session-git-hero-cwd" :title="workspaceCwd">
               <Folder aria-hidden="true" />
-              <span>{{ session.cwd }}</span>
+              <span>{{ workspaceCwd }}</span>
             </div>
-            <p v-if="git?.state === 'not-git'" class="session-status-note">{{ t('当前目录不属于 Git 仓库。') }}</p>
+            <template v-if="gitMissing">
+              <section class="session-git-guide">
+                <strong>{{ t('未检测到 Git') }}</strong>
+                <p class="session-status-note">{{ t('安装 Git 后可启用分支切换、代码差异查看、提交与独立副本。') }}</p>
+              </section>
+              <p v-if="gitGuideNotice" role="status" class="session-branch-warn">{{ gitGuideNotice }}</p>
+              <p v-if="gitGuideError" role="alert" class="session-branch-error">{{ gitGuideError }}</p>
+              <div class="session-git-footer session-git-guide-actions">
+                <BButton size="sm" variant="ghost" class="session-popover-btn" :loading="gitEnvLoading || gitBusy" @click="recheckGitEnvironment">{{ t('重新检测') }}</BButton>
+                <div class="session-git-guide-primary">
+                  <BButton v-if="gitEnv?.canInstallClt ?? isMac" size="sm" variant="ghost" class="session-popover-btn" @click="openGitDownload"><ExternalLink aria-hidden="true" />{{ t('下载 Git') }}</BButton>
+                  <BButton v-if="gitEnv?.canInstallClt ?? isMac" size="sm" variant="primary" class="session-popover-btn" :loading="installingGitClt" @click="installGitClt"><Download aria-hidden="true" />{{ t('安装命令行工具') }}</BButton>
+                  <BButton v-else size="sm" variant="primary" class="session-popover-btn" @click="openGitDownload"><Download aria-hidden="true" />{{ t('下载 Git') }}</BButton>
+                </div>
+              </div>
+            </template>
+            <template v-else-if="gitNotRepo">
+              <section class="session-git-guide">
+                <strong>{{ t('当前目录不属于 Git 仓库') }}</strong>
+                <p class="session-status-note">{{ t('初始化 Git 仓库后可追踪文件改动、切换分支、审阅差异并提交。') }}</p>
+              </section>
+              <p v-if="gitGuideNotice" role="status" class="session-branch-ok">{{ gitGuideNotice }}</p>
+              <p v-if="initBlockReason" role="status" class="session-branch-warn">{{ initBlockReason }}</p>
+              <p v-if="gitInitError" role="alert" class="session-branch-error">{{ gitInitError }}</p>
+              <div class="session-git-footer session-git-guide-actions">
+                <BButton size="sm" variant="primary" class="session-popover-btn" :loading="gitInitializing" :disabled="!available || !!initBlockReason || gitInitializing" @click="initRepository">
+                  <GitBranch aria-hidden="true" />{{ t('初始化 Git 仓库') }}
+                </BButton>
+              </div>
+            </template>
+            <div v-else-if="gitEnvLoading" class="session-branch-loading">
+              <BSpinner size="sm" :label="t('正在检测 Git 环境')" />
+              <span>{{ t('正在检测 Git 环境…') }}</span>
+            </div>
           </template>
         </div>
       </BPopover>
     </div>
-    <BPopover v-model:open="usageOpen" class="session-status-popover" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
+    <BPopover v-if="session" v-model:open="usageOpen" class="session-status-popover" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" :aria-label="t('查看上下文与 token 用量')" :data-stale="stale || undefined"><span class="session-status-metric" :title="t('上下文占用')"><span>{{ t('上下文') }}</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? t('待更新') : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
@@ -506,7 +676,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} {{ t('更新') }}</p>
       </div>
     </BPopover>
-    <BPopover v-model:open="timeOpen" class="session-status-popover" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
+    <BPopover v-if="session" v-model:open="timeOpen" class="session-status-popover" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
       <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" :aria-label="t('查看运行时长')" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? t('{0} 运行中', { 0: agentLabel }) : external.state === 'unconfirmed' ? t('{0} 待确认', { 0: agentLabel }) : t('已运行') }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? t('运行中') : t('已运行') }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="timeHeading" tabindex="-1">{{ t('运行时长') }}</h2>
@@ -529,6 +699,10 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
 .session-status-git { max-width: 100%; min-width: 0; flex-wrap: wrap; justify-content: flex-start; }
 .session-status-branch { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-status-branch[data-ready] { color: var(--au-accent); font-weight: 600; }
+.session-status-git[data-attention='init'] .lucide,
+.session-status-branch[data-attention='init'] { color: var(--au-accent); }
+.session-status-git[data-attention='missing'] .lucide,
+.session-status-branch[data-attention='missing'] { color: var(--au-warning); }
 .session-status-changes { display: inline-flex; flex-wrap: wrap; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
 .session-status-change, .session-status-ahead { white-space: nowrap; }
 .session-status-change[data-kind='modified'], .session-status-change[data-kind='typeChanged'] { color: var(--au-warning); }
@@ -655,5 +829,10 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
 .session-git-kind-bar > i[data-kind='renamed'], .session-git-kind-bar > i[data-kind='copied'] { background: var(--au-accent); }
 .session-git-kind-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 550; color: var(--au-text); min-width: 24px; }
 .session-git-popover-footer { justify-content: space-between; }
+.session-git-guide { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--au-radius-control, 10px); background: var(--au-surface-muted); }
+.session-git-guide strong { font-size: 12.5px; font-weight: 600; color: var(--au-text); }
+.session-git-guide-actions { justify-content: space-between; flex-wrap: wrap; }
+.session-git-guide-actions:has(> :only-child) { justify-content: flex-end; }
+.session-git-guide-primary { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 @media (max-width: 767px) { .workspace .session-status-bar > .au-button, .workspace .session-status-git-group > .au-button { min-height: 44px; } .session-status-git { max-width: 100%; } .session-branch-item { min-height: 38px; } }
 </style>

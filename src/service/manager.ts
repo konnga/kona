@@ -1823,6 +1823,7 @@ export class Manager {
   gitConflict(id: string, path: string, revision: string) { return this.git.gitConflict(id, path, revision) }
   saveGitConflict(id: string, path: string, revision: string, version: string, text: string) { return this.git.saveGitConflict(id, path, revision, version, text) }
   resolveGitConflict(id: string, path: string, revision: string, version: string) { return this.git.resolveGitConflict(id, path, revision, version) }
+  gitInit(id: string) { return this.git.gitInit(id) }
   gitState(id: string) { return this.git.gitState(id) }
   prepareGitOperation(id: string, action: GitOperationAction, revision: string): Promise<GitOperationPlan> { return this.git.prepareGitOperation(id, action, revision) }
   discardGitOperation(id: string, planId: string): void { this.git.discardGitOperation(id, planId) }

@@ -42,8 +42,14 @@ export class SessionGitReader {
     if (this.cache.size >= 100) for (const [key, value] of this.cache) if (!value.pending) { this.cache.delete(key); break }
     const abort = new AbortController()
     entry.pending = git(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal', '--ignore-submodules=dirty'], undefined, 5000, undefined, false, { signal: abort.signal }).then(bytes => parseSessionGit(bytes)).catch(error => {
-      const notGit = error instanceof GitCommandError && /not a git repository/i.test(error.message)
-      return { ...(previous?.value ?? parseSessionGit(Buffer.alloc(0))), state: notGit ? 'not-git' as const : 'unavailable' as const, updatedAt: previous?.value?.updatedAt ?? Date.now(), error: notGit ? null : t('Git 状态暂时无法读取。') }
+      const missingGit = error instanceof GitCommandError && error.missingGit
+      const notGit = !missingGit && error instanceof GitCommandError && /not a git repository/i.test(error.message)
+      return {
+        ...(previous?.value ?? parseSessionGit(Buffer.alloc(0))),
+        state: missingGit ? 'no-git' as const : notGit ? 'not-git' as const : 'unavailable' as const,
+        updatedAt: previous?.value?.updatedAt ?? Date.now(),
+        error: missingGit || notGit ? null : t('Git 状态暂时无法读取。'),
+      }
     }).then(value => { entry.at = Date.now(); entry.value = value; delete entry.pending; return value }).finally(() => { this.jobs.delete(abort) })
     this.jobs.set(abort, entry.pending)
     this.cache.set(cwd, entry); return entry.pending

@@ -529,9 +529,10 @@ defineExpose({
     <footer class="composer-area">
       <div class="composer-container">
         <SessionStatusBar
-          v-if="session"
+          v-if="session || activeProject"
           :native-activity="transcript.source === 'native' ? transcript.activity : null"
           :session="session"
+          :project="activeProject ?? null"
           :sessions="snapshot.sessions"
           :agent="activeAgent"
           :available="sessionStatusReadable(connected, runtime.state)"

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readFile, readlink, realpath, rename, unlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { GitCommitResult, GitFile, GitHunk, GitLineStats, GitPreview, GitSide, GitState } from '../../shared/git'
+import type { GitCommitResult, GitFile, GitHunk, GitInitResult, GitLineStats, GitPreview, GitSide, GitState } from '../../shared/git'
 import { changeLines, selectedContent } from './line-selection'
 import { addedLines, parseGitNumstat } from './statistics'
 
@@ -317,6 +317,26 @@ export async function gitApplyLines(cwd: string, path: string, side: GitSide, re
     changed(await snapshot(ctx), revision)
   })
 }
+export async function gitInit(cwd: string): Promise<GitInitResult> {
+  const canonical = await realpath(cwd)
+  const meta = await lstat(canonical)
+  if (!meta.isDirectory()) throw new Error(t('当前工作目录不存在或不是文件夹。'))
+  const existing = await gitRoot(canonical)
+  if (existing) {
+    const branch = await git(existing, ['symbolic-ref', '-q', '--short', 'HEAD'])
+      .then(bytes => bytes.toString().trim())
+      .catch(() => '')
+    return { root: existing, branch: branch || 'HEAD', alreadyInitialized: true }
+  }
+  await git(canonical, ['init'], undefined, 15000, undefined, true)
+  const root = await gitRoot(canonical)
+  if (!root) throw new Error(t('Git 仓库初始化未生效，请检查目录权限后重试。'))
+  const branch = await git(root, ['symbolic-ref', '-q', '--short', 'HEAD'])
+    .then(bytes => bytes.toString().trim())
+    .catch(() => '')
+  return { root, branch: branch || 'main', alreadyInitialized: false }
+}
+
 export async function gitCommit(cwd: string, message: string, revision: string): Promise<GitCommitResult> {
   if (!message.trim() || message.length > 10000 || message.includes('\0')) throw new Error(t('请填写 1–10000 字的提交信息。'))
   return transaction(cwd, revision, async (ctx, index, state) => {

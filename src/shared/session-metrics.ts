@@ -14,7 +14,7 @@ export interface SessionTiming { startedAt: number | null; executionMs: number; 
 export interface SessionMetrics { sessionId: string; usage: SessionUsage; timing: SessionTiming; sampledAt: number; usageError: string | null }
 export interface SessionGitCounts { modified: number; added: number; deleted: number; renamed: number; copied: number; typeChanged: number; untracked: number; conflicted: number }
 export interface SessionGit {
-  state: 'ready' | 'not-git' | 'unavailable'; branch: string; changed: number; staged: number; unstaged: number; untracked: number; conflicts: number
+  state: 'ready' | 'not-git' | 'no-git' | 'unavailable'; branch: string; changed: number; staged: number; unstaged: number; untracked: number; conflicts: number
   counts?: SessionGitCounts
   ahead: number; behind: number; updatedAt: number; error: string | null
 }

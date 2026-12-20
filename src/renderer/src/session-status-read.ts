@@ -4,6 +4,7 @@ import { RuntimeUpdateRequiredError, runtimeUpdateRequired } from '../../shared/
 import type { GitState } from '../../shared/git'
 import type { SessionGit, SessionGitCounts } from '../../shared/session-metrics'
 import type { DesktopBridge } from '../../shared/desktop'
+import { workspaceProjectId } from '../../shared/workspace'
 
 export function sessionStatusReadable(connected: boolean, state: RuntimeStatus['state']) {
   return connected && (state === 'connected' || state === 'update-pending' || state === 'legacy')
@@ -27,7 +28,10 @@ export function sessionGitFromState(value: GitState, now = Date.now()): SessionG
 export async function readSessionGit(bridge: Pick<DesktopBridge, 'sessionGit' | 'gitState'>, id: string, refresh: boolean, compatibility = false): Promise<{ value: SessionGit; compatibility: boolean }> {
   if (!compatibility && typeof bridge.sessionGit === 'function') {
     try { return { value: await bridge.sessionGit(id, refresh), compatibility: false } }
-    catch (error) { if (!runtimeUpdateRequired(error)) throw error }
+    catch (error) {
+      const projectFallback = workspaceProjectId(id) !== null && typeof bridge.gitState === 'function'
+      if (!runtimeUpdateRequired(error) && !projectFallback) throw error
+    }
   }
   if (typeof bridge.gitState !== 'function') throw new RuntimeUpdateRequiredError(t('旧后台尚不支持 Git 状态读取，更新后自动恢复。'))
   return { value: sessionGitFromState(await bridge.gitState(id)), compatibility: true }

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '../src/service/session-usage.ts'
 import { SessionMetricsService } from '../src/service/session-metrics.ts'
 import { parseSessionGit, SessionGitReader } from '../src/service/session-git.ts'
+import { gitInit } from '../src/service/git/workspace.ts'
 import { CodexDriver } from '../src/service/agents/codex.ts'
 import { AcpDriver } from '../src/service/agents/acp.ts'
 import type { SessionUsageUpdate } from '../src/shared/session-metrics.ts'
@@ -147,3 +148,28 @@ test('SessionMetricsService backfills missing context limit and preserves known 
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('gitInit initializes a plain directory and is idempotent for existing repositories', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'kona-git-init-'))
+  try {
+    writeFileSync(join(cwd, 'hello.txt'), 'world\n')
+    const reader = new SessionGitReader()
+    assert.equal((await reader.read(cwd, true)).state, 'not-git')
+
+    const created = await gitInit(cwd)
+    assert.equal(created.alreadyInitialized, false)
+    assert.ok(created.branch.length > 0)
+
+    const summary = await reader.read(cwd, true)
+    assert.equal(summary.state, 'ready')
+    assert.equal(summary.branch, created.branch)
+    assert.equal(summary.untracked, 1)
+
+    const repeated = await gitInit(cwd)
+    assert.equal(repeated.alreadyInitialized, true)
+    assert.equal(repeated.root, created.root)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+

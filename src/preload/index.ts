@@ -252,6 +252,7 @@ const desktop: DesktopBridge = {
   gitConflict: (id, path, revision) => runtimeCall({ method: 'git.conflict', id, path, revision }),
   saveGitConflict: (id, path, revision, version, text) => runtimeCall({ method: 'git.conflict-save', id, path, revision, version, text }),
   resolveGitConflict: (id, path, revision, version) => runtimeCall({ method: 'git.conflict-resolve', id, path, revision, version }),
+  gitInit: id => runtimeCall({ method: 'git.init', id }),
   gitState: id => runtimeCall({ method: 'git.state', id }),
   prepareGitOperation: (id, action, revision) => runtimeCall({ method: 'git.operation-prepare', id, action, revision }),
   applyGitOperation: (id, planId) => runtimeCall({ method: 'git.operation-apply', id, planId }),

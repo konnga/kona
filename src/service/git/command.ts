@@ -2,8 +2,10 @@ import { t } from '../../shared/i18n'
 import { spawn } from 'node:child_process'
 
 export class GitCommandError extends Error {
-  constructor(message: string, readonly output: Buffer, readonly exitCode: number | null, readonly interrupted: boolean) { super(message) }
+  constructor(message: string, readonly output: Buffer, readonly exitCode: number | null, readonly interrupted: boolean, readonly missingGit = false) { super(message) }
 }
+
+const MISSING_GIT_STDERR_RE = /xcrun:\s*error:\s*invalid active developer path|xcode-select:\s*note:\s*no developer tools were found/i
 
 function env(index?: string, nonInteractive = false, network = false): NodeJS.ProcessEnv {
   const value = { ...process.env }
@@ -15,7 +17,7 @@ export async function git(root: string, args: string[], index?: string, timeout 
   if (options.signal?.aborted) throw new Error(t('Git 检查已取消。'))
   return new Promise((resolve, reject) => {
     const child = spawn('git', ['--no-pager', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']), '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], { cwd: root, env: env(index, nonInteractive, options.network), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true })
-    const chunks: Buffer[] = []; let size = 0, stderr = '', fault = '', killTimer: ReturnType<typeof setTimeout> | undefined
+    const chunks: Buffer[] = []; let size = 0, stderr = '', fault = '', missingGit = false, killTimer: ReturnType<typeof setTimeout> | undefined
     const kill = (signal: NodeJS.Signals) => { try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal); else child.kill(signal) } catch {} }
     const stop = (reason: string) => { if (fault) return; fault = reason; kill('SIGTERM'); killTimer = setTimeout(() => kill('SIGKILL'), 1000) }
     const timer = setTimeout(() => stop(t('Git 操作超时，结果可能已经生效，请刷新后确认。')), timeout)
@@ -25,12 +27,16 @@ export async function git(root: string, args: string[], index?: string, timeout 
     child.stdin.end(input)
     child.stdout.on('data', (bytes: Buffer) => { size += bytes.length; if (size > 8 * 1024 * 1024) stop(t('Git 输出超过 8 MB，请在原工具中处理。')); else chunks.push(bytes) })
     child.stderr.on('data', (bytes: Buffer) => { stderr = (stderr + bytes.toString()).slice(-6000) })
-    child.on('error', () => { fault = t('无法启动 Git，请检查安装与工作目录。') })
+    child.on('error', error => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') missingGit = true
+      fault = t('无法启动 Git，请检查安装与工作目录。')
+    })
     child.on('close', code => {
       clearTimeout(timer); if (killTimer) clearTimeout(killTimer)
       options.signal?.removeEventListener('abort', abort)
       if (fault) kill('SIGKILL')
-      if (fault || code !== 0) reject(new GitCommandError(fault || stderr.trim().slice(0, 2500) || t('Git 操作失败，请检查仓库。'), Buffer.concat(chunks), code, !!fault))
+      if (!missingGit && MISSING_GIT_STDERR_RE.test(stderr)) missingGit = true
+      if (fault || code !== 0) reject(new GitCommandError(fault || stderr.trim().slice(0, 2500) || t('Git 操作失败，请检查仓库。'), Buffer.concat(chunks), code, !!fault, missingGit))
       else resolve(Buffer.concat(chunks))
     })
   })

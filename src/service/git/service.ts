@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { t } from '../../shared/i18n'
-import type { GitSide } from '../../shared/git'
+import type { GitInitResult, GitSide } from '../../shared/git'
+import { isScratchProject } from '../../shared/workspace'
 import type { GitSyncMode } from '../../shared/git-remotes'
 import type { GitLogInput } from '../../shared/git-history'
 import type { GitPushInput, GitPushPlan } from '../../shared/git-push'
@@ -63,7 +64,7 @@ export class GitService {
     return job
   }
 
-  sessionGit(id: string, refresh = false) { return this.reader.read(this.host.store.session(id).cwd, refresh) }
+  sessionGit(id: string, refresh = false) { return this.reader.read(this.host.store.workspace(id).cwd, refresh) }
   /** Drops the cached summary of a working directory after a run touched it. */
   invalidate(cwd: string) { this.reader.invalidate(cwd) }
   /** Cancels pending push checks; called when the runtime starts closing. */
@@ -230,6 +231,37 @@ export class GitService {
       return action(session.cwd)
     })().finally(() => { this.writes.delete(job); this.host.changed('agentId' in session ? { sessionId: id } : {}) })
     this.writes.add(job); return job
+  }
+  gitInit(id: string): Promise<GitInitResult> {
+    if (this.host.isClosing() || this.host.resultJobCount() || this.writes.size || this.host.fileWriteCount()) {
+      return Promise.reject(new Error(t('后台正在退出或已有 Git／文件保存操作，请稍后重试。')))
+    }
+    const session = this.host.store.workspace(id)
+    if ('agentId' in session) this.host.guardAccount(session.agentId)
+    if ('projectId' in session && isScratchProject(session.projectId)) {
+      return Promise.reject(new Error(t('无项目会话不支持初始化 Git 仓库。')))
+    }
+    if (session.archived) return Promise.reject(new Error(t('请先恢复归档会话。')))
+    const job = (async () => {
+      await this.host.checkProjectTasks(id, session.cwd, null)
+      for (const key of this.host.runningSessionIds()) {
+        if (this.host.store.session(key).cwd === session.cwd) {
+          throw new Error(t('此工作副本仍有 Agent 任务运行，请先结束或停止任务。'))
+        }
+      }
+      if (this.host.isClosing()) throw new Error(t('后台正在退出'))
+      const result = await gitWorkspace.gitInit(session.cwd)
+      this.reader.invalidate(session.cwd)
+      for (const item of this.host.store.sessions()) {
+        if (item.cwd === session.cwd || item.cwd === result.root) this.reader.invalidate(item.cwd)
+      }
+      return result
+    })().finally(() => {
+      this.writes.delete(job)
+      this.host.changed('agentId' in session ? { sessionId: id } : {})
+    })
+    this.writes.add(job)
+    return job
   }
   gitStage(id: string, path: string, revision: string, unstage = false) { return this.write(id, cwd => gitWorkspace.gitStage(cwd, path, revision, unstage)) }
   gitStageAll(id: string, side: GitSide, revision: string) { return this.write(id, cwd => gitWorkspace.gitStageAll(cwd, side, revision)) }
