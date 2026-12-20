@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '../src/service/session-usage.ts'
+import { SessionMetricsService } from '../src/service/session-metrics.ts'
 import { parseSessionGit, SessionGitReader } from '../src/service/session-git.ts'
 import { CodexDriver } from '../src/service/agents/codex.ts'
 import { AcpDriver } from '../src/service/agents/acp.ts'
@@ -112,4 +113,37 @@ test('inferClaudeContextLimit recognizes [1m] and Claude models without fabricat
   assert.equal(inferClaudeContextLimit('us.anthropic.claude-sonnet-4-6'), 200_000)
   assert.equal(inferClaudeContextLimit('gateway-model'), null)
   assert.equal(inferClaudeContextLimit(undefined, undefined), null)
+})
+
+test('SessionMetricsService backfills missing context limit and preserves known limit when idle snapshot lacks one', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-metrics-backfill-'))
+  const store = new Store(home)
+  try {
+    const project = store.addProject(home)
+    const session = store.createSession(project.id, 'claude', '', { cwd: home, baseCommit: null, worktree: false }, 'local')
+    store.nativeId(session.id, 'native-1')
+
+    let snapshot = { usage: { context: context(232_732, 1_000_000, 'last-input')! }, observedAt: 1000 }
+    const metrics = new SessionMetricsService({
+      store,
+      profiles: { bound: () => null },
+      history: {
+        use: async (_spec, fn) => fn({ metrics: async () => snapshot } as never),
+      },
+      running: () => false,
+    })
+
+    // Existing live usage had a newer updatedAt with limit: null; idle backfill should still recover limit.
+    metrics.record(session.id, { context: context(232_732, null, 'last-input')! }, 5000)
+    const recovered = await metrics.read(session.id, true)
+    assert.deepEqual(recovered.usage.context, { used: 232_732, limit: 1_000_000, basis: 'last-input' })
+
+    // If a later idle snapshot for the exact same used count has limit: null, keep the known live limit.
+    snapshot = { usage: { context: context(232_732, null, 'last-input')! }, observedAt: 9000 }
+    const preserved = await metrics.read(session.id, true)
+    assert.deepEqual(preserved.usage.context, { used: 232_732, limit: 1_000_000, basis: 'last-input' })
+  } finally {
+    store.close()
+    rmSync(home, { recursive: true, force: true })
+  }
 })

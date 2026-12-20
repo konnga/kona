@@ -78,11 +78,22 @@ export class SessionMetricsService {
             || this.host.store.session(id).nativeId !== session.nativeId) return
           if (snapshot) {
             const existing = this.usage(id)
+            const snapshotContext = snapshot.usage.context
+            const preservedContext = snapshotContext
+              && snapshotContext.limit === null
+              && existing.context?.limit != null
+              && snapshotContext.used === existing.context.used
+              ? { ...snapshotContext, limit: existing.context.limit }
+              : snapshotContext
+            const usageUpdate = preservedContext !== snapshotContext
+              ? { ...snapshot.usage, ...(preservedContext ? { context: preservedContext } : {}) }
+              : snapshot.usage
             const shouldRecord = snapshot.observedAt >= (existing.updatedAt ?? 0)
-              || (!existing.tokens && Boolean(snapshot.usage.tokens))
-              || (!existing.context && Boolean(snapshot.usage.context))
+              || (!existing.tokens && Boolean(usageUpdate.tokens))
+              || (!existing.context && Boolean(usageUpdate.context))
+              || (existing.context?.limit == null && usageUpdate.context?.limit != null)
               || (selectedContextLimit !== null && existing.context?.limit !== selectedContextLimit)
-            if (shouldRecord) this.record(id, snapshot.usage, Math.max(snapshot.observedAt, existing.updatedAt ?? 0))
+            if (shouldRecord) this.record(id, usageUpdate, Math.max(snapshot.observedAt, existing.updatedAt ?? 0))
           } else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
         }).catch(() => {
           const label = session.agentId === 'codex'
