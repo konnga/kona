@@ -202,15 +202,17 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = liveI18n((
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultTargetAgents: ['claude'],
     websiteUrl: 'https://open.bigmodel.cn',
-    defaultModel: 'glm-4.7',
+    defaultModel: 'GLM-5.4',
     models: [
+      { id: 'GLM-5.4', name: 'GLM-5.4', reasoning: true },
+      { id: 'GLM-5.3', name: 'GLM-5.3', reasoning: true },
       { id: 'glm-4.7', name: 'GLM-4.7', reasoning: true },
       { id: 'glm-4.5-air', name: 'GLM-4.5 Air', reasoning: false },
     ],
     modelMapping: {
       haiku: 'glm-4.5-air',
-      sonnet: 'glm-4.7',
-      opus: 'glm-4.7',
+      sonnet: 'GLM-5.4',
+      opus: 'GLM-5.4',
     },
   },
   {
