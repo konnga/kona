@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronDown, ChevronRight, Ellipsis, FolderPlus, Search } from '@lucide/vue'
+import { ArrowUpDown, ChevronDown, ChevronRight, FolderPlus, Search } from '@lucide/vue'
 import { BButton, BMenu, BPopover, BSearchField } from '@buddy-ui/vue'
 import type { SessionGrouping, SessionSort } from '../use-session-navigation'
 
@@ -47,20 +47,20 @@ function selectOption(id: string) {
       </BButton>
     </h2>
     <div class="projects-actions">
+      <BPopover v-model:open="open" :label="t('搜索项目与会话')" side="bottom" align="end" :width="280" @open-auto-focus="focusSearch">
+        <template #trigger>
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('搜索项目与会话')" shortcut="searchSessions" :hint="query.trim() ? t('搜索：{0}', { 0: query }) : t('搜索项目与会话')" :data-active="open || !!query.trim() || undefined">
+            <Search aria-hidden="true" />
+          </ActionButton>
+        </template>
+        <BSearchField ref="search" v-model="query" :label="t('搜索会话')" hidden-label :placeholder="t('搜索项目或会话')" @search="open = false" />
+      </BPopover>
+      <BMenu :items="options" @check="selectOption">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('会话排序')"><ArrowUpDown aria-hidden="true" /></ActionButton>
+      </BMenu>
       <ActionButton variant="ghost" size="sm" icon-only :label="t('添加项目')" :disabled="!canAdd" @click="emit('add')">
         <FolderPlus aria-hidden="true" />
       </ActionButton>
-      <BMenu :items="options" @check="selectOption">
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('会话排序')"><Ellipsis aria-hidden="true" /></ActionButton>
-      </BMenu>
-    <BPopover v-model:open="open" :label="t('搜索项目与会话')" side="bottom" align="end" :width="280" @open-auto-focus="focusSearch">
-      <template #trigger>
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('搜索项目与会话')" shortcut="searchSessions" :hint="query.trim() ? t('搜索：{0}', { 0: query }) : t('搜索项目与会话')" :data-active="open || !!query.trim() || undefined">
-          <Search aria-hidden="true" />
-        </ActionButton>
-      </template>
-      <BSearchField ref="search" v-model="query" :label="t('搜索会话')" hidden-label :placeholder="t('搜索项目或会话')" @search="open = false" />
-    </BPopover>
     </div>
   </div>
 </template>

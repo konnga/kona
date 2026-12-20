@@ -4,7 +4,7 @@ import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import SortableList from './SortableList.vue'
-import { Columns2, Ellipsis, FolderOpen, Info, Plus, RefreshCw } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Columns2, Ellipsis, FolderOpen, History, Info, MessageSquarePlus, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BMenu, BPopover, BTreeView, type MenuEntry, type TreeNode } from '@buddy-ui/vue'
 import SessionNavigationLabel from './SessionNavigationLabel.vue'
@@ -331,6 +331,14 @@ function selectAction(node: NavigationTreeNode, action: string) {
     else if (action.startsWith('create:')) emit('create', node.projectId, action.slice(7) as AgentId)
   }
 }
+const projectActionIcons: Record<string, typeof RefreshCw> = {
+  refresh: RefreshCw,
+  history: History,
+  'new-with-agent': MessageSquarePlus,
+  'move-up': ArrowUp,
+  'move-down': ArrowDown,
+  'remove-project': Trash2,
+}
 const nodeActions = computed(() => new Map([...tree.value.nodes].map(([id, node]) => [id, actions(node)])))
 function sortGroup(node: NavigationTreeNode) {
   if (!canReorder(node)) return
@@ -455,7 +463,10 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
                 <AgentIcon :agent="entry.id.slice(7)" />
                 <span>{{ entry.label }}</span>
               </span>
-              <template v-else>{{ entry.label }}</template>
+              <span v-else class="navigation-menu-item">
+                <component :is="projectActionIcons[entry.id]" v-if="projectActionIcons[entry.id]" aria-hidden="true" />
+                <span>{{ entry.label }}</span>
+              </span>
             </template>
           </BMenu>
           <ActionButton
@@ -592,7 +603,6 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 .session-tree .au-tree-item:has(.navigation-project-label) {
   gap: 6px;
   padding-block: 5px;
-  padding-inline-end: 0;
 }
 .session-tree .au-tree-item:has(.navigation-project-label) > .au-tree-actions {
   gap: 2px;
@@ -634,17 +644,25 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 .session-tree .au-tree-item:is(:hover, :focus-within) .session-split-action.au-button {
   opacity: 1;
 }
-.navigation-menu-agent {
+.navigation-menu-agent,
+.navigation-menu-item {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   --au-icon-size: 16px;
 }
+.navigation-menu-item > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.8;
+}
 .navigation-menu-agent > :first-child {
   flex: none;
 }
-.navigation-menu-agent > span:last-child {
+.navigation-menu-agent > span:last-child,
+.navigation-menu-item > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
