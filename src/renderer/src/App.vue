@@ -9,7 +9,7 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
-import { ArrowUpRight, AtSign, Check, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
+import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
@@ -1353,7 +1353,6 @@ function handleComposerKeydown(event: KeyboardEvent) {
     }
     if (event.key === 'Escape') {
       event.preventDefault(); event.stopPropagation()
-      mentionManualOpen.value = false
       mentionDismissedDraft.value = draft.value
       return
     }
@@ -1611,15 +1610,14 @@ const delegatePopover = ref<InstanceType<typeof ComposerDelegatePopover>>()
 // Composer @ mention & / slash command popups
 const mentionPopup = ref<InstanceType<typeof ComposerMentionPopup>>()
 const slashPopup = ref<InstanceType<typeof ComposerSlashPopup>>()
-const mentionManualOpen = ref(false)
 const mentionDismissedDraft = ref<string | null>(null)
 const slashDismissedDraft = ref<string | null>(null)
 const mentionMatch = computed(() => /(?:^|\s)@([^\s@]{0,60})$/.exec(draft.value))
-const mentionOpen = computed(() => !session.value?.archived && (mentionManualOpen.value || (Boolean(mentionMatch.value) && mentionDismissedDraft.value !== draft.value)))
+const mentionOpen = computed(() => !session.value?.archived && Boolean(mentionMatch.value) && mentionDismissedDraft.value !== draft.value)
 const mentionQuery = computed(() => mentionMatch.value?.[1] ?? '')
 const mentionWorkspaceId = computed(() => activeId.value || (projectId.value ? `project:${projectId.value}` : ''))
 const slashQuery = computed(() => matchSlashDraft(draft.value))
-const slashOpen = computed(() => !session.value?.archived && !mentionManualOpen.value && slashQuery.value !== null && slashDismissedDraft.value !== draft.value)
+const slashOpen = computed(() => !session.value?.archived && slashQuery.value !== null && slashDismissedDraft.value !== draft.value)
 
 function handleSlashCommand(id: ComposerSlashCommandId) {
   switch (id) {
@@ -1678,7 +1676,6 @@ function replaceTrailingMention(replacement: string) {
   } else {
     draft.value = draft.value ? `${draft.value}${draft.value.endsWith(' ') || draft.value.endsWith('\n') ? '' : ' '}${replacement}` : replacement
   }
-  mentionManualOpen.value = false
   void nextTick(() => composer.value?.focus())
 }
 function handleMentionFile(path: string) { replaceTrailingMention(`@${path} `) }
@@ -1688,7 +1685,6 @@ function handleMentionSession(payload: { id: string; title: string; agentId: str
 }
 function handleMentionDelegate(targetAgentId: AgentId) {
   if (mentionMatch.value) replaceTrailingMention('')
-  else mentionManualOpen.value = false
   delegatePopover.value?.open(targetAgentId)
 }
 
@@ -2253,7 +2249,7 @@ useWorkbenchShortcuts({
           :active-session-id="activeId"
           :snapshot="snapshot"
           :can-delegate="Boolean(session && !session.archived)"
-          @close="mentionManualOpen = false; mentionDismissedDraft = draft"
+          @close="mentionDismissedDraft = draft"
           @insert-file="handleMentionFile"
           @insert-snippet="handleMentionSnippet"
           @insert-session="handleMentionSession"
@@ -2328,7 +2324,7 @@ useWorkbenchShortcuts({
               </template>
               <BButton v-if="nativeTakeoverTurnId" size="sm" :disabled="work.takingOver.value" @click="work.takeOverNativeTurn(nativeTakeoverTurnId)">{{ work.takingOver.value ? t('正在接手…') : t('接手当前轮次') }}</BButton>
               <ComposerModePicker v-if="!session?.archived" v-model="executionMode" :disabled="sending" />
-              <ActionButton v-if="!session && projectId" variant="ghost" size="sm" class="composer-worktree-toggle" :data-active="isolated || undefined" :label="t('独立工作副本')" :hint="isolated ? t('已开启 Git Worktree 独立工作副本') : t('开启 Git Worktree 独立工作副本')" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /><span>{{ t('副本') }}</span><Check v-if="isolated" class="composer-worktree-check" aria-hidden="true" /></ActionButton>
+              <ActionButton v-if="!session && projectId" variant="ghost" size="sm" icon-only class="composer-worktree-toggle" :data-active="isolated || undefined" :label="t('独立工作副本')" :hint="isolated ? t('已开启 Git Worktree 独立工作副本') : t('开启 Git Worktree 独立工作副本')" :aria-pressed="isolated" @click="isolated = !isolated"><GitBranch aria-hidden="true" /></ActionButton>
               <ComposerDelegatePopover
                 v-if="(session && !session.archived) || (!session && projectId)"
                 ref="delegatePopover"
@@ -2339,7 +2335,6 @@ useWorkbenchShortcuts({
                 @dispatched="childRequestsBar?.refresh(); work.refresh()"
                 @launched="id => { void work.refresh(); select(id) }"
               />
-              <ActionButton v-if="!session?.archived" variant="ghost" size="sm" icon-only :label="t('引用文件、片段或委派')" :hint="t('@ 引用文件 / 片段 / 委派')" :aria-pressed="mentionOpen" @click="mentionManualOpen = !mentionManualOpen"><AtSign aria-hidden="true" /></ActionButton>
               <ActionButton v-if="!session" variant="ghost" size="sm" icon-only :label="t('会话设置')" :hint="t('会话设置')" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />{{ t('排队') }}</BButton>
               <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? t('插话中…') : t('插话') }}</BButton>

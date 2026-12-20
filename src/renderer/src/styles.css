@@ -417,13 +417,6 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
   height: 15px;
   flex: none;
 }
-.composer-worktree-toggle.au-button[data-variant='ghost'] {
-  gap: 5px;
-  padding-inline: 8px;
-  color: var(--au-text-secondary);
-}
-.composer-worktree-toggle .lucide { width: 15px; height: 15px; flex: none; }
-.composer-worktree-toggle .composer-worktree-check { width: 14px; height: 14px; stroke-width: 2.3; }
 .composer-worktree-toggle.au-button[data-variant='ghost'][data-active] {
   color: var(--au-accent-text, var(--au-accent));
   background-color: color-mix(in srgb, var(--au-accent) 12%, transparent);
@@ -1750,7 +1743,7 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
   .conversation-start .composer-area { padding-bottom: 20px; }
   .conversation-start .au-composer-toolbar { align-items: flex-end; }
   .conversation-start .au-composer-tools { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 6px; }
-  .conversation-start .au-composer-tools > button { min-width: 0; padding-inline: 8px; font-size: 12px; }
+  .conversation-start .au-composer-tools > button:not([data-icon-only]) { min-width: 0; padding-inline: 8px; font-size: 12px; }
   .conversation-start .composer-model-control { grid-column: 1 / -1; margin-inline-end: 0; }
   .conversation-split.with-workspace > .au-split-primary, .conversation-split.with-workspace > .au-split-handle { display: none; }
   .conversation-split.with-workspace > .au-split-secondary { flex: 1; min-height: 0; }

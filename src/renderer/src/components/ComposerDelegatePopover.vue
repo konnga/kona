@@ -283,6 +283,7 @@ defineExpose({ open: openPanel })
       <BButton
         variant="ghost"
         size="sm"
+        icon-only
         class="delegate-trigger"
         :data-active="open || undefined"
         :disabled="disabled || !available"
@@ -290,7 +291,6 @@ defineExpose({ open: openPanel })
         :data-composer-hint="session ? t('委派子 Agent / 协作预设') : t('使用多 Agent 协作预设启动会话')"
       >
         <Users aria-hidden="true" />
-        {{ session ? t('委派') : t('协作') }}
       </BButton>
     </template>
 
