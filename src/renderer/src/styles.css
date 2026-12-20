@@ -277,8 +277,9 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .conversation-heading { min-width: 0; display: grid; align-content: center; gap: 3px; flex: 1; }
 .conversation-heading h1 { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-name { font-size: 12px; color: var(--au-text-secondary); flex-shrink: 0; }
-.run-status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--au-text-secondary); }
-.connection-status { font-size: 12px; color: var(--au-warning); }
+.run-status { display: inline-flex; align-items: center; align-self: flex-start; flex: none; min-height: max(var(--au-control-height), var(--au-hit-height)); gap: 7px; font-size: 12px; color: var(--au-text-secondary); white-space: nowrap; }
+.connection-status { display: inline-flex; align-items: center; align-self: flex-start; flex: none; min-height: max(var(--au-control-height), var(--au-hit-height)); font-size: 12px; color: var(--au-warning); white-space: nowrap; }
+.conversation-header > .awaiting-action { align-self: flex-start; flex: none; min-height: max(var(--au-control-height), var(--au-hit-height)); }
 .conversation-scroll { flex: 1; min-height: 0; }
 .conversation-scroll::after { content: ''; position: absolute; left: 0; right: var(--au-scrollbar-size, 10px); bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--au-surface)); z-index: 1; }
 .conversation-scroll > .au-scroll-area-viewport > .au-scroll-area-content { width: 100%; padding-inline: var(--conversation-inset, 28px); }
