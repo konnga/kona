@@ -115,7 +115,8 @@ test('Manager plans are session-bound/single-use, reserve admission, invalidate 
     await assert.rejects(async () => manager.prepareGitBranch(id, { kind: 'switch', ref: 'refs/heads/main' }, (await manager.gitRepository(id)).revision), /Agent 任务运行/)
     await manager.stop(other.id); await until(() => store.session(other.id).state === 'idle')
     const terminal = await manager.openTerminal(id, crypto.randomUUID(), 80, 24)
-    await assert.rejects(async () => manager.prepareGitBranch(id, { kind: 'switch', ref: 'refs/heads/main' }, (await manager.gitRepository(id)).revision), /终端/)
+    // Global terminals no longer exclude Git writes: the plan is prepared against the live revision.
+    assert.ok((await manager.prepareGitBranch(id, { kind: 'switch', ref: 'refs/heads/main' }, (await manager.gitRepository(id)).revision)).id)
     await manager.closeTerminal(id, terminal.id)
   } finally { await manager.close(); f.clean() }
 })

@@ -167,7 +167,7 @@ test('chained pushInsteadOf and insteadOf rewrites cannot redirect execution awa
   } finally { f.clean() }
 })
 
-test('Manager binds, cancels and consumes plans; pushes preserve accepted tasks and native IDs; Agent/PTY admission remains coordinated', async () => {
+test('Manager binds, cancels and consumes plans; pushes preserve accepted tasks and native IDs; Agent admission remains coordinated', async () => {
   const f = fixture(), store = new Store(join(f.home, 'data')), manager = new Manager(store, () => {})
   try {
     f.chain(1); const cli = join(f.home, 'claude'); copyFileSync('tests/fixtures/claude-agent.mjs', cli); chmodSync(cli, 0o755); await manager.configureAgent('claude', cli)
@@ -175,7 +175,7 @@ test('Manager binds, cancels and consumes plans; pushes preserve accepted tasks 
     const other = await manager.createSession({ projectId: project.id, agentId: 'claude', historyMode: 'local' })
     manager.send(id, 'protocol fixture'); await until(() => store.session(id).state === 'awaiting')
     await assert.rejects(manager.prepareGitPush(id, randomUUID(), await f.input()), /Agent/); await manager.stop(id); await until(() => store.session(id).state === 'idle')
-    const terminal = await manager.openTerminal(id, randomUUID(), 80, 24); await assert.rejects(manager.prepareGitPush(id, randomUUID(), await f.input()), /终端/); await manager.closeTerminal(id, terminal.id)
+    const terminal = await manager.openTerminal(id, randomUUID(), 80, 24); const termPlan = await manager.prepareGitPush(id, randomUUID(), await f.input()); manager.discardGitPush(id, termPlan.id); await manager.closeTerminal(id, terminal.id)
     const run = store.startRun(id, 'done'); store.endRun(run, 'completed'); store.state(id, 'idle'); await manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'review'); await manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'accept')
     const before = store.tasks.detail(task.id), session = store.session(id)
     let plan = await manager.prepareGitPush(id, randomUUID(), await f.input()); await assert.rejects(() => manager.applyGitPush(other.id, plan.id), /失效/); manager.discardGitPush(id, plan.id); await assert.rejects(() => manager.applyGitPush(id, plan.id), /失效/)
@@ -195,7 +195,7 @@ test('Manager cancels in-flight checks and keeps Git execution exclusive; hook f
     const other = await manager.createSession({ projectId: project.id, agentId: 'claude', historyMode: 'local' }); store.nativeId(id, 'preserved-native')
     f.git(['config', 'remote.origin.pushurl', `http://127.0.0.1:${address.port}/repo.git`]); f.git(['config', 'credential.helper', ''])
     const request = randomUUID(), check = manager.prepareGitPush(id, request, await f.input()), rejection = assert.rejects(check, /取消/)
-    await until(() => requests > 0); assert(manager.activeCount() > 0); assert.throws(() => manager.send(other.id, 'must not run'), /Git/); await assert.rejects(() => manager.openTerminal(other.id, randomUUID(), 80, 24), /Git/); manager.discardGitPush(id, request); await rejection
+    await until(() => requests > 0); assert(manager.activeCount() > 0); assert.throws(() => manager.send(other.id, 'must not run'), /Git/); const terminal = await manager.openTerminal(other.id, randomUUID(), 80, 24); await manager.closeTerminal(other.id, terminal.id); manager.discardGitPush(id, request); await rejection
     f.git(['config', '--unset', 'remote.origin.pushurl']); const run = store.startRun(id, 'done'); store.endRun(run, 'completed'); store.state(id, 'idle'); await manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'review'); await manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'accept')
     const marker = join(f.home, 'push-started'); f.hook('pre-push', `printf started > ${quote(marker)}\nsleep 1\nprintf 'hook modification\\n' > file.txt`)
     const plan = await manager.prepareGitPush(id, randomUUID(), await f.input()), beforeSession = store.session(id), execution = manager.applyGitPush(id, plan.id)

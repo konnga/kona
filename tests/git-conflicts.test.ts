@@ -119,9 +119,9 @@ test('Manager coordinates Agent, terminal, writes and acceptance across sessions
     const project = await manager.addProject(f.cwd), task = await manager.createTask({ projectId: project.id, agentId: 'claude', title: 'conflict', goal: 'resolve', plan: '', historyMode: 'local' }), id = task.currentSessionId
     const run = store.startRun(id, 'done'); store.endRun(run, 'completed'); store.state(id, 'idle'); await manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'review'); const baseline = store.session(id).baseCommit
     f.merge(); let view = await read(f.cwd)
-    const terminal = await manager.openTerminal(id, randomUUID(), 80, 24); await assert.rejects(() => manager.saveGitConflict(id, f.name, view.revision, view.version, 'blocked'), /终端/); await manager.closeTerminal(id, terminal.id)
+    const terminal = await manager.openTerminal(id, randomUUID(), 80, 24); await manager.saveGitConflict(id, f.name, view.revision, view.version, 'with-terminal\n'); assert.equal(store.tasks.get(task.id).status, 'in_progress'); view = await read(f.cwd); await manager.closeTerminal(id, terminal.id)
     const saving = manager.saveGitConflict(id, f.name, view.revision, view.version, 'saved\n'); assert(manager.activeCount() > 0); assert.throws(() => manager.send(id, 'race'), /Git 操作/); await saving
-    assert.equal(store.tasks.get(task.id).status, 'in_progress'); assert.equal(store.session(id).baseCommit, baseline)
+    assert.equal(store.session(id).baseCommit, baseline)
     view = await read(f.cwd); await manager.resolveGitConflict(id, f.name, view.revision, view.version); assert.equal(f.git(['ls-files', '-u']), '')
     await assert.rejects(() => manager.transitionTask(task.id, store.tasks.get(task.id).revision, 'review'), /正在合并/)
     f.git(['commit', '-qm', 'finish merge in native tool'])
