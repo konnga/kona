@@ -121,3 +121,81 @@ test('Manager PR work reserves Git admission, can be cancelled, persists task li
     f.change(s => { delete s.hang }); const plan = await manager.preparePullRequest(f.id, randomUUID(), await f.input()); const result = await manager.applyPullRequest(f.id, plan.id); assert.equal(result.status, 'created'); assert.equal(manager.task(f.task.id).pullRequests.length, 1); assert.equal(context.task?.id, f.task.id)
   } finally { await manager.close(); rmSync(f.home, { recursive: true, force: true }) }
 })
+
+test('token transport: PR auto-detects saved GitHub Token without gh CLI, creates PR via REST API and invalidates plan if token changes', async () => {
+  const f = fixture()
+  try {
+    const calls: { url: string; method: string; auth: string | null; body: unknown }[] = []
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      const method = init?.method ?? 'GET'
+      const headers = new Headers(init?.headers)
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      calls.push({ url, method, auth: headers.get('authorization'), body })
+      const path = url.replace(/^https:\/\/api\.github\.com\//, '')
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+      if (path === 'user') return json({ id: 7, login: 'token-user' })
+      if (path === 'repos/tester/demo') return json({ id: 2, full_name: 'tester/demo', source: { id: 3 }, default_branch: 'main', permissions: { push: true } })
+      if (path === 'repos/team/demo') return json({ id: 3, full_name: 'team/demo', default_branch: 'main', permissions: { push: false } })
+      if (path === 'repos/tester/demo/branches/feature') return json({ name: 'feature', commit: { sha: f.tip } })
+      if (path === 'repos/team/demo/branches/main') return json({ name: 'main', commit: { sha: f.base } })
+      if (path.startsWith('repos/team/demo/pulls?')) return json([])
+      if (path === `repos/team/demo/compare/${f.base}...${f.tip}?per_page=1`) return json({ status: 'ahead', ahead_by: 1, base_commit: { sha: f.base } })
+      if (path === 'repos/team/demo/pulls' && method === 'POST') {
+        return json({
+          number: 42,
+          html_url: 'https://github.com/team/demo/pull/42',
+          title: (body as any).title,
+          state: 'open',
+          draft: (body as any).draft,
+          base: { ref: 'main', sha: f.base, repo: { full_name: 'team/demo' } },
+          head: { ref: 'feature', sha: f.tip, repo: { full_name: 'tester/demo' } },
+        }, 201)
+      }
+      return json({ message: 'not found' }, 404)
+    }
+    f.store.setSetting('github.command', join(f.home, 'not-installed'))
+    f.store.setSetting('phase3.github.token', 'ghp_test_token_1')
+    const service = new PullRequests(f.store, mockFetch)
+    try {
+      const ctx = await service.context(f.id)
+      assert.equal(ctx.installed, true)
+      assert.equal(ctx.auth.ready, true)
+      assert.equal(ctx.auth.source, 'token')
+      assert.equal(ctx.auth.hasSavedToken, true)
+
+      const reqInput: PullRequestInput = {
+        kind: 'create',
+        revision: ctx.revision,
+        ref: 'refs/heads/feature',
+        tip: f.tip,
+        headRemote: 'origin',
+        baseRemote: 'upstream',
+        headBranch: 'feature',
+        baseBranch: '',
+        title: 'Token PR',
+        body: 'Created via REST API',
+        draft: true,
+      }
+      const plan1 = await service.prepare(f.id, randomUUID(), reqInput)
+      assert.equal(plan1.actor, 'token-user')
+      assert.equal(plan1.blocked, null)
+
+      // Changing token invalidates the prepared plan
+      f.store.setSetting('phase3.github.token', 'ghp_test_token_2')
+      await assert.rejects(() => service.apply(f.id, plan1.id), /变化/)
+
+      // Fresh prepare + apply succeeds with new token
+      const plan2 = await service.prepare(f.id, randomUUID(), reqInput)
+      const outcome = await service.apply(f.id, plan2.id)
+      assert.equal(outcome.status, 'created')
+      assert.equal(outcome.pullRequest?.number, 42)
+      const post = calls.find(c => c.method === 'POST')
+      assert(post)
+      assert.equal(post.url, 'https://api.github.com/repos/team/demo/pulls')
+      assert.equal(post.auth, 'Bearer ghp_test_token_2')
+    } finally {
+      service.close()
+    }
+  } finally { f.clean() }
+})

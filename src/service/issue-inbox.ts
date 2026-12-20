@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { t } from '../shared/i18n'
@@ -12,7 +12,7 @@ import type {
   SaveLocalIdeaInput,
 } from '../shared/issue-inbox'
 import { findExecutable } from './agents/catalog'
-import { githubRepository } from './github'
+import { githubRepository, readGitCredential } from './github'
 import type { PlatformGovernanceService } from './platform-governance'
 import type { Store } from './store'
 
@@ -150,49 +150,12 @@ export class IssueInboxService {
     return null
   }
 
-  private readGitCredentialToken(cwd: string): Promise<string> {
-    return new Promise(resolveToken => {
-      const child = spawn(
-        'git',
-        ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', 'credential.interactive=false', 'credential', 'fill'],
-        {
-          cwd,
-          env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
-          stdio: ['pipe', 'pipe', 'ignore'],
-          windowsHide: true,
-        },
-      )
-      let out = ''
-      let settled = false
-      const finish = (value: string) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolveToken(value)
-      }
-      const timer = setTimeout(() => {
-        try { child.kill() } catch {}
-        finish('')
-      }, 4000)
-      child.stdout?.on('data', chunk => {
-        if (out.length < 16384) out += String(chunk)
-      })
-      child.on('error', () => finish(''))
-      child.on('close', code => {
-        if (code !== 0) { finish(''); return }
-        const line = out.split(/\r?\n/).find(item => item.startsWith('password='))
-        finish(line ? line.slice('password='.length).trim() : '')
-      })
-      child.stdin?.end('protocol=https\nhost=github.com\n\n')
-    })
-  }
-
   private async resolveGitHubToken(cwd: string): Promise<string> {
     const saved = this.store.setting(GITHUB_TOKEN_SETTING)?.trim()
     if (saved) return saved
     const envToken = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()
     if (envToken) return envToken
-    return this.readGitCredentialToken(cwd)
+    return (await readGitCredential(cwd))?.password ?? ''
   }
 
   private githubHeaders(token: string): Record<string, string> {

@@ -1,11 +1,13 @@
 import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
-import type { PullRequestContext, PullRequestInput, PullRequestPlan, PullRequestResult, PullRequest } from '../shared/pull-requests'
-import { GitHub, branchName, githubRepository, pullRequestURL } from './github'
+import type { PullRequestAuth, PullRequestContext, PullRequestInput, PullRequestPlan, PullRequestResult, PullRequest } from '../shared/pull-requests'
+import { GitHub, branchName, cleanGitCredentialAccount, githubRepository, pullRequestURL, readGhHostsAccount, readGitCredential } from './github'
 import { remoteSnapshot } from './git/remotes'
 import { git as command } from './git/command'
 import type { Store } from './store'
 import { findExecutable } from './agents/catalog'
+
+const GITHUB_TOKEN_SETTING = 'phase3.github.token'
 
 interface InternalPlan { view: PullRequestPlan; input: PullRequestInput; sessionId: string; actorId: number; cli: string; task: { id: string; revision: number } | null; target: string }
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -13,9 +15,54 @@ const signature = (value: PullRequest) => JSON.stringify({ ...value, checkedAt: 
 export class PullRequests {
   private pending = new Map<string, { sessionId: string; abort: AbortController; plan: InternalPlan | null }>()
   private earlyCancelled = new Map<string, { sessionId: string; expires: number }>()
-  constructor(private store: Store) {}
+  constructor(private store: Store, private readonly fetchImpl: typeof fetch = fetch) {}
+  private async detectAuth(cwd: string): Promise<{ command: string; installed: boolean; auth: PullRequestAuth }> {
+    const rawConfigured = this.store.setting('github.command')?.trim() || ''
+    const explicitCli = Boolean(rawConfigured && rawConfigured !== 'gh')
+    const configured = rawConfigured || 'gh'
+    const ghInstalled = Boolean(await findExecutable(configured))
+    const savedToken = this.store.setting(GITHUB_TOKEN_SETTING)?.trim() || ''
+    const hasSavedToken = Boolean(savedToken)
+    if (explicitCli) {
+      if (ghInstalled) {
+        const hosts = await readGhHostsAccount()
+        return { command: configured, installed: true, auth: { ready: true, source: 'gh', account: hosts.user, ghInstalled: true, hasSavedToken, explicitCli: true } }
+      }
+      if (hasSavedToken) {
+        return { command: configured, installed: true, auth: { ready: true, source: 'token', account: null, ghInstalled: false, hasSavedToken: true, explicitCli: true } }
+      }
+      return { command: configured, installed: false, auth: { ready: false, source: 'none', account: null, ghInstalled: false, hasSavedToken: false, explicitCli: true } }
+    }
+    if (ghInstalled) {
+      const hosts = await readGhHostsAccount()
+      if (hosts.configured) {
+        return { command: configured, installed: true, auth: { ready: true, source: 'gh', account: hosts.user, ghInstalled: true, hasSavedToken, explicitCli: false } }
+      }
+    }
+    if (hasSavedToken) {
+      return { command: configured, installed: true, auth: { ready: true, source: 'token', account: null, ghInstalled, hasSavedToken: true, explicitCli: false } }
+    }
+    const envToken = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()
+    if (envToken) {
+      return { command: configured, installed: true, auth: { ready: true, source: 'env', account: null, ghInstalled, hasSavedToken: false, explicitCli: false } }
+    }
+    const gitCred = await readGitCredential(cwd)
+    if (gitCred?.password) {
+      return {
+        command: configured,
+        installed: true,
+        auth: { ready: true, source: 'git', account: cleanGitCredentialAccount(gitCred.username), ghInstalled, hasSavedToken: false, explicitCli: false },
+      }
+    }
+    return {
+      command: configured,
+      installed: ghInstalled,
+      auth: { ready: false, source: 'none', account: null, ghInstalled, hasSavedToken: false, explicitCli: false },
+    }
+  }
   async context(id: string): Promise<PullRequestContext> {
-    const session = this.store.session(id), value = await remoteSnapshot(session.cwd), task = this.store.tasks.forSession(id), configured = this.store.setting('github.command') || 'gh'
+    const session = this.store.session(id), value = await remoteSnapshot(session.cwd), task = this.store.tasks.forSession(id)
+    const detected = await this.detectAuth(session.cwd)
     const parse = (values: string[]) => values.length === 1 ? githubRepository(values[0]!) : null
     const remotes = [] as PullRequestContext['remotes']
     for (const remote of value.view.remotes) {
@@ -23,14 +70,68 @@ export class PullRequests {
       try { fetch = parse((await command(value.view.root, ['remote', 'get-url', '--all', '--', remote.name])).toString().trimEnd().split('\n')) } catch {}
       remotes.push({ name: remote.name, fetch, push: parse(value.pushUrls.get(remote.name) ?? []) })
     }
-    return { revision: value.view.revision, root: value.view.root, currentRef: value.view.currentRef, branches: value.view.branches.filter(branch => !branch.remote).map(({ ref, oid, name }) => ({ ref, oid, name })), remotes, command: configured, installed: !!await findExecutable(configured), task: task ? { id: task.id, revision: task.revision, title: task.title } : null, linked: task ? this.store.pullRequests.list(task.id) : [] }
+    return { revision: value.view.revision, root: value.view.root, currentRef: value.view.currentRef, branches: value.view.branches.filter(branch => !branch.remote).map(({ ref, oid, name }) => ({ ref, oid, name })), remotes, command: detected.command, installed: detected.installed, auth: detected.auth, task: task ? { id: task.id, revision: task.revision, title: task.title } : null, linked: task ? this.store.pullRequests.list(task.id) : [] }
   }
   async configure(command: string) {
     const github = await GitHub.open(command, this.store.home), actor = await github.actor()
     this.store.setSetting('github.command', github.command); this.close()
     return actor.login
   }
-  private async cli(id: string) { return GitHub.open(this.store.setting('github.command') || 'gh', this.store.session(id).cwd) }
+  private async connect(id: string, signal?: AbortSignal): Promise<{ github: GitHub; actor: { id: number; login: string } }> {
+    const cwd = this.store.session(id).cwd
+    const rawConfigured = this.store.setting('github.command')?.trim() || ''
+    const explicitCli = Boolean(rawConfigured && rawConfigured !== 'gh')
+    const configured = rawConfigured || 'gh'
+    const savedToken = this.store.setting(GITHUB_TOKEN_SETTING)?.trim() || ''
+    if (explicitCli) {
+      if (await findExecutable(configured)) {
+        const github = await GitHub.open(configured, cwd)
+        return { github, actor: await github.actor(signal) }
+      }
+      if (savedToken) {
+        const github = GitHub.fromToken(savedToken, 'token', this.fetchImpl)
+        return { github, actor: await github.actor(signal) }
+      }
+      const github = await GitHub.open(configured, cwd)
+      return { github, actor: await github.actor(signal) }
+    }
+    const ghInstalled = Boolean(await findExecutable(configured))
+    const hosts = ghInstalled ? await readGhHostsAccount() : { configured: false, user: null }
+    if (ghInstalled && hosts.configured) {
+      try {
+        const github = await GitHub.open(configured, cwd)
+        return { github, actor: await github.actor(signal) }
+      } catch (cause) {
+        if (signal?.aborted) throw cause
+        const envToken = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()
+        const gitCred = (!savedToken && !envToken) ? await readGitCredential(cwd) : null
+        const fallbackToken = savedToken || envToken || gitCred?.password || ''
+        if (!fallbackToken) throw cause
+        const source = savedToken ? 'token' : envToken ? 'env' : 'git'
+        const github = GitHub.fromToken(fallbackToken, source, this.fetchImpl)
+        return { github, actor: await github.actor(signal) }
+      }
+    }
+    if (savedToken) {
+      const github = GitHub.fromToken(savedToken, 'token', this.fetchImpl)
+      return { github, actor: await github.actor(signal) }
+    }
+    const envToken = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()
+    if (envToken) {
+      const github = GitHub.fromToken(envToken, 'env', this.fetchImpl)
+      return { github, actor: await github.actor(signal) }
+    }
+    const gitCred = await readGitCredential(cwd)
+    if (gitCred?.password) {
+      const github = GitHub.fromToken(gitCred.password, 'git', this.fetchImpl)
+      return { github, actor: await github.actor(signal) }
+    }
+    if (ghInstalled) {
+      const github = await GitHub.open(configured, cwd)
+      return { github, actor: await github.actor(signal) }
+    }
+    throw new Error(t('未检测到本机 GitHub 登录。请先在本机登录 Git / GitHub CLI，或在上方填写 GitHub Token。'))
+  }
   private validate(input: PullRequestInput) {
     if (!/^[a-f0-9]{64}$/.test(input.revision)) throw new Error(t('仓库版本无效，请刷新。'))
     if (input.kind === 'link') { pullRequestURL(input.url); return }
@@ -43,7 +144,7 @@ export class PullRequests {
     this.validate(input)
     const context = await this.context(id)
     if (context.revision !== input.revision) throw new Error(t('分支或远程配置已变化，请刷新后检查 PR。'))
-    const github = await this.cli(id), actor = await github.actor(signal), task = this.task(id)
+    const { github, actor } = await this.connect(id, signal), task = this.task(id)
     const view: PullRequestPlan = { id: randomUUID(), kind: input.kind, actor: actor.login, expiresAt: Date.now() + 300000, taskTitle: context.task?.title ?? null, baseRepo: '', headRepo: '', baseBranch: '', headBranch: '', baseOid: '', headOid: '', title: '', body: '', draft: true, ahead: null, existing: [], blocked: null, attemptId: null, pullRequest: null }
     let target = ''
     if (input.kind === 'link') {
@@ -115,8 +216,8 @@ export class PullRequests {
       if (!linked) throw new Error(t('任务关联未保存，请重新检查。'))
       return { status: 'linked', pullRequest: latest.view.pullRequest, linked: true, message: t('PR 已关联到任务，任务验收状态保持不变。') }
     }
-    const github = await this.cli(id), v = old.view
-    if (github.fingerprint !== old.cli || (await github.actor()).id !== old.actorId) throw new Error(t('GitHub 工具或账号已变化，请重新检查。'))
+    const { github, actor } = await this.connect(id), v = old.view
+    if (github.fingerprint !== old.cli || actor.id !== old.actorId) throw new Error(t('GitHub 工具或账号已变化，请重新检查。'))
     this.store.pullRequests.start(v.id, id, old.target)
     let created: PullRequest
     try {

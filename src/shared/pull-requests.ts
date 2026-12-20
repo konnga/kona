@@ -2,10 +2,19 @@ export interface PullRequest {
   repo: string; number: number; url: string; title: string; state: 'open' | 'closed' | 'merged'; draft: boolean
   baseRepo: string; baseBranch: string; baseOid: string; headRepo: string; headBranch: string; headOid: string; checkedAt: number
 }
+export type GitHubAuthSource = 'gh' | 'token' | 'env' | 'git' | 'none'
+export interface PullRequestAuth {
+  ready: boolean
+  source: GitHubAuthSource
+  account: string | null
+  ghInstalled: boolean
+  hasSavedToken: boolean
+  explicitCli: boolean
+}
 export interface PullRequestContext {
   revision: string; root: string; currentRef: string | null; branches: { ref: string; oid: string; name: string }[]
   remotes: { name: string; fetch: string | null; push: string | null }[]
-  command: string; installed: boolean; task: { id: string; revision: number; title: string } | null; linked: PullRequest[]
+  command: string; installed: boolean; auth: PullRequestAuth; task: { id: string; revision: number; title: string } | null; linked: PullRequest[]
 }
 export type PullRequestInput = { kind: 'link'; revision: string; url: string } | {
   kind: 'create'; revision: string; ref: string; tip: string; headRemote: string; baseRemote: string
