@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Driver, type DriverEvent, type Launch } from './driver'
@@ -8,7 +8,9 @@ import { fileToolTarget } from './approval-target'
 import { record, type Frame } from './json-process'
 import { ZcodeFrames } from './zcode-frames'
 import { zcodeModels, zcodeModelSelection } from './model-catalog'
+import { context, count, tokens } from '../session-usage'
 import type { AgentModel } from '../../shared/agent-models'
+import type { SessionUsageUpdate } from '../../shared/session-metrics'
 
 export function zcodeDesktopCliCandidates(): string[] {
   if (process.platform === 'darwin') {
@@ -64,6 +66,80 @@ export function zcodeLaunchSpec(
     return { command: process.execPath, args: [command, ...args], env }
   }
   return { command, args, env }
+}
+
+interface ZcodeContextRule {
+  regex: RegExp
+  wildcard: boolean
+  contextWindow: number
+}
+const builtinContextRulesCache = new Map<string, { mtimeMs: number; rules: ZcodeContextRule[] }>()
+
+export function zcodeBuiltinContextWindow(command: string, modelId: string): number | null {
+  const trimmed = modelId.trim()
+  if (!trimmed) return null
+  const configPath = zcodeBundledProviderConfig(command)
+    ?? zcodeDesktopCliCandidates().map(zcodeBundledProviderConfig).find((candidate): candidate is string => Boolean(candidate))
+    ?? null
+  if (!configPath) return null
+  try {
+    const mtimeMs = statSync(configPath).mtimeMs
+    let cached = builtinContextRulesCache.get(configPath)
+    if (!cached || cached.mtimeMs !== mtimeMs) {
+      const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as {
+        config?: { modelConfigRules?: { modelRules?: Array<{ modelMatch?: string; config?: { properties?: { contextWindow?: unknown } } }> } }
+      }
+      const rawRules = parsed?.config?.modelConfigRules?.modelRules
+      const rules: ZcodeContextRule[] = []
+      if (Array.isArray(rawRules)) {
+        for (const entry of rawRules) {
+          const match = typeof entry?.modelMatch === 'string' ? entry.modelMatch.trim() : ''
+          const cw = entry?.config?.properties?.contextWindow
+          if (!match || typeof cw !== 'number' || !Number.isSafeInteger(cw) || cw <= 0) continue
+          try {
+            rules.push({ regex: new RegExp(`^(?:${match})$`, 'i'), wildcard: match === '.*' || match === '.+', contextWindow: cw })
+          } catch {}
+        }
+      }
+      cached = { mtimeMs, rules }
+      builtinContextRulesCache.set(configPath, cached)
+    }
+    let specific: number | null = null
+    let fallback: number | null = null
+    for (const rule of cached.rules) {
+      if (!rule.regex.test(trimmed)) continue
+      if (rule.wildcard) fallback = rule.contextWindow
+      else specific = rule.contextWindow
+    }
+    return specific ?? fallback
+  } catch {
+    return null
+  }
+}
+
+export function zcodeFrameUsage(raw: unknown): SessionUsageUpdate | null {
+  const usage = record(raw)
+  const cw = record(usage.contextWindow)
+  const used = count(cw.usedTokens)
+  const max = count(cw.maxTokens)
+  const nextContext = used !== null && (used > 0 || (max !== null && max > 0))
+    ? context(used, max, 'agent')
+    : null
+  const cum = record(usage.cumulative)
+  const inp = count(cum.inputTokens)
+  const out = count(cum.outputTokens)
+  const cacheRead = count(cum.cacheReadTokens) ?? 0
+  const cacheWrite = count(cum.cacheWriteTokens) ?? 0
+  let nextTokens = null
+  if (inp !== null && out !== null && (inp > 0 || out > 0)) {
+    const disjoint = cacheRead + cacheWrite > inp
+    nextTokens = tokens(inp, out, cacheRead, cacheWrite, disjoint)
+  }
+  if (!nextContext && !nextTokens) return null
+  return {
+    ...(nextTokens ? { tokens: nextTokens, scope: 'session' as const } : {}),
+    ...(nextContext ? { context: nextContext } : {}),
+  }
 }
 
 function formatZcodeFailure(rawMessage: unknown, modelSettings: unknown): string {
@@ -223,6 +299,8 @@ export class ZcodeDriver extends Driver {
       if (snapshot.sessionId !== this.sessionId) throw new Error(t('ZCode 快照会话不匹配'))
       this.config = record(snapshot.config); this.control = record(snapshot.control)
       this.sequence = whole.toSeq; this.snapshotReceived = true
+      const usage = zcodeFrameUsage(snapshot.usage)
+      if (usage) this.emit({ type: 'usage', usage })
       const rows = record(snapshot.rows).window
       if (Array.isArray(rows)) rows.forEach(row => this.row(record(row)))
     } else if (payload.kind === 'deltas') {
@@ -241,6 +319,10 @@ export class ZcodeDriver extends Driver {
             const control = record(patch.control)
             this.control = { ...this.control, ...control }
             if (this.waiting && typeof control.phase === 'string') this.turnPhase = control.phase
+          }
+          if (patch.usage) {
+            const usage = zcodeFrameUsage(patch.usage)
+            if (usage) this.emit({ type: 'usage', usage })
           }
         } else if (delta.op === 'row.appended' || delta.op === 'row.upserted') this.row(record(delta.row))
         else if (delta.op === 'row.delta') {

@@ -7,6 +7,7 @@ import type { CodexHistory } from './agents/codex-history'
 import type { ClaudeHistory } from './agents/claude-history'
 import type { DshHistory } from './agents/dsh-history'
 import type { WorkbuddyHistory } from './agents/workbuddy-history'
+import type { ZcodeHistory } from './agents/zcode-history'
 import { emptySessionUsage, mergeUsage } from './session-usage'
 
 interface MetricsHost {
@@ -39,7 +40,7 @@ export class SessionMetricsService {
     if (this.stopped) throw new Error(t('后台正在退出'))
     const session = this.host.store.session(id)
     let usageError: string | null = null
-    if (['dsh', 'codex', 'claude', 'workbuddy', 'workbuddy-ai'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
+    if (['dsh', 'codex', 'claude', 'workbuddy', 'workbuddy-ai', 'zcode'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
       const latest = this.host.store.sessionRuns(id)[0]
       const savedSelectionRaw = this.host.store.setting(`session.${id}.codex-model`)
       let selectedContextLimit: number | null = null
@@ -68,7 +69,9 @@ export class SessionMetricsService {
               ? await (reader as ClaudeHistory).metrics(session.nativeId!)
               : session.agentId === 'workbuddy' || session.agentId === 'workbuddy-ai'
                 ? await (reader as WorkbuddyHistory).metrics(session.nativeId!, selectedContextLimit)
-                : null
+                : session.agentId === 'zcode'
+                  ? await (reader as ZcodeHistory).metrics(session.nativeId!)
+                  : null
           const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
           const latestNow = this.host.store.sessionRuns(id)[0]
           if (this.stopped || this.host.running(id) || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
@@ -88,7 +91,9 @@ export class SessionMetricsService {
               ? 'Claude Code'
               : session.agentId === 'workbuddy' || session.agentId === 'workbuddy-ai'
                 ? 'WorkBuddy'
-                : 'DSH'
+                : session.agentId === 'zcode'
+                  ? 'ZCode'
+                  : 'DSH'
           current.error = t('{0} 原生 token 统计暂时无法读取。', { 0: label })
         }).finally(() => {
           current.at = Date.now()

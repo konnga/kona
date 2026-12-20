@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { ZcodeFrames } from '../src/service/agents/zcode-frames.ts'
-import { ZcodeDriver, zcodeLaunchSpec } from '../src/service/agents/zcode.ts'
+import { ZcodeDriver, zcodeFrameUsage, zcodeLaunchSpec } from '../src/service/agents/zcode.ts'
+import { zcodeSessionMetrics } from '../src/service/agents/zcode-history.ts'
 import { zcodeModels, zcodeModelSelection } from '../src/service/agents/model-catalog.ts'
 import type { DriverItem } from '../src/service/agents/driver.ts'
 
@@ -79,8 +80,44 @@ test('ZCode waits for current terminal control, preserves final output, ignores 
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
 })
 
-test('ZCode exposes catalog reasoning levels and points at a personal provider config', () => {
+test('ZCode parses live frame usage, cold session metrics, multi-level reasoning models, and personal provider env', () => {
+  const frameUsage = zcodeFrameUsage({
+    contextWindow: { usedTokens: 120000, maxTokens: 500000 },
+    cumulative: { inputTokens: 300000, outputTokens: 12000, cacheReadTokens: 250000, cacheWriteTokens: 0 },
+  })
+  assert.deepEqual(frameUsage, {
+    tokens: { input: 300000, output: 12000, total: 312000, cacheRead: 250000, cacheWrite: 0 },
+    scope: 'session',
+    context: { used: 120000, limit: 500000, basis: 'agent' },
+  })
 
+  const cold = zcodeSessionMetrics([
+    { info: { role: 'user' } },
+    {
+      info: {
+        role: 'assistant',
+        model: { providerId: 'account:bigmodel-start-plan', modelId: 'GLM-5.4' },
+        time: { created: 1000, completed: 2000 },
+        tokens: { total: 102000, input: 100000, output: 2000, reasoning: 0, cache: { read: 90000, write: 0 } },
+      },
+    },
+    {
+      info: {
+        role: 'assistant',
+        model: { providerId: 'account:bigmodel-start-plan', modelId: 'GLM-5.4' },
+        time: { created: 3000, completed: 4000 },
+        tokens: { total: 214034, input: 210572, output: 3462, reasoning: 0, cache: { read: 201728, write: 0 } },
+      },
+    },
+  ], modelId => modelId === 'GLM-5.4' ? 500000 : null)
+  assert.deepEqual(cold, {
+    usage: {
+      tokens: { input: 310572, output: 5462, total: 316034, cacheRead: 291728, cacheWrite: 0 },
+      scope: 'session',
+      context: { used: 210572, limit: 500000, basis: 'last-input' },
+    },
+    observedAt: 4000,
+  })
 
   assert.throws(() => zcodeModels({ model: { available: [] } }), /未返回可用模型/)
   const catalog = zcodeModels({
