@@ -5893,4 +5893,12 @@ export const messages: Record<string, string> = {
   "检查并保存": "Verify & Save",
   "简要概括本次变更": "Summarize this change briefly",
   "补充变更背景、验证方式或关联 Issue…": "Add context, verification steps, or related issues…",
+  "编辑器操作": "Editor actions",
+  "剪切": "Cut",
+  "粘贴": "Paste",
+  "删除行": "Delete line",
+  "查找与替换": "Find & Replace",
+  "跳转到行": "Go to line",
+  "跳转": "Go",
+  "在当前文件中查找": "Find in current file"
 }

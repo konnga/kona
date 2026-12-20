@@ -107,7 +107,7 @@ try {
  await transcript.getByRole('button', { name: '查看第 42 行', exact: true }).click()
  const files = page.locator('.file-panel:visible')
  await expect(files.locator('.cm-content')).toContainText('value42 = 43')
- await expect.poll(() => files.locator('.code-editor > .au-scroll-area-viewport').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+ await expect.poll(() => files.locator('.code-editor .cm-scroller').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
  await expect(page.getByRole('tablist', { name: '工作区视图' }).getByRole('tab', { name: 'project', exact: true })).toBeVisible()
  await transcript.getByRole('button', { name: '查看当前差异 src/example.ts', exact: true }).click()
  await expect(page.locator('.review-diff-content:visible')).toContainText('value42 = 43')

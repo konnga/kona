@@ -33,6 +33,8 @@ export function useWorkbenchShortcuts(commands: Record<WorkbenchShortcut, Comman
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('.global-terminal-dock, .terminal-panel') && (action === 'searchSessions' || action === 'findMessages')) return
     if (target?.closest('.xterm') && event.ctrlKey && !event.shiftKey && /^[a-z]$/i.test(event.key)) return
+    // Let CodeMirror own editor-standard chords (find, select all occurrences, toggle comment, Cmd+K chords).
+    if (target?.closest('.cm-editor') && (action === 'findMessages' || action === 'cycleTheme' || action === 'shortcuts' || action === 'searchSessions')) return
     if (action === 'findMessages' && target?.closest('.session-workspace, .floating-workspace')) return
     run(action, event)
   }

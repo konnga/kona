@@ -92,6 +92,13 @@ async function openProjectSearch(initialQuery?: string) {
   await nextTick()
   explorer.value?.focusSearch(initialQuery)
 }
+function openActiveSearch() {
+  if (active.value?.kind === 'text' && !markdownPreview.value && !svgPreview.value && code.value) {
+    code.value.openFind()
+    return
+  }
+  void openProjectSearch()
+}
 const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
 function onPanelKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return
@@ -100,7 +107,7 @@ function onPanelKeydown(event: KeyboardEvent) {
   if (event.key.toLowerCase() === 'f' || event.code === 'KeyF') {
     event.preventDefault()
     event.stopPropagation()
-    void openProjectSearch()
+    openActiveSearch()
   }
 }
 const reviewBack = ref<InstanceType<typeof BButton>>()
@@ -421,6 +428,7 @@ function change(text: string) {
 }
 async function save() {
   clearAutoSave()
+  code.value?.flush()
   const id = props.session?.id, draft = fileDraft.value; if (!canSave.value || !id || !draft?.base.saveRevision) return
   draft.saving = true; draft.error = ''; notice.value = ''
   const rawText = draft.text
@@ -549,7 +557,7 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
         <BButton v-if="fileTarget && returnLabel" ref="reviewBack" size="sm" variant="ghost" @click="emit('returnToReview')">{{ returnLabel }}</BButton>
         <BButton v-if="!embedded" size="sm" @click="emit('dock')">{{ t('分屏查看') }}</BButton>
         <ActionButton v-if="active && embedded" variant="ghost" size="sm" icon-only :label="range && active.kind === 'text' ? t('引用选中代码') : t('引用文件路径')" :disabled="loading || busy || dirty || !!fileDraft?.saving || !!session?.archived" @click="reference"><Link aria-hidden="true" /></ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('查找')" :hint="t('搜索文件名或内容')" shortcut="findInFile" @click="openProjectSearch()"><Search aria-hidden="true" /></ActionButton>
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('查找')" :hint="active?.kind === 'text' && !markdownPreview && !svgPreview ? t('在当前文件中查找') : t('搜索文件名或内容')" shortcut="findInFile" @click="openActiveSearch()"><Search aria-hidden="true" /></ActionButton>
         <ActionButton v-if="embedded" variant="ghost" size="sm" icon-only :label="t('查看变更')" :hint="t('查看工作区变更')" :disabled="!session" @click="emit('openChanges')"><GitCompare aria-hidden="true" /></ActionButton>
         <BMenu :items="fileOptionsMenu" @check="onOptionCheck" @select="onOptionSelect">
           <ActionButton variant="ghost" size="sm" icon-only :label="t('文件选项')"><Ellipsis aria-hidden="true" /></ActionButton>
