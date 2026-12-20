@@ -11,7 +11,7 @@ import {
   scanInstructionDocuments,
   type InstructionDocument as CoreInstructionDocument,
   type InstructionRuleProfile as CoreInstructionRuleProfile,
-} from '@skillbuddy/core'
+} from './skillbuddy'
 import type {
   EffectiveInstructionChain,
   InstructionDocument,

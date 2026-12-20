@@ -8,7 +8,7 @@ Kona 管理多个 Agent，用户无法从会话看出本机有哪些 Skills／MC
 
 ## Decision
 
-按用户明确的 main 来源要求，通过本地包链接复用 SkillBuddy core 的 exports；[构建检查](../../../../scripts/build-skillbuddy.mjs)验证 main 提交、核心源码与配置未修改，记录提交／源码哈希，并在[运行标识](../../../../build/runtime-id.ts)纳入构建哈希。基准为 main `2bf11b9a144a032ae0307bdd1af5fa2b9d7af8ce`，无需复制上游业务实现或修改上游。生产包内置依赖和 MIT 许可。
+按需裁剪迁入 SkillBuddy core 中 Kona 实际使用的目录规则、指令扫描与 MCP 编解码模块，按架构分层存放在 [服务端模块](../../../../src/service/skillbuddy/index.ts) 与浏览器安全的 [共享模块](../../../../src/shared/skillbuddy/mcp-import.ts)，不再依赖本地相邻仓库；[运行标识](../../../../build/runtime-id.ts)直接对仓内 `src/service` 与 `src/shared` 计算哈希。
 
 [扫描](../../../../src/service/capability-scan.ts)复用平台目录、补充根、停用目录约定、MCP 来源、codec、归一化与定义比较。仅调用读取方法。Kona 自己对有界文本使用 YAML core schema 解析 Skill 名称／描述，避免 readSkillFile 重新打开文件的竞态和 gray-matter 可执行 frontmatter 引擎；不递归读取资源。
 

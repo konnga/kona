@@ -15,7 +15,6 @@ await mkdir(stage, { recursive: true })
 await cp(join(root, 'out'), join(stage, 'out'), { recursive: true })
 // The shared parser is bundled into the scanner. Carry the upstream notice.
 await mkdir(join(stage, 'licenses'), { recursive: true })
-await cp(join(await realpath(join(root, 'node_modules/@skillbuddy/core')), '../../LICENSE'), join(stage, 'licenses/SkillBuddy.txt'))
 await cp(join(root, 'resources/licenses/juejin-usage.txt'), join(stage, 'licenses/juejin-usage.txt'))
 await cp(join(root, 'resources/licenses/Unicode-CLDR.txt'), join(stage, 'licenses/Unicode-CLDR.txt'))
 await cp(join(root, 'src/service/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))

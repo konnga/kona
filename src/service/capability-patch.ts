@@ -1,6 +1,6 @@
 import { t } from '../shared/i18n'
 import { isDeepStrictEqual } from 'node:util'
-import { defaultMcpProfiles, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, projectMcpDefinition, validateMcpDefinition, type McpConfigObject, type McpServerDefinition } from '@skillbuddy/core'
+import { defaultMcpProfiles, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, projectMcpDefinition, validateMcpDefinition, type McpConfigObject, type McpServerDefinition } from './skillbuddy'
 import type { CapabilityTarget, McpDefinitionInput } from '../shared/capability-management'
 import { capabilityHash } from './capability-files'
 export const codecFor = (target: CapabilityTarget) => target.format === 'toml' ? tomlMcpConfigCodec : target.format === 'jsonc' ? jsoncMcpConfigCodec : jsonMcpConfigCodec

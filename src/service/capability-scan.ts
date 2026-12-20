@@ -5,7 +5,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseDocument } from 'yaml'
-import { BUILTIN_PLATFORMS, createPlatformAdapter, defaultMcpProfiles, PlatformMcpAdapter, disabledLinksDir, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, hashMcpDefinition, type SkillRoot } from '@skillbuddy/core'
+import { BUILTIN_PLATFORMS, createPlatformAdapter, defaultMcpProfiles, PlatformMcpAdapter, disabledLinksDir, jsonMcpConfigCodec, jsoncMcpConfigCodec, tomlMcpConfigCodec, normalizeNativeMcpServer, hashMcpDefinition, type SkillRoot } from './skillbuddy'
 import { snapshotResource } from './capability-files'
 import { skillFingerprint } from './installed-skill'
 import type { CapabilityTarget } from '../shared/capability-management'
@@ -30,8 +30,7 @@ const mapping: Partial<Record<AgentId, string>> = {
   cursor: 'cursor', opencode: 'opencode', gemini: 'gemini-cli', kimi: 'kimi',
   codebuddy: 'codebuddy', trae: 'trae', omp: 'omp', 'qwen-code': 'qwen-code', copilot: 'copilot',
 }
-declare const __KONA_SKILLBUDDY_BUILD__: CapabilityReport['provider'] | undefined
-export const capabilityProvider = typeof __KONA_SKILLBUDDY_BUILD__ === 'object' ? __KONA_SKILLBUDDY_BUILD__ : { branch: 'main', revision: 'development', sourceHash: '', version: '0.1.0' }
+export const capabilityProvider: CapabilityReport['provider'] = { branch: 'vendored', revision: 'in-tree', sourceHash: '', version: '0.1.0' }
 export interface CapabilityScanInput { agentId: AgentId; cwd: string; root: string; konaHome: string; nativeHome?: string | undefined; userOnly?: boolean | undefined; projectOnly?: boolean | undefined; includeResources?: boolean | undefined }
 export type ScannedCapabilities = Omit<CapabilityReport, 'sessionId' | 'process' | 'processNote'>
 

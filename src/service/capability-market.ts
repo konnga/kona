@@ -13,8 +13,8 @@ import type {
   SkillMarketPage,
   SkillMarketSource,
 } from '../shared/capability-market'
-import { validateMcpDefinition } from '@skillbuddy/core'
-import { extractMcpCandidates } from '@skillbuddy/core/mcp-config'
+import { validateMcpDefinition } from './skillbuddy'
+import { extractMcpCandidates } from '../shared/skillbuddy/mcp-import'
 import { parseDirectoryPage, parseMcpSoConfigs } from './mcp-discovery'
 import { skillMetadata } from './capability-scan'
 

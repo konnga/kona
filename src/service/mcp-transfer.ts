@@ -7,7 +7,7 @@ import {
   validateMcpDefinition,
   type McpConfigObject,
   type McpServerDefinition,
-} from '@skillbuddy/core'
+} from './skillbuddy'
 import type { CapabilityTarget } from '../shared/capability-management'
 import { codecFor, nativeMcpName, verifyServerPatch } from './capability-patch'
 

@@ -79,7 +79,6 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
       fs: { allow: [projectRoot, ...Object.values(sourceRoots)] },
     },
     optimizeDeps: {
-      include: ['@skillbuddy/core/mcp-config'],
       ...(linkedSourcePackages.length > 0 ? { exclude: linkedSourcePackages.map((name) => `@buddy-ui/${name}`) } : {}),
     },
     build: { rollupOptions: { input: resolve(projectRoot, 'src/renderer/index.html') } },

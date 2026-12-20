@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { McpServerDefinition } from '@skillbuddy/core'
+import type { McpServerDefinition } from '../shared/skillbuddy/mcp-types'
 
 export type McpPackageSource = 'global' | 'npx' | 'project'
 export type McpPackageIssueCode =

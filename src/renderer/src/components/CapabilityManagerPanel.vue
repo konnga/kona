@@ -13,7 +13,7 @@ import {
   BTextArea,
   BTextField,
 } from '@buddy-ui/vue'
-import { parseMcpServerConfig, type McpImportCandidate } from '@skillbuddy/core/mcp-config'
+import { parseMcpServerConfig, type McpImportCandidate } from '../../../shared/skillbuddy/mcp-import'
 import type {
   CapabilityContext,
   CapabilityMcp,

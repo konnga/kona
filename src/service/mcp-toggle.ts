@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { tomlMcpConfigCodec, type McpConfigObject } from '@skillbuddy/core'
+import { tomlMcpConfigCodec, type McpConfigObject } from './skillbuddy'
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 /** Pure preparation on captured text; no paths are read and no commands run. */
 export function prepareMcpToggleText(text: string, path: string, id: string, enabled: boolean) {
