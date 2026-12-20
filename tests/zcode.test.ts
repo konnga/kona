@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { ZcodeFrames } from '../src/service/agents/zcode-frames.ts'
 import { ZcodeDriver, zcodeLaunchSpec } from '../src/service/agents/zcode.ts'
+import { zcodeModels, zcodeModelSelection } from '../src/service/agents/model-catalog.ts'
 import type { DriverItem } from '../src/service/agents/driver.ts'
 
 test('ZCode fragments require consistent metadata, valid CRC and bounded counts', () => {
@@ -78,7 +79,31 @@ test('ZCode waits for current terminal control, preserves final output, ignores 
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
 })
 
-test('ZCode points its launch at a personal provider config', () => {
+test('ZCode exposes catalog reasoning levels and points at a personal provider config', () => {
+
+
+  assert.throws(() => zcodeModels({ model: { available: [] } }), /未返回可用模型/)
+  const catalog = zcodeModels({
+    model: {
+      current: { providerId: 'p', modelId: 'm' },
+      available: [{
+        ref: { providerId: 'p', modelId: 'm' },
+        label: 'GLM-5.4',
+        providerLabel: 'BigModel',
+        reasoning: { levels: [{ value: 'low' }, { value: 'high' }], defaultLevel: 'high' },
+      }],
+    },
+  })
+  assert.deepEqual(catalog, [{
+    id: 'p/m',
+    name: 'BigModel · GLM-5.4',
+    isDefault: true,
+    reasoning: { levels: ['low', 'high'], defaultLevel: 'high' },
+  }])
+  assert.deepEqual(
+    zcodeModelSelection({ model: { available: [{ ref: { providerId: 'p', modelId: 'm' }, reasoning: { levels: [{ value: 'low' }, { value: 'high' }], defaultLevel: 'high' } }] } }, 'p/m', 'low'),
+    { providerId: 'p', modelId: 'm', options: { reasoningLevel: 'low' } },
+  )
 
   const spec = zcodeLaunchSpec('/tmp/zcode.cjs', ['app-server', '--stdio'], {
     ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: '/tmp/zcode-builtin.json',

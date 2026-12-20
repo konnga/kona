@@ -194,26 +194,39 @@ export function zcodeModels(settings: unknown): AgentModel[] {
   const model = record(record(settings).model)
   const options = model.available
   if (!Array.isArray(options)) throw new Error(t('此 ZCode 未返回模型目录，可手动填写或沿用默认模型。'))
+  const enabled = options.filter((value: Frame) => !value.disabledReason)
+  if (!enabled.length) {
+    throw new Error(t('ZCode 未返回可用模型。ZCode 桌面端内置 CLI 不会向外部协议暴露账号登录模型；请在「模型供应商」中为 ZCode 绑定 API Key，或在 ZCode 中配置 API Key 供应商。'))
+  }
   const current = record(model.current)
   const currentId = typeof current.providerId === 'string' && typeof current.modelId === 'string' ? `${current.providerId}/${current.modelId}` : ''
-  return modelCatalog(options.filter((value: Frame) => !value.disabledReason).map((value: Frame) => {
+  return modelCatalog(enabled.map((value: Frame) => {
     const ref = record(value.ref)
     if (typeof ref.providerId !== 'string' || !ref.providerId || ref.providerId.includes('/') || typeof ref.modelId !== 'string' || !ref.modelId || typeof value.label !== 'string') throw new Error(t('ZCode 模型标识格式不兼容。'))
     const id = `${ref.providerId}/${ref.modelId}`
+    const reasoningRaw = record(value.reasoning)
+    const levels = Array.isArray(reasoningRaw.levels)
+      ? [...new Set(reasoningRaw.levels.map((item: unknown) => record(item).value).filter((v): v is string => typeof v === 'string' && REASONING_EFFORT_PATTERN.test(v)))]
+      : []
+    const defaultLevel = typeof reasoningRaw.defaultLevel === 'string' && levels.includes(reasoningRaw.defaultLevel)
+      ? reasoningRaw.defaultLevel
+      : levels[0]
     return {
       id, name: `${value.providerLabel ?? ref.providerId} · ${value.label}`,
       ...(currentId && id === currentId ? { isDefault: true as const } : {}),
+      ...(levels.length > 1 && defaultLevel ? { reasoning: { levels, defaultLevel } } : {}),
     }
   }))
 }
-export function zcodeModelSelection(settings: unknown, requested: string): Frame {
+export function zcodeModelSelection(settings: unknown, requested: string, requestedEffort?: string | null): Frame {
   const model = record(record(settings).model), options = Array.isArray(model.available) ? model.available.map(record) : []
   const choices = options.filter(value => `${value.ref?.providerId}/${value.ref?.modelId}` === requested)
   if (choices.length !== 1 || choices[0]!.disabledReason) throw new Error(t('ZCode 未提供可用的指定模型，请刷新目录或沿用默认模型。'))
   const choice = choices[0]!, ref = record(choice.ref), reasoning = record(choice.reasoning)
   const levels = Array.isArray(reasoning.levels) ? reasoning.levels.map(record) : []
   const current = record(model.current), same = current.providerId === ref.providerId && current.modelId === ref.modelId
-  const effort = (same ? current.options?.reasoningLevel : undefined) ?? ref.options?.reasoningLevel ?? reasoning.defaultLevel
+  const explicitEffort = typeof requestedEffort === 'string' && requestedEffort.trim() ? requestedEffort.trim() : undefined
+  const effort = explicitEffort ?? (same ? current.options?.reasoningLevel : undefined) ?? ref.options?.reasoningLevel ?? reasoning.defaultLevel
   if (levels.length && (typeof effort !== 'string' || !levels.some(value => value.value === effort))) throw new Error(t('ZCode 未提供该模型的有效默认推理等级，请在原客户端配置后重试。'))
   return { providerId: ref.providerId, modelId: ref.modelId, ...(effort !== undefined ? { options: { reasoningLevel: effort } } : {}) }
 }

@@ -21,6 +21,7 @@ import { mergeSkillGroupLists, readLocalSkillBuddyGroups } from './skillbuddy-gr
 import type { CapabilityBatchInput, CapabilityMutation, CapabilityRuntimeReport } from '../shared/capability-management'
 import { AcpDriver } from './agents/acp'
 import { CodexDriver } from './agents/codex'
+import { ZcodeDriver } from './agents/zcode'
 import { canPoolCodexLaunch, CodexSharedServerPool } from './agents/codex-shared-pool'
 import { ClaudeDriver } from './agents/claude'
 import { CodexResumeBlocked } from './agents/codex-resume'
@@ -832,7 +833,7 @@ export class Manager {
     const customModels = this.profiles.providerModels(boundProfile, session.agentId)
     if (customModels) return Promise.resolve(customModels)
     const live = this.drivers.get(id)
-    if (live instanceof AcpDriver && live.process.alive && !this.staleDrivers.has(id) && !this.runs.has(id) && !this.closing) {
+    if ((live instanceof AcpDriver || live instanceof ZcodeDriver) && live.process.alive && !this.staleDrivers.has(id) && !this.runs.has(id) && !this.closing) {
       this.guardAccount(session.agentId)
       return live.models()
     }
@@ -1282,7 +1283,7 @@ export class Manager {
         if (liveDriver instanceof AcpDriver && liveDriver.process.alive) return liveDriver.hasConfigOption(key)
         return isWorkbuddyAgent(session.agentId) || session.agentId === 'codebuddy'
       }
-      if (session.agentId !== 'codex' && updatedSelection.effort !== null && !acpSupports('thought_level')) {
+      if (session.agentId !== 'codex' && session.agentId !== 'zcode' && updatedSelection.effort !== null && !acpSupports('thought_level')) {
         throw new Error(t('此 Agent 暂不支持思考强度设置。'))
       }
       if (updatedSelection.contextWindow && !acpSupports('context_window')) {
@@ -1290,7 +1291,7 @@ export class Manager {
       }
     }
     const previousModel = updatedSelection && session.agentId !== 'codex' ? session.model : undefined
-    const codexSelection = updatedSelection ?? (session.agentId === 'codex' || agent?.transport === 'acp' ? this.store.codexSelection(id) : undefined)
+    const codexSelection = updatedSelection ?? (session.agentId === 'codex' || session.agentId === 'zcode' || agent?.transport === 'acp' ? this.store.codexSelection(id) : undefined)
     this.guardAccount(session.agentId)
     if (this.resultJobs.size) throw new Error(t('结果仍在处理，请完成后再操作。'))
     if (session.archived) throw new Error(t('请先恢复归档会话'))
@@ -1425,6 +1426,14 @@ export class Manager {
           }
           if (codexSelection?.contextWindow && !driver.matchesConfigOption('context_window', codexSelection.contextWindow)) {
             await driver.setConfigOption('context_window', codexSelection.contextWindow)
+          }
+        } else if (driver instanceof ZcodeDriver) {
+          const targetModel = codexSelection?.model || this.store.session(id).model
+          const targetEffort = codexSelection?.effort ?? null
+          if (targetModel && (!driver.matchesModel(targetModel) || (targetEffort && !driver.matchesEffort(targetEffort)))) {
+            await driver.setModel(targetModel, targetEffort)
+          } else if (targetEffort && !driver.matchesEffort(targetEffort)) {
+            await driver.setThoughtLevel(targetEffort)
           }
         }
       }

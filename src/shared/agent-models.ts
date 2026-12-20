@@ -24,4 +24,4 @@ export interface CodexModelSelection {
 export const REASONING_EFFORT_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 export const CONTEXT_WINDOW_PATTERN = /^[1-9][0-9]{2,11}$/
 export const MODEL_CATALOG_AGENTS: readonly AgentId[] = ['claude', 'codex', 'pi', 'dsh', 'antigravity', 'zcode', 'workbuddy', 'workbuddy-ai', ...ACP_ALIGNED_AGENTS]
-export const SESSION_MODEL_AGENTS: readonly AgentId[] = ['codex', 'dsh', 'antigravity', 'workbuddy', 'workbuddy-ai', ...ACP_ALIGNED_AGENTS]
+export const SESSION_MODEL_AGENTS: readonly AgentId[] = ['codex', 'dsh', 'antigravity', 'zcode', 'workbuddy', 'workbuddy-ai', ...ACP_ALIGNED_AGENTS]

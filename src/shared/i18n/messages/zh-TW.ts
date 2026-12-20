@@ -5844,5 +5844,7 @@ export const messages: Record<string, string> = {
   "推送当前分支到远程": "推送目前分支到遠端",
   "创建或关联 Pull Request": "建立或關聯 Pull Request",
   "查看远程配置与待推送提交": "檢視遠端設定與待推送提交",
+  "ZCode 未返回可用模型。ZCode 桌面端内置 CLI 不会向外部协议暴露账号登录模型；请在「模型供应商」中为 ZCode 绑定 API Key，或在 ZCode 中配置 API Key 供应商。": "ZCode 未傳回可用模型。ZCode 桌面端內建 CLI 不會向外部協定暴露帳號登入模型；請在「模型供應商」中為 ZCode 綁定 API Key，或在 ZCode 中設定 API Key 供應商。",
+  "ZCode 会话尚未就绪": "ZCode 工作階段尚未就緒",
   "配置供应商": "設定供應商",
 }

@@ -5844,5 +5844,7 @@ export const messages: Record<string, string> = {
   "推送当前分支到远程": "Push current branch to remote",
   "创建或关联 Pull Request": "Create or link Pull Request",
   "查看远程配置与待推送提交": "Inspect remotes and outgoing commits",
+  "ZCode 未返回可用模型。ZCode 桌面端内置 CLI 不会向外部协议暴露账号登录模型；请在「模型供应商」中为 ZCode 绑定 API Key，或在 ZCode 中配置 API Key 供应商。": "ZCode returned no available models. ZCode Desktop's bundled CLI does not expose OAuth account models to external app-server clients; bind an API-key provider to ZCode in Model Providers, or configure an API-key provider in ZCode.",
+  "ZCode 会话尚未就绪": "ZCode session is not ready yet",
   "配置供应商": "Configure provider",
 }

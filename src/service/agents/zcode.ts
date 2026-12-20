@@ -66,6 +66,15 @@ export function zcodeLaunchSpec(
   return { command, args, env }
 }
 
+function formatZcodeFailure(rawMessage: unknown, modelSettings: unknown): string {
+  const message = typeof rawMessage === 'string' && rawMessage.trim() ? rawMessage.trim() : ''
+  const available = record(record(modelSettings).model).available
+  if (message.includes('Select a model before continuing') && Array.isArray(available) && available.length === 0) {
+    return t('ZCode 未返回可用模型。ZCode 桌面端内置 CLI 不会向外部协议暴露账号登录模型；请在「模型供应商」中为 ZCode 绑定 API Key，或在 ZCode 中配置 API Key 供应商。')
+  }
+  return message || t('ZCode 执行失败')
+}
+
 export class ZcodeDriver extends Driver {
   private sessionId = ''
   private connectionId = randomUUID()
@@ -104,12 +113,14 @@ export class ZcodeDriver extends Driver {
       await this.rpc('session/setMode', { sessionId: this.sessionId, mode: 'build' })
     }
     if (this.launch.model) {
-      const model = zcodeModelSelection(this.modelSettings, this.launch.model)
-      await this.rpc('session/setModel', { sessionId: this.sessionId, model })
+      opened = await this.applyModelSelection(this.launch.model, this.launch.effort)
+    } else if (this.launch.nativeId) {
       opened = await this.rpc('session/read', { sessionId: this.sessionId })
-      const confirmed = record(record(record(opened.settings).model).current)
-      if (confirmed.providerId !== model.providerId || confirmed.modelId !== model.modelId || model.options?.reasoningLevel !== confirmed.options?.reasoningLevel) throw new Error(t('ZCode 未确认模型与推理等级，已停止发送任务。'))
-    } else if (this.launch.nativeId) opened = await this.rpc('session/read', { sessionId: this.sessionId })
+      this.modelSettings = opened.settings
+      if (this.launch.effort) await this.setThoughtLevel(this.launch.effort)
+    } else if (this.launch.effort) {
+      await this.setThoughtLevel(this.launch.effort)
+    }
     const mode = record(record(opened.settings).mode).current ?? record(opened.session).mode
     if (mode !== 'build') throw new Error(t('ZCode 未进入逐项审批模式，已停止启动'))
     await this.rpc('v4/conversation/subscribe', { topic: `conversation/${this.sessionId}`, connectionId: this.connectionId, clientMode: 'desktop-continuous', workspace })
@@ -122,6 +133,42 @@ export class ZcodeDriver extends Driver {
     }
     if (this.config.mode !== 'build') throw new Error(t('ZCode 会话权限状态不匹配'))
     this.emit({ type: 'native', id: this.sessionId })
+  }
+  private async applyModelSelection(requestedModel: string, requestedEffort?: string | null): Promise<Frame> {
+    const model = zcodeModelSelection(this.modelSettings, requestedModel, requestedEffort)
+    await this.rpc('session/setModel', { sessionId: this.sessionId, model })
+    const opened = await this.rpc('session/read', { sessionId: this.sessionId })
+    this.modelSettings = opened.settings
+    const confirmed = record(record(record(opened.settings).model).current)
+    if (confirmed.providerId !== model.providerId || confirmed.modelId !== model.modelId || model.options?.reasoningLevel !== confirmed.options?.reasoningLevel) {
+      throw new Error(t('ZCode 未确认模型与推理等级，已停止发送任务。'))
+    }
+    return opened
+  }
+  matchesModel(model: string): boolean {
+    const current = record(record(record(this.modelSettings).model).current)
+    return typeof current.providerId === 'string' && typeof current.modelId === 'string' && `${current.providerId}/${current.modelId}` === model
+  }
+  matchesEffort(effort: string): boolean {
+    const current = record(record(record(this.modelSettings).model).current)
+    const modelEffort = record(current.options).reasoningLevel
+    const thoughtEffort = record(record(this.modelSettings).thoughtLevel).current
+    return modelEffort === effort || thoughtEffort === effort
+  }
+  async setModel(model: string, effort?: string | null): Promise<void> {
+    if (!this.sessionId) throw new Error(t('ZCode 会话尚未就绪'))
+    await this.applyModelSelection(model, effort)
+  }
+  async setThoughtLevel(effort: string): Promise<void> {
+    if (!this.sessionId) throw new Error(t('ZCode 会话尚未就绪'))
+    const thought = record(record(this.modelSettings).thoughtLevel)
+    const available = Array.isArray(thought.available) ? thought.available.map(record) : []
+    if (available.length && !available.some(item => item.value === effort)) {
+      throw new Error(t('ZCode 未提供该模型的有效默认推理等级，请在原客户端配置后重试。'))
+    }
+    await this.rpc('session/setThoughtLevel', { sessionId: this.sessionId, thoughtLevel: effort })
+    const opened = await this.rpc('session/read', { sessionId: this.sessionId })
+    this.modelSettings = opened.settings
   }
   override async models(): Promise<AgentModel[]> { return zcodeModels(this.modelSettings) }
   prompt(text: string): Promise<void> {
@@ -208,7 +255,7 @@ export class ZcodeDriver extends Driver {
     if (this.sawRunning && ['completedSuccess', 'completedInterrupted', 'error'].includes(this.turnPhase ?? '')) {
       const failed = this.turnEnded === 'failed' || this.turnPhase === 'error'
       const interrupted = this.turnEnded === 'completedInterrupted' || this.turnPhase === 'completedInterrupted'
-      this.finish(failed ? new Error(String(record(this.control.lastError).message ?? t('ZCode 执行失败'))) : interrupted && !this.stopping ? new Error(t('ZCode 中断了本次任务。')) : undefined)
+      this.finish(failed ? new Error(formatZcodeFailure(record(this.control.lastError).message, this.modelSettings)) : interrupted && !this.stopping ? new Error(t('ZCode 中断了本次任务。')) : undefined)
     }
   }
   private row(row: Frame): void {
