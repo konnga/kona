@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, chmodSync, copyFileSync, readFileSync, rmSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '../src/service/session-usage.ts'
+import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '../src/service/session-usage.ts'
 import { parseSessionGit, SessionGitReader } from '../src/service/session-git.ts'
 import { CodexDriver } from '../src/service/agents/codex.ts'
 import { AcpDriver } from '../src/service/agents/acp.ts'
@@ -103,4 +103,13 @@ test('per-turn token deltas never reuse cumulative totals after resets, and sums
   assert.equal(sumTokens([]), null)
   assert.equal(sumTokens([tokens(Number.MAX_SAFE_INTEGER, 0)!, tokens(1, 0)!]), null)
   assert.equal(tokenDifference(tokens(100, 20)!, before)?.cacheRead, null)
+})
+
+test('inferClaudeContextLimit recognizes [1m] and Claude models without fabricating unknown gateway limits', () => {
+  assert.equal(inferClaudeContextLimit('gateway-model', 'gateway-model[1m]'), 1_000_000)
+  assert.equal(inferClaudeContextLimit('claude-opus-4-6[1m]'), 1_000_000)
+  assert.equal(inferClaudeContextLimit('claude-sonnet-4-6'), 200_000)
+  assert.equal(inferClaudeContextLimit('us.anthropic.claude-sonnet-4-6'), 200_000)
+  assert.equal(inferClaudeContextLimit('gateway-model'), null)
+  assert.equal(inferClaudeContextLimit(undefined, undefined), null)
 })

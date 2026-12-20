@@ -22,6 +22,12 @@ export function codexUsage(raw: unknown): SessionUsageUpdate {
   const c = context(last.totalTokens, value.modelContextWindow, 'agent')
   return { ...(t ? { tokens: t, scope: 'session' as const } : {}), ...(c ? { context: c } : {}) }
 }
+export function inferClaudeContextLimit(model: unknown, requestedModel?: unknown): number | null {
+  const candidates = [requestedModel, model].filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+  if (candidates.some(id => /\[1m\]/i.test(id))) return 1_000_000
+  if (candidates.some(id => /^(?:(?:us|eu|global|apac)\.)?(?:anthropic\.)?claude-(?:3|sonnet|opus|haiku|fable)/i.test(id.trim()))) return 200_000
+  return null
+}
 export function claudeTokens(raw: unknown): SessionTokens | null {
   const value = record(raw)
   return tokens(value.input_tokens, value.output_tokens, value.cache_read_input_tokens, value.cache_creation_input_tokens, true)

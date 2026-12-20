@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n'
-import { claudeModelTokens, claudeTokens, context, count } from '../session-usage'
+import { claudeModelTokens, claudeTokens, context, count, inferClaudeContextLimit } from '../session-usage'
 import { randomUUID } from 'node:crypto'
 import { Driver, type DriverEvent, type Launch } from './driver'
 import type { PromptImage } from '../attachments'
@@ -14,6 +14,7 @@ export class ClaudeDriver extends Driver {
   private requests = new Map<string, { localId: string; signature: string; response?: Frame; withdrawn?: boolean }>()
   private nativeId: string | null
   private modelOptions: unknown
+  private launchModel: string
   private envModel: string
   private lastInput: number | null = null
   private turnModel = ''
@@ -39,7 +40,11 @@ export class ClaudeDriver extends Driver {
       : ['--permission-mode', permissionMode]
     super(launch.command, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--permission-prompt-tool', 'stdio', ...permissionArgs, ...(launch.probe ? ['--no-session-persistence'] : []), ...(launch.nativeId ? ['--resume', launch.nativeId] : ['--session-id', randomUUID()]), ...(launch.model ? ['--model', launch.model] : []), ...mcpArgs, ...dirArgs], launch.cwd, emit, env)
     this.nativeId = launch.nativeId
+    this.launchModel = launch.model
     this.envModel = typeof launch.env?.ANTHROPIC_MODEL === 'string' ? launch.env.ANTHROPIC_MODEL : ''
+  }
+  private inferredContextWindow(): number | null {
+    return inferClaudeContextLimit(this.responseModel, this.turnModel || this.launchModel || this.envModel)
   }
   async ready(): Promise<void> { const result = await this.process.request('initialize', {}, 'claude'); this.modelOptions = result.models }
   override async models(): Promise<AgentModel[]> {
@@ -124,7 +129,7 @@ export class ClaudeDriver extends Driver {
           if (model !== this.responseModel) this.contextWindow = null
           this.responseModel = model
           this.lastInput = usage.input
-          const value = context(usage.input, this.contextWindow, 'last-input')
+          const value = context(usage.input, this.contextWindow ?? this.inferredContextWindow(), 'last-input')
           if (value) this.emit({ type: 'usage', usage: { context: value } })
         }
       }
@@ -138,12 +143,17 @@ export class ClaudeDriver extends Driver {
       const measured = claudeModelTokens(frame.modelUsage), usage = frame.is_error && measured?.total === 0 ? null : measured
       if (this.lastInput !== null) {
         const models = record(frame.modelUsage)
+        const reportedWindows = Object.values(models)
+          .map(entry => count(record(entry).contextWindow))
+          .filter((value): value is number => value !== null && value > 0)
+        const singleModelWindow = reportedWindows.length === 1 ? reportedWindows[0]! : null
         // Claude keys usage by the turn model, which can include [1m] or a gateway alias.
         this.contextWindow = count(record(models[this.turnModel]).contextWindow)
           || count(record(models[this.responseModel]).contextWindow)
+          || singleModelWindow
           || this.contextWindow
       }
-      const value = context(this.lastInput, this.contextWindow, 'last-input')
+      const value = context(this.lastInput, this.contextWindow ?? this.inferredContextWindow(), 'last-input')
       this.emit({ type: 'usage', usage: { ...(usage ? { tokens: usage, scope: 'session' as const } : {}), ...(value ? { context: value } : {}) } })
       if (!this.content.sawText && frame.result) this.item({ key: 'result', kind: 'assistant', title: '', text: String(frame.result), state: frame.is_error ? 'error' : 'done' })
       this.expire(); this.requests.clear()

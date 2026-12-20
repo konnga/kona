@@ -9,7 +9,7 @@ import type { ConversationAgent } from '../../shared/conversation-details'
 import type { NativeCurrentWork, NativeSubagentTranscript, NativeThread, NativeTurnActivity } from '../../shared/native-history'
 import type { SessionTokens, SessionUsageUpdate } from '../../shared/session-metrics'
 import { conversationProgress } from '../../shared/conversation-progress'
-import { claudeTokens, context, sumTokens } from '../session-usage'
+import { claudeTokens, context, inferClaudeContextLimit, sumTokens } from '../session-usage'
 import { claudeBlockImagePath, readClaudeBlockImage } from './claude-images'
 import { record, textOf } from './json-process'
 import {
@@ -420,12 +420,6 @@ function recordTimestamp(entry: ClaudeRawRecord): number | null {
   return null
 }
 
-function inferContextLimit(model: string | undefined, requestedModel: unknown): number | null {
-  if ([requestedModel, model].some(id => typeof id === 'string' && /\[1m\]/i.test(id))) return 1_000_000
-  if (model && /^claude-(?:3|sonnet|opus|haiku|fable)/i.test(model)) return 200_000
-  return null
-}
-
 export function computeClaudeMetrics(records: readonly ClaudeRawRecord[], fallbackObservedAt: number): ClaudeSessionMetrics | null {
   const byMessage = new Map<string, SessionTokens>()
   let lastInput: number | null = null
@@ -450,7 +444,7 @@ export function computeClaudeMetrics(records: readonly ClaudeRawRecord[], fallba
   }
 
   const totalTokens = sumTokens([...byMessage.values()])
-  const ctx = lastInput !== null ? context(lastInput, inferContextLimit(lastModel, lastRequestedModel), 'last-input') : null
+  const ctx = lastInput !== null ? context(lastInput, inferClaudeContextLimit(lastModel, lastRequestedModel), 'last-input') : null
   if (!totalTokens && !ctx) return null
 
   return {

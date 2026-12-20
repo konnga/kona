@@ -39,5 +39,15 @@ for await (const line of createInterface({ input: process.stdin })) {
       'gateway[1m]': { contextWindow: 1_000_000 },
       gateway: { contextWindow: 640_000 },
     } })
+  } else if (text === 'context-single-alias') {
+    send({ type: 'system', subtype: 'init', model: 'custom-alias' })
+    send({ type: 'assistant', message: {
+      id: 'alias-message', model: 'provider-deployment',
+      usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 5 },
+      content: [{ type: 'text', text: 'Alias reply' }],
+    } })
+    send({ type: 'result', is_error: false, modelUsage: {
+      'normalized-provider-id': { contextWindow: 512_000 },
+    } })
   }
 }

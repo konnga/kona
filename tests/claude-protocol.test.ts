@@ -82,7 +82,7 @@ test('Claude keeps parent native identity across subagent output and refuses an 
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
 })
 
-test('Claude matches the reported window by the turn model even when the gateway returns a different model ID', async () => {
+test('Claude infers 1m window mid-turn, resets on model change, and falls back to single modelUsage entry', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'kona-claude-context-')), command = join(cwd, 'fixture')
   copyFileSync('tests/fixtures/claude-protocol-agent.mjs', command); chmodSync(command, 0o755)
   const reads: SessionContext[] = []
@@ -94,7 +94,8 @@ test('Claude matches the reported window by the turn model even when the gateway
     await driver.prompt('context-long')
     await driver.prompt('context-long')
     await driver.prompt('context-short')
-    assert.deepEqual(reads.map(read => read.limit), [null, 1_000_000, 1_000_000, 1_000_000, null, 640_000])
-    assert(reads.every(read => read.used === 946))
+    await driver.prompt('context-single-alias')
+    assert.deepEqual(reads.map(read => read.limit), [1_000_000, 1_000_000, 1_000_000, 1_000_000, null, 640_000, null, 512_000])
+    assert.deepEqual(reads.map(read => read.used), [946, 946, 946, 946, 946, 946, 100, 100])
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
 })
