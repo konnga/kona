@@ -1,8 +1,7 @@
 import { t } from '../shared/i18n'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { AgentId, CreateSession, Session } from '../shared/protocol'
 import {
   DEFAULT_APPROVAL_POLICY,
@@ -21,8 +20,6 @@ import {
   type GlobalSearchHit,
   type IntegrateSubtaskResult,
   type PlatformSettings,
-  type ProjectRuleFile,
-  type ProjectRuleTarget,
   type ProjectWorktreeConfig,
   type PromptSnippet,
   type ScheduledJob,
@@ -41,13 +38,6 @@ const SETTINGS_KEY = 'platform.governance.v1'
 const AUDIT_KEY = 'platform.audit.v1'
 const COMPARES_KEY = 'platform.compares.v1'
 const GATE_RUNS_KEY = 'platform.gate-runs.v1'
-
-const RULE_TARGETS: readonly ProjectRuleTarget[] = [
-  'AGENTS.md',
-  'CLAUDE.md',
-  '.cursorrules',
-  '.codex/instructions.md',
-]
 
 export interface PlatformManagerHooks {
   createSession(input: CreateSession): Promise<Session>
@@ -664,46 +654,6 @@ export class PlatformGovernanceService {
       }
       throw new Error(t('集成子任务提交失败，请检查父任务与子任务的 Git 状态。'))
     }
-  }
-
-  async readProjectRules(projectId: string): Promise<ProjectRuleFile[]> {
-    const project = this.store.project(projectId)
-    const files: ProjectRuleFile[] = []
-    for (const target of RULE_TARGETS) {
-      const fullPath = join(project.path, target)
-      try {
-        const info = await stat(fullPath)
-        const content = await readFile(fullPath, 'utf8')
-        files.push({ target, exists: true, content: content.slice(0, 64_000), updatedAt: info.mtimeMs })
-      } catch {
-        files.push({ target, exists: false, content: '', updatedAt: null })
-      }
-    }
-    return files
-  }
-
-  async syncProjectRules(projectId: string, content: string, targets: ProjectRuleTarget[]): Promise<ProjectRuleFile[]> {
-    const project = this.store.project(projectId)
-    const validTargets = targets.filter(t => RULE_TARGETS.includes(t))
-    if (!validTargets.length) throw new Error(t('请至少选择一个目标规则文件。'))
-    const normalized = content.slice(0, 64_000)
-    for (const target of validTargets) {
-      const fullPath = join(project.path, target)
-      await mkdir(dirname(fullPath), { recursive: true })
-      await writeFile(fullPath, normalized, 'utf8')
-    }
-    this.recordAudit({
-      sessionId: null,
-      sessionTitle: null,
-      projectId: project.id,
-      agentId: null,
-      kind: 'rules',
-      action: t('同步项目规则文件'),
-      target: validTargets.join(', '),
-      outcome: 'passed',
-      detail: t('已同步 {0} 字符到 {1} 个规则文件', { 0: normalized.length, 1: validTargets.length }),
-    })
-    return this.readProjectRules(projectId)
   }
 
   listCompares(): CompareRun[] {

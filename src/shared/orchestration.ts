@@ -264,7 +264,6 @@ export interface OrchestrationBridge {
   orchestrationDispatch(input: DispatchWorkerInput): Promise<OrchestrationWorker>
   orchestrationStopWorker(workerId: string): Promise<OrchestrationWorker>
   orchestrationRedirectWorker(workerId: string, note: string): Promise<OrchestrationWorker>
-  orchestrationAskCaller(childSessionId: string, question: string, options?: string[]): Promise<WorkerQuestion>
   orchestrationReplyQuestion(workerId: string, questionId: string, answer: string, by: 'caller' | 'user'): Promise<OrchestrationWorker>
   orchestrationForwardQuestionToParent(workerId: string, questionId: string): Promise<void>
   orchestrationChildApprovals(parentSessionId: string): Promise<ChildPendingApproval[]>

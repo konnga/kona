@@ -172,15 +172,6 @@ export interface IntegrateSubtaskResult {
   message: string
 }
 
-export type ProjectRuleTarget = 'AGENTS.md' | 'CLAUDE.md' | '.cursorrules' | '.codex/instructions.md'
-
-export interface ProjectRuleFile {
-  target: ProjectRuleTarget
-  exists: boolean
-  content: string
-  updatedAt: number | null
-}
-
 export interface CompareCandidate {
   sessionId: string
   agentId: AgentId
@@ -417,8 +408,6 @@ export interface PlatformBridge {
   platformWorktrees(): Promise<WorktreeRecord[]>
   platformPruneWorktree(projectId: string, path: string, deleteBranch: boolean): Promise<WorktreeCleanupResult>
   platformIntegrateSubtask(parentTaskId: string, childTaskId: string, mode: 'cherry-pick' | 'merge'): Promise<IntegrateSubtaskResult>
-  platformReadRules(projectId: string): Promise<ProjectRuleFile[]>
-  platformSyncRules(projectId: string, content: string, targets: ProjectRuleTarget[]): Promise<ProjectRuleFile[]>
   platformCompares(): Promise<CompareRun[]>
   platformCreateCompare(input: CreateCompareInput): Promise<CompareRun>
   platformPickCompareWinner(compareId: string, sessionId: string, archiveOthers: boolean): Promise<CompareRun>

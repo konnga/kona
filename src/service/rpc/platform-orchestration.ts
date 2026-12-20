@@ -14,8 +14,6 @@ export function registerPlatformOrchestrationRoutes(router: RpcRouter): void {
     .add('platform.worktrees', z.object({ method: z.literal('platform.worktrees') }).strict(), (_p, { manager }) => manager.governance.listWorktrees())
     .add('platform.worktree-prune', z.object({ method: z.literal('platform.worktree-prune'), projectId: short, path: z.string().min(1).max(4096), deleteBranch: z.boolean() }).strict(), (p, { manager }) => manager.governance.pruneWorktree(p.projectId, p.path, p.deleteBranch))
     .add('platform.integrate-subtask', z.object({ method: z.literal('platform.integrate-subtask'), parentTaskId: short, childTaskId: short, mode: z.enum(['cherry-pick', 'merge']) }).strict(), (p, { manager }) => manager.governance.integrateSubtask(p.parentTaskId, p.childTaskId, p.mode))
-    .add('platform.rules-read', z.object({ method: z.literal('platform.rules-read'), projectId: short }).strict(), (p, { manager }) => manager.governance.readProjectRules(p.projectId))
-    .add('platform.rules-sync', z.object({ method: z.literal('platform.rules-sync'), projectId: short, content: z.string().max(64000), targets: z.array(z.enum(['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.codex/instructions.md'])).min(1).max(4) }).strict(), (p, { manager }) => manager.governance.syncProjectRules(p.projectId, p.content, p.targets))
     .add('platform.compares', z.object({ method: z.literal('platform.compares') }).strict(), (_p, { manager }) => manager.governance.listCompares())
     .add('platform.compare-create', z.object({
       method: z.literal('platform.compare-create'),
