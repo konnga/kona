@@ -272,7 +272,6 @@ const desktop: DesktopBridge = {
   prepareGitBranch: (id, action, revision) => runtimeCall({ method: 'git.branch-prepare', id, action, revision }),
   applyGitBranch: (id, planId) => runtimeCall({ method: 'git.branch-apply', id, planId }),
   gitLog: (id, input) => runtimeCall({ method: 'git.log', id, input }),
-  gitCommitDetail: (id, oid) => runtimeCall({ method: 'git.commit-detail', id, oid }),
   gitComparison: (id, from, to) => runtimeCall({ method: 'git.comparison', id, from, to }),
   gitBranchComparison: (id, base, tip) => runtimeCall({ method: 'git.branch-comparison', id, base, tip }),
   gitHistoryPatch: (id, from, to, path) => runtimeCall({ method: 'git.history-patch', id, from, to, path }),

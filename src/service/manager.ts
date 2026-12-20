@@ -1958,7 +1958,6 @@ export class Manager {
     })
   }
   gitLog(id: string, input: GitLogInput) { return gitHistory.gitLog(this.store.workspace(id).cwd, input) }
-  gitCommitDetail(id: string, oid: string) { return gitHistory.gitCommitDetail(this.store.workspace(id).cwd, oid) }
   gitComparison(id: string, from: string | null, to: string) { return gitHistory.gitComparison(this.store.workspace(id).cwd, from, to, true) }
   gitBranchComparison(id: string, base: string, tip: string) { return gitHistory.gitBranchComparison(this.store.workspace(id).cwd, base, tip) }
   gitHistoryPatch(id: string, from: string | null, to: string, path: string) { return gitHistory.gitHistoryPatch(this.store.workspace(id).cwd, from, to, path) }

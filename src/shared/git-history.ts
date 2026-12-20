@@ -25,7 +25,6 @@ export interface GitHistoryFile { oid: string; path: string; text: string; binar
 export interface GitHistoryBridge {
   gitRepository(sessionId: string): Promise<GitRepository>
   gitLog(sessionId: string, input: GitLogInput): Promise<GitLogPage>
-  gitCommitDetail(sessionId: string, oid: string): Promise<GitCommit>
   gitComparison(sessionId: string, from: string | null, to: string): Promise<GitComparison>
   gitBranchComparison(sessionId: string, base: string, tip: string): Promise<GitComparison>
   gitHistoryPatch(sessionId: string, from: string | null, to: string, path: string): Promise<GitHistoryPatch>

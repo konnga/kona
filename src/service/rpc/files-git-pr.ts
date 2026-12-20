@@ -51,7 +51,6 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
     }), (p, { manager }) => manager.prepareGitBranch(p.id, p.action, p.revision))
     .add('git.branch-apply', z.object({ method: z.literal('git.branch-apply'), id: short, planId: z.string().uuid() }), (p, { manager }) => manager.applyGitBranch(p.id, p.planId))
     .add('git.log', z.object({ method: z.literal('git.log'), id: short, input: z.object({ ref: z.string().min(1).max(4096), tip: commitId.nullable(), revision: hash64, offset: z.number().int().min(0).max(9950), search: z.string().max(200), path: z.string().max(4096) }) }), (p, { manager }) => manager.gitLog(p.id, p.input))
-    .add('git.commit-detail', z.object({ method: z.literal('git.commit-detail'), id: short, oid: commitId }), (p, { manager }) => manager.gitCommitDetail(p.id, p.oid))
     .add('git.comparison', z.object({ method: z.literal('git.comparison'), id: short, from: commitId.nullable(), to: commitId }), (p, { manager }) => manager.gitComparison(p.id, p.from, p.to))
     .add('git.branch-comparison', z.object({ method: z.literal('git.branch-comparison'), id: short, base: commitId, tip: commitId }), (p, { manager }) => manager.gitBranchComparison(p.id, p.base, p.tip))
     .add('git.history-patch', z.object({ method: z.literal('git.history-patch'), id: short, from: commitId.nullable(), to: commitId, path: z.string().min(1).max(4096) }), (p, { manager }) => manager.gitHistoryPatch(p.id, p.from, p.to, p.path))
