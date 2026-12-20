@@ -2594,7 +2594,7 @@ useWorkbenchShortcuts({
           </div>
         </div>
         <NativeSubagentBar v-if="visibleSubagents.length" v-model="selectedSubagentId" :subagents="visibleSubagents" :main-running="!!liveCodexTurn" />
-        <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session" :session="session" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
+        <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session" :session="session" :sessions="snapshot.sessions" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="snapshot.latestRuns?.find(run => run.sessionId === session!.id)" @changes="openWorkspace('commit')" />
         <BScrollArea v-if="!session?.archived && planReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的计划引用')">
           <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">{{ t('计划第') }} {{ reference.line + 1 }} {{ t('行') }} <ArrowUpRight aria-hidden="true" /></BButton>
         </BScrollArea>

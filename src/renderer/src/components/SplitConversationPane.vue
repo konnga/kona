@@ -532,6 +532,7 @@ defineExpose({
           v-if="session"
           :native-activity="transcript.source === 'native' ? transcript.activity : null"
           :session="session"
+          :sessions="snapshot.sessions"
           :agent="activeAgent"
           :available="sessionStatusReadable(connected, runtime.state)"
           :runtime="runtime"
