@@ -28,7 +28,7 @@ import {
   X,
 } from '@lucide/vue'
 import type { FileEntry, FileSearch, TextSearchFileResult, TextSearchMatch, TextSearchOptions, TextSearchResult } from '../../../shared/files'
-import { useAppToast } from '../toast'
+import { useAppMessage } from '../message'
 import FileEntryIcon from './FileEntryIcon.vue'
 import FileNameEditor from './FileNameEditor.vue'
 
@@ -59,13 +59,13 @@ const emit = defineEmits<{
   deleted: [path: string, kind: FileEntry['kind']]
 }>()
 
-const toast = useAppToast()
+const message = useAppMessage()
 const root = '/' // API paths are relative, so a real entry cannot collide with the root.
 const creatingId = '/__kona_file_creating__'
 const listings = shallowReactive(new Map<string, FileEntry[]>())
 const requests = new Map<string, Promise<void>>()
 const expanded = ref<string[]>([root]), selected = ref<string[]>([]), loading = ref<string[]>([])
-const error = ref(''), notice = ref(''), revision = ref(0)
+const revision = ref(0)
 const creating = ref<{ parent: string; kind: 'file' | 'directory' } | null>(null)
 const creatingDraft = ref('')
 const renaming = ref('')
@@ -134,7 +134,6 @@ function load(path: string, force = false) {
   if (!id || (!force && listings.has(path))) return
   const pending = requests.get(path)
   if (pending && !force) return pending
-  error.value = ''
   if (!loading.value.includes(path)) loading.value.push(path)
   const job = (async () => {
     if (!window.desktop) throw new Error(t('请在桌面应用中查看文件。'))
@@ -143,8 +142,8 @@ function load(path: string, force = false) {
     const existingSize = listings.get(path)?.length ?? 0
     if (entries.value.size - existingSize + result.entries.length > 6000) throw new Error(t('已加载目录较多，请刷新后展开所需目录。'))
     listings.set(path, result.entries)
-    if (result.truncated) notice.value = t('目录 {0} 仅显示前 1000 项。', { 0: path })
-  })().catch(cause => { if (scope === revision.value) error.value = failure(cause) }).finally(() => {
+    if (result.truncated) message.info(t('目录 {0} 仅显示前 1000 项。', { 0: path }), { id: 'file-explorer:notice', duration: 3500 })
+  })().catch(cause => { if (scope === revision.value) message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true }) }).finally(() => {
     if (scope === revision.value) {
       if (requests.get(path) === job) requests.delete(path)
       loading.value = loading.value.filter(item => item !== path)
@@ -512,7 +511,7 @@ function choose(path?: string) {
 function refresh() {
   creating.value = null; creatingDraft.value = ''; renaming.value = ''
   revision.value++; navigation++; requests.clear(); listings.clear()
-  expanded.value = [root]; selected.value = []; loading.value = []; error.value = ''; notice.value = ''
+  expanded.value = [root]; selected.value = []; loading.value = []
   if (props.open) { if (props.activePath) void reveal(props.activePath); else void load(root) }
 }
 
@@ -721,14 +720,14 @@ async function finishCreate(name?: string) {
     const index = visiblePaths.value.indexOf(created.path)
     if (index >= 0) treeView.value?.scrollToIndex(index)
   } catch (cause) {
-    toast.notify({ title: failure(cause), tone: 'error' })
+    message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
   }
 }
 
 async function beginRename(path: string, kind: EntryKind) {
   if (!props.workspaceId || !props.canMutate || path === root || kind === 'symlink' || kind === 'other') return
   if (props.hasDirtyPath?.(path, kind === 'directory')) {
-    toast.notify({ title: t('请先保存或放弃该文件或目录中未保存的修改，再重命名。'), tone: 'error' })
+    message.error(t('请先保存或放弃该文件或目录中未保存的修改，再重命名。'), { id: 'file-explorer:error', duration: 4500, closable: true })
     return
   }
   creating.value = null
@@ -766,14 +765,14 @@ async function finishRename(path: string, newName?: string) {
     selected.value = [renamed.path]
     emit('renamed', path, renamed.path, renamed.kind)
   } catch (cause) {
-    toast.notify({ title: failure(cause), tone: 'error' })
+    message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
   }
 }
 
 function askDelete(path: string, kind: FileEntry['kind']) {
   if (!props.workspaceId || !props.canMutate || path === root) return
   if (props.hasSavingPath?.(path, kind === 'directory')) {
-    toast.notify({ title: t('文件正在保存，请稍后再试。'), tone: 'error' })
+    message.error(t('文件正在保存，请稍后再试。'), { id: 'file-explorer:error', duration: 4500, closable: true })
     return
   }
   deleteTarget.value = { path, name: entryNameOf(path), kind }
@@ -806,18 +805,18 @@ async function confirmDelete() {
     selected.value = selected.value.filter(item => item !== target.path && !item.startsWith(`${target.path}/`))
     await reloadDirectory(parent)
     emit('deleted', target.path, target.kind)
-    toast.notify({ title: t('已移至废纸篓'), duration: 1800 })
+    message.success(t('已移至废纸篓'), { id: 'file-explorer:notice', duration: 1800 })
   } catch (cause) {
-    toast.notify({ title: failure(cause), tone: 'error' })
+    message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
   }
 }
 
 async function copyText(text: string, label: string) {
   try {
     await navigator.clipboard.writeText(text)
-    toast.notify({ title: label, duration: 1800 })
+    message.success(label, { id: 'file-explorer:notice', duration: 1800 })
   } catch {
-    toast.notify({ title: t('无法写入剪贴板'), tone: 'error' })
+    message.error(t('无法写入剪贴板'), { id: 'file-explorer:error', duration: 4000, closable: true })
   }
 }
 
@@ -871,7 +870,7 @@ async function runContextAction(action: string) {
     try {
       await window.desktop.revealWorkspacePath(props.workspaceId, target.path === root ? '' : target.path)
     } catch (cause) {
-      toast.notify({ title: failure(cause), tone: 'error' })
+      message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
     }
     return
   }
@@ -1037,8 +1036,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
         <span>{{ searchSummary }}</span>
       </div>
     </div>
-    <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
-    <p v-if="notice" role="status" class="muted">{{ notice }}</p>
     <BScrollArea v-if="term" ref="resultList" orientation="vertical" class="file-search-list" :label="t('项目搜索结果')" @contextmenu="openContextMenu">
       <p v-if="searchError" role="alert" class="file-search-error">{{ searchError }}</p>
       <template v-if="fileMatches.length">

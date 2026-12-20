@@ -81,7 +81,7 @@ function tabKey(event: KeyboardEvent, index: number) {
   event.preventDefault(); selectTab(tabs.value[target]!.path)
   void nextTick(() => tablist.value?.querySelectorAll<HTMLElement>('[role="tab"]')[target]?.focus())
 }
-const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('')
+const busy = ref(false), loading = ref(false)
 const anchor = ref<number | null>(null), focus = ref<number | null>(null)
 const fileDraft = computed(() => props.session ? fileDrafts.get(draftKey(props.session.id, activePath.value)) : undefined)
 const active = computed(() => fileDraft.value?.base ?? tabs.value.find(tab => tab.path === activePath.value))
@@ -190,7 +190,7 @@ function referenceExplorerEntry(path: string, kind: 'file' | 'directory') {
     ? t('请查看工作目录中的目录 {0}。', { 0: JSON.stringify(path) })
     : t('请查看工作目录中的文件 {0}。', { 0: JSON.stringify(path) })
   emit('reference', { sessionId: props.session.id, text })
-  notice.value = t('已加入会话草稿。')
+  message.success(t('已加入会话草稿。'), { id: 'file-panel:notice', duration: 2400 })
 }
 const markdownPreview = ref(false)
 const svgSourceMode = ref(false)
@@ -247,7 +247,7 @@ function api() { if (!window.desktop) throw new Error(t('请在桌面应用中�
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('文件读取失败。') }
 async function read(path: string) {
   const id = props.session?.id, seq = ++readGeneration, scope = generation; if (!id) return
-  loading.value = true; error.value = ''; rangeReset()
+  loading.value = true; rangeReset()
   try {
     const preview = await api().readWorkspaceFile(id, path); if (seq !== readGeneration || scope !== generation) return
     const draft = fileDrafts.get(draftKey(id, path))
@@ -269,13 +269,12 @@ async function read(path: string) {
       tabs.value = [...next, preview]
     }
     activePath.value = path
-  } catch (value) { if (seq === readGeneration && scope === generation) error.value = failure(value) }
+  } catch (value) { if (seq === readGeneration && scope === generation) message.error(failure(value), { id: 'file-panel:error', duration: 4500, closable: true }) }
   finally { if (seq === readGeneration) loading.value = false }
 }
 function rangeReset() { anchor.value = null; focus.value = null; markdownPreview.value = false; svgSourceMode.value = false }
 function selectTab(path: string) {
   clearAutoSave()
-  error.value = ''; notice.value = ''
   if (!tabs.value.some(tab => tab.path === path && tab.revision)) return read(path)
   readGeneration++; loading.value = false; rangeReset(); activePath.value = path
 }
@@ -344,7 +343,7 @@ function closeTabsBatch(paths: string[]) {
       else { readGeneration++; loading.value = false; rangeReset() }
     }
   }
-  if (skipped) notice.value = t('已跳过 {0} 个未保存文件。', { 0: skipped })
+  if (skipped) message.info(t('已跳过 {0} 个未保存文件。', { 0: skipped }), { id: 'file-panel:notice', duration: 3000 })
 }
 function joinWorkspacePath(cwd: string, relative: string) {
   const sep = cwd.includes('\\') && !cwd.includes('/') ? '\\' : '/'
@@ -385,7 +384,6 @@ const tabMenuIcons: Record<string, unknown> = {
   reference: Link,
 }
 async function runTabAction(action: string, tab: FilePreview, index: number) {
-  error.value = ''; notice.value = ''
   if (action === 'close') { closeTab(tab.path); return }
   if (action === 'close-others') { closeTabsBatch(tabs.value.filter(item => item.path !== tab.path).map(item => item.path)); return }
   if (action === 'close-right') { closeTabsBatch(tabs.value.slice(index + 1).map(item => item.path)); return }
@@ -394,8 +392,8 @@ async function runTabAction(action: string, tab: FilePreview, index: number) {
     const text = action === 'copy-abs-path' && props.session?.cwd ? joinWorkspacePath(props.session.cwd, tab.path) : tab.path
     try {
       await navigator.clipboard.writeText(text)
-      notice.value = action === 'copy-abs-path' ? t('已复制绝对路径。') : t('已复制相对路径。')
-    } catch { error.value = t('无法写入剪贴板。') }
+      message.success(action === 'copy-abs-path' ? t('已复制绝对路径。') : t('已复制相对路径。'), { id: 'file-panel:notice', duration: 2400 })
+    } catch { message.error(t('无法写入剪贴板。'), { id: 'file-panel:error', duration: 4000, closable: true }) }
     return
   }
   if (action === 'reveal-tree') {
@@ -410,12 +408,12 @@ async function runTabAction(action: string, tab: FilePreview, index: number) {
     try {
       if (window.desktop?.revealWorkspacePath) await window.desktop.revealWorkspacePath(props.session.id, tab.path)
       else if (tab.kind === 'image' || (tab.kind === 'text' && /\.svg$/i.test(tab.path))) await window.desktop?.revealImage({ kind: 'workspace', sessionId: props.session.id, path: tab.path, revision: tab.revision })
-    } catch (cause) { error.value = failure(cause) }
+    } catch (cause) { message.error(failure(cause), { id: 'file-panel:error', duration: 4500, closable: true }) }
     return
   }
   if (action === 'reference' && props.session && !props.session.archived) {
     emit('reference', { sessionId: props.session.id, text: t('请查看工作目录中的文件 {0}。', { 0: JSON.stringify(tab.path) }) })
-    notice.value = t('已加入会话草稿。')
+    message.success(t('已加入会话草稿。'), { id: 'file-panel:notice', duration: 2400 })
   }
 }
 function change(text: string) {
@@ -423,14 +421,14 @@ function change(text: string) {
   if (!props.session || file?.kind !== 'text' || !editable.value || fileDraft.value?.saving) return
   const draft = fileDraft.value ?? openDraft(props.session.id, file)
   draft.text = text
-  anchor.value = null; focus.value = null; notice.value = ''
+  anchor.value = null; focus.value = null
   scheduleAutoSave()
 }
 async function save() {
   clearAutoSave()
   code.value?.flush()
   const id = props.session?.id, draft = fileDraft.value; if (!canSave.value || !id || !draft?.base.saveRevision) return
-  draft.saving = true; draft.error = ''; notice.value = ''
+  draft.saving = true; draft.error = ''
   const rawText = draft.text
   const sent = workbenchPreferences.editorInsertFinalNewline && rawText.length > 0 && !rawText.endsWith('\n')
     ? rawText + (rawText.includes('\r\n') ? '\r\n' : '\n')
@@ -459,13 +457,13 @@ function rebaseDraft() {
   if (draft?.disk?.kind === 'text' && draft.disk.saveRevision && !draft.saving) {
     draft.base = draft.disk
     const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? draft.disk! : tab)
-    draft.disk = null; draft.error = ''; notice.value = t('保存基准已更新，请核对草稿后保存。')
+    draft.disk = null; draft.error = ''; message.info(t('保存基准已更新，请核对草稿后保存。'), { id: 'file-panel:notice', duration: 3200 })
   }
 }
 async function reference() {
   const file = active.value, id = props.session?.id, selected = range.value, scope = generation
   if (!file || !id || busy.value || dirty.value || fileDraft.value?.saving) return
-  busy.value = true; error.value = ''; notice.value = ''
+  busy.value = true
   try {
     let text = t('请查看工作目录中的文件 {0}。', { 0: JSON.stringify(file.path) })
     if (file.kind === 'text' && selected) {
@@ -476,8 +474,8 @@ async function reference() {
       text = t('请查看文件 {0} 第 {1}{2} 行。以下为当前审阅片段，请核对实际文件：\n{3}', { 0: JSON.stringify(file.path), 1: start, 2: end === start ? '' : `–${end}`, 3: source.split('\n').map(line => `> ${line}`).join('\n') })
     }
     if (scope !== generation) return
-    emit('reference', { sessionId: id, text }); notice.value = t('已加入会话草稿。')
-  } catch (value) { if (scope === generation) error.value = failure(value) }
+    emit('reference', { sessionId: id, text }); message.success(t('已加入会话草稿。'), { id: 'file-panel:notice', duration: 2400 })
+  } catch (value) { if (scope === generation) message.error(failure(value), { id: 'file-panel:error', duration: 4500, closable: true }) }
   finally { if (scope === generation) busy.value = false }
 }
 function quoteSelection(payload: { text: string; startLine: number; endLine: number }) {
@@ -486,12 +484,12 @@ function quoteSelection(payload: { text: string; startLine: number; endLine: num
   const linesLabel = payload.startLine === payload.endLine ? t('第 {0} 行', { 0: payload.startLine }) : t('第 {0}–{1} 行', { 0: payload.startLine, 1: payload.endLine })
   const snippet = payload.text.split('\n').map(line => `> ${line}`).join('\n')
   emit('reference', { sessionId: id, text: t('请查看文件 {0} {1}：\n{2}', { 0: JSON.stringify(file.path), 1: linesLabel, 2: snippet }) })
-  notice.value = t('已引用到会话草稿。')
+  message.success(t('已引用到会话草稿。'), { id: 'file-panel:notice', duration: 2400 })
 }
 let appliedTarget: typeof props.fileTarget
 watch([() => props.session?.id, () => workspaceFileVersions[props.session?.id ?? '']], ([id]) => {
   clearAutoSave()
-  generation++; readGeneration++; busy.value = false; loading.value = false; error.value = ''; notice.value = ''; rangeReset()
+  generation++; readGeneration++; busy.value = false; loading.value = false; rangeReset()
   const saved = id ? savedFiles()[props.storageKey ?? id] : null, paths: string[] = Array.isArray(saved?.paths) ? saved.paths.filter(path => typeof path === 'string' && path.length > 0 && path.length <= 4096).slice(-8) : []
   treeWidth.value = typeof saved?.treeWidth === 'number' && saved.treeWidth >= 20 && saved.treeWidth <= 60 ? saved.treeWidth : 32
   wrap.value = typeof saved?.wrap === 'boolean' ? saved.wrap : workbenchPreferences.codeWrap
@@ -564,7 +562,6 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
         </BMenu>
         <ActionButton variant="ghost" size="sm" icon-only :label="t('切换文件目录')" :hint="t('显示或隐藏文件目录')" :aria-expanded="explorerOpen" @click="explorerOpen = !explorerOpen"><PanelRight aria-hidden="true" /></ActionButton>
       </div>
-      <p v-if="error" role="alert" class="inspection-error">{{ error }}</p><p v-if="notice" role="status" class="muted">{{ notice }}</p>
       <BSplitView v-model="previewWidth" :label="t('文件浏览')" :primary-label="t('文件内容')" :secondary-label="t('文件目录')" :min="40" :max="80" :responsive="false" :disabled="!explorerOpen" class="file-layout" @commit="saveFiles">
         <template #primary><div class="file-preview">
           <div :id="filePanelId" class="file-document" role="tabpanel" :aria-label="active?.path ?? t('文件内容')" :aria-labelledby="active ? `${filePanelId}-tab-${tabs.findIndex(tab => tab.path === activePath)}` : undefined">
