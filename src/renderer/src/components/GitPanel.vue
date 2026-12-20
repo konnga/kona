@@ -25,7 +25,7 @@ const treeOpen = defineModel<boolean>('treeOpen', { required: true })
 const emit = defineEmits<{ scope: [value: ChangeScope]; workspaceChanged: [root: string]; history: []; openFile: [path: string]; reviewFile: [path: string] }>()
 const state = ref<GitState | null>(null), selected = ref<{ path: string; side: GitSide | 'conflict' } | null>(null)
 const patch = ref(''), truncated = ref(false), error = ref(''), notice = ref(''), stale = ref(false)
-const hunks = ref<GitHunk[]>([]), hunkUnavailable = ref<string | null>(null)
+const hunks = ref<GitHunk[]>([])
 const lines = ref<GitChangeLine[]>([]), chosen = ref(new Set<string>())
 const lineRows = computed(() => new Map(lines.value.map(line => [line.patchLine, line.id])))
 const selectedRows = computed(() => new Set([...lineRows.value].filter(([, id]) => chosen.value.has(id)).map(([row]) => row)))
@@ -162,9 +162,9 @@ function chooseLine(at: number, checked: boolean) {
 async function select(path: string, side: GitSide | 'conflict') {
   const id = props.session?.id, revision = state.value?.revision, seq = ++previewGeneration
   if (!id || !revision || writing.value || conflictBusy.value || operationBusy.value) return
-  selected.value = { path, side }; patch.value = ''; hunks.value = []; lines.value = []; clearLines(); hunkUnavailable.value = null; previewRevision.value = ''; reading.value = true; error.value = ''
+  selected.value = { path, side }; patch.value = ''; hunks.value = []; lines.value = []; clearLines(); previewRevision.value = ''; reading.value = true; error.value = ''
   if (side === 'conflict') { conflictRefresh.value++; reading.value = false; return }
-  try { const result = await api().gitPreview(id, path, side, revision); if (seq !== previewGeneration) return; patch.value = result.patch; hunks.value = result.hunks ?? []; lines.value = result.lines ?? []; hunkUnavailable.value = result.hunkUnavailable ?? null; truncated.value = result.truncated; previewRevision.value = result.revision }
+  try { const result = await api().gitPreview(id, path, side, revision); if (seq !== previewGeneration) return; patch.value = result.patch; hunks.value = result.hunks ?? []; lines.value = result.lines ?? []; truncated.value = result.truncated; previewRevision.value = result.revision }
   catch (value) { if (seq === previewGeneration) { error.value = failure(value); stale.value = true } }
   finally { if (seq === previewGeneration) reading.value = false }
 }
@@ -183,7 +183,7 @@ async function refresh() {
         ?? entries.value[0])
       : entries.value[0]
     if (nextEntry) await select(nextEntry.path, nextEntry.side)
-    else { selected.value = null; patch.value = ''; hunks.value = []; hunkUnavailable.value = null }
+    else { selected.value = null; patch.value = ''; hunks.value = [] }
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
   finally { if (seq === generation) loading.value = false }
 }
@@ -240,7 +240,7 @@ watch([() => props.open, () => props.session?.id], () => {
   commitOpen.value = false; restoreOpen.value = false; discardOpen.value = false; discardTarget.value = null
   generation++; previewGeneration++; loading.value = false; reading.value = false; writing.value = false
   state.value = null; selected.value = null; patch.value = ''; error.value = ''; notice.value = ''; stale.value = false
-  hunks.value = []; lines.value = []; clearLines(); hunkUnavailable.value = null
+  hunks.value = []; lines.value = []; clearLines()
   if (props.open) void refresh()
 }, { immediate: true })
 watch(() => props.scope, () => { if (props.open) void refresh() })
@@ -388,7 +388,7 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
             </div>
           </template>
         </WorkspaceReviewDiff>
-        <p v-if="patch && hunkUnavailable && !selectedFile?.submodule" class="change-empty">{{ truncated ? t('差异过长，已截断。') : hunkUnavailable }}</p>
+        <p v-if="patch && truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
       </section>
       <div v-else class="change-empty illustrated-empty-state">
         <EmptyStateIllustration scene="gitClean" />
