@@ -19,6 +19,7 @@
     "buddy:build": "pnpm --dir ../apple-ui --filter @buddy-ui/vue... --workspace-concurrency=1 run build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "node --import tsx --test tests/*.test.ts",
+    "verify": "node scripts/verify.mjs",
     "verify:agent-usage": "node --import tsx scripts/verify-agent-usage.mjs",
     "verify:agent-usage-native": "node --import tsx scripts/verify-agent-usage-native.mjs",
     "verify:desktop": "node scripts/verify-desktop.mjs",

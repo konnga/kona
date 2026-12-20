@@ -162,9 +162,10 @@ pnpm dev
 pnpm test       # 单元测试（离线，不消耗模型额度）
 pnpm check      # 链接校验、类型检查、测试与完整构建
 pnpm package    # 打包当前平台安装产物（当前仅实测 macOS Apple Silicon）
+pnpm verify --list   # 按前缀分组列出各模块专项验证脚本（verify:*）
 ```
 
-各模块专项验证脚本（`verify:*`）见 [`package.json`](package.json)。
+专项验证用 `pnpm verify <name>` 运行，`<name>` 可写短名（如 `git-push`）或 `verify:git-push`，其后的参数与退出码原样透传。
 
 </details>
 
