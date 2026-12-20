@@ -16,7 +16,6 @@ await cp(join(root, 'out'), join(stage, 'out'), { recursive: true })
 // The shared parser is bundled into the scanner. Carry the upstream notice.
 await mkdir(join(stage, 'licenses'), { recursive: true })
 await cp(join(root, 'resources/licenses/juejin-usage.txt'), join(stage, 'licenses/juejin-usage.txt'))
-await cp(join(root, 'resources/licenses/Unicode-CLDR.txt'), join(stage, 'licenses/Unicode-CLDR.txt'))
 await cp(join(root, 'src/service/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))
 await cp(join(root, 'node_modules/fzstd/LICENSE'), join(stage, 'licenses/fzstd.txt'))
 await cp(join(root, 'LICENSE'), join(stage, 'licenses/AGPL-3.0.txt'))
