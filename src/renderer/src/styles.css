@@ -2006,13 +2006,21 @@ html[data-window-chrome='macos'] :is(.settings-sidebar-top, .settings-detail-hea
 .workspace-tab-scroll { flex: 0 1 auto; min-width: 60px; max-width: calc(100% - 172px); }
 .workspace-tab-list { display: flex; align-items: center; gap: 3px; width: max-content; }
 .workspace-content-tab { position: relative; display: flex; align-items: center; min-width: 110px; max-width: 210px; min-height: 36px; border-radius: var(--au-radius-small); user-select: none; -webkit-user-select: none; transition: background-color var(--au-duration), color var(--au-duration); }
+.workspace-content-tab[data-switchable-project] { min-width: 120px; max-width: 236px; }
 .workspace-content-tab:not([data-active]):hover { background: var(--au-item-hover); }
 .workspace-content-tab[data-active] { background: var(--au-bg); }
 .workspace-content-tab > [role='tab'] { min-width: 0; width: 100%; min-height: 36px; height: 36px; flex: 1; gap: 7px; padding: 0 34px 0 10px; justify-content: flex-start; font-size: 12px; font-weight: 400; background: transparent; }
+.workspace-content-tab[data-switchable-project] > [role='tab'] { padding-inline-end: 56px; }
 .workspace-content-tab:is([data-active], :hover) > [role='tab'] { color: var(--au-text); }
 .workspace-content-tab > [role='tab'].au-button[data-variant='ghost']:is(:hover, :active):not(:disabled) { background-color: transparent; transform: none; }
 .workspace-content-tab [role='tab'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-content-tab .lucide { width: 14px; height: 14px; flex: none; }
+.workspace-content-tab > .workspace-tab-project-trigger.au-button { position: absolute; inset-inline-end: 30px; inset-block: 0; margin-block: auto; z-index: 1; min-width: 22px; width: 22px; min-height: 22px; height: 22px; padding: 0; border-radius: 999px; color: var(--au-text-tertiary); opacity: 0; }
+.workspace-content-tab > .workspace-tab-project-trigger.au-button .lucide { width: 13px; height: 13px; }
+.workspace-content-tab:is([data-active], :hover, :focus-within) > .workspace-tab-project-trigger.au-button,
+.workspace-content-tab > .workspace-tab-project-trigger.au-button[aria-expanded='true'] { opacity: 1; }
+.workspace-content-tab > .workspace-tab-project-trigger.au-button[data-variant='ghost']:is(:hover, [aria-expanded='true']):not(:disabled) { background-color: color-mix(in srgb, var(--au-text) 10%, transparent); color: var(--au-text); }
+.workspace-content-tab > .workspace-tab-project-trigger.au-button[data-variant='ghost']:active:not(:disabled) { background-color: color-mix(in srgb, var(--au-text) 16%, transparent); transform: none; }
 .workspace-content-tab > button:last-child.au-button { position: absolute; inset-inline-end: 7px; inset-block: 0; margin-block: auto; z-index: 1; min-width: 22px; width: 22px; min-height: 22px; height: 22px; padding: 0; border-radius: 999px; color: var(--au-text-tertiary); opacity: 0; }
 .workspace-content-tab > button:last-child.au-button .lucide { width: 13px; height: 13px; }
 .workspace-content-tab:is([data-active], :hover, :focus-within) > button:last-child.au-button { opacity: 1; }

@@ -10,8 +10,8 @@ export type WorkspaceTab = WorkspaceTabBase & (
   | { kind: 'terminal' }
   | { kind: 'browser'; browserId: string | null }
   | { kind: 'image'; image: ViewerImage }
-  | { kind: 'files'; storageKey: string; fileTarget: WorkspaceFileTarget | null }
-  | { kind: 'changes'; mode: ChangeScope; treeOpen: boolean; changeTarget: { path: string } | null }
+  | { kind: 'files'; storageKey: string; fileTarget: WorkspaceFileTarget | null; targetProjectId?: string | null }
+  | { kind: 'changes'; mode: ChangeScope; treeOpen: boolean; changeTarget: { path: string } | null; targetProjectId?: string | null }
   | { kind: 'skills' | 'mcp' }
   | { kind: 'results' | 'task' }
 )

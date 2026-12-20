@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BButton, BContextMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
-import { Maximize2, Minimize2, Minus, PanelRight, Plus, X } from '@lucide/vue'
+import { BButton, BContextMenu, BMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
+import { ChevronDown, Maximize2, Minimize2, Minus, PanelRight, Plus, X } from '@lucide/vue'
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
@@ -30,6 +30,8 @@ const props = defineProps<{
   iconFor: (kind: WorkspaceTabKind) => unknown
   tooltipFor: (tab: WorkspaceTab) => string
   contextItemsFor: (tab: WorkspaceTab, index: number) => MenuEntry[]
+  canSwitchProjectFor?: (tab: WorkspaceTab) => boolean
+  projectItemsFor?: (tab: WorkspaceTab) => MenuEntry[]
   menuIcons: Record<string, unknown>
   canNewTab: boolean
 }>()
@@ -39,6 +41,7 @@ const emit = defineEmits<{
   closeTab: [tab: WorkspaceTab]
   newTab: []
   tabAction: [action: string, tab: WorkspaceTab, index: number]
+  switchProject: [tab: WorkspaceTab, action: string]
   dockActive: []
   minimize: []
   cycleTab: [direction: number, index: number]
@@ -284,10 +287,12 @@ defineExpose({ bodyEl, revealActiveTab, focusActiveTab })
             class="workspace-content-tab floating-workspace-tab"
             :data-kind="tab.kind"
             :data-active="activeId === tab.id || undefined"
+            :data-switchable-project="canSwitchProjectFor?.(tab) || undefined"
             tabindex="-1"
             :label="t('悬浮标签 {0}', { 0: tab.title })"
             :items="contextItemsFor(tab, index)"
             @select="emit('tabAction', $event, tab, index)"
+            @check="emit('tabAction', $event, tab, index)"
           >
             <BButton
               :id="`workspace-tab-${tab.id}`"
@@ -305,6 +310,25 @@ defineExpose({ bodyEl, revealActiveTab, focusActiveTab })
               <component :is="iconFor(tab.kind)" aria-hidden="true" />
               <span>{{ tab.title }}</span>
             </BButton>
+            <BMenu
+              v-if="canSwitchProjectFor?.(tab) && projectItemsFor"
+              :items="projectItemsFor(tab)"
+              align="start"
+              @select="emit('switchProject', tab, $event)"
+              @check="emit('switchProject', tab, $event)"
+            >
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                icon-only
+                class="workspace-tab-project-trigger"
+                :label="t('切换项目')"
+                :tabindex="activeId === tab.id ? 0 : -1"
+                @click.stop
+              >
+                <ChevronDown aria-hidden="true" />
+              </ActionButton>
+            </BMenu>
             <ActionButton
               variant="ghost"
               size="sm"
@@ -492,10 +516,32 @@ html[data-window-chrome='macos'] .floating-workspace[data-narrow] {
   box-shadow: inset 0 0 0 1px var(--au-line);
 }
 
+.workspace-content-tab.floating-workspace-tab[data-switchable-project] {
+  min-width: 112px;
+  max-width: 216px;
+}
+
 .workspace-content-tab.floating-workspace-tab > [role='tab'] {
   min-height: 30px;
   height: 30px;
   padding: 0 30px 0 8px;
+}
+
+.workspace-content-tab.floating-workspace-tab[data-switchable-project] > [role='tab'] {
+  padding-inline-end: 48px;
+}
+
+.workspace-content-tab.floating-workspace-tab > .workspace-tab-project-trigger.au-button {
+  inset-inline-end: 26px;
+  min-width: 20px;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+}
+
+.workspace-content-tab.floating-workspace-tab > .workspace-tab-project-trigger.au-button .lucide {
+  width: 12px;
+  height: 12px;
 }
 
 .workspace-content-tab.floating-workspace-tab > button:last-child.au-button {

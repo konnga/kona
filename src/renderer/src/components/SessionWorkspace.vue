@@ -6,7 +6,7 @@ import type { PlanDraftReference, PlanFeedback } from '../plan-feedback'
 import type { ReviewDraftReference, ReviewFeedback } from '../diff-review'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { BButton, BContextMenu, BMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
-import { ArrowRightToLine, CircleX, Copy, CopyPlus, Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, Minus, PanelRight, PictureInPicture2, PlugZap, Plus, RefreshCw, Sparkles, Terminal, Trash2, X } from '@lucide/vue'
+import { ArrowRightToLine, ChevronDown, CircleX, Copy, CopyPlus, Ellipsis, File, FolderOpen, GitCompare, Globe, Image as ImageIcon, Maximize2, Minimize2, Minus, PanelRight, PictureInPicture2, PlugZap, Plus, RefreshCw, Sparkles, Terminal, Trash2, X } from '@lucide/vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import WorkspaceNewTab from './WorkspaceNewTab.vue'
 import FloatingWorkspaceWindow from './FloatingWorkspaceWindow.vue'
@@ -50,7 +50,24 @@ const floatingIdSet = computed(() => new Set(floatingIds.value))
 const floatingHostEl = ref<HTMLElement | null>(null)
 const floatingWindowRef = ref<InstanceType<typeof FloatingWorkspaceWindow>>()
 const floatingBodyEl = computed(() => floatingWindowRef.value?.bodyEl ?? null)
-const directories = computed(() => [...props.snapshot.sessions, ...props.snapshot.projects.map(projectWorkspace)])
+const directories = computed(() => {
+  const list = [...props.snapshot.sessions, ...props.snapshot.projects.map(projectWorkspace)]
+  const seen = new Set(list.map(item => item.id))
+  for (const project of chosenProjects.values()) {
+    const context = projectWorkspace(project)
+    if (!seen.has(context.id)) list.push(context)
+  }
+  return list
+})
+const chosenProjects = reactive(new Map<string, Project>())
+const allProjects = computed(() => {
+  const list = [...props.snapshot.projects]
+  const seen = new Set(list.map(item => item.id))
+  for (const project of chosenProjects.values()) {
+    if (!seen.has(project.id)) list.push(project)
+  }
+  return list
+})
 const directory = computed(() => props.session ?? (props.project ? projectWorkspace(props.project) : null))
 const scope = computed(() => directory.value?.id ?? 'welcome')
 const turnFiles = computed(() => props.session ? recentTurnChanges(props.items, props.session.cwd) : [])
@@ -85,7 +102,7 @@ const mountedNonBrowserTabs = computed(() => {
   if (props.open && active.value && active.value.kind !== 'browser') mounted.add(active.value.id)
   if (floatingVisible.value && floatingActive.value && floatingActive.value.kind !== 'browser') mounted.add(floatingActive.value.id)
   return nonBrowserTabs.value.filter(tab =>
-    mounted.has(tab.id) || (tab.kind === 'files' && dirtySessionIds.value.has(tab.scope)),
+    mounted.has(tab.id) || (tab.kind === 'files' && dirtySessionIds.value.has(directoryFor(tab)?.id ?? tab.scope)),
   )
 })
 const tabScroll = ref<InstanceType<typeof BScrollArea>>()
@@ -113,7 +130,154 @@ watch(() => props.snapshot.sessions, sessions => {
   for (const id of rememberedItems.keys()) if (!valid.has(id)) rememberedItems.delete(id)
 })
 function sessionFor(tab: WorkspaceTab) { return props.snapshot.sessions.find(session => session.id === tab.scope) ?? tab.session }
-function directoryFor(tab: WorkspaceTab) { return directories.value.find(context => context.id === tab.scope) ?? tab.session }
+function originDirectoryFor(tab: WorkspaceTab) { return directories.value.find(context => context.id === tab.scope) ?? tab.session }
+function projectById(id: string | null | undefined) {
+  if (!id) return null
+  return props.snapshot.projects.find(project => project.id === id) ?? chosenProjects.get(id) ?? null
+}
+function tabProjectOverride(tab: WorkspaceTab): string | null {
+  return tab.kind === 'files' || tab.kind === 'changes' ? (tab.targetProjectId ?? null) : null
+}
+function directoryFor(tab: WorkspaceTab) {
+  const override = tabProjectOverride(tab)
+  if (override) {
+    const target = projectById(override)
+    if (target) return projectWorkspace(target)
+  }
+  return originDirectoryFor(tab)
+}
+function fileStorageKey(tab: Extract<WorkspaceTab, { kind: 'files' }>) {
+  if (!tab.targetProjectId) return tab.storageKey ?? tab.scope
+  const baseKey = `project:${tab.targetProjectId}`
+  const separate = tabs.value.some(item => item.id !== tab.id && item.kind === 'files' && item.targetProjectId === tab.targetProjectId)
+  return separate ? `${baseKey}:${tab.id}` : baseKey
+}
+function originProjectIdFor(tab: WorkspaceTab): string | null {
+  const originSession = sessionFor(tab)
+  if (originSession) return props.snapshot.projects.some(item => item.id === originSession.projectId) ? originSession.projectId : null
+  return workspaceProjectId(tab.scope)
+}
+function defaultTabTitle(tab: Extract<WorkspaceTab, { kind: 'files' | 'changes' }>) {
+  const origin = originDirectoryFor(tab)
+  return tab.kind === 'files' ? workspaceFolderName(origin?.cwd ?? '') : labels.changes
+}
+function tabTitleForProject(kind: 'files' | 'changes', project: Project | null, fallbackCwd = '') {
+  if (kind === 'files') return workspaceFolderName(project?.path ?? fallbackCwd)
+  return project ? `${labels.changes} · ${project.name}` : labels.changes
+}
+function canSwitchTabProject(tab: WorkspaceTab) {
+  if (tab.kind !== 'files' && tab.kind !== 'changes') return false
+  return allProjects.value.length > 0 || Boolean(window.desktop?.chooseProject)
+}
+function tabProjectMenuItems(tab: WorkspaceTab): MenuEntry[] {
+  if (tab.kind !== 'files' && tab.kind !== 'changes') return []
+  const items: MenuEntry[] = []
+  const origin = originDirectoryFor(tab)
+  const originSession = sessionFor(tab)
+  const originProjectId = originProjectIdFor(tab)
+  const override = tab.targetProjectId ?? null
+  const showOriginItem = Boolean(origin && (originSession?.worktree || !originProjectId))
+  if (showOriginItem && origin) {
+    const folder = workspaceFolderName(origin.cwd)
+    items.push({
+      id: 'project:origin',
+      label: originSession?.worktree ? `${folder} · ${t('独立副本')}` : folder,
+      checked: !override,
+    })
+  }
+  allProjects.value.forEach((project, idx) => {
+    const selected = showOriginItem
+      ? override === project.id
+      : (override ?? originProjectId) === project.id
+    items.push({
+      id: `project:${project.id}`,
+      label: project.name,
+      checked: selected,
+      ...(idx === 0 && showOriginItem ? { separatorBefore: true } : {}),
+    })
+  })
+  if (window.desktop?.chooseProject) {
+    items.push({
+      id: 'project:choose',
+      label: `${t('选择项目文件夹')}…`,
+      ...(items.length > 0 ? { separatorBefore: true } : {}),
+    })
+  }
+  return items
+}
+async function switchTabProject(tab: WorkspaceTab, actionId: string) {
+  if (tab.kind !== 'files' && tab.kind !== 'changes') return
+  const floating = isFloating(tab)
+  const setErr = (msg: string) => {
+    if (floating) floatingError.value = msg
+    else error.value = msg
+  }
+  setErr('')
+  if (tab.kind === 'files' && filePanels.get(tab.id)?.canClose() === false) {
+    if (floating) { floatingOpen.value = true; selectFloating(tab, true) }
+    else select(tab, true)
+    setErr(t('此标签有未保存修改，请先保存或放弃修改。'))
+    return
+  }
+  if (actionId === 'project:origin') {
+    tab.targetProjectId = null
+    tab.title = defaultTabTitle(tab)
+    if (tab.kind === 'files') tab.fileTarget = null
+    else tab.changeTarget = null
+    if (floating) selectFloating(tab)
+    else select(tab)
+    return
+  }
+  let targetProject: Project | null = null
+  if (actionId === 'project:choose') {
+    if (!window.desktop?.chooseProject || choosingProject) return
+    choosingProject = true
+    try {
+      const path = await window.desktop.chooseProject()
+      if (!path || disposed || !tabs.value.some(item => item.id === tab.id)) return
+      targetProject = await window.desktop.addProject(path)
+      if (!targetProject || disposed || !tabs.value.some(item => item.id === tab.id)) return
+      chosenProjects.set(targetProject.id, targetProject)
+    } catch (cause) {
+      if (!disposed) {
+        setErr(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法打开项目文件夹。'))
+      }
+      return
+    } finally { choosingProject = false }
+  } else if (actionId.startsWith('project:')) {
+    targetProject = projectById(actionId.slice('project:'.length))
+  }
+  if (!targetProject) return
+  const originSession = sessionFor(tab)
+  const originProjectId = originProjectIdFor(tab)
+  const matchesOrigin = !originSession?.worktree && originProjectId === targetProject.id
+  tab.targetProjectId = matchesOrigin ? null : targetProject.id
+  tab.title = matchesOrigin
+    ? defaultTabTitle(tab)
+    : tabTitleForProject(tab.kind, targetProject)
+  if (tab.kind === 'files') {
+    tab.fileTarget = null
+  } else {
+    tab.changeTarget = null
+    if (tab.targetProjectId && tab.mode === 'turn') tab.mode = 'working'
+  }
+  if (floating) selectFloating(tab)
+  else select(tab)
+}
+watch(() => props.snapshot.projects, projects => {
+  const known = new Set(projects.map(project => project.id))
+  for (const id of [...chosenProjects.keys()]) {
+    if (known.has(id)) chosenProjects.delete(id)
+  }
+  for (const tab of tabs.value) {
+    if ((tab.kind === 'files' || tab.kind === 'changes') && tab.targetProjectId && !known.has(tab.targetProjectId) && !chosenProjects.has(tab.targetProjectId)) {
+      tab.targetProjectId = null
+      tab.title = defaultTabTitle(tab)
+      if (tab.kind === 'files') tab.fileTarget = null
+      else tab.changeTarget = null
+    }
+  }
+})
 function taskFor(tab: WorkspaceTab) { return tab.scope === scope.value ? props.task : props.snapshot.tasks?.find(task => task.sessionIds.includes(tab.scope)) ?? null }
 function isFloating(tab: WorkspaceTab) { return floatingIdSet.value.has(tab.id) }
 function canFloatTab(tab: WorkspaceTab) { return tab.kind !== 'browser' }
@@ -126,7 +290,12 @@ function isActive(tab: WorkspaceTab) {
   return props.open && tab.id === active.value?.id
 }
 function tabTooltip(tab: WorkspaceTab) {
-  return tab.kind === 'files' ? directoryFor(tab)?.cwd ?? tab.title : tab.title
+  if (tab.kind === 'files') return directoryFor(tab)?.cwd ?? tab.title
+  if (tab.kind === 'changes') {
+    const cwd = directoryFor(tab)?.cwd
+    return cwd ? `${tab.title} · ${cwd}` : tab.title
+  }
+  return tab.title
 }
 function tabOriginLabel(tab: WorkspaceTab) {
   const originSession = sessionFor(tab)
@@ -330,11 +499,15 @@ function replaceTab(tab: WorkspaceTab, value: WorkspaceTab): WorkspaceTab {
   if (index >= 0) tabs.value[index] = value
   return tabs.value[index] ?? value
 }
-function content(view: string, target?: WorkspaceTab, path?: string, source?: 'results' | 'changes', asFloating = false) {
+function content(view: string, target?: WorkspaceTab, path?: string, source?: 'results' | 'changes', asFloating = false, targetProjectId?: string | null) {
   const kind = view === 'commit' || view === 'history' ? 'changes' : view
   if (kind === 'terminal') { emit('openTerminal', true); return }
   const targetFloating = asFloating || (!!target && isFloating(target))
-  const originDirectory = target ? (directoryFor(target) ?? directory.value) : directory.value
+  const resolvedProjectId = targetProjectId !== undefined ? targetProjectId : (target ? tabProjectOverride(target) : null)
+  const overrideProject = resolvedProjectId ? projectById(resolvedProjectId) : null
+  const originDirectory = overrideProject
+    ? projectWorkspace(overrideProject)
+    : (target ? (directoryFor(target) ?? directory.value) : directory.value)
   const originTask = target ? taskFor(target) : props.task
   if (!workspaceTabKind(kind) || kind === 'image' || kind === 'task' && !originTask || !originDirectory && !['browser', 'new', 'skills', 'mcp'].includes(kind)) return
   const empty = target?.kind === 'new'
@@ -346,10 +519,25 @@ function content(view: string, target?: WorkspaceTab, path?: string, source?: 'r
   const base: WorkspaceTabBase = { id: empty.id, scope: empty.scope, title: labels[kind], session: empty.session }
   let value: WorkspaceTab
   if (kind === 'files') {
-    const separate = tabs.value.some(item => item.id !== empty.id && item.scope === empty.scope && item.kind === 'files')
-    value = { ...base, kind, title: workspaceFolderName(originDirectory!.cwd), fileTarget: path ? { path, source } : null, storageKey: separate ? `${empty.scope}:${empty.id}` : empty.scope }
+    const separate = tabs.value.some(item => item.id !== empty.id && item.scope === empty.scope && item.kind === 'files' && !item.targetProjectId)
+    value = {
+      ...base,
+      kind,
+      title: tabTitleForProject('files', overrideProject, originDirectory!.cwd),
+      fileTarget: path ? { path, source } : null,
+      storageKey: separate ? `${empty.scope}:${empty.id}` : empty.scope,
+      ...(overrideProject ? { targetProjectId: overrideProject.id } : {}),
+    }
   } else if (kind === 'browser') value = { ...base, kind, browserId: null }
-  else if (kind === 'changes') value = { ...base, kind, mode: view === 'history' ? 'history' : view === 'commit' ? 'working' : 'session', treeOpen: true, changeTarget: null }
+  else if (kind === 'changes') value = {
+    ...base,
+    kind,
+    title: tabTitleForProject('changes', overrideProject),
+    mode: view === 'history' ? 'history' : view === 'commit' ? 'working' : 'session',
+    treeOpen: true,
+    changeTarget: null,
+    ...(overrideProject ? { targetProjectId: overrideProject.id } : {}),
+  }
   else if (kind === 'skills' || kind === 'mcp') value = { ...base, kind }
   else value = { ...base, kind }
   const tab = replaceTab(empty, value)
@@ -419,12 +607,15 @@ async function choose(kind: string, target?: WorkspaceTab, freshTerminal = false
   }
   content(kind, target)
 }
-function lastTab(kind: string, inFloating = false, targetScope = scope.value) {
+function lastTab(kind: string, inFloating = false, targetScope = scope.value, targetProjectId?: string | null) {
+  const matchesProject = (tab: WorkspaceTab) =>
+    targetProjectId === undefined || tabProjectOverride(tab) === targetProjectId
   if (inFloating) {
-    return floatingTabs.value.find(tab => tab.scope === targetScope && tab.kind === kind)
-      ?? floatingTabs.value.find(tab => tab.kind === kind)
+    return floatingTabs.value.find(tab => tab.scope === targetScope && tab.kind === kind && matchesProject(tab))
+      ?? floatingTabs.value.find(tab => tab.kind === kind && matchesProject(tab))
   }
-  return visibleTabs.value.find(tab => tab.kind === kind && tab.id === lastViews.get(`${scope.value}:${kind}`)) ?? visibleTabs.value.find(tab => tab.kind === kind)
+  return visibleTabs.value.find(tab => tab.kind === kind && tab.id === lastViews.get(`${scope.value}:${kind}`) && matchesProject(tab))
+    ?? visibleTabs.value.find(tab => tab.kind === kind && matchesProject(tab))
 }
 function openView(view: string, fromTab?: WorkspaceTab) {
   if (view === 'terminal') { emit('openTerminal', false); return }
@@ -435,7 +626,10 @@ function openView(view: string, fromTab?: WorkspaceTab) {
     else if (active.value?.kind !== 'new') newTab()
     return
   }
-  const existing = lastTab(kind, inFloating, fromTab?.scope ?? scope.value)
+  const desiredProject = kind === 'files' || kind === 'changes'
+    ? (fromTab ? tabProjectOverride(fromTab) : null)
+    : undefined
+  const existing = lastTab(kind, inFloating, fromTab?.scope ?? scope.value, desiredProject)
   if (existing) {
     if (existing.kind === 'changes') existing.mode = view === 'history' ? 'history' : view === 'commit' ? 'working' : 'session'
     if (inFloating) selectFloating(existing)
@@ -444,14 +638,19 @@ function openView(view: string, fromTab?: WorkspaceTab) {
   }
   if (kind === 'image') return
   if (inFloating) {
-    content(view, fromTab, undefined, undefined, true)
+    content(view, fromTab, undefined, undefined, true, desiredProject ?? null)
+    return
+  }
+  if (desiredProject) {
+    content(view, undefined, undefined, undefined, false, desiredProject)
     return
   }
   void choose(view, active.value?.kind === 'new' ? active.value : undefined)
 }
 function showChanges(fromTab?: WorkspaceTab) {
   const inFloating = !!fromTab && isFloating(fromTab)
-  const tab = lastTab('changes', inFloating, fromTab?.scope ?? scope.value)
+  const desiredProject = fromTab ? tabProjectOverride(fromTab) : null
+  const tab = lastTab('changes', inFloating, fromTab?.scope ?? scope.value, desiredProject)
   if (tab) {
     if (inFloating) selectFloating(tab)
     else select(tab)
@@ -477,14 +676,15 @@ function openCapabilityTab(kind: 'skills' | 'mcp', page?: 'installed' | 'groups'
 }
 function openFile(path?: string, source?: 'results' | 'changes', line?: number, fromTab?: WorkspaceTab) {
   const inFloating = !!fromTab && isFloating(fromTab)
+  const desiredProject = fromTab ? tabProjectOverride(fromTab) : null
   if (inFloating) {
-    const existing = floatingTabs.value.find(tab => tab.scope === fromTab.scope && tab.kind === 'files' && (!tab.fileTarget || tab.fileTarget.path === path))
-    const tab = existing ?? content('files', fromTab, path, source, true)
+    const existing = floatingTabs.value.find(tab => tab.scope === fromTab.scope && tab.kind === 'files' && tabProjectOverride(tab) === desiredProject && (!tab.fileTarget || tab.fileTarget.path === path))
+    const tab = existing ?? content('files', fromTab, path, source, true, desiredProject)
     if (tab?.kind === 'files') { tab.fileTarget = path ? { path, source, ...(line ? { line } : {}) } : null; selectFloating(tab) }
     return
   }
-  const existing = visibleTabs.value.find(tab => tab.kind === 'files' && (!tab.fileTarget || tab.fileTarget.path === path))
-  const tab = existing ?? content('files', active.value?.kind === 'new' ? active.value : undefined, path, source)
+  const existing = visibleTabs.value.find(tab => tab.kind === 'files' && tabProjectOverride(tab) === desiredProject && (!tab.fileTarget || tab.fileTarget.path === path))
+  const tab = existing ?? content('files', active.value?.kind === 'new' ? active.value : undefined, path, source, false, desiredProject)
   if (tab?.kind === 'files') { tab.fileTarget = path ? { path, source, ...(line ? { line } : {}) } : null; select(tab) }
 }
 function openImage(image: ViewerImage) {
@@ -501,11 +701,18 @@ function openChanges(path?: string, fromTab?: WorkspaceTab) {
   if (target?.kind === 'changes') target.changeTarget = path ? { path } : null
 }
 function handleFileFeedback(tab: WorkspaceTab, value: { sessionId: string; text: string }) {
-  if (isFloating(tab) && tab.scope !== scope.value && directory.value) {
+  if (((isFloating(tab) && tab.scope !== scope.value) || tabProjectOverride(tab)) && directory.value) {
     emit('feedback', { sessionId: directory.value.id, text: value.text })
     return
   }
   emit('feedback', value)
+}
+function handleReviewFeedback(tab: WorkspaceTab, value: ReviewFeedback) {
+  if (((isFloating(tab) && tab.scope !== scope.value) || tabProjectOverride(tab)) && directory.value) {
+    emit('reviewFeedback', { ...value, sessionId: directory.value.id })
+    return
+  }
+  emit('reviewFeedback', value)
 }
 async function closeTab(tab: WorkspaceTab) {
   const floating = isFloating(tab)
@@ -598,10 +805,13 @@ function tabContextItems(tab: WorkspaceTab, index: number): MenuEntry[] {
     items.push({ id: 'duplicate', label: t('复制标签页'), disabled: atLimit })
   }
   const extra: MenuEntry[] = []
+  if (canSwitchTabProject(tab)) {
+    extra.push({ id: 'switch-project', label: t('切换项目'), children: tabProjectMenuItems(tab) })
+  }
   if (canFloatTab(tab)) {
     extra.push({ id: 'float', label: t('弹出为悬浮窗'), disabled: floatingTabs.value.length >= 24 })
   }
-  if (tab.kind === 'files' && directoryFor(tab)?.cwd) {
+  if ((tab.kind === 'files' || tab.kind === 'changes') && directoryFor(tab)?.cwd) {
     extra.push({ id: 'copy-cwd', label: t('复制目录路径') })
   }
   if (tab.kind === 'browser' && tab.browserId && window.desktop?.browserAction) {
@@ -631,14 +841,16 @@ function floatingTabContextItems(tab: WorkspaceTab, index: number): MenuEntry[] 
   if (tab.kind !== 'new' && tab.kind !== 'image' && tab.kind !== 'task') {
     items.push({ id: 'duplicate', label: t('复制标签页'), disabled: atLimit })
   }
-  const extra: MenuEntry[] = [
-    { id: 'dock', label: t('停靠回右侧') },
-  ]
+  const extra: MenuEntry[] = []
+  if (canSwitchTabProject(tab)) {
+    extra.push({ id: 'switch-project', label: t('切换项目'), children: tabProjectMenuItems(tab) })
+  }
+  extra.push({ id: 'dock', label: t('停靠回右侧') })
   if (siblings.length > 1) {
     extra.push({ id: 'dock-all', label: t('全部停靠回右侧') })
   }
   extra.push({ id: 'minimize', label: t('收起到底部状态栏') })
-  if (tab.kind === 'files' && directoryFor(tab)?.cwd) {
+  if ((tab.kind === 'files' || tab.kind === 'changes') && directoryFor(tab)?.cwd) {
     extra.push({ id: 'copy-cwd', label: t('复制目录路径') })
   }
   extra[0] = { ...extra[0]!, separatorBefore: true }
@@ -652,6 +864,7 @@ const tabMenuIcons = computed<Record<string, unknown>>(() => ({
   'close-all': Trash2,
   'new-tab': Plus,
   duplicate: CopyPlus,
+  'switch-project': FolderOpen,
   float: PictureInPicture2,
   dock: PanelRight,
   'dock-all': PanelRight,
@@ -662,6 +875,7 @@ const tabMenuIcons = computed<Record<string, unknown>>(() => ({
 }))
 async function runTabAction(action: string, tab: WorkspaceTab, index: number) {
   error.value = ''
+  if (action.startsWith('project:')) { await switchTabProject(tab, action); return }
   if (action === 'close') { await closeTab(tab); return }
   if (action === 'close-others') {
     await closeTabsBatch(visibleTabs.value.filter(item => item.id !== tab.id))
@@ -674,7 +888,7 @@ async function runTabAction(action: string, tab: WorkspaceTab, index: number) {
   if (action === 'float') { floatTab(tab); return }
   if (action === 'duplicate') {
     if (tab.kind === 'browser') { await openBrowser(); return }
-    const created = content(viewFor(tab))
+    const created = content(viewFor(tab), undefined, undefined, undefined, false, tabProjectOverride(tab))
     if (created?.kind === 'changes' && tab.kind === 'changes') created.mode = tab.mode
     return
   }
@@ -696,6 +910,7 @@ async function runTabAction(action: string, tab: WorkspaceTab, index: number) {
 }
 async function runFloatingTabAction(action: string, tab: WorkspaceTab, index: number) {
   floatingError.value = ''
+  if (action.startsWith('project:')) { await switchTabProject(tab, action); return }
   if (action === 'close') { await closeTab(tab); return }
   if (action === 'close-others') {
     await closeTabsBatch(floatingTabs.value.filter(item => item.id !== tab.id), true)
@@ -709,7 +924,7 @@ async function runFloatingTabAction(action: string, tab: WorkspaceTab, index: nu
   if (action === 'dock-all') { dockAllFloating(); return }
   if (action === 'minimize') { floatingOpen.value = false; return }
   if (action === 'duplicate') {
-    const created = content(viewFor(tab), tab, undefined, undefined, true)
+    const created = content(viewFor(tab), tab, undefined, undefined, true, tabProjectOverride(tab))
     if (created?.kind === 'changes' && tab.kind === 'changes') created.mode = tab.mode
     return
   }
@@ -772,12 +987,31 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
             class="workspace-content-tab"
             :data-kind="tab.kind"
             :data-active="active?.id === tab.id || undefined"
+            :data-switchable-project="canSwitchTabProject(tab) || undefined"
             tabindex="-1"
             :label="t('工作区标签 {0}', { 0: tab.title })"
             :items="tabContextItems(tab, index)"
             @select="runTabAction($event, tab, index)"
+            @check="runTabAction($event, tab, index)"
           >
             <BButton :id="`workspace-tab-${tab.id}`" role="tab" :aria-controls="`workspace-pane-${tab.id}`" :aria-selected="active?.id === tab.id" :tabindex="active?.id === tab.id ? 0 : -1" :aria-label="tab.title" :title="tabTooltip(tab)" variant="ghost" size="sm" @click="select(tab)" @keydown="tabKey($event, index)"><component :is="icon(tab.kind)" aria-hidden="true" /><span>{{ tab.title }}</span></BButton>
+            <BMenu
+              v-if="canSwitchTabProject(tab)"
+              :items="tabProjectMenuItems(tab)"
+              align="start"
+              @select="switchTabProject(tab, $event)"
+              @check="switchTabProject(tab, $event)"
+            >
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                icon-only
+                class="workspace-tab-project-trigger"
+                :label="t('切换项目')"
+                :tabindex="active?.id === tab.id ? 0 : -1"
+                @click.stop
+              ><ChevronDown aria-hidden="true" /></ActionButton>
+            </BMenu>
             <ActionButton variant="ghost" size="sm" icon-only :label="t('关闭标签 {0}', { 0: tab.title })" :shortcut="active?.id === tab.id ? 'closeTab' : undefined" :tabindex="active?.id === tab.id ? 0 : -1" @click="closeTab(tab)"><X aria-hidden="true" /></ActionButton>
             <template #item="{ item }">
               <span class="file-tab-menu-item">
@@ -817,37 +1051,37 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
           <template v-else-if="directoryFor(tab)">
             <TaskDetails v-if="tab.kind === 'task'" :draft-reference="isActive(tab) ? draftReference : null" :task="taskFor(tab)" :snapshot="snapshot" :available="available" embedded @task-feedback="emit('taskFeedback', $event)" @plan-feedback="emit('planFeedback', $event)" @return-to-draft="emit('returnToDraft')" @open-session="emit('openSession', $event)" @execute="emit('execute', $event)" @review-files="emit('reviewFiles', $event)" />
             <SessionResults v-else-if="tab.kind === 'results'" :session="sessionFor(tab)!" :task="taskFor(tab)?.currentSessionId === tab.scope ? taskFor(tab) : null" :snapshot="snapshot" :items="tab.scope === scope ? items : rememberedItems.get(tab.scope) ?? []" :available="available" :open="isActive(tab)" :target="isActive(tab) ? resultTarget ?? null : null" @files="openFile($event, 'results', undefined, tab)" @changes="openView('changes', tab)" @open-session="emit('openSession', $event)" @continue-session="emit('continueSession', $event)" @execute="emit('execute', $event)" @plan-feedback="emit('planFeedback', $event)" @task-feedback="emit('taskFeedback', $event)" />
-            <FilePanel v-else-if="tab.kind === 'files'" :ref="value => { if (value) filePanels.set(tab.id, value as InstanceType<typeof FilePanel>); else filePanels.delete(tab.id) }" :session="directoryFor(tab)" :open="isActive(tab)" :storage-key="tab.storageKey ?? tab.scope" :file-target="tab.fileTarget ?? null" :return-label="tab.fileTarget?.source === 'results' ? t('返回结果') : tab.fileTarget?.source === 'changes' ? t('返回变更') : ''" embedded hide-heading @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }" @reference="handleFileFeedback(tab, $event)" @return-to-review="tab.fileTarget?.source === 'results' ? openView('results', tab) : showChanges(tab)" @open-changes="showChanges(tab)" />
+            <FilePanel v-else-if="tab.kind === 'files'" :ref="value => { if (value) filePanels.set(tab.id, value as InstanceType<typeof FilePanel>); else filePanels.delete(tab.id) }" :session="directoryFor(tab)" :open="isActive(tab)" :storage-key="fileStorageKey(tab)" :file-target="tab.fileTarget ?? null" :return-label="tab.fileTarget?.source === 'results' ? t('返回结果') : tab.fileTarget?.source === 'changes' ? t('返回变更') : ''" embedded hide-heading @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }" @reference="handleFileFeedback(tab, $event)" @return-to-review="tab.fileTarget?.source === 'results' ? openView('results', tab) : showChanges(tab)" @open-changes="showChanges(tab)" />
             <template v-else-if="tab.kind === 'changes'">
               <div v-if="tab.mode === 'session'" class="workspace-changes-pane">
                 <WorkspacePanel v-model:tree-open="tab.treeOpen" :file-target="tab.changeTarget" :session="directoryFor(tab)!"
-                  :open="isActive(tab) && tab.mode === 'session'" :available="available" :turn-available="tab.scope === scope && !!turnFiles.length"
-                  :reference="isActive(tab) && tab.mode === 'session' ? reviewReference : null"
-                  :sent-review-target="isActive(tab) && tab.mode === 'session' ? sentReviewTarget : null"
-                  @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }" @feedback="emit('reviewFeedback', $event)"
+                  :open="isActive(tab) && tab.mode === 'session'" :available="available" :turn-available="tab.scope === scope && !tab.targetProjectId && !!turnFiles.length"
+                  :reference="isActive(tab) && tab.mode === 'session' && !tab.targetProjectId ? reviewReference : null"
+                  :sent-review-target="isActive(tab) && tab.mode === 'session' && !tab.targetProjectId ? sentReviewTarget : null"
+                  @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }" @feedback="handleReviewFeedback(tab, $event)"
                   @clear-reference="emit('clearReviewReference')" @return-to-draft="emit('returnToDraft')"
                   @open-file="(path, line) => openFile(path, 'changes', line, tab)" @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" />
               </div>
               <div v-else-if="gitChangeScope(tab.mode)" class="workspace-changes-pane">
                 <GitPanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :sessions="directories"
                   :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="tab.mode"
-                  :turn-available="tab.scope === scope && !!turnFiles.length"
+                  :turn-available="tab.scope === scope && !tab.targetProjectId && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" @open-file="openFile($event, 'changes', undefined, tab)"
                   @review-file="openChanges($event, tab)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
               </div>
               <div v-else-if="tab.mode === 'branch'" class="workspace-changes-pane">
                 <GitComparePanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :open="isActive(tab)" :scope="tab.mode"
-                  :turn-available="tab.scope === scope && !!turnFiles.length"
+                  :turn-available="tab.scope === scope && !tab.targetProjectId && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes', undefined, tab)" @history="changeView(tab, 'history')" />
               </div>
               <div v-else-if="tab.mode === 'history'" class="workspace-changes-pane">
                 <GitHistoryPanel :session="directoryFor(tab)!" :sessions="directories" :open="isActive(tab)"
-                  :scope="tab.mode" :turn-available="tab.scope === scope && !!turnFiles.length" embedded
+                  :scope="tab.mode" :turn-available="tab.scope === scope && !tab.targetProjectId && !!turnFiles.length" embedded
                   @scope="changeView(tab, $event)" @update:open="value => { if (isFloating(tab)) { if (!value) floatingOpen = false } else emit('update:open', value) }"
                   @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
               </div>
               <div v-else-if="tab.mode === 'turn'" class="workspace-changes-pane">
-                <TurnChangesPanel v-model:tree-open="tab.treeOpen" :files="tab.scope === scope ? turnFiles : []" :refreshing="turnRefreshing"
+                <TurnChangesPanel v-model:tree-open="tab.treeOpen" :files="tab.scope === scope && !tab.targetProjectId ? turnFiles : []" :refreshing="turnRefreshing"
                   @scope="changeView(tab, $event)" @open-file="openFile($event, 'changes', undefined, tab)" @refresh="emit('refreshTurn')" @history="changeView(tab, 'history')" />
               </div>
             </template>
@@ -869,12 +1103,15 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
         :icon-for="icon"
         :tooltip-for="tabTooltip"
         :context-items-for="floatingTabContextItems"
+        :can-switch-project-for="canSwitchTabProject"
+        :project-items-for="tabProjectMenuItems"
         :menu-icons="tabMenuIcons"
         :can-new-tab="floatingTabs.length < 24"
         @select="selectFloating"
         @close-tab="closeTab"
         @new-tab="newFloatingTab(true)"
         @tab-action="runFloatingTabAction"
+        @switch-project="switchTabProject"
         @dock-active="floatingActive && dockTab(floatingActive)"
         @minimize="floatingOpen = false"
         @cycle-tab="(dir, idx) => cycleTab(dir, idx, true)"
