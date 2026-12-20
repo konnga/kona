@@ -21,6 +21,21 @@ export function dshModelId(providerId: string | undefined, modelId: string): str
   return JSON.stringify([dshProviderKey(providerId), modelId])
 }
 
+export function zcodeProviderKey(providerId?: string): string {
+  return providerId ? `kona-${providerId}` : 'kona'
+}
+
+export function zcodeModelId(providerId: string | undefined, modelId: string): string {
+  const prefix = `${zcodeProviderKey(providerId)}/`
+  return modelId.startsWith(prefix) ? modelId : `${prefix}${modelId}`
+}
+
+function zcodeApiType(protocol: ModelProviderProtocol): 'anthropic-messages' | 'openai-responses' | 'openai-chat-completions' {
+  if (protocol === 'anthropic-messages') return 'anthropic-messages'
+  if (protocol === 'openai-responses') return 'openai-responses'
+  return 'openai-chat-completions'
+}
+
 export function workbuddyModelId(modelId: string): string {
   return modelId.startsWith(WORKBUDDY_CUSTOM_MODEL_PREFIX) ? modelId : `${WORKBUDDY_CUSTOM_MODEL_PREFIX}${modelId}`
 }
@@ -255,7 +270,19 @@ export class AgentProfiles {
   async environment(id: string, needSecret = false): Promise<NodeJS.ProcessEnv> {
     if (!id) return {}
     const profile = this.get(id); await this.prepare(profile); const home = this.home(profile)
-    const env: NodeJS.ProcessEnv = profile.agentId === 'codex' ? { CODEX_HOME: home } : profile.agentId === 'claude' ? { CLAUDE_CONFIG_DIR: home } : profile.agentId === 'pi' ? { PI_CODING_AGENT_DIR: home } : profile.agentId === 'dsh' ? { DSH_HOME: home } : profile.agentId === 'workbuddy' ? { WORKBUDDY_CONFIG_DIR: home } : { WORKBUDDY_AI_CONFIG_DIR: home }
+    const env: NodeJS.ProcessEnv = profile.agentId === 'codex'
+      ? { CODEX_HOME: home }
+      : profile.agentId === 'claude'
+        ? { CLAUDE_CONFIG_DIR: home }
+        : profile.agentId === 'pi'
+          ? { PI_CODING_AGENT_DIR: home }
+          : profile.agentId === 'dsh'
+            ? { DSH_HOME: home }
+            : profile.agentId === 'zcode'
+              ? {}
+              : profile.agentId === 'workbuddy'
+                ? { WORKBUDDY_CONFIG_DIR: home }
+                : { WORKBUDDY_AI_CONFIG_DIR: home }
     if (profile.kind === 'native') { if (profile.agentId === 'claude') Object.assign(env, { ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: '', ANTHROPIC_BASE_URL: '' }); if (profile.agentId === 'codex') Object.assign(env, { OPENAI_API_KEY: '', OPENAI_BASE_URL: '' }); return env }
     const parsed = parseProviderProfileId(id)
     const provider = parsed ? this.providers?.find(parsed.providerId) : null
@@ -286,6 +313,51 @@ export class AgentProfiles {
         KONA_DSH_PATCH: join(home, 'provider-patch.yaml'),
       })
     }
+    if (profile.agentId === 'zcode') {
+      const protocol: ModelProviderProtocol = provider?.protocol ?? 'anthropic-messages'
+      const enabledModels = provider
+        ? provider.models.filter(m => m.enabled)
+        : [{ id: profile.model, name: profile.model, enabled: true }]
+      const list = enabledModels.length ? enabledModels : [{ id: profile.model, name: profile.model, enabled: true }]
+      const defaultId = profile.model || list[0]?.id || ''
+      const orderedIds = [...new Set([
+        ...(defaultId ? [defaultId] : []),
+        ...list.map(m => m.id).filter(Boolean),
+      ])]
+      const configPath = join(home, 'provider_config.json')
+      try {
+        const stat = await lstat(configPath)
+        if (stat.isSymbolicLink()) throw new Error(t('账号配置文件不能是软链接。'))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      await writeFile(configPath, JSON.stringify({
+        schemaVersion: 1,
+        config: {
+          providerConfigRules: {
+            providerRules: [{
+              providerId: zcodeProviderKey(parsed?.providerId),
+              providerName: provider?.name || 'Kona configured provider',
+              enabled: true,
+              config: {
+                group: 'standard-personal',
+                access: { type: 'api-key', apiKey: key || WORKBUDDY_PROVIDER_PLACEHOLDER_KEY },
+                api: {
+                  type: zcodeApiType(protocol),
+                  baseUrl: profile.endpoint.trim().replace(/\/+$/, ''),
+                },
+                personalModelIds: orderedIds,
+                modelOrder: orderedIds,
+              },
+            }],
+          },
+          modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
+        },
+      }, null, 2), { mode: 0o600 })
+      Object.assign(result, {
+        ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: configPath,
+      })
+    }
     if (isWorkbuddyAgent(profile.agentId)) {
       for (const envKey of Object.keys(process.env)) {
         if (envKey.startsWith('CODEBUDDY_')) result[envKey] = ''
@@ -314,6 +386,7 @@ export class AgentProfiles {
     const parsed = parseProviderProfileId(id)
     if (profile.agentId === 'pi') return `kona/${profile.model}`
     if (profile.agentId === 'dsh') return dshModelId(parsed?.providerId, profile.model)
+    if (profile.agentId === 'zcode') return zcodeModelId(parsed?.providerId, profile.model)
     if (isWorkbuddyAgent(profile.agentId)) return workbuddyModelId(profile.model)
     return profile.model
   }
@@ -330,9 +403,11 @@ export class AgentProfiles {
         ? `kona/${m.id}`
         : agentId === 'dsh'
           ? dshModelId(parsed.providerId, m.id)
-          : isWorkbuddyAgent(agentId)
-            ? workbuddyModelId(m.id)
-            : m.id,
+          : agentId === 'zcode'
+            ? zcodeModelId(parsed.providerId, m.id)
+            : isWorkbuddyAgent(agentId)
+              ? workbuddyModelId(m.id)
+              : m.id,
       name: m.name || m.id,
       ...(m.id === defaultId ? { isDefault: true as const } : {}),
       ...(agentId === 'codex' && m.reasoning ? { reasoning: { levels: ['low', 'medium', 'high'], defaultLevel: 'medium' } } : {}),

@@ -9,7 +9,7 @@ export const MODEL_PROVIDER_PROTOCOLS: readonly ModelProviderProtocol[] = [
   'openai-completions',
 ]
 
-export const PROVIDER_CAPABLE_AGENTS: readonly AgentId[] = ['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai']
+export const PROVIDER_CAPABLE_AGENTS: readonly AgentId[] = ['codex', 'claude', 'pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai']
 
 export interface ModelProviderProtocolMeta {
   id: ModelProviderProtocol
@@ -24,21 +24,21 @@ export const MODEL_PROVIDER_PROTOCOL_META: Readonly<Record<ModelProviderProtocol
     id: 'anthropic-messages',
     label: 'Anthropic Messages',
     shortLabel: 'Anthropic',
-    agents: ['claude', 'dsh'],
+    agents: ['claude', 'dsh', 'zcode'],
     endpointPlaceholder: 'https://api.anthropic.com',
   },
   'openai-responses': {
     id: 'openai-responses',
     label: 'OpenAI Responses',
     shortLabel: 'Responses',
-    agents: ['codex', 'dsh'],
+    agents: ['codex', 'dsh', 'zcode'],
     endpointPlaceholder: 'https://api.openai.com/v1',
   },
   'openai-completions': {
     id: 'openai-completions',
     label: 'OpenAI Chat Completions',
     shortLabel: 'OpenAI Chat',
-    agents: ['pi', 'dsh', 'workbuddy', 'workbuddy-ai'],
+    agents: ['pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai'],
     endpointPlaceholder: 'https://openrouter.ai/api/v1',
   },
 }
@@ -200,7 +200,7 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = liveI18n((
     name: t('智谱 GLM'),
     protocol: 'anthropic-messages',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-    defaultTargetAgents: ['claude'],
+    defaultTargetAgents: ['claude', 'zcode'],
     websiteUrl: 'https://open.bigmodel.cn',
     defaultModel: 'GLM-5.4',
     models: [
@@ -280,7 +280,7 @@ export function providerAppliesToAgent(
   return provider.enabled && agentSupportsProvider(agentId, provider.protocol) && provider.targetAgents.includes(agentId)
 }
 
-const PROVIDER_PROFILE_PATTERN = /^provider:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(codex|claude|pi|dsh|workbuddy-ai|workbuddy)$/i
+const PROVIDER_PROFILE_PATTERN = /^provider:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(codex|claude|pi|dsh|zcode|workbuddy-ai|workbuddy)$/i
 
 export function providerProfileId(providerId: string, agentId: AgentId): string {
   return `provider:${providerId}:${agentId}`

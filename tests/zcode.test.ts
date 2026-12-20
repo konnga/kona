@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { ZcodeFrames } from '../src/service/agents/zcode-frames.ts'
-import { ZcodeDriver } from '../src/service/agents/zcode.ts'
+import { ZcodeDriver, zcodeLaunchSpec } from '../src/service/agents/zcode.ts'
 import type { DriverItem } from '../src/service/agents/driver.ts'
 
 test('ZCode fragments require consistent metadata, valid CRC and bounded counts', () => {
@@ -76,4 +76,13 @@ test('ZCode waits for current terminal control, preserves final output, ignores 
     assert.throws(() => driver.answer({ sessionId: 's', requestId: request.requestId!, allowed: true }), /过期/)
     await assert.rejects(() => driver.prompt('unknown-state'), /未知的轮次状态/)
   } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('ZCode points its launch at a personal provider config', () => {
+
+  const spec = zcodeLaunchSpec('/tmp/zcode.cjs', ['app-server', '--stdio'], {
+    ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: '/tmp/zcode-builtin.json',
+    ZCODE_DATA_BASE_DIR: '/tmp/zcode-home',
+  })
+  assert.equal(spec.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, join('/tmp/zcode-home', '.zcode', 'v2', 'provider_config.json'))
 })

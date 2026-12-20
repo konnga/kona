@@ -47,6 +47,7 @@ const AGENT_NAMES: Readonly<Partial<Record<AgentId, string>>> = {
   claude: 'Claude',
   pi: 'Pi',
   dsh: 'DSH',
+  zcode: 'ZCode',
   workbuddy: 'WorkBuddy',
   'workbuddy-ai': 'WorkBuddy AI',
 }

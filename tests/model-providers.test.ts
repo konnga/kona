@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { Store } from '../src/service/store'
 import { ModelProviders } from '../src/service/model-providers'
-import { AgentProfiles, dshModelId, workbuddyModelId } from '../src/service/agent-profiles'
+import { AgentProfiles, dshModelId, workbuddyModelId, zcodeModelId } from '../src/service/agent-profiles'
 import { AgentAccounts } from '../src/service/agent-accounts'
 import { usageRoots } from '../src/service/usage-collector'
 import {
@@ -444,7 +444,7 @@ test('DSH supports all three protocols via provider-patch.yaml and WorkBuddy sup
     protocol: 'anthropic-messages',
     baseUrl: 'https://anth.example.com/v1',
     enabled: true,
-    targetAgents: ['claude', 'dsh'],
+    targetAgents: ['claude', 'dsh', 'zcode'],
     defaultModel: 'claude-sonnet-4-6',
     models: [{ id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6', enabled: true }],
     createdAt: now,
@@ -456,7 +456,7 @@ test('DSH supports all three protocols via provider-patch.yaml and WorkBuddy sup
     protocol: 'openai-responses',
     baseUrl: 'https://resp.example.com/v1',
     enabled: true,
-    targetAgents: ['codex', 'dsh'],
+    targetAgents: ['codex', 'dsh', 'zcode'],
     defaultModel: 'gpt-5.4',
     models: [{ id: 'gpt-5.4', name: 'GPT 5.4', enabled: true }],
     createdAt: now,
@@ -468,7 +468,7 @@ test('DSH supports all three protocols via provider-patch.yaml and WorkBuddy sup
     protocol: 'openai-completions',
     baseUrl: 'https://chat.example.com/v1',
     enabled: true,
-    targetAgents: ['pi', 'dsh', 'workbuddy', 'workbuddy-ai'],
+    targetAgents: ['pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai'],
     defaultModel: 'deepseek-v3',
     models: [
       { id: 'deepseek-v3', name: 'DeepSeek V3', enabled: true, reasoning: true, contextWindow: 131072, maxTokens: 16384 },
@@ -547,6 +547,35 @@ test('DSH supports all three protocols via provider-patch.yaml and WorkBuddy sup
     assert.equal(launch.model, 'custom-local:deepseek-v3')
     assert.equal(launch.env?.CODEBUDDY_DISABLE_BUILTIN_MODELS, '1')
     assert.equal(launch.env?.KONA_MODEL_KEY, 'sk-chat-secret')
+
+    // ZCode supports anthropic-messages, openai-responses, and openai-completions via ZCODE_PERSONAL_PROVIDER_CONFIG_FILE
+    const zcChatPid = providerProfileId(chatId, 'zcode')
+    profiles.select('zcode', zcChatPid)
+    const zcLaunch = await accounts.launch({
+      agentId: 'zcode',
+      profileId: zcChatPid,
+      command: '/usr/bin/true',
+      cwd: home,
+    })
+    assert.equal(zcLaunch.model, zcodeModelId(chatId, 'deepseek-v3'))
+    assert.ok(zcLaunch.env?.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE?.endsWith('provider_config.json'))
+    const zcCfg = JSON.parse(await readFile(zcLaunch.env!.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE!, 'utf8'))
+    assert.equal(zcCfg.config.providerConfigRules.providerRules[0].providerId, `kona-${chatId}`)
+    assert.equal(zcCfg.config.providerConfigRules.providerRules[0].config.group, 'standard-personal')
+    assert.equal(zcCfg.config.providerConfigRules.providerRules[0].config.api.type, 'openai-chat-completions')
+    assert.equal(zcCfg.config.providerConfigRules.providerRules[0].config.access.apiKey, 'sk-chat-secret')
+    assert.deepEqual(zcCfg.config.providerConfigRules.providerRules[0].config.personalModelIds, ['deepseek-v3'])
+    assert.equal(profiles.providerModels(zcChatPid, 'zcode')?.[0]?.id, zcodeModelId(chatId, 'deepseek-v3'))
+
+    const zcAnthPid = providerProfileId(anthId, 'zcode')
+    const zcAnthEnv = await profiles.environment(zcAnthPid, true)
+    const zcAnthCfg = JSON.parse(await readFile(zcAnthEnv.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE!, 'utf8'))
+    assert.equal(zcAnthCfg.config.providerConfigRules.providerRules[0].config.api.type, 'anthropic-messages')
+
+    const zcRespPid = providerProfileId(respId, 'zcode')
+    const zcRespEnv = await profiles.environment(zcRespPid, true)
+    const zcRespCfg = JSON.parse(await readFile(zcRespEnv.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE!, 'utf8'))
+    assert.equal(zcRespCfg.config.providerConfigRules.providerRules[0].config.api.type, 'openai-responses')
   } finally {
     await accounts.close()
   }

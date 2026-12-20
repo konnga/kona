@@ -252,7 +252,7 @@ void app.whenReady().then(() => {
   })
   ipcMain.handle('agent-profile:create', async (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    const value = z.object({ agentId: z.enum(['codex','claude','pi','dsh','workbuddy','workbuddy-ai']), name: z.string().min(1).max(80), kind: z.enum(['native','api']), endpoint: z.string().max(2000), model: z.string().max(200), apiKey: z.string().max(32768).optional() }).strict().parse(input)
+    const value = z.object({ agentId: z.enum(['codex','claude','pi','dsh','zcode','workbuddy','workbuddy-ai']), name: z.string().min(1).max(80), kind: z.enum(['native','api']), endpoint: z.string().max(2000), model: z.string().max(200), apiKey: z.string().max(32768).optional() }).strict().parse(input)
     const { apiKey, ...metadata } = value
     const profile = validateProfile({ ...metadata, id: randomUUID(), createdAt: Date.now() })
     if (profile.kind === 'api') { if (!apiKey) throw new Error(t('请填写 API Key。')); await profileCredentials.update(profile.id, apiKey) }
@@ -264,7 +264,7 @@ void app.whenReady().then(() => {
   })
   ipcMain.handle('agent-profile:remove', async (event, input: unknown) => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    const value = z.object({ id: z.enum(['codex','claude','pi','dsh','workbuddy','workbuddy-ai']), profileId: z.string().uuid() }).parse(input)
+    const value = z.object({ id: z.enum(['codex','claude','pi','dsh','zcode','workbuddy','workbuddy-ai']), profileId: z.string().uuid() }).parse(input)
     const workbuddyAccount = isWorkbuddyAgent(value.id) ? (await workbuddyProfile(value.id, value.profileId)).account : null
     await service.call({ method: 'agents.profile-remove', ...value })
     if (workbuddyAccount) { await workbuddyAccount.forget(); workbuddyAccounts.delete(`${value.id}:${value.profileId}`) }
@@ -287,7 +287,7 @@ void app.whenReady().then(() => {
       enabled: z.boolean().optional(),
       apiKey: z.string().max(32768).optional(),
       clearApiKey: z.boolean().optional(),
-      targetAgents: z.array(z.enum(['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai'])).max(16).optional(),
+      targetAgents: z.array(z.enum(['codex', 'claude', 'pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai'])).max(16).optional(),
       defaultModel: z.string().trim().max(200),
       models: z.array(modelProviderModelSchema).max(200),
       modelMapping: claudeModelMappingSchema.optional(),

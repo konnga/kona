@@ -54,7 +54,7 @@ export const storedModelProviderSchema = z.object({
   // Accept legacy records; validation drops the mode before use or re-saving.
   authMode: z.enum(['api-key', 'auth-token']).optional(),
   enabled: z.boolean(),
-  targetAgents: z.array(z.enum(['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai'])).max(16).optional(),
+  targetAgents: z.array(z.enum(['codex', 'claude', 'pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai'])).max(16).optional(),
   defaultModel: z.string().trim().max(200),
   models: z.array(modelProviderModelSchema).max(200),
   modelMapping: claudeModelMappingSchema.optional(),

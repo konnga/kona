@@ -34,6 +34,14 @@ export function isZcodeDesktopCli(command: string): boolean {
   return zcodeBundledProviderConfig(command) !== null
 }
 
+function zcodePersonalProviderConfig(extraEnv: NodeJS.ProcessEnv): string {
+  const baseDir = extraEnv.ZCODE_DATA_BASE_DIR?.trim()
+    || process.env.ZCODE_DATA_BASE_DIR?.trim()
+    || extraEnv.HOME?.trim()
+    || homedir()
+  return join(baseDir, '.zcode', 'v2', 'provider_config.json')
+}
+
 export function zcodeLaunchSpec(
   command: string,
   args: string[],
@@ -43,6 +51,13 @@ export function zcodeLaunchSpec(
   const bundled = zcodeBundledProviderConfig(command)
   if (bundled && !env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE && !process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE) {
     env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE = bundled
+  }
+  if (
+    (env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE || process.env.ZCODE_BUILTIN_PROVIDER_CONFIG_FILE)
+    && !env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE
+    && !process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE
+  ) {
+    env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE = zcodePersonalProviderConfig(env)
   }
   if (/\.(cjs|mjs|js)$/i.test(command)) {
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'

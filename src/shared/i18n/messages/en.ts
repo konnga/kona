@@ -5843,5 +5843,6 @@ export const messages: Record<string, string> = {
   "同步": "Sync",
   "推送当前分支到远程": "Push current branch to remote",
   "创建或关联 Pull Request": "Create or link Pull Request",
-  "查看远程配置与待推送提交": "Inspect remotes and outgoing commits"
+  "查看远程配置与待推送提交": "Inspect remotes and outgoing commits",
+  "配置供应商": "Configure provider",
 }

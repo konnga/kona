@@ -4,7 +4,7 @@ import type { AgentProfile } from './agent-profiles'
 
 export const profileSchema = z.object({
   id: z.string().uuid(),
-  agentId: z.enum(['codex', 'claude', 'pi', 'dsh', 'workbuddy', 'workbuddy-ai']),
+  agentId: z.enum(['codex', 'claude', 'pi', 'dsh', 'zcode', 'workbuddy', 'workbuddy-ai']),
   name: z.string().trim().min(1).max(80),
   kind: z.enum(['native', 'api']),
   endpoint: z.string().max(2000),

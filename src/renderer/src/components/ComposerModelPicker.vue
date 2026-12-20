@@ -854,6 +854,7 @@ function chooseContextWindow(value: string) {
         <p class="composer-model-empty-text">{{ displayedError }}</p>
         <div class="composer-model-empty-actions">
           <BButton size="sm" @click="retryLoad"><RefreshCw aria-hidden="true" />{{ t('重试') }}</BButton>
+          <BButton v-if="PROVIDER_CAPABLE_AGENTS.includes(agentId)" size="sm" variant="ghost" @click="open = false; emit('openProviders')">{{ t('配置供应商') }}</BButton>
           <BButton v-if="!isBrowsingActiveSource && !browsingProvider" size="sm" variant="ghost" @click="applyBrowsingSourceDefault">{{ t('切回本机配置') }}</BButton>
         </div>
       </div>
