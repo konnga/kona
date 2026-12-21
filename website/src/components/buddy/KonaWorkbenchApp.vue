@@ -17,6 +17,8 @@ const props = defineProps<{
   lang: Locale
   tabs: WorkbenchTab[]
   embedded?: boolean
+  frameScale?: number
+  frameShift?: number
 }>()
 
 const SCENE_MS = 5400
@@ -149,6 +151,11 @@ onBeforeUnmount(() => {
       <div
         class="kw-frame-shell"
         :data-hover-paused="hoverPaused || undefined"
+        :style="
+          frameScale !== undefined && frameScale < 0.999
+            ? { transform: `translate3d(0, ${(frameShift ?? 0).toFixed(1)}px, 0) scale(${frameScale.toFixed(4)})` }
+            : undefined
+        "
         @mouseenter="hoverPaused = true"
         @mouseleave="hoverPaused = false"
       >
@@ -219,39 +226,42 @@ onBeforeUnmount(() => {
       </div>
     </BProvider>
 
-    <!-- External Apple-Style Highlights Switcher + Play/Pause Control (OUTSIDE the device frame) -->
-    <div class="kw-controls" role="region" :aria-label="lang === 'zh' ? '实机演示播放控制' : 'Showcase playback controls'">
-      <button
-        type="button"
-        class="kw-play-btn"
-        :aria-label="playing ? (lang === 'zh' ? '暂停自动演示' : 'Pause showcase') : (lang === 'zh' ? '播放自动演示' : 'Play showcase')"
-        @click="togglePlaying"
-      >
-        <Pause v-if="playing" :size="15" />
-        <Play v-else :size="15" class="kw-play-ic" />
-      </button>
-
-      <div class="kw-rail" role="tablist" :aria-label="lang === 'zh' ? '切换演示场景' : 'Switch showcase scene'">
+    <!-- External Apple-Style Sticky Floating Highlights Dock (OUTSIDE the device frame) -->
+    <div class="kw-controls-dock">
+      <div class="kw-controls" role="region" :aria-label="lang === 'zh' ? '实机演示播放控制' : 'Showcase playback controls'">
         <button
-          v-for="tab in tabs"
-          :key="tab.id"
           type="button"
-          role="tab"
-          class="kw-pill"
-          :class="{ active: activeTab === tab.id }"
-          :aria-selected="activeTab === tab.id"
-          @click="jumpToScene(tab.id)"
+          class="kw-play-btn"
+          :class="{ 'is-hover-paused': playing && hoverPaused }"
+          :aria-label="playing ? (lang === 'zh' ? '暂停自动演示' : 'Pause showcase') : (lang === 'zh' ? '播放自动演示' : 'Play showcase')"
+          @click="togglePlaying"
         >
-          <span class="kw-pill-label">{{ isNarrow ? tab.shortLabel : tab.label }}</span>
-          <span class="kw-pill-track" aria-hidden="true">
-            <span
-              class="kw-pill-fill"
-              :style="{
-                transform: `scaleX(${activeTab === tab.id ? sceneProgress : 0})`,
-              }"
-            />
-          </span>
+          <Pause v-if="playing && !hoverPaused" :size="15" />
+          <Play v-else :size="15" class="kw-play-ic" />
         </button>
+
+        <div class="kw-rail" role="tablist" :aria-label="lang === 'zh' ? '切换演示场景' : 'Switch showcase scene'">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="kw-pill"
+            :class="{ active: activeTab === tab.id }"
+            :aria-selected="activeTab === tab.id"
+            @click="jumpToScene(tab.id)"
+          >
+            <span class="kw-pill-label">{{ isNarrow ? tab.shortLabel : tab.label }}</span>
+            <span class="kw-pill-track" aria-hidden="true">
+              <span
+                class="kw-pill-fill"
+                :style="{
+                  transform: `scaleX(${activeTab === tab.id ? sceneProgress : 0})`,
+                }"
+              />
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -277,6 +287,8 @@ onBeforeUnmount(() => {
   background: var(--au-surface);
   box-shadow: var(--shadow-window);
   overflow: hidden;
+  transform-origin: center top;
+  will-change: transform;
 }
 
 .kw-frame {
@@ -308,14 +320,25 @@ onBeforeUnmount(() => {
 }
 
 /* ============================================================================
-   External Apple-Style Highlights Playback Bar (Outside the Desktop Window)
+   External Apple-Style Sticky Floating Highlights Dock (Outside Desktop Window)
    ============================================================================ */
-.kw-controls {
+.kw-controls-dock {
+  position: sticky;
+  bottom: 20px;
+  z-index: 25;
   display: flex;
+  justify-content: center;
+  pointer-events: none;
+  padding-top: 4px;
+}
+
+.kw-controls {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
+  pointer-events: auto;
 }
 
 .kw-play-btn {
@@ -324,15 +347,20 @@ onBeforeUnmount(() => {
   height: 44px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
-  background: color-mix(in srgb, var(--card-raised) 86%, transparent);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: color-mix(in srgb, var(--card-raised) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   color: var(--ink);
   display: inline-grid;
   place-items: center;
   cursor: pointer;
-  box-shadow: 0 4px 16px -6px rgba(27, 24, 21, 0.18);
-  transition: transform 180ms var(--ease-spring), border-color 160ms ease, background-color 160ms ease;
+  box-shadow: 0 10px 28px -8px rgba(27, 24, 21, 0.24), 0 1px 2px rgba(27, 24, 21, 0.08);
+  transition: transform 180ms var(--ease-spring), border-color 160ms ease, background-color 160ms ease, box-shadow 200ms ease;
+}
+
+.kw-play-btn.is-hover-paused {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 10px 28px -8px rgba(27, 24, 21, 0.24);
 }
 
 .kw-play-btn:hover {
@@ -356,9 +384,9 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: color-mix(in srgb, var(--card-raised) 82%, transparent);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  box-shadow: 0 4px 20px -8px rgba(27, 24, 21, 0.16);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 12px 32px -10px rgba(27, 24, 21, 0.22), 0 1px 2px rgba(27, 24, 21, 0.06);
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: center;

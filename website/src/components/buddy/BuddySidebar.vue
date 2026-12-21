@@ -136,30 +136,32 @@ const settingsSearch = ref('')
     </div>
 
     <div class="bsb-sec">
-      <span class="bsb-sec-l"><ChevronDown :size="11" /> {{ zh ? '项目' : 'Projects' }}</span>
+      <span class="bsb-sec-l"><ChevronDown :size="12" /> {{ zh ? '项目' : 'Projects' }}</span>
       <div class="bsb-sec-tools">
-        <FolderPlus :size="12" />
-        <ArrowUpDown :size="12" />
         <button type="button" class="bsb-mini-ic" :aria-label="zh ? '搜索' : 'Search'" @click="emit('openSearch')">
-          <Search :size="12" />
+          <Search :size="13" />
         </button>
+        <ArrowUpDown :size="13" />
+        <FolderPlus :size="13" />
       </div>
     </div>
 
     <BScrollArea class="bsb-tree-scroll" :label="zh ? '项目会话树' : 'Project sessions'">
       <div class="bsb-tree">
         <div class="bsb-folder">
-          <ChevronDown :size="11" class="bsb-ch" />
-          <FolderOpen :size="13" class="bsb-fic" />
-          <strong>kona</strong>
+          <ChevronDown :size="12" class="bsb-ch" />
+          <span class="bsb-folder-label">
+            <FolderOpen :size="16" class="bsb-fic" />
+            <span>kona</span>
+          </span>
           <span class="bsb-fright">
-            <Ellipsis :size="11" />
-            <Plus :size="12" />
+            <Ellipsis :size="14" />
+            <Plus :size="14" />
           </span>
         </div>
 
         <div class="bsb-group">
-          <div class="bsb-ag"><ChevronDown :size="10" class="bsb-ch" /><BrandSvg brand="claude" :size="13" /><span>Claude Code</span><i class="bsb-ap">+</i></div>
+          <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="claude" :size="14" /><span>Claude Code</span><Plus :size="14" class="bsb-ap" /></div>
           <button
             v-if="pendingCount > 0 && activeTab === 'worktrees'"
             type="button"
@@ -181,19 +183,19 @@ const settingsSearch = ref('')
             <span class="bsb-st">{{ zh ? '排查认证刷新…' : 'Fix token refresh…' }}</span>
           </button>
 
-          <div class="bsb-ag"><ChevronDown :size="10" class="bsb-ch" /><BrandSvg brand="codex" :size="13" /><span>Codex</span><i class="bsb-ap">+</i></div>
+          <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="codex" :size="14" /><span>Codex</span><Plus :size="14" class="bsb-ap" /></div>
           <button type="button" class="bsb-sess" @click="emit('selectTab', 'diff')">
             <span class="bsb-st">worktree/auth…</span>
             <span class="bsb-sub">{{ zh ? '独立副本' : 'Worktree' }}</span>
           </button>
 
-          <div class="bsb-ag"><ChevronDown :size="10" class="bsb-ch" /><BrandSvg brand="pi" :size="13" /><span>Pi</span><i class="bsb-ap">+</i></div>
+          <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="pi" :size="14" /><span>Pi</span><Plus :size="14" class="bsb-ap" /></div>
           <button type="button" class="bsb-sess" @click="emit('selectTab', 'usage')">
             <span class="bsb-st">worktree/usag…</span>
             <span class="bsb-sub">{{ zh ? '独立副本' : 'Worktree' }}</span>
           </button>
 
-          <div class="bsb-ag"><ChevronDown :size="10" class="bsb-ch" /><BrandSvg brand="deepseek" :size="13" /><span>DeepSeek Harn…</span><i class="bsb-ap">+</i></div>
+          <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="deepseek" :size="14" /><span>DeepSeek Harn…</span><Plus :size="14" class="bsb-ap" /></div>
           <button type="button" class="bsb-sess" @click="emit('selectTab', 'routing')">
             <span class="bsb-st">{{ zh ? '审查 Git 单行…' : 'Audit Git staging…' }}</span>
           </button>
@@ -203,45 +205,53 @@ const settingsSearch = ref('')
 
     <div class="bsb-roster">
       <div class="bsb-rhead">
-        <span class="bsb-sec-l"><ChevronDown :size="11" /> Agent</span>
-        <LayoutDashboard :size="12" class="bsb-rg" />
+        <span class="bsb-sec-l"><ChevronDown :size="12" /> Agent</span>
+        <LayoutDashboard :size="14" class="bsb-rg" />
       </div>
 
-      <template v-if="pendingCount > 0">
-        <div class="bsb-rsub pend">{{ zh ? `待处理 ${pendingCount}` : `Pending ${pendingCount}` }}</div>
+      <div v-if="pendingCount > 0" class="bsb-rgroup">
+        <div class="bsb-rsub pend">
+          <span>{{ zh ? '待处理' : 'Pending' }}</span>
+          <span class="bsb-rcount">{{ pendingCount }}</span>
+        </div>
         <button type="button" class="bsb-rrow" @click="emit('selectTab', 'worktrees')">
-          <BrandSvg brand="claude" :size="12" />
-          <span>kona</span>
+          <BrandSvg brand="claude" :size="14" />
+          <span class="bsb-rproj">kona</span>
           <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
-          <span class="bsb-dot amber" />
+          <span class="bsb-rind"><span class="bsb-dot amber" /></span>
         </button>
-      </template>
+      </div>
 
-      <div class="bsb-rsub">{{ zh ? '空闲 4' : 'Idle 4' }}</div>
-      <div class="bsb-rrow">
-        <BrandSvg brand="deepseek" :size="12" />
-        <span>kona</span>
-        <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
-        <span class="bsb-dot ring" />
+      <div class="bsb-rgroup">
+        <div class="bsb-rsub">
+          <span>{{ zh ? '空闲' : 'Idle' }}</span>
+          <span class="bsb-rcount">4</span>
+        </div>
+        <div class="bsb-rrow">
+          <BrandSvg brand="deepseek" :size="14" />
+          <span class="bsb-rproj">kona</span>
+          <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
+          <span class="bsb-rind"><span class="bsb-dot ring" /></span>
+        </div>
+        <div class="bsb-rrow">
+          <BrandSvg brand="pi" :size="14" />
+          <span class="bsb-rproj">kona</span>
+          <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
+          <span class="bsb-rind"><span class="bsb-dot ring" /></span>
+        </div>
+        <div class="bsb-rrow">
+          <BrandSvg brand="codex" :size="14" />
+          <span class="bsb-rproj">kona</span>
+          <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
+          <span class="bsb-rind"><span class="bsb-dot ring" /></span>
+        </div>
+        <button type="button" class="bsb-rrow active" @click="emit('selectTab', 'orchestrate')">
+          <BrandSvg brand="claude" :size="14" />
+          <span class="bsb-rproj">kona</span>
+          <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
+          <span class="bsb-rind"><span class="bsb-dot ring" /></span>
+        </button>
       </div>
-      <div class="bsb-rrow">
-        <BrandSvg brand="pi" :size="12" />
-        <span>kona</span>
-        <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
-        <span class="bsb-dot ring" />
-      </div>
-      <div class="bsb-rrow">
-        <BrandSvg brand="codex" :size="12" />
-        <span>kona</span>
-        <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
-        <span class="bsb-dot ring" />
-      </div>
-      <button type="button" class="bsb-rrow active" @click="emit('selectTab', 'orchestrate')">
-        <BrandSvg brand="claude" :size="12" />
-        <span>kona</span>
-        <span class="bsb-time">{{ zh ? '刚刚' : 'now' }}</span>
-        <span class="bsb-dot ring" />
-      </button>
     </div>
   </aside>
 </template>
@@ -317,7 +327,7 @@ const settingsSearch = ref('')
   padding: 6px 10px;
   border-radius: 8px;
   font-size: 13.5px;
-  font-weight: 450;
+  font-weight: 400;
   color: var(--au-text);
   text-align: left;
   cursor: pointer;
@@ -325,19 +335,20 @@ const settingsSearch = ref('')
 }
 .bsb-nav svg { color: var(--au-text-secondary); }
 .bsb-nav:hover { background: var(--au-control-hover); }
-.bsb-nav.active { background: var(--au-selection-surface); font-weight: 550; }
-.bsb-num { margin-left: auto; font-size: 12px; color: var(--au-text-tertiary); }
+.bsb-nav.active { background: var(--au-selection-surface); font-weight: 500; }
+.bsb-num { margin-left: auto; font-size: 12px; color: var(--au-text-secondary); }
 
 .bsb-sec {
-  padding: 8px 14px 5px;
+  padding: 10px 16px 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  color: var(--au-text-tertiary);
+  font-weight: 500;
+  color: var(--au-text-secondary);
 }
 .bsb-sec-l { display: inline-flex; align-items: center; gap: 4px; }
-.bsb-sec-tools { display: inline-flex; align-items: center; gap: 8px; color: var(--au-text-tertiary); }
+.bsb-sec-tools { display: inline-flex; align-items: center; gap: 8px; color: var(--au-text-secondary); }
 .bsb-mini-ic { border: 0; background: transparent; padding: 0; color: inherit; display: inline-flex; cursor: pointer; }
 .bsb-mini-ic:hover { color: var(--au-text); }
 
@@ -349,96 +360,159 @@ const settingsSearch = ref('')
   align-items: center;
   gap: 6px;
   padding: 5px 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--au-text);
+  color: var(--au-text-secondary);
 }
+.bsb-folder-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--au-text-secondary);
+}
+.bsb-folder-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bsb-ch { color: var(--au-text-tertiary); flex: none; }
-.bsb-fic { color: var(--au-text-secondary); flex: none; }
+.bsb-fic { color: var(--au-text-secondary); flex: none; stroke-width: 1.8; }
 .bsb-fright {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--au-text-tertiary);
-  font-size: 13px;
+  color: var(--au-text-secondary);
 }
 
-.bsb-group { padding-left: 8px; display: grid; gap: 1px; }
+.bsb-group { display: grid; gap: 1px; }
 .bsb-ag {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px 1px;
-  font-size: 12.5px;
-  font-weight: 450;
+  padding: 6px 6px 4px 18px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--au-text-secondary);
 }
+.bsb-ag::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--au-line);
+}
 .bsb-ag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bsb-ap { margin-left: auto; font-style: normal; font-size: 13px; color: var(--au-text-tertiary); }
+.bsb-ap { margin-left: auto; flex: none; color: var(--au-text-secondary); }
 
 .bsb-sess {
+  position: relative;
   width: 100%;
   border: 0;
   background: transparent;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 5px 10px 5px 24px;
+  justify-content: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 5px 10px 5px 38px;
   border-radius: 8px;
   text-align: left;
   cursor: pointer;
+  font-weight: 400;
   color: var(--au-text);
   transition: background-color 120ms ease, color 120ms ease;
 }
+.bsb-sess::before,
+.bsb-sess::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--au-line);
+  pointer-events: none;
+}
+.bsb-sess::before { left: 11px; }
+.bsb-sess::after { left: 23px; }
 .bsb-sess:hover { background: var(--au-control-hover); }
-.bsb-sess.active { background: var(--au-selection-surface); font-weight: 520; }
+.bsb-sess.active { background: var(--au-selection-surface); color: var(--au-text); font-weight: 400; }
 .bsb-srow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.bsb-st { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bsb-sub { font-size: 11px; color: var(--au-text-tertiary); }
+.bsb-st { font-size: 13px; line-height: 16px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bsb-sub { font-size: 12px; line-height: 16px; color: var(--au-text-secondary); font-weight: 400; }
 
 .bsb-roster {
-  padding: 8px 10px 10px;
+  padding: 6px 10px 10px;
   border-top: 1px solid var(--au-line);
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .bsb-rhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 5px 4px;
-  font-size: 11.5px;
-  color: var(--au-text-tertiary);
+  min-height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--au-text-secondary);
 }
-.bsb-rg { color: var(--au-text-tertiary); }
+.bsb-rg { color: var(--au-text-secondary); }
+.bsb-rgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
 .bsb-rsub {
-  padding: 4px 6px 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px 2px;
   font-size: 11px;
-  color: var(--au-text-tertiary);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--au-text-secondary);
 }
-.bsb-rsub.pend { color: var(--au-accent-text); font-weight: 550; }
+.bsb-rsub.pend { color: var(--au-warning); }
+.bsb-rcount {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+  font-weight: 400;
+}
 
 .bsb-rrow {
   width: 100%;
+  min-height: 28px;
   border: 0;
   background: transparent;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5.5px 7px;
-  border-radius: 7px;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
   font-size: 12.5px;
-  color: var(--au-text-secondary);
+  line-height: 1.3;
+  color: var(--au-text);
   text-align: left;
 }
+.bsb-rproj {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--au-text);
+  font-weight: 500;
+}
 button.bsb-rrow { cursor: pointer; }
-button.bsb-rrow:hover { background: var(--au-control-hover); color: var(--au-text); }
-.bsb-rrow.active { background: var(--au-selection-surface); color: var(--au-text); font-weight: 520; }
-.bsb-time { margin-left: auto; font-size: 11px; color: var(--au-text-tertiary); }
-.bsb-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-.bsb-dot.amber { background: var(--au-accent); }
-.bsb-dot.ring { border: 1.4px solid var(--au-text-tertiary); opacity: 0.55; }
+button.bsb-rrow:hover { background: color-mix(in srgb, var(--au-selection-surface) 75%, transparent); }
+.bsb-rrow.active { background: var(--au-selection-surface); }
+.bsb-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--au-text-tertiary); opacity: 0.78; }
+.bsb-rind { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
+.bsb-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.bsb-dot.amber { background: var(--au-warning); }
+.bsb-dot.ring { width: 9px; height: 9px; border: 1.5px solid color-mix(in srgb, var(--au-text-secondary) 46%, transparent); }
 
 /* Settings sidebar mode */
 .bsb-settings { padding: 10px 8px; gap: 8px; }

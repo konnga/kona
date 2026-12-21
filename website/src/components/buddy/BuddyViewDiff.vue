@@ -3,12 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { BButton, BScrollArea, BSearchField, BSplitView } from '@buddy-ui/vue'
 import {
   ArrowUp,
-  AtSign,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
   Clock3,
+  Coins,
   Columns2,
   Copy,
   Database,
@@ -151,23 +151,41 @@ watch(
 
         <div class="bvd-comp-wrap">
           <div class="bvd-br-row">
-            <span class="bvd-br"><GitBranch :size="11" /> main* <b>M2</b></span>
-            <span>Context ○ —</span>
-            <span>— tok</span>
-            <span class="bvd-elapsed"><Clock3 :size="11" /> Ran 22s</span>
+            <span class="bvd-git-group">
+              <span class="bvd-br-trigger">
+                <GitBranch :size="13" />
+                <span class="bvd-br-name">main*</span>
+                <ChevronDown :size="12" class="bvd-br-ch" />
+              </span>
+              <span class="bvd-br-mod tabular">M2</span>
+            </span>
+            <span class="bvd-usage">
+              <span class="bvd-metric">
+                <span>Context</span>
+                <svg class="bvd-ring" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle class="bvd-ring-track" cx="8" cy="8" r="6" />
+                  <circle class="bvd-ring-fill" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="18 100" transform="rotate(-90 8 8)" />
+                </svg>
+                <span class="tabular">18%</span>
+              </span>
+              <span class="bvd-metric">
+                <Coins :size="13" />
+                <span class="tabular">15.5k tok</span>
+              </span>
+            </span>
+            <span class="bvd-elapsed tabular"><Clock3 :size="13" /> Ran 22s</span>
           </div>
           <div class="bvd-comp">
             <span class="bvd-ph">Describe your task… (/ commands, @ mention)</span>
             <div class="bvd-comp-bar">
               <div class="bvd-cl">
-                <Plus :size="14" />
-                <span class="bvd-cchip"><Shield :size="13" /> Approval <ChevronDown :size="11" /></span>
-                <AtSign :size="13" />
-                <span class="bvd-cchip"><Users :size="13" /> Delegate</span>
+                <span class="bvd-tbtn ic"><Plus :size="15" /></span>
+                <span class="bvd-tbtn"><Shield :size="14" /><span>Approval</span><ChevronDown :size="12" class="bvd-tbtn-ch" /></span>
+                <span class="bvd-tbtn ic"><Users :size="14" /></span>
               </div>
               <div class="bvd-cr">
-                <span class="bvd-mpill"><BrandSvg brand="claude" :size="12" /> Claude Code · sonnet-4-5</span>
-                <span class="bvd-send"><ArrowUp :size="13" /></span>
+                <span class="bvd-mpill"><BrandSvg brand="claude" :size="14" /><span class="bvd-mpill-label">Claude Code · claude-sonnet-4-5</span></span>
+                <span class="bvd-send"><ArrowUp :size="14" /></span>
               </div>
             </div>
           </div>
@@ -364,20 +382,42 @@ watch(
   font-size: 12.5px; line-height: 1.5; color: var(--au-text);
 }
 
-.bvd-comp-wrap { flex: none; padding: 6px 18px 14px; display: grid; gap: 7px; }
-.bvd-br-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--au-text-tertiary); padding-inline: 3px; }
-.bvd-br { display: inline-flex; align-items: center; gap: 4px; color: var(--au-accent-text); font-family: var(--au-font-mono); font-size: 11.5px; font-weight: 550; }
-.bvd-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.bvd-comp-wrap { flex: none; padding: 6px 18px 14px; display: grid; gap: 6px; min-width: 0; }
+.bvd-br-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--au-text-secondary); padding-inline: 2px; min-width: 0; }
+.bvd-git-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
+.bvd-br-trigger { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bvd-br-name { color: var(--au-accent); font-weight: 600; }
+.bvd-br-ch { opacity: 0.65; margin-left: -1px; flex: none; }
+.bvd-br-mod { color: var(--au-warning, #d97706); white-space: nowrap; }
+.bvd-usage { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.bvd-metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bvd-ring { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.bvd-ring-track { opacity: 0.25; }
+.bvd-ring-fill { stroke-linecap: round; }
+.bvd-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: none; }
 .bvd-comp {
   padding: 13px 14px 10px; border-radius: 16px; background: var(--au-surface-raised);
-  border: 1px solid var(--au-control-border); display: grid; gap: 12px;
+  border: 1px solid var(--au-control-border); display: grid; gap: 14px; min-width: 0;
 }
 .bvd-ph { font-size: 14px; color: var(--au-text-tertiary); }
-.bvd-comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.bvd-cl, .bvd-cr { display: inline-flex; align-items: center; gap: 8px; color: var(--au-text-secondary); font-size: 12.5px; }
-.bvd-cchip { display: inline-flex; align-items: center; gap: 4px; }
-.bvd-mpill { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 99px; background: var(--au-surface-muted); color: var(--au-text); font-size: 12px; font-weight: 500; }
-.bvd-send { width: 28px; height: 28px; border-radius: 50%; background: var(--au-surface-muted); display: inline-grid; place-items: center; }
+.bvd-comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.bvd-cl { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--au-text-secondary); }
+.bvd-cr { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.bvd-tbtn {
+  height: 28px; padding: 0 8px; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12.5px; color: var(--au-text-secondary); white-space: nowrap;
+}
+.bvd-tbtn-ch { opacity: 0.75; }
+.bvd-tbtn.ic { width: 28px; padding: 0; justify-content: center; }
+.bvd-mpill {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+  border-radius: 999px; background: color-mix(in srgb, var(--au-text) 6%, transparent);
+  color: var(--au-text); font-size: 12px; font-weight: 450;
+  min-width: 0; max-width: 100%; overflow: hidden;
+}
+.bvd-mpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bvd-send { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--au-surface-muted); color: var(--au-text-secondary); display: inline-grid; place-items: center; }
 
 /* Right Diff Workspace (exact match to diff-light.webp) */
 .bvd-ws-top {

@@ -8,17 +8,7 @@ import {
   BSegmentedControl,
 } from '@buddy-ui/vue'
 import type { AccordionItem, CommandItem } from '@buddy-ui/vue'
-import {
-  Camera,
-  Check,
-  Download,
-  FolderKanban,
-  ListChecks,
-  MessageSquare,
-  RefreshCw,
-  ShieldCheck,
-  Sliders,
-} from '@lucide/vue'
+import { Download } from '@lucide/vue'
 import {
   CONTENT,
   GITHUB_RELEASES_URL,
@@ -30,19 +20,20 @@ import '../buddy/buddy-theme.css'
 import { setupScrollChoreography, setupScrollReveals } from '../../lib/motion'
 import BrandSvg from '../buddy/BrandSvg.vue'
 import KonaWorkbenchApp from '../buddy/KonaWorkbenchApp.vue'
+import BlueprintCarousel from './BlueprintCarousel.vue'
 import HiveControlRoom from './HiveControlRoom.vue'
+import ScrollManifesto from './ScrollManifesto.vue'
 import SiteNav, { type ThemePreference } from './SiteNav.vue'
+import StickyWorkflowStage from './StickyWorkflowStage.vue'
 
 const props = defineProps<{
   lang: Locale
 }>()
 
 const t = computed(() => CONTENT[props.lang])
-const zh = computed(() => props.lang === 'zh')
 
 const shellRef = ref<HTMLElement | null>(null)
 const stageWrapRef = ref<HTMLElement | null>(null)
-const blueprintRef = ref<HTMLElement | null>(null)
 const stageScale = ref(0.96)
 const stageShift = ref(18)
 
@@ -76,34 +67,6 @@ const filteredAcpAgents = computed(() => {
   if (agentFilter.value === 'native' || agentFilter.value === 'provider') return []
   return t.value.ecosystem.items.filter((a) => a.tier === 'acp')
 })
-
-// Chapter micro-interactions
-const diffRevised = ref(false)
-const diffRevising = ref(false)
-const routingView = ref<'providers' | 'usage'>('providers')
-const routingViewModel = computed({
-  get: () => routingView.value,
-  set: (v: string) => {
-    routingView.value = v as 'providers' | 'usage'
-  },
-})
-const routingViewOptions = computed(() => [
-  { value: 'providers', label: t.value.chapters.routing.tabProviders },
-  { value: 'usage', label: t.value.chapters.routing.tabUsage },
-])
-
-function triggerDiffComment() {
-  if (diffRevising.value) return
-  if (diffRevised.value) {
-    diffRevised.value = false
-    return
-  }
-  diffRevising.value = true
-  setTimeout(() => {
-    diffRevising.value = false
-    diffRevised.value = true
-  }, 420)
-}
 
 const resolvedTheme = computed<'light' | 'dark'>(() => {
   if (themeMode.value === 'light') return 'light'
@@ -206,17 +169,6 @@ function handleCommandSelect(id: string) {
   } else if (id === 'act:github') {
     openExternal(GITHUB_REPO_URL)
   }
-}
-
-function handleBlueprintPointer(e: PointerEvent) {
-  const grid = blueprintRef.value
-  if (!grid) return
-  const cells = grid.querySelectorAll<HTMLElement>('.bp-cell')
-  cells.forEach((cell) => {
-    const r = cell.getBoundingClientRect()
-    cell.style.setProperty('--mx', `${e.clientX - r.left}px`)
-    cell.style.setProperty('--my', `${e.clientY - r.top}px`)
-  })
 }
 
 let mql: MediaQueryList | null = null
@@ -370,13 +322,6 @@ onBeforeUnmount(() => {
                   <span>{{ t.hero.secondaryCta }}</span>
                 </BButton>
               </div>
-
-              <div class="hero-meta">
-                <template v-for="(item, idx) in t.hero.metaItems" :key="item">
-                  <span>{{ item }}</span>
-                  <i v-if="idx < t.hero.metaItems.length - 1" aria-hidden="true">·</i>
-                </template>
-              </div>
             </header>
 
             <!-- Auto-Playing Desktop Workbench Showcase (Apple Highlights Style) -->
@@ -384,12 +329,13 @@ onBeforeUnmount(() => {
               id="workbench"
               ref="stageWrapRef"
               class="hero-stage"
-              :style="stageScale < 0.999 ? { transform: `translate3d(0, ${stageShift.toFixed(1)}px, 0) scale(${stageScale.toFixed(4)})` } : undefined"
             >
               <KonaWorkbenchApp
                 :lang="lang"
                 :tabs="t.workbench.tabs"
                 :embedded="true"
+                :frame-scale="stageScale"
+                :frame-shift="stageShift"
               />
             </div>
           </div>
@@ -429,206 +375,24 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- ================================================================
+             ACT 2.5: APPLE SCROLL-SCRUBBED TYPOGRAPHIC MANIFESTO
+             ================================================================ -->
+        <ScrollManifesto :manifesto="t.manifesto" />
+
+        <!-- ================================================================
              ACT 3: DARK ESPRESSO CONTRAST ATELIER — THE KONA HIVE
              ================================================================ -->
         <HiveControlRoom :lang="lang" :content="t.hive" />
 
         <!-- ================================================================
-             ACT 4: ASYMMETRIC EDITORIAL WORKFLOW CHAPTERS
+             ACT 4: APPLE STICKY SCROLL-DRIVEN WORKFLOW STORYTELLING
              ================================================================ -->
-        <section id="workflow" class="sec-pad">
-          <div class="wrap chapters-stack">
-            <!-- Chapter A: Inline Diff Annotation + Live Micro-Demo -->
-            <article class="chap-row ratio-5-7" data-reveal>
-              <div class="chap-copy">
-                <h2>{{ t.chapters.diff.title }}</h2>
-                <p class="chap-sub">{{ t.chapters.diff.sub }}</p>
-
-                <!-- Tactile interactive inline diff comment card -->
-                <div class="diff-micro">
-                  <div class="dm-file">
-                    <code>{{ t.chapters.diff.demoFile }}</code>
-                    <span v-if="diffRevised" class="dm-badge">{{ t.chapters.diff.demoDone }}</span>
-                  </div>
-                  <div class="dm-code" :class="{ revised: diffRevised }">
-                    <span class="dm-ln">42</span>
-                    <code>{{ diffRevised ? t.chapters.diff.demoLineNew : t.chapters.diff.demoLineOld }}</code>
-                  </div>
-                  <div class="dm-note">
-                    <MessageSquare :size="13" />
-                    <span>{{ t.chapters.diff.demoComment }}</span>
-                  </div>
-                  <div class="dm-act">
-                    <BButton
-                      :variant="diffRevised ? 'secondary' : 'primary'"
-                      size="sm"
-                      :loading="diffRevising"
-                      class="dm-btn"
-                      @click="triggerDiffComment"
-                    >
-                      <Check v-if="diffRevised" :size="13" />
-                      <BrandSvg v-else brand="claude" :size="13" />
-                      <span>
-                        {{
-                          diffRevised
-                            ? (zh ? '撤销修订' : 'Undo revision')
-                            : t.chapters.diff.demoBtn
-                        }}
-                      </span>
-                    </BButton>
-                  </div>
-                </div>
-
-                <ul class="chap-list">
-                  <li v-for="b in t.chapters.diff.bullets" :key="b.bold">
-                    <b>{{ b.bold }}</b> — {{ b.text }}
-                  </li>
-                </ul>
-              </div>
-
-              <div class="chap-shot" data-scroll-fx="media">
-                <img
-                  class="for-light"
-                  loading="lazy"
-                  src="/shots/diff-light.webp"
-                  width="1920"
-                  height="1173"
-                  :alt="t.chapters.diff.alt"
-                />
-                <img
-                  class="for-dark"
-                  loading="lazy"
-                  src="/shots/diff-dark.webp"
-                  width="1920"
-                  height="1173"
-                  :alt="t.chapters.diff.alt"
-                />
-              </div>
-            </article>
-
-            <!-- Chapter B: Zero-Drift Routing & Token Usage (External Switcher + Clean Framed Shot) -->
-            <article class="chap-row ratio-7-5 rev-mobile" data-reveal>
-              <div class="chap-shot-col" data-scroll-fx="media">
-                <div class="chap-shot">
-                  <div class="shot-img-wrap">
-                    <Transition name="shot-fade" mode="out-in">
-                      <div v-if="routingView === 'providers'" key="providers">
-                        <img
-                          class="for-light"
-                          loading="lazy"
-                          src="/shots/providers-light.webp"
-                          width="1920"
-                          height="1173"
-                          :alt="t.chapters.routing.altProviders"
-                        />
-                        <img
-                          class="for-dark"
-                          loading="lazy"
-                          src="/shots/providers-dark.webp"
-                          width="1920"
-                          height="1173"
-                          :alt="t.chapters.routing.altProviders"
-                        />
-                      </div>
-                      <div v-else key="usage">
-                        <img
-                          class="for-light"
-                          loading="lazy"
-                          src="/shots/usage-light.webp"
-                          width="1920"
-                          height="1173"
-                          :alt="t.chapters.routing.altUsage"
-                        />
-                        <img
-                          class="for-dark"
-                          loading="lazy"
-                          src="/shots/usage-dark.webp"
-                          width="1920"
-                          height="1173"
-                          :alt="t.chapters.routing.altUsage"
-                        />
-                      </div>
-                    </Transition>
-                  </div>
-                </div>
-                <div class="chap-ext-switch">
-                  <BSegmentedControl
-                    v-model="routingViewModel"
-                    :options="routingViewOptions"
-                    :label="t.chapters.routing.title"
-                    class="site-seg"
-                  />
-                </div>
-              </div>
-
-              <div class="chap-copy">
-                <h2>{{ t.chapters.routing.title }}</h2>
-                <p class="chap-sub">{{ t.chapters.routing.sub }}</p>
-                <ul class="chap-list">
-                  <li v-for="b in t.chapters.routing.bullets" :key="b.bold">
-                    <b>{{ b.bold }}</b> — {{ b.text }}
-                  </li>
-                </ul>
-              </div>
-            </article>
-
-            <!-- Chapter C: Real PTY & Isolated Preview Browser -->
-            <article class="chap-row ratio-5-7" data-reveal>
-              <div class="chap-copy">
-                <h2>{{ t.chapters.terminal.title }}</h2>
-                <p class="chap-sub">{{ t.chapters.terminal.sub }}</p>
-                <ul class="chap-list">
-                  <li v-for="b in t.chapters.terminal.bullets" :key="b.bold">
-                    <b>{{ b.bold }}</b> — {{ b.text }}
-                  </li>
-                </ul>
-              </div>
-
-              <div class="chap-shot" data-scroll-fx="media">
-                <img
-                  class="for-light"
-                  loading="lazy"
-                  src="/shots/terminal-light.webp"
-                  width="1920"
-                  height="1173"
-                  :alt="t.chapters.terminal.alt"
-                />
-                <img
-                  class="for-dark"
-                  loading="lazy"
-                  src="/shots/terminal-dark.webp"
-                  width="1920"
-                  height="1173"
-                  :alt="t.chapters.terminal.alt"
-                />
-              </div>
-            </article>
-          </div>
-        </section>
+        <StickyWorkflowStage :lang="lang" :chapters="t.chapters" />
 
         <!-- ================================================================
-             ACT 5: ARCHITECTURAL BLUEPRINT BOUNDARIES (6-Cell Warm Matrix)
+             ACT 5: APPLE EDGE-TO-EDGE PEEK GALLERY WITH BELOW-CARD CAPTIONS
              ================================================================ -->
-        <section class="sec-pad sec-tinted">
-          <div class="wrap" data-reveal>
-            <h2 class="sec-title">{{ t.blueprint.title }}</h2>
-
-            <div ref="blueprintRef" class="blueprint-grid" @pointermove="handleBlueprintPointer">
-              <div v-for="item in t.blueprint.items" :key="item.title" class="bp-cell">
-                <span class="bp-ic">
-                  <Sliders v-if="item.icon === 'config'" :size="16" />
-                  <ShieldCheck v-else-if="item.icon === 'shield'" :size="16" />
-                  <Camera v-else-if="item.icon === 'snapshot'" :size="16" />
-                  <ListChecks v-else-if="item.icon === 'queue'" :size="16" />
-                  <RefreshCw v-else-if="item.icon === 'sync'" :size="16" />
-                  <FolderKanban v-else :size="16" />
-                </span>
-                <h3>{{ item.title }}</h3>
-                <p>{{ item.body }}</p>
-              </div>
-            </div>
-          </div>
-        </section>
+        <BlueprintCarousel :blueprint="t.blueprint" />
 
         <!-- ================================================================
              ACT 6: CENTERED EDITORIAL FAQ (Buddy UI BAccordion)
@@ -689,8 +453,6 @@ onBeforeUnmount(() => {
                 <span>{{ t.final.secondaryCta }}</span>
               </BButton>
             </div>
-
-            <p class="final-meta">{{ t.final.meta }}</p>
           </div>
         </section>
       </main>
@@ -757,7 +519,7 @@ onBeforeUnmount(() => {
    ============================================================================ */
 .hero-band {
   position: relative;
-  overflow: hidden;
+  overflow-x: clip;
   padding: 80px 0 64px;
   background: radial-gradient(ellipse 68% 360px at 50% -60px, var(--accent-soft), transparent 72%);
 }
@@ -830,30 +592,10 @@ onBeforeUnmount(() => {
   font-weight: 560;
 }
 
-.hero-meta {
-  margin-top: 18px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  align-items: center;
-  font-size: 13.5px;
-  color: var(--ink3);
-  animation: heroRise 720ms var(--ease-spring) 200ms both;
-}
-
-.hero-meta i {
-  font-style: normal;
-  opacity: 0.5;
-}
-
 .hero-stage {
   position: relative;
   z-index: 1;
   scroll-margin-top: 70px;
-  transform-origin: center top;
-  will-change: transform;
-  animation: heroStageRise 860ms var(--ease-spring) 180ms both;
 }
 
 @keyframes heroRise {
@@ -965,240 +707,6 @@ onBeforeUnmount(() => {
 }
 
 /* ============================================================================
-   Act 4: Asymmetric Editorial Chapters (Apple Product Scale)
-   ============================================================================ */
-.chapters-stack {
-  display: grid;
-  gap: 140px;
-}
-
-.chap-row {
-  display: grid;
-  gap: 56px;
-  align-items: center;
-}
-
-.ratio-5-7 {
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-}
-
-.ratio-7-5 {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-}
-
-.chap-copy h2 {
-  margin: 0 0 18px;
-  font-size: clamp(28px, 3.3vw, 40px);
-  line-height: 1.12;
-  letter-spacing: -0.028em;
-  font-weight: 700;
-  color: var(--ink);
-  text-wrap: pretty;
-}
-
-.chap-sub {
-  margin: 0 0 28px;
-  font-size: 18px;
-  line-height: 1.56;
-  letter-spacing: -0.012em;
-  color: var(--ink2);
-}
-
-.chap-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.chap-list li {
-  padding: 15px 0;
-  border-top: 1px solid var(--line);
-  font-size: 16px;
-  line-height: 1.55;
-  color: var(--ink2);
-}
-
-.chap-list b {
-  color: var(--ink);
-  font-weight: 620;
-}
-
-.chap-shot {
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-lg);
-  background: var(--card);
-}
-
-.chap-shot img {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.chap-shot-col {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.chap-ext-switch {
-  display: flex;
-  justify-content: center;
-}
-
-.shot-img-wrap {
-  background: var(--card);
-}
-
-/* Inline Diff Interactive Micro-Card */
-.diff-micro {
-  margin-bottom: 22px;
-  border-radius: 12px;
-  border: 1px solid var(--line-strong);
-  background: var(--card);
-  overflow: hidden;
-}
-
-.dm-file {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg2);
-  border-bottom: 1px solid var(--line);
-  font-size: 11.5px;
-  color: var(--ink3);
-}
-
-.dm-badge {
-  color: var(--green);
-  font-weight: 600;
-}
-
-.dm-code {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  font-size: 12px;
-  background: var(--red-soft);
-  color: var(--ink);
-  overflow-x: auto;
-  transition: background-color 240ms ease;
-}
-
-.dm-code.revised {
-  background: var(--green-soft);
-}
-
-.dm-ln {
-  font-family: var(--font-mono);
-  color: var(--ink3);
-  user-select: none;
-}
-
-.dm-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 10px 12px 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink2);
-}
-
-.dm-note svg {
-  margin-top: 3px;
-  color: var(--accent);
-  flex: none;
-}
-
-.dm-act {
-  padding: 10px 12px 12px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.dm-btn {
-  min-height: 30px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 7px;
-  font-size: 12.5px;
-}
-
-/* ============================================================================
-   Act 5: Architectural Blueprint Grid
-   ============================================================================ */
-.blueprint-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--line);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.bp-cell {
-  position: relative;
-  overflow: hidden;
-  background: var(--card);
-  padding: 34px 30px 36px;
-}
-
-.bp-cell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), var(--accent-soft), transparent 68%);
-  opacity: 0;
-  transition: opacity 260ms ease;
-  pointer-events: none;
-}
-
-.blueprint-grid:hover .bp-cell::before {
-  opacity: 1;
-}
-
-.bp-ic,
-.bp-cell h3,
-.bp-cell p {
-  position: relative;
-  z-index: 1;
-}
-
-.bp-ic {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: var(--bg2);
-  border: 1px solid var(--line);
-  color: var(--accent);
-  margin-bottom: 14px;
-}
-
-.bp-cell h3 {
-  margin: 0 0 10px;
-  font-size: 18px;
-  letter-spacing: -0.015em;
-  font-weight: 630;
-  color: var(--ink);
-}
-
-.bp-cell p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--ink2);
-}
-
-/* ============================================================================
    Act 6: Centered FAQ
    ============================================================================ */
 .faq-wrap {
@@ -1288,12 +796,6 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 
-.final-meta {
-  margin: 16px 0 0;
-  font-size: 12.5px;
-  color: var(--ink3);
-}
-
 .site-footer {
   border-top: 1px solid var(--line);
   padding: 26px 0 38px;
@@ -1342,27 +844,13 @@ onBeforeUnmount(() => {
   .hero-hex {
     display: none;
   }
-  .ratio-5-7,
-  .ratio-7-5,
-  .duo-grid {
-    grid-template-columns: 1fr;
-    gap: 32px;
-  }
-  .rev-mobile > :first-child {
-    order: 2;
-  }
-  .blueprint-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 580px) {
-  .sec-pad { padding: 60px 0; }
-  .chapters-stack { gap: 64px; }
-  .native-grid,
-  .blueprint-grid {
+  .sec-pad { padding: 68px 0; }
+  .native-grid {
     grid-template-columns: 1fr;
   }
-  .final-band { padding: 72px 0 76px; }
+  .final-band { padding: 80px 0 84px; }
 }
 </style>

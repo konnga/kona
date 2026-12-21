@@ -3,10 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { BButton, BChip, BList, BListRow, BPopover, BScrollArea, BSearchField, BSplitView } from '@buddy-ui/vue'
 import {
   ArrowUp,
-  AtSign,
   Check,
   ChevronDown,
   Clock3,
+  Coins,
   Columns2,
   Copy,
   Database,
@@ -211,10 +211,29 @@ function sendPrompt() {
         <!-- Real Kona Composer (zero clipping, crisp macOS geometry) -->
         <div class="bvw-comp-wrap">
           <div class="bvw-br-row">
-            <span class="bvw-br"><GitBranch :size="11" /> main* <b>M2</b></span>
-            <span class="bvw-ctx">Context <i class="bvw-ring" /> —</span>
-            <span class="bvw-ctx">— tok</span>
-            <span class="bvw-elapsed"><Clock3 :size="11" /> Ran 22s</span>
+            <span class="bvw-git-group">
+              <span class="bvw-br-trigger">
+                <GitBranch :size="13" />
+                <span class="bvw-br-name">main*</span>
+                <ChevronDown :size="12" class="bvw-br-ch" />
+              </span>
+              <span class="bvw-br-mod tabular">M2</span>
+            </span>
+            <span class="bvw-usage">
+              <span class="bvw-metric">
+                <span>Context</span>
+                <svg class="bvw-ring" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle class="bvw-ring-track" cx="8" cy="8" r="6" />
+                  <circle class="bvw-ring-fill" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="18 100" transform="rotate(-90 8 8)" />
+                </svg>
+                <span class="tabular">18%</span>
+              </span>
+              <span class="bvw-metric">
+                <Coins :size="13" />
+                <span class="tabular">15.5k tok</span>
+              </span>
+            </span>
+            <span class="bvw-elapsed tabular"><Clock3 :size="13" /> Ran 22s</span>
           </div>
 
           <form class="bvw-comp" @submit.prevent="sendPrompt">
@@ -226,13 +245,12 @@ function sendPrompt() {
             />
             <div class="bvw-comp-bar">
               <div class="bvw-comp-l">
-                <button type="button" class="bvw-tbtn ic" aria-label="Attach"><Plus :size="14" /></button>
+                <button type="button" class="bvw-tbtn ic" aria-label="Attach"><Plus :size="15" /></button>
                 <button type="button" class="bvw-tbtn" @click="emit('selectTab', 'worktrees')">
-                  <Shield :size="13" />
+                  <Shield :size="14" />
                   <span>Approval</span>
-                  <ChevronDown :size="11" />
+                  <ChevronDown :size="12" class="bvw-tbtn-ch" />
                 </button>
-                <button type="button" class="bvw-tbtn ic" aria-label="Mention"><AtSign :size="13" /></button>
 
                 <BPopover
                   v-model:open="delegateOpen"
@@ -242,9 +260,8 @@ function sendPrompt() {
                   :width="276"
                 >
                   <template #trigger>
-                    <button type="button" class="bvw-tbtn" data-buddy-delegate-trigger>
-                      <Users :size="13" />
-                      <span>Delegate</span>
+                    <button type="button" class="bvw-tbtn ic" aria-label="Delegate" data-buddy-delegate-trigger>
+                      <Users :size="14" />
                     </button>
                   </template>
                   <BList>
@@ -266,8 +283,8 @@ function sendPrompt() {
 
               <div class="bvw-comp-r">
                 <span class="bvw-mpill">
-                  <BrandSvg brand="claude" :size="12" />
-                  <span>Claude Code · sonnet-4-5</span>
+                  <BrandSvg brand="claude" :size="14" />
+                  <span class="bvw-mpill-label">Claude Code · claude-sonnet-4-5</span>
                 </span>
                 <button
                   type="submit"
@@ -630,21 +647,28 @@ function sendPrompt() {
   color: var(--au-text-secondary);
 }
 
-/* Composer (exact real Kona proportions, zero right clipping) */
-.bvw-comp-wrap { flex: none; padding: 6px 20px 16px; display: grid; gap: 7px; min-width: 0; }
+/* Composer (aligned with Kona desktop SessionStatusBar + AgentComposer) */
+.bvw-comp-wrap { flex: none; padding: 6px 20px 16px; display: grid; gap: 6px; min-width: 0; }
 .bvw-br-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding-inline: 4px;
+  gap: 10px;
+  padding-inline: 2px;
   font-size: 12px;
-  color: var(--au-text-tertiary);
+  color: var(--au-text-secondary);
   min-width: 0;
 }
-.bvw-br { display: inline-flex; align-items: center; gap: 4px; color: var(--au-accent-text); font-weight: 550; font-family: var(--au-font-mono); font-size: 11.5px; white-space: nowrap; }
-.bvw-ctx { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.bvw-ring { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--au-control-border); display: inline-block; }
-.bvw-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bvw-git-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
+.bvw-br-trigger { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bvw-br-name { color: var(--au-accent); font-weight: 600; }
+.bvw-br-ch { opacity: 0.65; margin-left: -1px; flex: none; }
+.bvw-br-mod { color: var(--au-warning, #d97706); white-space: nowrap; }
+.bvw-usage { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.bvw-metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bvw-ring { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.bvw-ring-track { opacity: 0.25; }
+.bvw-ring-fill { stroke-linecap: round; }
+.bvw-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: none; }
 
 .bvw-comp {
   padding: 13px 14px 10px;
@@ -660,42 +684,47 @@ function sendPrompt() {
 
 .bvw-comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .bvw-pop-row { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.bvw-comp-l, .bvw-comp-r { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.bvw-comp-l { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.bvw-comp-r { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 
 .bvw-tbtn {
   border: 0;
   background: transparent;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 7px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   font-size: 12.5px;
   color: var(--au-text-secondary);
   cursor: pointer;
   white-space: nowrap;
 }
+.bvw-tbtn-ch { opacity: 0.75; }
 .bvw-tbtn.ic { width: 28px; padding: 0; justify-content: center; }
 .bvw-tbtn:hover { background: var(--au-control-hover); color: var(--au-text); }
 
 .bvw-mpill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 28px;
-  padding: 0 10px;
-  border-radius: 99px;
-  background: var(--au-surface-muted);
+  padding: 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--au-text) 6%, transparent);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 450;
   color: var(--au-text);
-  margin-right: 4px;
-  white-space: nowrap;
-  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.bvw-mpill-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bvw-send {
   flex: none;
@@ -852,10 +881,6 @@ function sendPrompt() {
 .bvw-ffile:hover { background: var(--au-control-hover); color: var(--au-text); }
 .bvw-ffile.active { background: var(--au-selection-surface); color: var(--au-text); font-weight: 520; }
 .bvw-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-@media (max-width: 1120px) {
-  .bvw-mpill { max-width: 146px; }
-}
 
 @media (max-width: 960px) {
   .bvw-ws { display: none; }

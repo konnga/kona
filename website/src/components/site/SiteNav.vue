@@ -21,6 +21,10 @@ const emit = defineEmits<{
 
 const scrolled = ref(false)
 const menuOpen = ref(false)
+const scrollProgress = ref(0)
+const activeSection = ref('workbench')
+
+const SECTION_IDS = ['workbench', 'agents', 'hive', 'workflow', 'faq'] as const
 
 const langMenuItems = computed<MenuEntry[]>(() => [
   { id: 'zh', label: props.lang === 'zh' ? '简体中文 ✓' : '简体中文' },
@@ -53,8 +57,27 @@ function closeMenu() {
   menuOpen.value = false
 }
 
+let raf = 0
+function syncNavScroll() {
+  raf = 0
+  const y = window.scrollY
+  scrolled.value = y > 8
+  const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
+  scrollProgress.value = Math.max(0, Math.min(1, y / maxScroll))
+
+  const probeY = y + window.innerHeight * 0.34
+  let current: string = SECTION_IDS[0]
+  for (const id of SECTION_IDS) {
+    const el = document.getElementById(id)
+    if (el && el.offsetTop <= probeY) {
+      current = id
+    }
+  }
+  activeSection.value = current
+}
+
 function onScroll() {
-  scrolled.value = window.scrollY > 8
+  if (!raf) raf = requestAnimationFrame(syncNavScroll)
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -64,13 +87,16 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  onScroll()
+  syncNavScroll()
   window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('resize', onScroll, { passive: true })
   window.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
+  if (raf) cancelAnimationFrame(raf)
   window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('resize', onScroll)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -84,11 +110,11 @@ onBeforeUnmount(() => {
       </a>
 
       <nav class="snav-links" aria-label="Primary">
-        <a href="#workbench" @click="closeMenu">{{ nav.workbench }}</a>
-        <a href="#agents" @click="closeMenu">{{ nav.agents }}</a>
-        <a href="#hive" @click="closeMenu">{{ nav.hive }}</a>
-        <a href="#workflow" @click="closeMenu">{{ nav.workflow }}</a>
-        <a href="#faq" @click="closeMenu">{{ nav.faq }}</a>
+        <a href="#workbench" :class="{ active: activeSection === 'workbench' }" @click="closeMenu">{{ nav.workbench }}</a>
+        <a href="#agents" :class="{ active: activeSection === 'agents' }" @click="closeMenu">{{ nav.agents }}</a>
+        <a href="#hive" :class="{ active: activeSection === 'hive' }" @click="closeMenu">{{ nav.hive }}</a>
+        <a href="#workflow" :class="{ active: activeSection === 'workflow' }" @click="closeMenu">{{ nav.workflow }}</a>
+        <a href="#faq" :class="{ active: activeSection === 'faq' }" @click="closeMenu">{{ nav.faq }}</a>
         <a
           class="hide-md"
           :href="`${GITHUB_REPO_URL}#三分钟上手`"
@@ -179,6 +205,11 @@ onBeforeUnmount(() => {
         </BButton>
       </div>
     </div>
+    <span
+      class="snav-progress"
+      aria-hidden="true"
+      :style="{ transform: `scaleX(${scrollProgress.toFixed(4)})` }"
+    />
   </header>
 </template>
 
@@ -187,16 +218,33 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 40;
-  backdrop-filter: saturate(1.4) blur(16px);
-  -webkit-backdrop-filter: saturate(1.4) blur(16px);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
   border-bottom: 1px solid transparent;
-  transition: border-color 200ms ease;
+  transition: border-color 200ms ease, background-color 200ms ease;
 }
 
 .snav.scrolled,
 .snav.open {
   border-bottom-color: var(--line);
+}
+
+.snav-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--accent);
+  transform-origin: left center;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.snav.scrolled .snav-progress {
+  opacity: 0.88;
 }
 
 .snav-wrap {
@@ -238,13 +286,27 @@ onBeforeUnmount(() => {
 }
 
 .snav-links a {
+  position: relative;
   text-decoration: none;
   white-space: nowrap;
+  padding: 6px 0;
   transition: color 140ms ease;
 }
 
-.snav-links a:hover {
+.snav-links a:hover,
+.snav-links a.active {
   color: var(--ink);
+}
+
+.snav-links a.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: 99px;
+  background: var(--accent);
 }
 
 .only-mobile {

@@ -3,9 +3,9 @@ import { ref, watch } from 'vue'
 import { BButton, BScrollArea } from '@buddy-ui/vue'
 import {
   ArrowUp,
-  AtSign,
   ChevronDown,
   Clock3,
+  Coins,
   Columns2,
   Copy,
   Database,
@@ -119,23 +119,41 @@ watch(
 
         <div class="bvt-comp-wrap">
           <div class="bvt-br-row">
-            <span class="bvd-br"><GitBranch :size="11" /> main* <b>M2</b></span>
-            <span>Context ○ —</span>
-            <span>— tok</span>
-            <span class="bvt-elapsed"><Clock3 :size="11" /> Ran 22s</span>
+            <span class="bvt-git-group">
+              <span class="bvt-br-trigger">
+                <GitBranch :size="13" />
+                <span class="bvt-br-name">main*</span>
+                <ChevronDown :size="12" class="bvt-br-ch" />
+              </span>
+              <span class="bvt-br-mod tabular">M2</span>
+            </span>
+            <span class="bvt-usage">
+              <span class="bvt-metric">
+                <span>Context</span>
+                <svg class="bvt-ring" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle class="bvt-ring-track" cx="8" cy="8" r="6" />
+                  <circle class="bvt-ring-fill" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="18 100" transform="rotate(-90 8 8)" />
+                </svg>
+                <span class="tabular">18%</span>
+              </span>
+              <span class="bvt-metric">
+                <Coins :size="13" />
+                <span class="tabular">15.5k tok</span>
+              </span>
+            </span>
+            <span class="bvt-elapsed tabular"><Clock3 :size="13" /> Ran 22s</span>
           </div>
           <div class="bvt-mcomp">
             <span class="bvt-ph">Describe your task… (/ commands, @ mention)</span>
             <div class="bvt-mcomp-bar">
               <div class="bvt-ml">
-                <Plus :size="14" />
-                <span class="bvt-chip"><Shield :size="13" /> Approval <ChevronDown :size="11" /></span>
-                <AtSign :size="13" />
-                <span class="bvt-chip"><Users :size="13" /> Delegate</span>
+                <span class="bvt-tbtn ic"><Plus :size="15" /></span>
+                <span class="bvt-tbtn"><Shield :size="14" /><span>Approval</span><ChevronDown :size="12" class="bvt-tbtn-ch" /></span>
+                <span class="bvt-tbtn ic"><Users :size="14" /></span>
               </div>
               <div class="bvt-mr">
-                <span class="bvt-mpill"><BrandSvg brand="claude" :size="12" /> Claude Code · claude-sonnet-4-5</span>
-                <span class="bvt-send"><ArrowUp :size="13" /></span>
+                <span class="bvt-mpill"><BrandSvg brand="claude" :size="14" /><span class="bvt-mpill-label">Claude Code · claude-sonnet-4-5</span></span>
+                <span class="bvt-send"><ArrowUp :size="14" /></span>
               </div>
             </div>
           </div>
@@ -256,10 +274,19 @@ watch(
 .bvt-mtools { display: flex; gap: 10px; color: var(--au-text-tertiary); padding-left: 2px; }
 .bvt-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--au-text-tertiary); }
 
-.bvt-comp-wrap { display: grid; gap: 7px; margin-top: 2px; }
-.bvt-br-row { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--au-text-tertiary); padding-inline: 3px; }
-.bvd-br { display: inline-flex; align-items: center; gap: 4px; font-family: var(--au-font-mono); font-size: 11.5px; font-weight: 550; color: var(--au-accent-text); }
-.bvt-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.bvt-comp-wrap { display: grid; gap: 6px; margin-top: 2px; min-width: 0; }
+.bvt-br-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--au-text-secondary); padding-inline: 2px; min-width: 0; }
+.bvt-git-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none; }
+.bvt-br-trigger { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.bvt-br-name { color: var(--au-accent); font-weight: 600; }
+.bvt-br-ch { opacity: 0.65; margin-left: -1px; flex: none; }
+.bvt-br-mod { color: var(--au-warning, #d97706); white-space: nowrap; }
+.bvt-usage { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.bvt-metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bvt-ring { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.bvt-ring-track { opacity: 0.25; }
+.bvt-ring-fill { stroke-linecap: round; }
+.bvt-elapsed { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex: none; }
 
 .bvt-mcomp {
   padding: 13px 14px 10px;
@@ -268,17 +295,26 @@ watch(
   background: var(--au-surface-raised);
   display: grid;
   gap: 14px;
+  min-width: 0;
 }
 .bvt-ph { font-size: 14px; color: var(--au-text-tertiary); }
-.bvt-mcomp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bvt-ml, .bvt-mr { display: inline-flex; align-items: center; gap: 10px; color: var(--au-text-secondary); font-size: 12.5px; }
-.bvt-chip { display: inline-flex; align-items: center; gap: 4px; }
-.bvt-mpill {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
-  border-radius: 99px; background: var(--au-surface-muted); color: var(--au-text);
-  font-size: 12px; font-weight: 500;
+.bvt-mcomp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.bvt-ml { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--au-text-secondary); }
+.bvt-mr { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.bvt-tbtn {
+  height: 28px; padding: 0 8px; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12.5px; color: var(--au-text-secondary); white-space: nowrap;
 }
-.bvt-send { width: 30px; height: 30px; border-radius: 50%; background: var(--au-surface-muted); display: inline-grid; place-items: center; }
+.bvt-tbtn-ch { opacity: 0.75; }
+.bvt-tbtn.ic { width: 28px; padding: 0; justify-content: center; }
+.bvt-mpill {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+  border-radius: 999px; background: color-mix(in srgb, var(--au-text) 6%, transparent); color: var(--au-text);
+  font-size: 12px; font-weight: 450; min-width: 0; max-width: 100%; overflow: hidden;
+}
+.bvt-mpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bvt-send { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--au-surface-muted); color: var(--au-text-secondary); display: inline-grid; place-items: center; }
 
 /* Docked Terminal (exact match to terminal-light.webp) */
 .bvt-drawer {

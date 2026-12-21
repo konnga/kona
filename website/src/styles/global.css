@@ -321,6 +321,21 @@ img {
   transform: translate3d(0, 0, 0);
 }
 
+/* Compact Apple-style Detail Sheet for BlueprintCarousel */
+.au-sheet.bpc-sheet,
+.au-sheet.bpc-sheet[data-layout='desktop'][data-side='auto'] {
+  height: auto;
+  min-height: 0;
+  max-height: min(82dvh, 620px);
+  width: min(540px, calc(100vw - 32px));
+  border-radius: 24px;
+}
+
+.au-sheet.bpc-sheet .au-sheet-body {
+  flex: none;
+  padding: 6px 24px 26px;
+}
+
 /* Smooth Vue View & Shot Crossfades */
 .kw-view-enter-active,
 .kw-view-leave-active {

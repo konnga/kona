@@ -87,6 +87,9 @@ export interface SiteContent {
     filters: { id: 'all' | 'native' | 'provider' | 'acp'; label: string }[]
     items: AgentEntry[]
   }
+  manifesto: {
+    segments: { text: string; accent?: boolean }[]
+  }
   hive: {
     title: string
     subtitle: string
@@ -128,10 +131,17 @@ export interface SiteContent {
   }
   blueprint: {
     title: string
+    moreLabel: string
+    closeLabel: string
+    prevLabel: string
+    nextLabel: string
     items: {
       icon: 'config' | 'shield' | 'snapshot' | 'queue' | 'sync' | 'home'
+      eyebrow: string
       title: string
       body: string
+      detail: string
+      specs: string[]
     }[]
   }
   faq: {
@@ -277,6 +287,14 @@ export const CONTENT: Record<Locale, SiteContent> = {
       ],
       items: AGENTS_ZH,
     },
+    manifesto: {
+      segments: [
+        { text: '每个任务都有自己的独立分支与工坊。' },
+        { text: '独立后台常驻托管全部子进程与终端，' },
+        { text: '关掉窗口，编排依旧稳步推进。', accent: true },
+        { text: '不改写一行本机配置，全部代码留在本机。' },
+      ],
+    },
     hive: {
       title: '一个后台，多间独立工坊。',
       subtitle:
@@ -331,36 +349,58 @@ export const CONTENT: Record<Locale, SiteContent> = {
     },
     blueprint: {
       title: '本地优先，每一处边界都克制。',
+      moreLabel: '查看技术细节',
+      closeLabel: '关闭',
+      prevLabel: '上一张卡片',
+      nextLabel: '下一张卡片',
       items: [
         {
           icon: 'config',
+          eyebrow: '配置隔离',
           title: '绝不改写全局 CLI 配置',
           body: '自定义供应商通过独立配置目录与子进程环境变量隔离注入，终端里原有工作流零干扰。',
+          detail: '启动每个 Agent 子进程时，Kona 仅在当前进程环境里注入临时隔离目录与 Base URL / Key，绝不触碰 ~/.claude、~/.codex 或你的全局 Shell 配置。',
+          specs: ['子进程级 env 隔离', '支持 cc-switch 只读导入', '原生终端零串味'],
         },
         {
           icon: 'shield',
+          eyebrow: '安全边界',
           title: '沙箱隔离与钥匙串加密',
           body: '渲染进程默认开启 contextIsolation 与 sandbox，API 密钥存进系统钥匙串，代码不出本机。',
+          detail: '所有系统读写、进程调度与密钥访问均收口到具名 preload 通道与后台服务；API Key 使用系统级加密钥匙串托管，对话与源码全程留存在本机磁盘。',
+          specs: ['contextIsolation + sandbox', 'OS Keychain 加密托管', '零云端中转'],
         },
         {
           icon: 'snapshot',
+          eyebrow: '可审计交付',
           title: '每轮快照与人工验收留痕',
           body: '自动记录每轮文件变动快照与执行命令依据，支持人工打标验收与结果导出。',
+          detail: '每一轮 Agent 执行完毕自动归档文件变更摘要、执行命令与耗时；支持在 Diff 面板逐行批注返工，并在合并前留下清晰的人工验收记录。',
+          specs: ['逐轮文件快照', '命令与测试留痕', '可导出验收报告'],
         },
         {
           icon: 'queue',
+          eyebrow: '协同编排',
           title: '角色模板与有界并发队列',
           body: '沉淀常用角色职责、默认 Agent 与模型为模板，按同级依赖关系有序推进复杂任务。',
+          detail: '把架构评审、单测补齐、前端微调等常见分工沉淀为角色预设；多个子任务按依赖拓扑排队并在独立 Worktree 中受控并发，不再失控刷屏。',
+          specs: ['可复用角色预设', '依赖拓扑调度', '同目录写锁互斥'],
         },
         {
           icon: 'sync',
+          eyebrow: '原生历史',
           title: '原生会话无缝续聊',
           body: '直接读取各 CLI 原生历史记录，终端里聊到一半的对话随时接回 Kona 继续推进。',
+          detail: '无需迁移或锁定专有格式。Kona 直接发现并索引各 Agent CLI 的原生历史线程，支持一键接续上下文、跨 Agent 结构化移交或切回终端继续。',
+          specs: ['直读原生会话日志', '无专有格式锁定', '支持跨 Agent 交接'],
         },
         {
           icon: 'home',
+          eyebrow: '多开隔离',
           title: 'KONA_HOME 多实例隔离',
           body: '指定独立数据目录即可在同一台电脑并行跑多个互不干扰的 Kona 实例。',
+          detail: '通过环境变量指定独立的 KONA_HOME 路径，即可同时运行日常开发与实验环境两套完全隔离的数据库、后台守护进程与主题偏好。',
+          specs: ['独立数据库与日志', '独立后台守护进程', '日常 / 调试互不干扰'],
         },
       ],
     },
@@ -491,6 +531,14 @@ export const CONTENT: Record<Locale, SiteContent> = {
       ],
       items: AGENTS_EN,
     },
+    manifesto: {
+      segments: [
+        { text: 'Every task gets its own isolated worktree.' },
+        { text: 'One local daemon owns every process and PTY,' },
+        { text: 'so closing the window never stops a run.', accent: true },
+        { text: 'Zero global config drift. All code stays on your Mac.' },
+      ],
+    },
     hive: {
       title: 'One daemon. Isolated cells for every task.',
       subtitle:
@@ -545,36 +593,58 @@ export const CONTENT: Record<Locale, SiteContent> = {
     },
     blueprint: {
       title: 'Local-first, with clear boundaries.',
+      moreLabel: 'Technical details',
+      closeLabel: 'Close',
+      prevLabel: 'Previous card',
+      nextLabel: 'Next card',
       items: [
         {
           icon: 'config',
+          eyebrow: 'Isolation',
           title: 'Never mutates global CLI configs',
           body: 'Custom providers inject through isolated directories and child-process env vars only.',
+          detail: 'Each spawned agent receives its own scoped config directory and process environment—leaving ~/.claude, ~/.codex, and your shell defaults completely untouched.',
+          specs: ['Per-process env injection', 'Read-only cc-switch import', 'Zero terminal drift'],
         },
         {
           icon: 'shield',
+          eyebrow: 'Security',
           title: 'Sandboxed renderer & OS keychain',
           body: 'contextIsolation and sandbox stay enabled; API keys live in encrypted OS storage.',
+          detail: 'All filesystem access, PTY lifecycle, and credential storage stay behind named preload bridges and the local daemon, with API keys encrypted inside macOS Keychain.',
+          specs: ['contextIsolation + sandbox', 'OS Keychain storage', 'No cloud relay'],
         },
         {
           icon: 'snapshot',
+          eyebrow: 'Verification',
           title: 'Per-turn snapshots & sign-off',
           body: 'Records file snapshots and command evidence for human review and export.',
+          detail: 'Every turn captures changed-file snapshots, command logs, and timing so you can annotate diffs inline and record explicit human sign-off before merging.',
+          specs: ['Turn-level file snapshots', 'Command & test evidence', 'Exportable acceptance log'],
         },
         {
           icon: 'queue',
+          eyebrow: 'Orchestration',
           title: 'Role presets & bounded queues',
           body: 'Save roles, default agents, and models as presets to drive dependent subtasks.',
+          detail: 'Turn recurring workflows into reusable role presets and run dependent subtasks through a bounded concurrency queue with per-directory write locks.',
+          specs: ['Reusable role presets', 'Dependency-aware queue', 'Per-directory write locks'],
         },
         {
           icon: 'sync',
+          eyebrow: 'Continuity',
           title: 'Native session continuity',
           body: 'Reads native CLI histories directly so terminal sessions can continue inside Kona.',
+          detail: 'No proprietary lock-in. Kona discovers native threads straight from your installed CLIs so you can resume terminal chats, hand off across agents, or drop back to CLI anytime.',
+          specs: ['Direct native history', 'Zero format lock-in', 'Cross-agent handoff'],
         },
         {
           icon: 'home',
+          eyebrow: 'Multi-Instance',
           title: 'Multi-instance KONA_HOME',
           body: 'Point KONA_HOME to separate directories to isolate dev and daily workbenches.',
+          detail: 'Launch parallel Kona instances with independent databases, daemons, and preferences simply by setting KONA_HOME per workspace.',
+          specs: ['Isolated DB & logs', 'Independent daemon PID', 'Clean dev / daily split'],
         },
       ],
     },
