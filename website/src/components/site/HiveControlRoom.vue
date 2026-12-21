@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue'
 import type { BrandKey } from '../../data/brands'
 import type { Locale, SiteContent } from '../../i18n/content'
+import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 import KonaMotionReel from './KonaMotionReel.vue'
 
@@ -522,7 +523,7 @@ onBeforeUnmount(() => {
           <div class="daemon-capsule">
             <div class="cap-top">
               <div class="cap-icon">
-                <img src="/kona-logo.png" alt="" width="44" height="44" />
+                <img :src="withBase('kona-logo.png')" alt="" width="44" height="44" />
                 <span class="cap-pulse" />
               </div>
               <div class="cap-copy">

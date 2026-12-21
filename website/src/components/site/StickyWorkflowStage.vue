@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { BButton, BSegmentedControl } from '@buddy-ui/vue'
 import { Check, MessageSquare } from '@lucide/vue'
 import type { Locale, SiteContent } from '../../i18n/content'
+import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 
 const props = defineProps<{
@@ -15,7 +16,7 @@ const zh = computed(() => props.lang === 'zh')
 const shotDims = computed(() => (props.lang === 'en' ? { w: 1440, h: 900 } : { w: 1920, h: 1173 }))
 
 function shotSrc(name: 'diff' | 'providers' | 'usage' | 'terminal', theme: 'light' | 'dark'): string {
-  return props.lang === 'en' ? `/shots/en/${name}-${theme}.webp` : `/shots/${name}-${theme}.webp`
+  return withBase(props.lang === 'en' ? `shots/en/${name}-${theme}.webp` : `shots/${name}-${theme}.webp`)
 }
 
 const activeStep = ref(0)

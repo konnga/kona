@@ -2,6 +2,7 @@
 import '../styles/tokens.css'
 import '../styles/global.css'
 import type { Locale } from '../i18n/content'
+import { withBase } from '../utils/url'
 
 interface Props {
   lang: Locale
@@ -11,9 +12,12 @@ interface Props {
 }
 
 const { lang, langAttr, title, description } = Astro.props
-const altZh = new URL('/', Astro.site)
-const altEn = new URL('/en/', Astro.site)
+const altZh = new URL(withBase(''), Astro.site)
+const altEn = new URL(withBase('en/'), Astro.site)
 const canonical = lang === 'zh' ? altZh : altEn
+const iconLogo = withBase('kona-logo.png')
+const iconApple = withBase('kona-icon.png')
+const ogImage = new URL(iconApple, Astro.site)
 ---
 
 <!doctype html>
@@ -25,8 +29,8 @@ const canonical = lang === 'zh' ? altZh : altEn
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f6f2ea" />
-    <link rel="icon" type="image/png" href="/kona-logo.png" />
-    <link rel="apple-touch-icon" href="/kona-icon.png" />
+    <link rel="icon" type="image/png" href={iconLogo} />
+    <link rel="apple-touch-icon" href={iconApple} />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="zh-CN" href={altZh} />
     <link rel="alternate" hreflang="en" href={altEn} />
@@ -37,7 +41,7 @@ const canonical = lang === 'zh' ? altZh : altEn
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content={new URL('/kona-icon.png', Astro.site)} />
+    <meta property="og:image" content={ogImage} />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />

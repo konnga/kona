@@ -7,6 +7,7 @@ import './buddy-theme.css'
 import BuddySidebar from './BuddySidebar.vue'
 import BuddyStatusBar from './BuddyStatusBar.vue'
 import BuddyViewWorkbench from './BuddyViewWorkbench.vue'
+import BuddyViewSplitPanes from './BuddyViewSplitPanes.vue'
 import BuddyViewDiff from './BuddyViewDiff.vue'
 import BuddyViewOverview from './BuddyViewOverview.vue'
 import BuddyViewProviders from './BuddyViewProviders.vue'
@@ -178,6 +179,13 @@ onBeforeUnmount(() => {
                   key="orchestrate"
                   lang="en"
                   :demo-step="demoStep"
+                />
+                <BuddyViewSplitPanes
+                  v-else-if="activeTab === 'split'"
+                  key="split"
+                  lang="en"
+                  :demo-step="demoStep"
+                  @select-tab="jumpToScene"
                 />
                 <BuddyViewDiff
                   v-else-if="activeTab === 'diff'"

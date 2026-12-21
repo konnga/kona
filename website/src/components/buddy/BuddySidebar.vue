@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { BButton, BScrollArea, BSearchField } from '@buddy-ui/vue'
+import { withBase } from '../../utils/url'
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -10,6 +11,7 @@ import {
   ChartNoAxesCombined,
   ChevronDown,
   ClipboardCheck,
+  Columns2,
   Ellipsis,
   FolderOpen,
   FolderPlus,
@@ -107,7 +109,7 @@ const settingsSearch = ref('')
 
     <div class="bsb-head">
       <div class="bsb-brand">
-        <img src="/kona-logo.png" alt="" width="32" height="32" />
+        <img :src="withBase('kona-logo.png')" alt="" width="32" height="32" />
         <strong>Kona</strong>
       </div>
       <div class="bsb-tools">
@@ -177,10 +179,13 @@ const settingsSearch = ref('')
           <button
             type="button"
             class="bsb-sess"
-            :class="{ active: activeTab === 'orchestrate' || activeTab === 'diff' || activeTab === 'terminal' }"
+            :class="{ active: activeTab === 'orchestrate' || activeTab === 'split' || activeTab === 'diff' || activeTab === 'terminal' }"
             @click="emit('selectTab', 'orchestrate')"
           >
-            <span class="bsb-st">{{ zh ? '排查认证刷新…' : 'Fix token refresh…' }}</span>
+            <div class="bsb-srow">
+              <span class="bsb-st">{{ activeTab === 'split' ? (zh ? '并发与回归审计…' : 'Audit concurr…') : (zh ? '排查认证刷新…' : 'Fix token refresh…') }}</span>
+              <Columns2 v-if="activeTab === 'split'" :size="12" class="bsb-split-ic" />
+            </div>
           </button>
 
           <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="codex" :size="14" /><span>Codex</span><Plus :size="14" class="bsb-ap" /></div>
@@ -196,8 +201,17 @@ const settingsSearch = ref('')
           </button>
 
           <div class="bsb-ag"><ChevronDown :size="11" class="bsb-ch" /><BrandSvg brand="deepseek" :size="14" /><span>DeepSeek Harn…</span><Plus :size="14" class="bsb-ap" /></div>
-          <button type="button" class="bsb-sess" @click="emit('selectTab', 'routing')">
-            <span class="bsb-st">{{ zh ? '审查 Git 单行…' : 'Audit Git staging…' }}</span>
+          <button
+            type="button"
+            class="bsb-sess"
+            :class="{ active: activeTab === 'split' }"
+            @click="emit('selectTab', 'split')"
+          >
+            <div class="bsb-srow">
+              <span class="bsb-st">{{ activeTab === 'split' ? (zh ? '实现 RefreshQ…' : 'Implement Ref…') : (zh ? '审查 Git 单行…' : 'Audit Git staging…') }}</span>
+              <Columns2 v-if="activeTab === 'split'" :size="12" class="bsb-split-ic" />
+            </div>
+            <span v-if="activeTab === 'split'" class="bsb-sub">{{ zh ? '独立副本' : 'Worktree' }}</span>
           </button>
         </div>
       </div>
@@ -438,6 +452,7 @@ const settingsSearch = ref('')
 .bsb-sess:hover { background: var(--au-control-hover); }
 .bsb-sess.active { background: var(--au-selection-surface); color: var(--au-text); font-weight: 400; }
 .bsb-srow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.bsb-split-ic { flex: none; color: var(--au-accent); opacity: 0.85; }
 .bsb-st { font-size: 13px; line-height: 16px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bsb-sub { font-size: 12px; line-height: 16px; color: var(--au-text-secondary); font-weight: 400; }
 

@@ -39,7 +39,8 @@ function singletonVueSsrPlugin() {
 }
 
 export default defineConfig({
-  site: 'https://kona.dev',
+  site: 'https://konnga.github.io',
+  base: '/kona',
   integrations: [vue()],
   i18n: {
     defaultLocale: 'zh-cn',

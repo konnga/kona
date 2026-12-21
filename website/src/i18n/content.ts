@@ -17,7 +17,7 @@ export interface FaqItem {
   a: string
 }
 
-export type WorkbenchShotId = 'orchestrate' | 'diff' | 'worktrees' | 'routing' | 'usage' | 'terminal'
+export type WorkbenchShotId = 'orchestrate' | 'split' | 'diff' | 'worktrees' | 'routing' | 'usage' | 'terminal'
 
 export interface WorkbenchTab {
   id: WorkbenchShotId
@@ -216,7 +216,7 @@ export const CONTENT: Record<Locale, SiteContent> = {
   zh: {
     langAttr: 'zh-CN',
     meta: {
-      title: 'Kona — 属于本机 Coding Agents 的桌面协同工作台',
+      title: 'Kona — 为优质的多 Agent 操作体验而来',
       description:
         '把你本机已装好的 Claude Code、Codex、DeepSeek Harness、Pi 聚进同一个桌面工作台：独立 Worktree 并发、关窗不中断、Diff 行级批注回传、零侵入路由与全量 Token 用量。',
     },
@@ -257,19 +257,20 @@ export const CONTENT: Record<Locale, SiteContent> = {
       },
     },
     hero: {
-      titleLine1: '多 Agent 并行，',
-      titleLine2Before: '终于有了',
-      titleLine2Accent: '正经工作台',
-      titleLine2After: '。',
+      titleLine1: '为优质的多 Agent',
+      titleLine2Before: '',
+      titleLine2Accent: '操作体验',
+      titleLine2After: '而来',
       subtitle:
-        '把本机已装好的 Claude Code、Codex、DeepSeek 与 Pi 收进同一窗口——独立 Worktree 并发不打架，看 Diff 点行号直接批注返工，关掉窗口任务照跑。',
-      primaryCta: '下载 macOS 版',
+        '把你本机的 Claude Code、Codex、DeepSeek 和 Pi 聚进同一张桌面。多任务在独立分支里并行推进，随时分屏对照、逐行批注，哪怕合上窗口，它们也在后台继续为你干活。',
+      primaryCta: '下载 Kona',
       secondaryCta: '查看 GitHub',
-      metaItems: ['免费 · AGPL-3.0 开源', 'macOS 14+ Apple Silicon', '零改写本机 CLI 配置'],
+      metaItems: ['免费开源', 'macOS · Windows · Linux', '零改写本机 CLI 配置'],
     },
     workbench: {
       tabs: [
         { id: 'orchestrate', label: '三栏工作台', shortLabel: '工作台', shot: 'workbench', alt: 'Kona 三栏协同工作台' },
+        { id: 'split', label: '会话分屏', shortLabel: '分屏', shot: 'split-panes', alt: 'Kona 多会话分屏并行' },
         { id: 'diff', label: 'Diff 批注', shortLabel: 'Diff', shot: 'diff', alt: 'Kona 变更审阅与行级批注' },
         { id: 'worktrees', label: '工作总览', shortLabel: '总览', shot: 'overview', alt: 'Kona 工作总览与集中审批' },
         { id: 'routing', label: '模型路由', shortLabel: '路由', shot: 'providers', alt: 'Kona 零侵入模型供应商路由' },
@@ -436,15 +437,15 @@ export const CONTENT: Record<Locale, SiteContent> = {
       ],
     },
     final: {
-      title: '把本机 Agents 收进一间顺手的工坊。',
-      sub: '复用你已装好的 CLI 与登录，不锁专有格式，不碰全局配置。',
-      primaryCta: '下载 macOS 版',
+      title: '为优质的多 Agent 操作体验而来',
+      sub: '直接复用本机已有 CLI 与登录态，本地优先，不改写全局配置。',
+      primaryCta: '下载 Kona',
       secondaryCta: '在 GitHub 查看源码',
-      meta: 'macOS 14+ · Apple Silicon · AGPL-3.0-only 开源',
+      meta: 'macOS · Windows · Linux · 本地优先',
     },
     footer: {
       links: [
-        { label: '快速上手', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
+        { label: '快速上手', href: `${GITHUB_REPO_URL}/blob/main/README.zh-CN.md#安装`, external: true },
         { label: 'Agent 接入', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/agent-setup.md`, external: true },
         { label: 'Git 工作区', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/git-workspace.md`, external: true },
         { label: '用量看板', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/usage-dashboard.md`, external: true },
@@ -452,15 +453,15 @@ export const CONTENT: Record<Locale, SiteContent> = {
         { label: '版本发布', href: GITHUB_RELEASES_URL, external: true },
         { label: '问题反馈', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
-      legal: '© 2026 Kona · AGPL-3.0-only',
-      licenseNote: '本地优先的多 Coding Agent 桌面工作台。所有品牌图标归各自权利人所有。',
+      legal: '© 2026 Kona',
+      licenseNote: '本地优先的多 Agent 桌面工作台',
     },
   },
 
   en: {
     langAttr: 'en',
     meta: {
-      title: 'Kona — A real desktop workbench for parallel coding agents',
+      title: 'Kona — Built for a great multi-agent experience.',
       description:
         'Bring your installed Claude Code, Codex, DeepSeek Harness, and Pi into one calm workbench: isolated Git worktrees, background daemon that survives closing, inline diff comments, zero-drift routing, and unified token usage.',
     },
@@ -501,19 +502,20 @@ export const CONTENT: Record<Locale, SiteContent> = {
       },
     },
     hero: {
-      titleLine1: 'A real workbench for',
+      titleLine1: 'Built for a great',
       titleLine2Before: '',
-      titleLine2Accent: 'parallel coding agents',
+      titleLine2Accent: 'multi-agent experience',
       titleLine2After: '.',
       subtitle:
-        'Drive your installed Claude Code, Codex, DeepSeek, and Pi side by side in isolated Git worktrees. Annotate diffs inline to steer revisions—and close the window without stopping a run.',
-      primaryCta: 'Download for Mac',
+        'Bring your local Claude Code, Codex, DeepSeek, and Pi onto one calm desk. Run tasks side by side on isolated branches, review diffs line by line, and close the window without pausing their work.',
+      primaryCta: 'Download Kona',
       secondaryCta: 'View on GitHub',
-      metaItems: ['Free · AGPL-3.0', 'macOS 14+ Apple Silicon', 'Zero global config drift'],
+      metaItems: ['Free & Open Source', 'macOS · Windows · Linux', 'Zero global config drift'],
     },
     workbench: {
       tabs: [
         { id: 'orchestrate', label: 'Workbench', shortLabel: 'Workbench', shot: 'workbench', alt: 'Kona three-column desktop workbench' },
+        { id: 'split', label: 'Split Panes', shortLabel: 'Split', shot: 'split-panes', alt: 'Kona split-pane parallel sessions' },
         { id: 'diff', label: 'Inline Diff', shortLabel: 'Diff', shot: 'diff', alt: 'Kona inline diff review and line annotations' },
         { id: 'worktrees', label: 'Overview', shortLabel: 'Overview', shot: 'overview', alt: 'Kona overview and centralized approvals' },
         { id: 'routing', label: 'Providers', shortLabel: 'Routing', shot: 'providers', alt: 'Kona zero-drift model provider routing' },
@@ -536,7 +538,7 @@ export const CONTENT: Record<Locale, SiteContent> = {
         { text: 'Every task gets its own isolated worktree.' },
         { text: 'One local daemon owns every process and PTY,' },
         { text: 'so closing the window never stops a run.', accent: true },
-        { text: 'Zero global config drift. All code stays on your Mac.' },
+        { text: 'Zero global config drift. All code stays on your machine.' },
       ],
     },
     hive: {
@@ -611,7 +613,7 @@ export const CONTENT: Record<Locale, SiteContent> = {
           eyebrow: 'Security',
           title: 'Sandboxed renderer & OS keychain',
           body: 'contextIsolation and sandbox stay enabled; API keys live in encrypted OS storage.',
-          detail: 'All filesystem access, PTY lifecycle, and credential storage stay behind named preload bridges and the local daemon, with API keys encrypted inside macOS Keychain.',
+          detail: 'All filesystem access, PTY lifecycle, and credential storage stay behind named preload bridges and the local daemon, with API keys encrypted in OS keychain storage.',
           specs: ['contextIsolation + sandbox', 'OS Keychain storage', 'No cloud relay'],
         },
         {
@@ -680,15 +682,15 @@ export const CONTENT: Record<Locale, SiteContent> = {
       ],
     },
     final: {
-      title: 'Give your local agents a proper workbench.',
-      sub: 'Built around your installed CLIs and logins—no proprietary lock-in, zero config drift.',
-      primaryCta: 'Download for Mac',
+      title: 'Built for a great multi-agent experience.',
+      sub: 'Reuses your local CLIs and logins—local-first, with zero global config drift.',
+      primaryCta: 'Download Kona',
       secondaryCta: 'Browse source on GitHub',
-      meta: 'macOS 14+ · Apple Silicon · Open source under AGPL-3.0-only',
+      meta: 'macOS · Windows · Linux · Local-first',
     },
     footer: {
       links: [
-        { label: 'Quick Start', href: `${GITHUB_REPO_URL}#三分钟上手`, external: true },
+        { label: 'Quick Start', href: `${GITHUB_REPO_URL}#installation`, external: true },
         { label: 'Agent Setup', href: `${GITHUB_REPO_URL}/blob/main/docs/agent-setup.md`, external: true },
         { label: 'Git Workspace', href: `${GITHUB_REPO_URL}/blob/main/docs/git-workspace.md`, external: true },
         { label: 'Usage Dashboard', href: `${GITHUB_REPO_URL}/blob/main/docs/usage-dashboard.md`, external: true },
@@ -696,8 +698,8 @@ export const CONTENT: Record<Locale, SiteContent> = {
         { label: 'Releases', href: GITHUB_RELEASES_URL, external: true },
         { label: 'Issues', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
-      legal: '© 2026 Kona · AGPL-3.0-only',
-      licenseNote: 'Local-first workbench for coding agents. All vendor logos belong to their respective owners.',
+      legal: '© 2026 Kona',
+      licenseNote: 'Local-first multi-agent desktop workbench',
     },
   },
 }

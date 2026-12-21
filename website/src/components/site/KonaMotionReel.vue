@@ -14,6 +14,7 @@ import {
 import type { BrandKey } from '../../data/brands'
 import type { Locale } from '../../i18n/content'
 import { Easing, interpolate, spring } from '../../lib/motion'
+import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 
 const props = defineProps<{
@@ -227,7 +228,7 @@ onBeforeUnmount(() => {
           class="s0-hub"
           :style="{ transform: `scale(${0.86 + s0Hub * 0.14})`, opacity: Math.min(1, s0Hub * 1.2) }"
         >
-          <img src="/kona-logo.png" alt="" width="42" height="42" />
+          <img :src="withBase('kona-logo.png')" alt="" width="42" height="42" />
           <b>Kona Daemon</b>
           <code>repo: kona @ 740ab9e</code>
         </div>
@@ -437,7 +438,7 @@ onBeforeUnmount(() => {
           }"
         >
           <div class="s2-cap-icon">
-            <img src="/kona-logo.png" alt="" width="44" height="44" />
+            <img :src="withBase('kona-logo.png')" alt="" width="44" height="44" />
             <span class="s2-pulse" />
           </div>
           <div class="s2-cap-copy">

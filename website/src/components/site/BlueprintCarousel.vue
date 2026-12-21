@@ -15,6 +15,7 @@ import {
   Terminal,
 } from '@lucide/vue'
 import type { SiteContent } from '../../i18n/content'
+import { withBase } from '../../utils/url'
 
 defineProps<{
   blueprint: SiteContent['blueprint']
@@ -142,7 +143,7 @@ onBeforeUnmount(() => {
             <div v-else-if="item.icon === 'sync'" class="art-bridge">
               <span class="art-node"><Terminal :size="14" /> CLI</span>
               <span class="art-wire"><RefreshCw :size="13" /></span>
-              <span class="art-node accent"><img src="/kona-logo.png" alt="" width="16" height="16" /> Kona</span>
+              <span class="art-node accent"><img :src="withBase('kona-logo.png')" alt="" width="16" height="16" /> Kona</span>
             </div>
 
             <!-- 5: KONA_HOME Multi-Instance -->

@@ -4,6 +4,7 @@ import { BButton, BMenu } from '@buddy-ui/vue'
 import type { MenuEntry } from '@buddy-ui/vue'
 import { Globe, Menu, Monitor, Moon, Search, Sun, X } from '@lucide/vue'
 import { GITHUB_REPO_URL, type Locale, type SiteContent } from '../../i18n/content'
+import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
@@ -36,9 +37,9 @@ const themeTitle = computed(() => props.nav.themeTitles[props.themeMode])
 function handleLangSelect(id: string) {
   const hash = typeof window !== 'undefined' ? window.location.hash : ''
   if (id === 'zh' && props.lang !== 'zh') {
-    window.location.href = `/${hash}`
+    window.location.href = `${withBase('')}${hash}`
   } else if (id === 'en' && props.lang !== 'en') {
-    window.location.href = `/en/${hash}`
+    window.location.href = `${withBase('en/')}${hash}`
   }
 }
 
@@ -104,8 +105,8 @@ onBeforeUnmount(() => {
 <template>
   <header class="snav" :class="{ scrolled, open: menuOpen }">
     <div class="snav-wrap">
-      <a class="snav-brand" :href="lang === 'zh' ? '/' : '/en/'">
-        <img src="/kona-logo.png" alt="" width="34" height="34" />
+      <a class="snav-brand" :href="lang === 'zh' ? withBase('') : withBase('en/')">
+        <img :src="withBase('kona-logo.png')" alt="" width="34" height="34" />
         <span>Kona</span>
       </a>
 
@@ -117,7 +118,7 @@ onBeforeUnmount(() => {
         <a href="#faq" :class="{ active: activeSection === 'faq' }" @click="closeMenu">{{ nav.faq }}</a>
         <a
           class="hide-md"
-          :href="`${GITHUB_REPO_URL}#三分钟上手`"
+          :href="lang === 'zh' ? `${GITHUB_REPO_URL}/blob/main/README.zh-CN.md#安装` : `${GITHUB_REPO_URL}#installation`"
           target="_blank"
           rel="noopener noreferrer"
           @click="closeMenu"

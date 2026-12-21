@@ -18,6 +18,7 @@ import {
 } from '../../i18n/content'
 import '../buddy/buddy-theme.css'
 import { setupScrollChoreography, setupScrollReveals } from '../../lib/motion'
+import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 import KonaWorkbenchApp from '../buddy/KonaWorkbenchApp.vue'
 import BlueprintCarousel from './BlueprintCarousel.vue'
@@ -163,7 +164,7 @@ function handleCommandSelect(id: string) {
   } else if (id === 'act:theme') {
     cycleTheme()
   } else if (id === 'act:lang') {
-    window.location.href = props.lang === 'zh' ? '/en/' : '/'
+    window.location.href = props.lang === 'zh' ? withBase('en/') : withBase('')
   } else if (id === 'act:download') {
     scrollToId('download')
   } else if (id === 'act:github') {
@@ -295,8 +296,7 @@ onBeforeUnmount(() => {
           <div class="wrap-stage">
             <header class="hero-copy">
               <h1>
-                {{ t.hero.titleLine1 }}<br />
-                {{ t.hero.titleLine2Before }}<span>{{ t.hero.titleLine2Accent }}</span>{{ t.hero.titleLine2After }}
+                {{ t.hero.titleLine1 }} {{ t.hero.titleLine2Before }}<span>{{ t.hero.titleLine2Accent }}</span>{{ t.hero.titleLine2After }}
               </h1>
 
               <p class="hero-sub">{{ t.hero.subtitle }}</p>
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
           </svg>
 
           <div class="wrap final-inner" data-reveal>
-            <img class="final-icon" src="/kona-logo.png" alt="Kona" width="88" height="88" />
+            <img class="final-icon" :src="withBase('kona-logo.png')" alt="Kona" width="88" height="88" />
             <h2>{{ t.final.title }}</h2>
             <p class="final-sub">{{ t.final.sub }}</p>
 
@@ -520,7 +520,7 @@ onBeforeUnmount(() => {
 .hero-band {
   position: relative;
   overflow-x: clip;
-  padding: 80px 0 64px;
+  padding: 120px 0 64px;
   background: radial-gradient(ellipse 68% 360px at 50% -60px, var(--accent-soft), transparent 72%);
 }
 
@@ -540,7 +540,7 @@ onBeforeUnmount(() => {
 .hero-copy {
   position: relative;
   z-index: 1;
-  max-width: 900px;
+  max-width: 1180px;
   margin: 0 auto 56px;
   text-align: center;
   display: flex;
@@ -550,9 +550,10 @@ onBeforeUnmount(() => {
 
 .hero-copy h1 {
   margin: 0;
-  font-size: clamp(32px, 5.8vw, 72px);
-  line-height: 1.06;
-  letter-spacing: -0.036em;
+  max-width: 100%;
+  font-size: clamp(32px, 4.6vw, 66px);
+  line-height: 1.08;
+  letter-spacing: -0.034em;
   font-weight: 720;
   color: var(--ink);
   text-wrap: balance;
@@ -561,17 +562,18 @@ onBeforeUnmount(() => {
 
 .hero-copy h1 span {
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .hero-sub {
   margin: 22px 0 0;
-  max-width: 48ch;
-  font-size: clamp(18px, 2vw, 22px);
-  line-height: 1.48;
-  letter-spacing: -0.015em;
+  max-width: 920px;
+  font-size: clamp(18px, 1.8vw, 21px);
+  line-height: 1.6;
+  letter-spacing: -0.012em;
   font-weight: 450;
   color: var(--ink2);
-  text-wrap: balance;
+  text-wrap: pretty;
   animation: heroRise 720ms var(--ease-spring) 80ms both;
 }
 
@@ -786,7 +788,8 @@ onBeforeUnmount(() => {
   font-size: 19px;
   line-height: 1.5;
   color: var(--ink2);
-  max-width: 42ch;
+  max-width: 46ch;
+  text-wrap: balance;
 }
 
 .final-cta {
