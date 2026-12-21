@@ -255,13 +255,21 @@ pnpm verify --list   # 列出各模块专项验证脚本
 
 感谢所有参与设计、构建和打磨 Kona 的贡献者。
 
-<a href="https://github.com/konnga/kona/graphs/contributors"><img src="https://contrib.rocks/image?repo=konnga/kona" alt="Kona 贡献者列表" /></a>
+[![Kona 贡献者列表](https://contrib.rocks/image?repo=konnga/kona&max=100)](https://github.com/konnga/kona/graphs/contributors)
 
 ---
 
 ## 接下来看
 
-[Agent 接入](docs/zh-CN/agent-setup.md) · [Skills 与 MCP](docs/zh-CN/agent-capabilities.md) · [会话与工作区](docs/zh-CN/workspace.md) · [Git 工作区](docs/zh-CN/git-workspace.md) · [工作总览](docs/zh-CN/work-overview.md) · [用量看板](docs/zh-CN/usage-dashboard.md) · [设置说明](docs/zh-CN/settings.md) · [接入状态](docs/zh-CN/readiness.md) · [架构决策](.agents/notes/README.md)
+- [Agent 接入](docs/zh-CN/agent-setup.md) — 本机 CLI 发现、内置安装、多账号与零漂移模型路由
+- [Skills 与 MCP](docs/zh-CN/agent-capabilities.md) — 跨 Agent 管理、同步与发现 Skills 与 MCP 服务
+- [会话与工作区](docs/zh-CN/workspace.md) — 会话分屏、原生历史、代码编辑器、内置 PTY 终端与浏览器
+- [Git 工作区](docs/zh-CN/git-workspace.md) — 块/行暂存、行级批注、三方冲突、分支历史、推送与 GitHub PR
+- [工作总览](docs/zh-CN/work-overview.md) — 多 Agent 总览、独立 Worktree 子任务、DAG 队列与角色模板
+- [用量看板](docs/zh-CN/usage-dashboard.md) — 42 来源 Token 统计、自定义计价与底栏剩余额度
+- [设置说明](docs/zh-CN/settings.md) — 主题外观、偏好设置与键盘快捷键
+- [接入状态](docs/zh-CN/readiness.md) — 各 Agent 适配矩阵、已知边界与验证命令
+- [架构决策](.agents/notes/README.md) — 关键工程设计与取舍记录
 
 ---
 

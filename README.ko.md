@@ -255,13 +255,21 @@ pnpm verify --list   # 모듈별 검증 스크립트 목록 확인
 
 Kona를 함께 설계하고, 만들고, 다듬어 주시는 모든 기여자분들께 감사드립니다.
 
-<a href="https://github.com/konnga/kona/graphs/contributors"><img src="https://contrib.rocks/image?repo=konnga/kona" alt="Kona contributors" /></a>
+[![Kona contributors](https://contrib.rocks/image?repo=konnga/kona&max=100)](https://github.com/konnga/kona/graphs/contributors)
 
 ---
 
 ## 다음으로 보기
 
-[Agent Setup](docs/agent-setup.md) · [Skills & MCP](docs/agent-capabilities.md) · [Workspace](docs/workspace.md) · [Git Workspace](docs/git-workspace.md) · [Work Overview](docs/work-overview.md) · [Usage Dashboard](docs/usage-dashboard.md) · [Settings](docs/settings.md) · [Readiness](docs/readiness.md) · [Architecture Notes](.agents/notes/README.md)
+- [Agent Setup](docs/agent-setup.md) — 로컬 CLI 자동 탐지, 내장 설치기, 멀티 계정 및 제로 드리프트 모델 라우팅
+- [Skills & MCP](docs/agent-capabilities.md) — 에이전트 간 Skills 및 MCP 서버 관리·동기화·탐색
+- [Workspace](docs/workspace.md) — 세션 화면 분할, 네이티브 기록, 코드 편집기, PTY 터미널 및 내장 브라우저
+- [Git Workspace](docs/git-workspace.md) — 헝크/라인 스테이징, 인라인 Diff 주석, 3-way 충돌 해결, 히스토리 및 GitHub PR
+- [Work Overview](docs/work-overview.md) — 멀티 에이전트 총괄, Worktree 하위 작업, DAG 큐 및 역할 템플릿
+- [Usage Dashboard](docs/usage-dashboard.md) — 42개 소스 토큰 통계, 커스텀 단가 및 상태 바 할당량
+- [Settings](docs/settings.md) — 테마 외관, 환경 설정 및 키보드 단축키
+- [Readiness](docs/readiness.md) — 에이전트 연동 현황, 알려진 제약 및 검증 명령어
+- [Architecture Notes](.agents/notes/README.md) — 주요 아키텍처 결정 및 설계 기록
 
 ---
 

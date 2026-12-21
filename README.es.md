@@ -255,13 +255,21 @@ pnpm verify --list   # Listar scripts de verificación por módulo
 
 Gracias a todas las personas que ayudan a diseñar, construir y mejorar Kona.
 
-<a href="https://github.com/konnga/kona/graphs/contributors"><img src="https://contrib.rocks/image?repo=konnga/kona" alt="Colaboradores de Kona" /></a>
+[![Colaboradores de Kona](https://contrib.rocks/image?repo=konnga/kona&max=100)](https://github.com/konnga/kona/graphs/contributors)
 
 ---
 
 ## Siguientes lecturas
 
-[Agent Setup](docs/agent-setup.md) · [Skills & MCP](docs/agent-capabilities.md) · [Workspace](docs/workspace.md) · [Git Workspace](docs/git-workspace.md) · [Work Overview](docs/work-overview.md) · [Usage Dashboard](docs/usage-dashboard.md) · [Settings](docs/settings.md) · [Readiness](docs/readiness.md) · [Architecture Notes](.agents/notes/README.md)
+- [Agent Setup](docs/agent-setup.md) — Detección de CLI locales, instalador integrado, multicuenta y proveedores sin drift
+- [Skills & MCP](docs/agent-capabilities.md) — Gestión, sincronización y descubrimiento de Skills y servidores MCP
+- [Workspace](docs/workspace.md) — Paneles divididos, sesiones nativas, editor de código, terminal PTY y navegador integrado
+- [Git Workspace](docs/git-workspace.md) — Staging por bloque/línea, revisión de diffs en línea, conflictos 3-way, historial y PRs
+- [Work Overview](docs/work-overview.md) — Vista general multi-agente, subtareas en worktrees, colas DAG y roles
+- [Usage Dashboard](docs/usage-dashboard.md) — Analítica de tokens de 42 fuentes, precios personalizados y cuotas en la barra de estado
+- [Settings](docs/settings.md) — Temas visuales, preferencias y atajos de teclado
+- [Readiness](docs/readiness.md) — Matriz de integración de agentes, límites conocidos y comandos de verificación
+- [Architecture Notes](.agents/notes/README.md) — Decisiones de ingeniería y compromisos de diseño
 
 ---
 
