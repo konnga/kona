@@ -148,7 +148,7 @@ interface SettingEntry {
 }
 
 const settingEntries: SettingEntry[] = liveI18n(() => ([
-  { id: 'general-language', section: 'general', sectionLabel: t('通用'), label: t('语言'), terms: ['language', 'locale', '语言', '简体中文', '繁體中文', 'english', '日本語', '한국어'] },
+  { id: 'general-language', section: 'general', sectionLabel: t('通用'), label: t('语言'), terms: ['language', 'locale', '语言', '简体中文', 'english', '日本語', '한국어'] },
   { id: 'general-send-shortcut', section: 'general', sectionLabel: t('通用'), label: t('发送消息快捷键'), terms: ['enter', 'command', 'ctrl', '发送', '换行', '回车'] },
   { id: 'general-expand-process', section: 'general', sectionLabel: t('通用'), label: t('默认展开思考与工具过程'), terms: ['思考', '推理', '工具调用', '展开', '折叠'] },
   { id: 'general-keep-awake', section: 'general', sectionLabel: t('通用'), label: t('防休眠（Keep Awake）'), terms: ['防休眠', '休眠', '睡眠', 'caffeinate', 'awake', '保持唤醒'] },
