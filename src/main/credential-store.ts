@@ -10,20 +10,23 @@ export interface CredentialStore { read(): Promise<unknown>; write(value: unknow
 // Never fall back to a plaintext file when the OS key store is unavailable.
 export class EncryptedCredentialStore implements CredentialStore {
   constructor(private path: string, private label = 'WorkBuddy') {}
-  private available(): void {
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw new Error(t('系统密钥存储不可用，无法保存或读取 {0} 凭据。', { 0: this.label }))
+  private async available(): Promise<void> {
+    if (!await safeStorage.isAsyncEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw new Error(t('系统密钥存储不可用，无法保存或读取 {0} 凭据。', { 0: this.label }))
   }
   async read(): Promise<unknown> {
     let bytes: Buffer
     try { bytes = await readFile(this.path) }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw new Error(t('无法读取 {0} 配置。', { 0: this.label })) }
-    this.available()
-    try { return JSON.parse(safeStorage.decryptString(bytes)) }
+    await this.available()
+    try {
+      const { result } = await safeStorage.decryptStringAsync(bytes)
+      return JSON.parse(result)
+    }
     catch { throw new Error(t('{0} 配置无法解密，请检查系统密钥存储。原文件已保留。', { 0: this.label })) }
   }
   async write(value: unknown): Promise<void> {
-    this.available()
-    const encrypted = safeStorage.encryptString(JSON.stringify(value))
+    await this.available()
+    const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(value))
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 })
     const temporary = `${this.path}.${randomUUID()}.tmp`
     try { await writeFile(temporary, encrypted, { mode: 0o600, flag: 'wx' }); await rename(temporary, this.path) }
