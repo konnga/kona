@@ -5,6 +5,24 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
+for (const key of [
+  'CSC_LINK',
+  'CSC_KEY_PASSWORD',
+  'CSC_NAME',
+  'WIN_CSC_LINK',
+  'WIN_CSC_KEY_PASSWORD',
+  'APPLE_API_KEY',
+  'APPLE_API_KEY_ID',
+  'APPLE_API_ISSUER',
+  'APPLE_ID',
+  'APPLE_APP_SPECIFIC_PASSWORD',
+  'APPLE_TEAM_ID',
+]) {
+  if (typeof process.env[key] === 'string' && process.env[key].trim() === '') {
+    delete process.env[key]
+  }
+}
+
 const archFlag = process.argv.find(arg => arg.startsWith('--arch='))?.slice('--arch='.length)
   ?? (process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : undefined)
 const targetArch = archFlag || process.env.KONA_TARGET_ARCH || process.arch
@@ -13,9 +31,22 @@ if (targetArch !== 'arm64' && targetArch !== 'x64') throw new Error(`Unsupported
 const root = fileURLToPath(new URL('..', import.meta.url))
 const stage = join(root, '.package'), manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const require = createRequire(import.meta.url)
-const electronDist = join(dirname(require.resolve('electron/package.json')), 'dist')
-const installedVersion = (await readFile(join(electronDist, 'version'), 'utf8')).trim().replace(/^v/, '')
-if (installedVersion !== manifest.devDependencies.electron) throw new Error('Installed Electron does not match the pinned packaging version')
+const electronPkgPath = require.resolve('electron/package.json')
+const electronPkg = JSON.parse(await readFile(electronPkgPath, 'utf8'))
+if (electronPkg.version !== manifest.devDependencies.electron) {
+  throw new Error(`Installed Electron package (${electronPkg.version}) does not match the pinned packaging version (${manifest.devDependencies.electron})`)
+}
+const electronDist = join(dirname(electronPkgPath), 'dist')
+const electronDistVersionFile = join(electronDist, 'version')
+let useLocalElectronDist = false
+if (targetArch === process.arch && existsSync(electronDistVersionFile)) {
+  const distVersion = (await readFile(electronDistVersionFile, 'utf8')).trim().replace(/^v/, '')
+  if (distVersion !== manifest.devDependencies.electron) {
+    throw new Error(`Local Electron dist (${distVersion}) does not match the pinned packaging version (${manifest.devDependencies.electron})`)
+  }
+  useLocalElectronDist = true
+}
+const installedVersion = electronPkg.version
 
 const expectedPtyPrebuild = join(root, `out/main/native/node-pty/prebuilds/${process.platform}-${targetArch}`)
 const expectedPtyRelease = join(root, 'out/main/native/node-pty/build/Release')
@@ -55,7 +86,7 @@ const result = await build({
     appId: 'app.kona.desktop',
     productName: 'Kona',
     electronVersion: installedVersion,
-    ...(targetArch === process.arch ? { electronDist } : {}),
+    ...(useLocalElectronDist ? { electronDist } : {}),
     directories: { output: join(root, 'release') },
     files: ['out/**/*', 'licenses/**/*', 'package.json', '!node_modules/**/*'],
     asar: true,
