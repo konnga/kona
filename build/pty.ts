@@ -12,8 +12,15 @@ export function ptyAssetsPlugin(root: string): Plugin {
     await rm(target, { recursive: true, force: true }); await mkdir(target, { recursive: true })
     await cp(join(source, 'package.json'), join(target, 'package.json'))
     await cp(join(source, 'lib'), join(target, 'lib'), { recursive: true, filter: path => !/\.test\.|\.map$/.test(path) })
-    const prebuild = `prebuilds/${process.platform}-${process.arch}`, native = existsSync(join(source, prebuild)) ? prebuild : 'build/Release'
-    await cp(join(source, native), join(target, native), { recursive: true })
+    const targetArch = process.env.KONA_TARGET_ARCH || process.arch
+    const prebuild = `prebuilds/${process.platform}-${targetArch}`
+    const native = existsSync(join(source, prebuild))
+      ? prebuild
+      : targetArch === process.arch && existsSync(join(source, 'build/Release'))
+        ? 'build/Release'
+        : null
+    if (!native) throw new Error(`Missing native node-pty binary for ${process.platform}-${targetArch}`)
+    await cp(join(source, native), join(target, native), { recursive: true, filter: path => !/\.pdb$/i.test(path) })
     const helper = join(target, native, 'spawn-helper'); if (existsSync(helper)) await chmod(helper, 0o755)
   } }
 }

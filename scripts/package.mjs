@@ -1,8 +1,14 @@
 import { build } from 'electron-builder'
-import { cp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+
+const archFlag = process.argv.find(arg => arg.startsWith('--arch='))?.slice('--arch='.length)
+  ?? (process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : undefined)
+const targetArch = archFlag || process.env.KONA_TARGET_ARCH || process.arch
+if (targetArch !== 'arm64' && targetArch !== 'x64') throw new Error(`Unsupported target architecture: ${targetArch}`)
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const stage = join(root, '.package'), manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
@@ -10,6 +16,13 @@ const require = createRequire(import.meta.url)
 const electronDist = join(dirname(require.resolve('electron/package.json')), 'dist')
 const installedVersion = (await readFile(join(electronDist, 'version'), 'utf8')).trim().replace(/^v/, '')
 if (installedVersion !== manifest.devDependencies.electron) throw new Error('Installed Electron does not match the pinned packaging version')
+
+const expectedPtyPrebuild = join(root, `out/main/native/node-pty/prebuilds/${process.platform}-${targetArch}`)
+const expectedPtyRelease = join(root, 'out/main/native/node-pty/build/Release')
+if (!existsSync(expectedPtyPrebuild) && !(targetArch === process.arch && existsSync(expectedPtyRelease))) {
+  throw new Error(`Built output does not contain native node-pty binary for ${process.platform}-${targetArch}; run build with KONA_TARGET_ARCH=${targetArch}`)
+}
+
 await rm(stage, { recursive: true, force: true })
 await mkdir(stage, { recursive: true })
 await cp(join(root, 'out'), join(stage, 'out'), { recursive: true })
@@ -20,8 +33,16 @@ await cp(join(root, 'src/service/usage-adapters/NOTICE.md'), join(stage, 'licens
 await cp(join(root, 'node_modules/fzstd/LICENSE'), join(stage, 'licenses/fzstd.txt'))
 await cp(join(root, 'LICENSE'), join(stage, 'licenses/AGPL-3.0.txt'))
 await writeFile(join(stage, 'package.json'), JSON.stringify({
-  name: manifest.name, version: manifest.version, productName: 'Kona', type: 'module', main: manifest.main,
-  description: 'A desktop workspace for your agents', license: manifest.license, author: 'Kona', private: true,
+  name: manifest.name,
+  version: manifest.version,
+  productName: 'Kona',
+  type: 'module',
+  main: manifest.main,
+  description: 'A local-first desktop workbench for multi-agent coding',
+  homepage: 'https://github.com/konnga/kona',
+  license: manifest.license,
+  author: { name: 'Kona', email: 'kona@users.noreply.github.com' },
+  private: true,
 }, null, 2))
 const signed = process.env.KONA_SIGN_RELEASE === '1'
 if (signed && process.platform === 'darwin' && !process.env.CSC_NAME) throw new Error('Signed release requires CSC_NAME for a Developer ID Application identity')
@@ -31,11 +52,60 @@ const result = await build({
   projectDir: stage,
   publish: 'never',
   config: {
-    appId: 'app.kona.desktop', productName: 'Kona', electronVersion: installedVersion, electronDist,
+    appId: 'app.kona.desktop',
+    productName: 'Kona',
+    electronVersion: installedVersion,
+    ...(targetArch === process.arch ? { electronDist } : {}),
     directories: { output: join(root, 'release') },
-    files: ['out/**/*', 'licenses/**/*', 'package.json', '!node_modules/**/*'], asar: true, asarUnpack: ['out/main/native/node-pty/**/*'], npmRebuild: false,
-    mac: { target: ['dir', 'zip'], category: 'public.app-category.developer-tools', identity: signed ? process.env.CSC_NAME : null, hardenedRuntime: signed, notarize, icon: join(root, 'resources/icon.icns') },
-    win: { target: ['portable'], icon: join(root, 'resources/icon.png') }, linux: { target: ['AppImage'], category: 'Development', icon: join(root, 'resources/icon.png') },
+    files: ['out/**/*', 'licenses/**/*', 'package.json', '!node_modules/**/*'],
+    asar: true,
+    asarUnpack: ['out/main/native/node-pty/**/*'],
+    npmRebuild: false,
+    mac: {
+      target: [
+        { target: 'dmg', arch: [targetArch] },
+        { target: 'zip', arch: [targetArch] },
+      ],
+      category: 'public.app-category.developer-tools',
+      identity: signed ? process.env.CSC_NAME : '-',
+      hardenedRuntime: signed,
+      notarize,
+      icon: join(root, 'resources/icon.icns'),
+    },
+    dmg: {
+      artifactName: 'Kona-${version}-mac-${arch}.${ext}',
+    },
+    win: {
+      target: [
+        { target: 'nsis', arch: [targetArch] },
+        { target: 'zip', arch: [targetArch] },
+      ],
+      icon: join(root, 'resources/icon.png'),
+    },
+    nsis: {
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      createDesktopShortcut: true,
+      createStartMenuShortcut: true,
+      artifactName: 'Kona-${version}-win-${arch}.${ext}',
+    },
+    linux: {
+      target: [
+        { target: 'AppImage', arch: [targetArch] },
+        { target: 'deb', arch: [targetArch] },
+      ],
+      category: 'Development',
+      executableName: 'kona',
+      maintainer: 'Kona <kona@users.noreply.github.com>',
+      desktop: {
+        entry: {
+          Name: 'Kona',
+          Comment: 'Local-first desktop workbench for multi-agent coding',
+          StartupWMClass: 'kona',
+        },
+      },
+      icon: join(root, 'resources/icon.png'),
+    },
     artifactName: 'Kona-${version}-${os}-${arch}.${ext}',
   },
 })
