@@ -9,7 +9,6 @@
 <p>
   <a href="README.md">English</a> ·
   <b>简体中文</b> ·
-  <a href="README.zh-TW.md">繁體中文</a> ·
   <a href="README.ja.md">日本語</a> ·
   <a href="README.ko.md">한국어</a> ·
   <a href="README.es.md">Español</a>
@@ -260,23 +259,14 @@ pnpm verify --list   # 列出各模块专项验证脚本
 
 ---
 
+## 接下来看
+
+[Agent 接入](docs/zh-CN/agent-setup.md) · [Skills 与 MCP](docs/zh-CN/agent-capabilities.md) · [会话与工作区](docs/zh-CN/workspace.md) · [Git 工作区](docs/zh-CN/git-workspace.md) · [工作总览](docs/zh-CN/work-overview.md) · [用量看板](docs/zh-CN/usage-dashboard.md) · [设置说明](docs/zh-CN/settings.md) · [接入状态](docs/zh-CN/readiness.md) · [架构决策](.agents/notes/README.md)
+
+---
+
 ## 开源协议
 
 Kona 以 **[GNU Affero General Public License v3.0](LICENSE)**（`AGPL-3.0-only`）开源：修改后分发本软件，或通过网络向用户提供服务，都须以相同协议提供对应源码。
 
 仓库内随附的第三方数据与移植代码保留各自协议，详见 [`resources/licenses/`](resources/licenses) 与 [usage-adapters NOTICE](src/service/usage-adapters/NOTICE.md)。
-
----
-
-<sub>
-  <b>更多文档</b>：
-  <a href="docs/zh-CN/agent-setup.md">Agent 接入</a> ·
-  <a href="docs/zh-CN/agent-capabilities.md">Skills 与 MCP</a> ·
-  <a href="docs/zh-CN/workspace.md">会话与工作区</a> ·
-  <a href="docs/zh-CN/git-workspace.md">Git 工作区</a> ·
-  <a href="docs/zh-CN/work-overview.md">工作总览</a> ·
-  <a href="docs/zh-CN/usage-dashboard.md">用量看板</a> ·
-  <a href="docs/zh-CN/settings.md">设置说明</a> ·
-  <a href="docs/zh-CN/readiness.md">接入状态</a> ·
-  <a href=".agents/notes/README.md">架构决策</a>
-</sub>

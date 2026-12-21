@@ -5,7 +5,6 @@ export type MessageCatalog = Record<string, string>
 
 const LOADERS: Record<CatalogLocaleId, () => Promise<{ messages: MessageCatalog }>> = {
   en: () => import('./en'),
-  'zh-TW': () => import('./zh-TW'),
   ja: () => import('./ja'),
   ko: () => import('./ko'),
 }

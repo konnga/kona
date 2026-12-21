@@ -20,7 +20,6 @@ import { LocalePreferences, readStoredLocaleSync } from '../src/main/locale'
 test('zh-CN does not eagerly load non-Chinese translation catalogs', async () => {
   await ensureLocaleCatalog('zh-CN')
   assert.equal(isCatalogLoaded('en'), false)
-  assert.equal(isCatalogLoaded('zh-TW'), false)
   assert.equal(isCatalogLoaded('ja'), false)
   assert.equal(isCatalogLoaded('ko'), false)
   assert.equal(translateFor('zh-CN', '通用'), '通用')
@@ -30,9 +29,9 @@ test('resolveSystemLocale maps system locales to supported locales with English 
   assert.equal(resolveSystemLocale('zh-CN'), 'zh-CN')
   assert.equal(resolveSystemLocale('zh_CN'), 'zh-CN')
   assert.equal(resolveSystemLocale('zh-Hans-SG'), 'zh-CN')
-  assert.equal(resolveSystemLocale('zh-TW'), 'zh-TW')
-  assert.equal(resolveSystemLocale('zh_HK'), 'zh-TW')
-  assert.equal(resolveSystemLocale('zh-Hant-MO'), 'zh-TW')
+  assert.equal(resolveSystemLocale('zh-TW'), 'zh-CN')
+  assert.equal(resolveSystemLocale('zh_HK'), 'zh-CN')
+  assert.equal(resolveSystemLocale('zh-Hant-MO'), 'zh-CN')
   assert.equal(resolveSystemLocale('ja-JP'), 'ja')
   assert.equal(resolveSystemLocale('ja'), 'ja')
   assert.equal(resolveSystemLocale('ko-KR'), 'ko')
@@ -76,10 +75,6 @@ test('t() and liveI18n() dynamically react to locale changes and lazy catalog lo
     setLocale('ko')
     assert.notEqual(labels.general, '通用')
     assert.match(labels.minutesAgo(5), /5/)
-
-    await ensureLocaleCatalog('zh-TW')
-    setLocale('zh-TW')
-    assert.equal(translateFor('zh-CN', '通用'), '通用')
   } finally {
     setLocale(prev)
   }
@@ -119,7 +114,7 @@ test('LocalePreferences persists explicit selection and falls back to system loc
 })
 
 test('all translation catalogs preserve placeholders and match key sets', async () => {
-  const locales = ['en', 'zh-TW', 'ja', 'ko'] as const
+  const locales = ['en', 'ja', 'ko'] as const
   const catalogs = Object.fromEntries(
     await Promise.all(locales.map(async loc => [loc, await loadMessageCatalog(loc)] as const)),
   ) as Record<(typeof locales)[number], Record<string, string>>

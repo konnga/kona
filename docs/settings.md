@@ -8,7 +8,7 @@ Click the gear icon at the bottom of the sidebar to open Settings. Press `/` to 
 
 | Category | Options |
 | --- | --- |
-| General | UI language (Follow system / English / 简体中文 / 繁體中文 / 日本語 / 한국어), send-message shortcut, default expand thinking/tools, background completion & approval notifications, display currency, default history retention & isolated worktree for new sessions |
+| General | UI language (Follow system / English / 简体中文 / 日本語 / 한국어), send-message shortcut, default expand thinking/tools, background completion & approval notifications, display currency, default history retention & isolated worktree for new sessions |
 | Appearance | Light / Dark / System mode, built-in & custom themes, live miniature workbench preview, WCAG 4.5:1 contrast check & one-click fix, inline HEX/RGB editing, custom local fonts & code ligatures, density/font size, single-theme (v1) & light/dark pair (v2) JSON import/export |
 | Workspace | Sidebar & workspace layout, default workspace tab, conversation column width, reset layout, word wrap, editor line numbers, default diff view |
 | Shortcuts | Full platform-aware keyboard shortcut reference |

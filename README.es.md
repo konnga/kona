@@ -4,12 +4,11 @@
 
 # Kona
 
-**Un espacio de trabajo de escritorio sereno y local-first para todos tus agentes de programación.**
+**Diseñado para una gran experiencia multi-agente.**
 
 <p>
   <a href="README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="README.zh-TW.md">繁體中文</a> ·
   <a href="README.ja.md">日本語</a> ·
   <a href="README.ko.md">한국어</a> ·
   <b>Español</b>
@@ -260,23 +259,14 @@ Gracias a todas las personas que ayudan a diseñar, construir y mejorar Kona.
 
 ---
 
+## Siguientes lecturas
+
+[Agent Setup](docs/agent-setup.md) · [Skills & MCP](docs/agent-capabilities.md) · [Workspace](docs/workspace.md) · [Git Workspace](docs/git-workspace.md) · [Work Overview](docs/work-overview.md) · [Usage Dashboard](docs/usage-dashboard.md) · [Settings](docs/settings.md) · [Readiness](docs/readiness.md) · [Architecture Notes](.agents/notes/README.md)
+
+---
+
 ## Licencia
 
 Kona se distribuye bajo la licencia **[GNU Affero General Public License v3.0](LICENSE)** (`AGPL-3.0-only`). Si distribuyes versiones modificadas u ofreces el software como servicio en red, debes proporcionar el código fuente correspondiente bajo la misma licencia.
 
 Los datos de terceros y el código adaptado incluidos conservan sus respectivas licencias; consulta [`resources/licenses/`](resources/licenses) y [usage-adapters NOTICE](src/service/usage-adapters/NOTICE.md).
-
----
-
-<sub>
-  <b>Documentación</b>:
-  <a href="docs/agent-setup.md">Agent Setup</a> ·
-  <a href="docs/agent-capabilities.md">Skills &amp; MCP</a> ·
-  <a href="docs/workspace.md">Workspace</a> ·
-  <a href="docs/git-workspace.md">Git Workspace</a> ·
-  <a href="docs/work-overview.md">Work Overview</a> ·
-  <a href="docs/usage-dashboard.md">Usage Dashboard</a> ·
-  <a href="docs/settings.md">Settings</a> ·
-  <a href="docs/readiness.md">Readiness</a> ·
-  <a href=".agents/notes/README.md">Architecture Notes</a>
-</sub>

@@ -54,7 +54,7 @@ for (const file of walk(srcDir)) {
     if (layer === 'shared' && (targetLayer === 'main' || targetLayer === 'service' || targetLayer === 'renderer')) {
       violations.push(`[layer] src/${rel} must not import from src/${targetLayer}: ${specifier}`)
     }
-    if (isStatic && /^shared\/i18n\/messages\/(?:en|ja|ko|zh-TW)(?:\.ts)?$/.test(relFromSrc)) {
+    if (isStatic && /^shared\/i18n\/messages\/(?:en|ja|ko)(?:\.ts)?$/.test(relFromSrc)) {
       violations.push(`[lazy-i18n] src/${rel} statically imports locale catalog ${specifier}; use ensureLocaleCatalog()`)
     }
   }
