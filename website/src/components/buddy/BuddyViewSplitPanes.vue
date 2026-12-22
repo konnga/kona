@@ -42,17 +42,14 @@ watch(
   (step) => {
     if (step === 0) {
       focusedPane.value = 'left'
-      split.value = 50
       rightVerified.value = false
       leftApproved.value = false
     } else if (step === 1) {
       focusedPane.value = 'right'
-      split.value = 48
       rightVerified.value = true
       leftApproved.value = false
     } else {
       focusedPane.value = 'left'
-      split.value = 50
       rightVerified.value = true
       leftApproved.value = true
     }
@@ -162,7 +159,13 @@ watch(
 
               <div class="bvs-meta tabular">
                 <span class="bvs-meta-l"><Database :size="12" /> Usage 10.6k tok · 16:07 · 14s</span>
-                <BChip v-if="leftApproved" label="✓ Ready to merge" tone="success" class="bvs-chip" />
+                <BChip
+                  label="✓ Ready to merge"
+                  tone="success"
+                  class="bvs-chip"
+                  :class="{ shown: leftApproved }"
+                  :aria-hidden="!leftApproved || undefined"
+                />
               </div>
             </div>
           </BScrollArea>
@@ -295,7 +298,13 @@ watch(
 
               <div class="bvs-meta tabular">
                 <span class="bvs-meta-l"><Database :size="12" /> Usage 9.1k tok · 16:06 · 11s</span>
-                <BChip v-if="rightVerified" label="6/6 tests passed" tone="success" class="bvs-chip" />
+                <BChip
+                  label="6/6 tests passed"
+                  tone="success"
+                  class="bvs-chip"
+                  :class="{ shown: rightVerified }"
+                  :aria-hidden="!rightVerified || undefined"
+                />
               </div>
             </div>
           </BScrollArea>
@@ -354,19 +363,37 @@ watch(
   display: flex;
 }
 
-.bvs-split {
+.bvs-root .bvs-split.au-split-view {
   flex: 1;
   min-height: 0;
   min-width: 0;
-  --au-split-handle-size: 8px;
+  background: transparent;
+  overflow: visible;
 }
 
-.bvs-split :deep(.au-split-pane) {
+.bvs-root .bvs-split :deep(.au-split-primary) {
+  flex: 0 0 calc(var(--au-split-size, 50%) - 4px);
+}
+
+.bvs-root .bvs-split :deep(.au-split-primary),
+.bvs-root .bvs-split :deep(.au-split-secondary),
+.bvs-root .bvs-split :deep(.au-split-primary > .au-scroll-area-viewport),
+.bvs-root .bvs-split :deep(.au-split-secondary > .au-scroll-area-viewport) {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: visible;
+}
+
+.bvs-root .bvs-split :deep(.au-split-handle) {
+  flex: 0 0 8px;
+  border-left: 0;
+  background: transparent;
+}
+
+.bvs-root .bvs-split :deep(.au-split-handle > span) {
+  display: none;
 }
 
 .bvs-pane {
@@ -375,15 +402,15 @@ watch(
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--au-surface);
-  border: 1.5px solid var(--au-line);
+  border: 1px solid var(--au-line);
   overflow: hidden;
-  transition: border-color 240ms ease, box-shadow 240ms ease;
+  transition: border-color 220ms ease, box-shadow 220ms ease;
 }
 
 .bvs-pane.focused {
-  border-color: color-mix(in srgb, var(--au-accent) 68%, transparent);
+  border-color: color-mix(in srgb, var(--au-accent) 68%, var(--au-line));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--au-accent) 18%, transparent);
 }
 
@@ -582,6 +609,7 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 24px;
   font-size: 11.5px;
   color: var(--au-text-tertiary);
 }
@@ -593,8 +621,15 @@ watch(
 }
 
 .bvs-chip {
-  transform: scale(0.86);
+  opacity: 0;
+  transform: scale(0.82) translateY(2px);
   transform-origin: right center;
+  transition: opacity 220ms ease, transform 240ms ease;
+}
+
+.bvs-chip.shown {
+  opacity: 1;
+  transform: scale(0.86) translateY(0);
 }
 
 .bvs-comp-wrap {

@@ -65,7 +65,7 @@ import {
 const CHANGE_SYNC_MS = 120
 
 const props = withDefaults(defineProps<{ text: string; path: string; editable: boolean; wrap?: boolean; disabled?: boolean; showLineNumbers?: boolean; range?: readonly [number, number] | null }>(), { showLineNumbers: true })
-const emit = defineEmits<{ change: [text: string]; save: []; find: [query?: string]; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
+const emit = defineEmits<{ change: [text: string]; save: []; blur: []; find: [query?: string]; selectLine: [line: number, extend: boolean]; quote: [payload: { text: string; startLine: number; endLine: number }] }>()
 const host = ref<HTMLElement>()
 const scrollArea = ref<InstanceType<typeof BScrollArea>>()
 const scrollTarget = ref<HTMLElement | null>(null)
@@ -442,7 +442,7 @@ function openReplace() {
   openReplacePanel(editor)
 }
 
-defineExpose({ revealLine, focus: () => editor?.focus(), openFind, openReplace, flush })
+defineExpose({ revealLine, focus: () => editor?.focus(), hasFocus: () => Boolean(editor?.hasFocus), openFind, openReplace, flush })
 
 onMounted(() => {
   if (!host.value) return
@@ -476,7 +476,7 @@ onMounted(() => {
           copy: handleCopyEvent,
           cut: handleCutEvent,
           paste: handlePasteEvent,
-          blur: () => { flush() },
+          blur: () => { flush(); emit('blur') },
         }),
         keymap.of([
           { key: 'Mod-s', preventDefault: true, run: () => { flush(); if (props.editable && !props.disabled) emit('save'); return true } },

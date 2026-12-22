@@ -9,6 +9,8 @@ import ComposerModelPicker from './components/ComposerModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
+import AppUpdateBanner from './components/AppUpdateBanner.vue'
+import { useAppUpdate } from './composables/use-app-update'
 import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
@@ -112,6 +114,7 @@ import { NATIVE_HISTORY_AGENTS } from '../../shared/native-history'
 import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '../../shared/agent-models'
 
 const work = useWorkbench()
+const appUpdate = useAppUpdate()
 const appMessage = provideAppMessage()
 const appToast = provideAppToast(appMessage)
 async function detectAgentsWithMessage() {
@@ -245,6 +248,10 @@ const navigationToggle = ref<InstanceType<typeof ActionButton>>()
 let drawerOpener: HTMLElement | null = null
 let afterSessionMenu: { id: string; action: 'search' | 'rename' } | null = null
 let preferencesReturn: HTMLElement | null = null
+function openUpdateDetails() {
+  preferencesSection.value = 'about'
+  openPreferences()
+}
 function openPreferences() {
   if (preferencesOpen.value) return
   preferencesReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -2454,7 +2461,8 @@ useWorkbenchShortcuts({
     </Teleport>
     <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :hidden="preferencesOpen" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
     <div id="floating-workspace-host" class="floating-workspace-host" />
-    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
+    <AppUpdateBanner :update="appUpdate.state.value" :visible="appUpdate.bannerVisible.value && !preferencesOpen" @details="openUpdateDetails" @download="appUpdate.downloadUpdate()" @install="appUpdate.installUpdate()" @dismiss="appUpdate.dismissBanner()" />
+    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
     <BSheet v-model:open="sidebarOpen" class="navigation-sheet" :title="t('会话')" description="" side="left" @close-auto-focus="restoreDrawerFocus">
       <ActionButton variant="ghost" class="new-conversation" :label="t('新会话')" shortcut="newConversation" @click="newConversation"><SquarePen aria-hidden="true" /> {{ t('新会话') }}</ActionButton>
       <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />{{ t('总览') }} {{ pendingCount || '' }}</BButton>

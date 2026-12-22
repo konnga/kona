@@ -36,7 +36,7 @@ const TOOLS = [
   },
   {
     name: 'kona_dispatch_worker',
-    description: 'Dispatch a child worker agent (read-only analysis or isolated Git worktree development). Results are automatically delivered back to the parent session when done.',
+    description: 'Dispatch a child worker agent (read-only analysis or isolated Git worktree development). Use deliveryMode="silent" when the parent does not need an automatic wake-up, and keep contextMode="compact" by default to save tokens.',
     inputSchema: {
       type: 'object',
       required: ['agentId', 'title', 'goal', 'mode'],
@@ -47,6 +47,8 @@ const TOOLS = [
         goal: { type: 'string', description: 'Concrete task specification and acceptance expectations.' },
         mode: { type: 'string', enum: ['readonly', 'worktree'], description: 'readonly for parallel analysis/review; worktree for isolated code edits.' },
         model: { type: 'string', description: 'Optional model override.' },
+        deliveryMode: { type: 'string', enum: ['auto', 'silent'], description: 'Optional delivery mode: auto wakes parent with batched summary; silent keeps result in collaboration bar without replaying parent context.' },
+        contextMode: { type: 'string', enum: ['compact', 'full'], description: 'Optional workspace context injection mode (default compact).' },
       },
       additionalProperties: false,
     },
@@ -117,6 +119,8 @@ async function handleToolCall(name: string, args: Record<string, unknown>): Prom
         goal: String(args.goal ?? ''),
         mode: args.mode === 'worktree' ? 'worktree' : 'readonly',
         ...(typeof args.model === 'string' && args.model.trim() ? { model: args.model.trim() } : {}),
+        ...(args.deliveryMode === 'auto' || args.deliveryMode === 'silent' ? { deliveryMode: args.deliveryMode } : {}),
+        ...(args.contextMode === 'compact' || args.contextMode === 'full' ? { contextMode: args.contextMode } : {}),
       },
     })
   }

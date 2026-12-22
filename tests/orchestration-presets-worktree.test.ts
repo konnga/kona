@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { Store } from '../src/service/store'
 import { PlatformGovernanceService } from '../src/service/platform-governance'
-import { OrchestrationService } from '../src/service/orchestration'
+import { OrchestrationService, type OrchestrationLimits } from '../src/service/orchestration'
 import { prepareWorkspace } from '../src/service/workspace'
 import type { CreateSession, Session, SessionUsage } from '../src/shared/protocol'
 
@@ -18,7 +18,7 @@ function gitSync(cwd: string, args: string[]): string {
   }).trim()
 }
 
-function setupTestEnv() {
+function setupTestEnv(options?: { limits?: Partial<OrchestrationLimits> }) {
   const root = mkdtempSync(join(tmpdir(), 'kona-orch-test-'))
   const home = join(root, 'home')
   const repo = join(root, 'repo')
@@ -36,6 +36,7 @@ function setupTestEnv() {
 
   const sent: { id: string; text: string }[] = []
   let busyIds = new Set<string>()
+  let spendState = { dailyUsd: 0, monthlyUsd: 0 }
   const usageMap = new Map<string, SessionUsage>()
 
   const createSession = async (input: CreateSession): Promise<Session> => {
@@ -50,7 +51,7 @@ function setupTestEnv() {
     archive: (id, archived) => { store.archive(id, archived) },
     isSessionBusy: id => busyIds.has(id),
     hasActiveTerminal: () => false,
-    dailyAndMonthlySpend: async () => ({ dailyUsd: 0, monthlyUsd: 0 }),
+    dailyAndMonthlySpend: async () => spendState,
     agentSpend30d: async () => ({}),
     dispatchAutoReview: async () => {},
     isWorkerOrReviewSession: () => false,
@@ -67,7 +68,7 @@ function setupTestEnv() {
     sessionUsage: id => usageMap.get(id) ?? {},
     pendingRequests: () => [],
     notifyChanged: () => {},
-  })
+  }, options?.limits)
 
   const cleanup = () => {
     orchestration.close()
@@ -85,6 +86,7 @@ function setupTestEnv() {
     orchestration,
     sent,
     setBusy: (ids: string[]) => { busyIds = new Set(ids) },
+    setSpend: (dailyUsd: number, monthlyUsd: number) => { spendState = { dailyUsd, monthlyUsd } },
     setUsage: (id: string, usage: SessionUsage) => { usageMap.set(id, usage) },
     createSession,
     cleanup,
@@ -370,6 +372,234 @@ test('compact context trims workspace bundle and model tiering records real cros
     // Model tiering saves cost (USD) via cheaper rate without misreporting offloaded tokens as eliminated tokens
     assert.equal(tieringBucket.tokensSaved, 0)
     assert.ok(tieringBucket.costSavedUsd > 0.1)
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('readonly workers queued while parent is busy drain in FIFO order with bounded concurrency and no deadlock', async () => {
+  const env = setupTestEnv({ limits: { maxConcurrentPerParent: 2 } })
+  try {
+    const parent = await env.createSession({ projectId: env.project.id, agentId: 'claude', isolated: false })
+    env.setBusy([parent.id])
+
+    const w1 = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'codex',
+      title: 'Research 1',
+      goal: 'Inspect module A',
+      mode: 'readonly',
+    })
+    const w2 = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'dsh',
+      title: 'Research 2',
+      goal: 'Inspect module B',
+      mode: 'readonly',
+    })
+    const w3 = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'dsh',
+      title: 'Research 3',
+      goal: 'Inspect module C',
+      mode: 'readonly',
+    })
+
+    // While parent is busy, all 3 readonly workers remain queued without sending prompts yet.
+    assert.equal(w1.status, 'queued')
+    assert.equal(w2.status, 'queued')
+    assert.equal(w3.status, 'queued')
+    assert.equal(env.sent.length, 0)
+
+    // Parent finishes -> first 2 launch in FIFO order (w1, w2) with preserved workspace context; w3 stays queued.
+    env.setBusy([])
+    await env.orchestration.onSessionFinished(parent.id, 'completed')
+    assert.deepEqual(
+      env.sent.map(m => m.id),
+      [w1.childSessionId, w2.childSessionId],
+    )
+    assert.match(env.sent[0]!.text, /工作目录：/)
+    const afterParentFinish = env.orchestration.listWorkers(parent.id)
+    assert.equal(afterParentFinish.find(w => w.id === w1.id)?.status, 'running')
+    assert.equal(afterParentFinish.find(w => w.id === w2.id)?.status, 'running')
+    assert.equal(afterParentFinish.find(w => w.id === w3.id)?.status, 'queued')
+
+    // w1 completes -> frees a slot -> w3 immediately starts; barrier still holds delivery to parent.
+    await env.orchestration.onSessionFinished(w1.childSessionId, 'completed')
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 0)
+    assert.equal(env.sent.some(m => m.id === w3.childSessionId), true)
+    assert.equal(env.orchestration.listWorkers(parent.id).find(w => w.id === w3.id)?.status, 'running')
+
+    // w2 completes -> w3 still running -> barrier holds.
+    await env.orchestration.onSessionFinished(w2.childSessionId, 'completed')
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 0)
+
+    // w3 completes -> single batched wake-up in FIFO order (Research 1, 2, 3).
+    await env.orchestration.onSessionFinished(w3.childSessionId, 'completed')
+    const parentMsgs = env.sent.filter(m => m.id === parent.id)
+    assert.equal(parentMsgs.length, 1)
+    const msg = parentMsgs[0]!.text
+    assert.ok(msg.indexOf('Research 1') < msg.indexOf('Research 2'))
+    assert.ok(msg.indexOf('Research 2') < msg.indexOf('Research 3'))
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('stopping a running worker drains queued workers and unblocks batch delivery', async () => {
+  const env = setupTestEnv({ limits: { maxConcurrentPerParent: 1 } })
+  try {
+    const parent = await env.createSession({ projectId: env.project.id, agentId: 'claude', isolated: false })
+    const w1 = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'codex',
+      title: 'Worker 1',
+      goal: 'Task 1',
+      mode: 'readonly',
+    })
+    const w2 = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'dsh',
+      title: 'Worker 2',
+      goal: 'Task 2',
+      mode: 'readonly',
+    })
+    assert.equal(w1.status, 'running')
+    assert.equal(w2.status, 'queued')
+
+    await env.orchestration.stopWorker(w1.id)
+    assert.equal(env.orchestration.listWorkers(parent.id).find(w => w.id === w2.id)?.status, 'running')
+    assert.equal(env.sent.some(m => m.id === w2.childSessionId), true)
+
+    await env.orchestration.onSessionFinished(w2.childSessionId, 'completed')
+    const parentMsgs = env.sent.filter(m => m.id === parent.id)
+    assert.equal(parentMsgs.length, 1)
+    assert.match(parentMsgs[0]!.text, /Worker 2/)
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('askCaller flushes queued question when busy parent finishes and enforces per-worker question limit', async () => {
+  const env = setupTestEnv({ limits: { maxQuestionsPerWorker: 2 } })
+  try {
+    const parent = await env.createSession({ projectId: env.project.id, agentId: 'claude', isolated: false })
+    const worker = await env.orchestration.dispatchWorker({
+      parentSessionId: parent.id,
+      agentId: 'dsh',
+      title: 'Worker Q',
+      goal: 'Build feature',
+      mode: 'readonly',
+    })
+
+    // Parent becomes busy right when child asks a question -> wake-up is deferred, not dropped.
+    env.setBusy([parent.id])
+    const q1 = env.orchestration.askCaller(worker.childSessionId, 'Use SQLite or JSON?', ['SQLite', 'JSON'])
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 0)
+
+    // Parent finishes its turn -> deferred question is immediately flushed to parent once.
+    env.setBusy([])
+    await env.orchestration.onSessionFinished(parent.id, 'completed')
+    const wakes = env.sent.filter(m => m.id === parent.id)
+    assert.equal(wakes.length, 1)
+    assert.match(wakes[0]!.text, /Use SQLite or JSON\?/)
+
+    // A second parent idle event does not duplicate the same question wake-up.
+    await env.orchestration.onSessionFinished(parent.id, 'completed')
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 1)
+
+    // Reply and allow up to maxQuestionsPerWorker (2), then block the 3rd question.
+    env.orchestration.replyQuestion(worker.id, q1.id, 'Use SQLite', 'caller')
+    const q2 = env.orchestration.askCaller(worker.childSessionId, 'Add index?')
+    assert.ok(q2.id)
+    assert.throws(() => env.orchestration.askCaller(worker.childSessionId, 'Third question?'))
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('guardrails enforce budget circuit breaker, pending cap, auto-delivery round cap, and total delivery char cap', async () => {
+  const env = setupTestEnv({
+    limits: {
+      maxConcurrentPerParent: 4,
+      maxPendingPerParent: 3,
+      maxAutoDeliveryRounds: 2,
+      maxDeliveryTotalChars: 1200,
+      maxDeliveryWorkerChars: 1000,
+      minDeliveryWorkerChars: 300,
+    },
+  })
+  try {
+    const parent = await env.createSession({ projectId: env.project.id, agentId: 'claude', isolated: false })
+
+    // 1. Budget circuit breaker blocks dispatch when pauseQueueOnExceed is enabled and budget exceeded
+    const cfg = env.governance.getSettings()
+    env.governance.saveSettings({
+      ...cfg,
+      budget: { dailyLimitUsd: 5, monthlyLimitUsd: null, pauseQueueOnExceed: true },
+    })
+    env.setSpend(6.2, 6.2)
+    await assert.rejects(
+      () => env.orchestration.dispatchWorker({
+        parentSessionId: parent.id,
+        agentId: 'dsh',
+        title: 'Blocked by budget',
+        goal: 'Should not launch',
+        mode: 'readonly',
+      }),
+      /预算/,
+    )
+    assert.ok(env.governance.listAudit(10, 'tool', parent.id).some(a => a.outcome === 'denied'))
+
+    // Clear budget block for subsequent checks
+    env.setSpend(0, 0)
+
+    // 2. Pending worker cap blocks runaway fan-out
+    const b1 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'B1', goal: 'G1', mode: 'readonly' })
+    const b2 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'B2', goal: 'G2', mode: 'readonly' })
+    const b3 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'B3', goal: 'G3', mode: 'readonly' })
+    await assert.rejects(
+      () => env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'B4', goal: 'G4', mode: 'readonly' }),
+      /上限/,
+    )
+
+    // 3. Total delivery char cap bounds multi-worker summary payload (Round 1)
+    for (const w of [b1, b2, b3]) {
+      env.store.put({
+        id: `msg-${w.id}`,
+        sessionId: w.childSessionId,
+        runId: `run-${w.id}`,
+        kind: 'assistant',
+        title: '',
+        text: 'X'.repeat(1500),
+        state: 'done',
+        createdAt: Date.now(),
+      })
+      await env.orchestration.onSessionFinished(w.childSessionId, 'completed')
+    }
+    const round1Msgs = env.sent.filter(m => m.id === parent.id)
+    assert.equal(round1Msgs.length, 1)
+    // 3 workers share maxDeliveryTotalChars=1200 -> each summary truncated to ~400 chars (well below 3 * 1000)
+    assert.ok(round1Msgs[0]!.text.length < 1800, `Expected bounded batch message, got ${round1Msgs[0]!.text.length}`)
+
+    // 4. Round 2 succeeds automatically, Round 3 pauses automatic wake-up until user intervenes
+    const r2 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'R2', goal: 'G', mode: 'readonly' })
+    await env.orchestration.onSessionFinished(r2.childSessionId, 'completed')
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 2)
+
+    const r3 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'R3', goal: 'G', mode: 'readonly' })
+    await env.orchestration.onSessionFinished(r3.childSessionId, 'completed')
+    // Round 3 did NOT auto-wake parent; result stays undelivered for manual confirmation
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 2)
+    assert.equal(env.orchestration.listWorkers(parent.id).find(w => w.id === r3.id)?.delivered, false)
+
+    // Manual deliverWorker wakes parent and re-arms the auto-delivery round counter
+    await env.orchestration.deliverWorker(r3.id)
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 3)
+
+    const r4 = await env.orchestration.dispatchWorker({ parentSessionId: parent.id, agentId: 'dsh', title: 'R4', goal: 'G', mode: 'readonly' })
+    await env.orchestration.onSessionFinished(r4.childSessionId, 'completed')
+    assert.equal(env.sent.filter(m => m.id === parent.id).length, 4)
   } finally {
     env.cleanup()
   }

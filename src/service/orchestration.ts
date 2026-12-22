@@ -188,6 +188,39 @@ function roleLabel(role: CollaborationRole): string {
   }
 }
 
+export interface OrchestrationLimits {
+  maxConcurrentPerParent: number
+  maxPendingPerParent: number
+  maxAutoDeliveryRounds: number
+  maxQuestionsPerWorker: number
+  maxDeliveryTotalChars: number
+  maxDeliveryWorkerChars: number
+  minDeliveryWorkerChars: number
+}
+
+export const DEFAULT_ORCHESTRATION_LIMITS: Readonly<OrchestrationLimits> = {
+  maxConcurrentPerParent: 3,
+  maxPendingPerParent: 8,
+  maxAutoDeliveryRounds: 5,
+  maxQuestionsPerWorker: 3,
+  maxDeliveryTotalChars: 6000,
+  maxDeliveryWorkerChars: 2000,
+  minDeliveryWorkerChars: 400,
+}
+
+const ACTIVE_WORKER_STATUSES: ReadonlySet<OrchestrationWorker['status']> = new Set([
+  'running',
+  'awaiting_approval',
+  'awaiting_caller',
+])
+
+const PENDING_WORKER_STATUSES: ReadonlySet<OrchestrationWorker['status']> = new Set([
+  'queued',
+  'running',
+  'awaiting_approval',
+  'awaiting_caller',
+])
+
 export class OrchestrationService {
   private workers: OrchestrationWorker[]
   private reviews: BlindReviewSession[]
@@ -196,13 +229,21 @@ export class OrchestrationService {
   private savings: TokenSavingsEvent[]
   private sessionWaiters = new Map<string, Set<() => void>>()
   private activeReviewJobs = new Set<string>()
+  private queuedPrompts = new Map<string, string>()
+  private wokenQuestionIds = new Set<string>()
+  private autoDeliveryRounds = new Map<string, number>()
+  private wakingParents = new Set<string>()
+  private pausedDeliveryAuditKeys = new Map<string, string>()
+  private readonly limits: OrchestrationLimits
   private closed = false
 
   constructor(
     private readonly store: Store,
     private readonly governance: PlatformGovernanceService,
     private readonly host: OrchestrationHost,
+    limits?: Partial<OrchestrationLimits>,
   ) {
+    this.limits = { ...DEFAULT_ORCHESTRATION_LIMITS, ...limits }
     this.workers = this.loadJson<OrchestrationWorker[]>(WORKERS_KEY, [])
     this.reviews = this.loadJson<BlindReviewSession[]>(BLIND_REVIEWS_KEY, [])
     this.customPresets = this.loadJson<CollaborationPreset[]>(PRESETS_KEY, [])
@@ -800,10 +841,24 @@ export class OrchestrationService {
     }
   }
 
+  resetAutoDeliveryRounds(parentSessionId: string): void {
+    this.autoDeliveryRounds.delete(parentSessionId)
+    this.pausedDeliveryAuditKeys.delete(parentSessionId)
+  }
+
   removeSessionReferences(sessionId: string): void {
-    const beforeWorkers = this.workers.length
-    this.workers = this.workers.filter(w => w.parentSessionId !== sessionId && w.childSessionId !== sessionId)
-    if (this.workers.length !== beforeWorkers) this.saveWorkers()
+    const removed = this.workers.filter(w => w.parentSessionId === sessionId || w.childSessionId === sessionId)
+    if (removed.length) {
+      for (const worker of removed) {
+        this.queuedPrompts.delete(worker.id)
+        for (const q of worker.questions) this.wokenQuestionIds.delete(q.id)
+      }
+      this.workers = this.workers.filter(w => w.parentSessionId !== sessionId && w.childSessionId !== sessionId)
+      this.saveWorkers()
+    }
+    this.autoDeliveryRounds.delete(sessionId)
+    this.pausedDeliveryAuditKeys.delete(sessionId)
+    this.wakingParents.delete(sessionId)
     if (sessionId in this.sessionPresets) {
       delete this.sessionPresets[sessionId]
       this.saveSessionPresets()
@@ -853,6 +908,42 @@ export class OrchestrationService {
     const title = input.title.trim().slice(0, 120) || input.goal.replace(/\s+/g, ' ').slice(0, 48)
     const goal = input.goal.trim().slice(0, 16000)
     if (!goal) throw new Error(t('请填写子任务目标。'))
+
+    const pendingCount = this.workers.filter(
+      w => w.parentSessionId === parent.id && PENDING_WORKER_STATUSES.has(w.status),
+    ).length
+    if (pendingCount >= this.limits.maxPendingPerParent) {
+      this.governance.recordAudit({
+        sessionId: parent.id,
+        sessionTitle: parent.title,
+        projectId: parent.projectId,
+        agentId: input.agentId,
+        kind: 'tool',
+        action: t('子任务派发达到上限已拦截'),
+        target: `${title} → ${input.agentId}`,
+        outcome: 'denied',
+        detail: t('当前父会话已有 {0} 个未完成子任务（上限 {1}）', { 0: pendingCount, 1: this.limits.maxPendingPerParent }),
+      })
+      throw new Error(t('当前会话未完成子任务已达上限（{0} 个），请等待部分完成或停止后再派发。', { 0: this.limits.maxPendingPerParent }))
+    }
+
+    const budget = await this.governance.budgetStatus().catch(() => null)
+    if (budget?.shouldPauseQueue) {
+      this.governance.recordAudit({
+        sessionId: parent.id,
+        sessionTitle: parent.title,
+        projectId: parent.projectId,
+        agentId: input.agentId,
+        kind: 'tool',
+        action: t('预算超限已拦截子 Agent 派发'),
+        target: `${title} → ${input.agentId}`,
+        outcome: 'denied',
+        detail: budget.dailyExceeded
+          ? t('今日支出 ${0} 已达上限 ${1}', { 0: budget.dailySpendUsd.toFixed(2), 1: budget.dailyLimitUsd?.toFixed(2) ?? '-' })
+          : t('本月支出 ${0} 已达上限 ${1}', { 0: budget.monthlySpendUsd.toFixed(2), 1: budget.monthlyLimitUsd?.toFixed(2) ?? '-' }),
+      })
+      throw new Error(t('已超出预算上限，已暂停自动派发新子 Agent。请在「治理与巡检」中调整预算后再试。'))
+    }
 
     const boundPreset = this.sessionPreset(parent.id)
     const deliveryMode: WorkerDeliveryMode = input.deliveryMode ?? boundPreset?.deliveryMode ?? 'auto'
@@ -929,10 +1020,10 @@ export class OrchestrationService {
       }
       contextText = compactText
     }
-    // Worktree workers start immediately in parallel; readonly workers wait if parent's cwd is busy.
-    if (worker.mode === 'worktree' || !this.host.isSessionBusy(parent.id)) {
-      this.startWorkerRun(worker, this.buildWorkerPrompt(worker, undefined, contextText))
-    } else {
+    const prompt = this.buildWorkerPrompt(worker, undefined, contextText)
+    this.queuedPrompts.set(worker.id, prompt)
+    await this.drainParent(parent.id)
+    if (worker.status === 'queued') {
       this.host.notifyChanged(parent.id)
     }
     return structuredClone(worker)
@@ -940,28 +1031,33 @@ export class OrchestrationService {
 
   private startWorkerRun(worker: OrchestrationWorker, promptOverride?: string): void {
     if (this.closed) return
+    const queuedPrompt = this.queuedPrompts.get(worker.id)
+    this.queuedPrompts.delete(worker.id)
     worker.status = 'running'
     this.saveWorkers()
     this.host.notifyChanged(worker.parentSessionId)
-    const prompt = promptOverride ?? this.buildWorkerPrompt(worker)
+    const prompt = promptOverride ?? queuedPrompt ?? this.buildWorkerPrompt(worker)
     void this.host.send(worker.childSessionId, prompt).catch(error => {
       worker.status = 'failed'
       worker.endedAt = Date.now()
       worker.summary = error instanceof Error ? error.message : t('子任务启动失败。')
       this.saveWorkers()
       this.host.notifyChanged(worker.parentSessionId)
+      void this.drainParent(worker.parentSessionId)
     })
   }
 
   async stopWorker(workerId: string): Promise<OrchestrationWorker> {
     const worker = this.workers.find(w => w.id === workerId)
     if (!worker) throw new Error(t('协作子任务不存在。'))
+    this.queuedPrompts.delete(worker.id)
     await this.host.stop(worker.childSessionId)
     worker.status = 'cancelled'
     worker.endedAt = Date.now()
     worker.delivered = true
     this.saveWorkers()
     this.host.notifyChanged(worker.parentSessionId)
+    await this.drainParent(worker.parentSessionId)
     return structuredClone(worker)
   }
 
@@ -973,6 +1069,8 @@ export class OrchestrationService {
     if (this.host.isSessionBusy(worker.childSessionId)) {
       await this.host.stop(worker.childSessionId)
     }
+    this.queuedPrompts.delete(worker.id)
+    this.resetAutoDeliveryRounds(worker.parentSessionId)
     worker.attempts += 1
     worker.endedAt = null
     worker.delivered = false
@@ -987,6 +1085,9 @@ export class OrchestrationService {
   askCaller(childSessionId: string, question: string, options: string[] = []): WorkerQuestion {
     const worker = this.workers.find(w => w.childSessionId === childSessionId)
     if (!worker) throw new Error(t('当前会话不是协作子任务。'))
+    if (worker.questions.length >= this.limits.maxQuestionsPerWorker) {
+      throw new Error(t('单个子任务提问次数已达上限（{0} 次），请基于已有上下文直接完成或列出假设后收尾。', { 0: this.limits.maxQuestionsPerWorker }))
+    }
     const trimmed = question.trim().slice(0, 2000)
     if (!trimmed) throw new Error(t('问题内容不能为空。'))
     const entry: WorkerQuestion = {
@@ -1002,14 +1103,14 @@ export class OrchestrationService {
     worker.status = 'awaiting_caller'
     this.saveWorkers()
     this.host.notifyChanged(worker.parentSessionId)
-    if (!this.host.isSessionBusy(worker.parentSessionId)) {
-      void this.wakeParentForQuestion(worker, entry)
-    }
+    void this.drainParent(worker.parentSessionId)
     return structuredClone(entry)
   }
 
-  private async wakeParentForQuestion(worker: OrchestrationWorker, q: WorkerQuestion): Promise<void> {
-    if (this.closed || this.host.isSessionBusy(worker.parentSessionId)) return
+  private async wakeParentForQuestion(worker: OrchestrationWorker, q: WorkerQuestion): Promise<boolean> {
+    if (this.closed || this.host.isSessionBusy(worker.parentSessionId)) return false
+    const parent = (() => { try { return this.store.session(worker.parentSessionId) } catch { return null } })()
+    if (!parent || parent.archived) return false
     const opts = q.options.length ? t('\n候选选项：{0}', { 0: q.options.map((o, i) => `${i + 1}. ${o}`).join(' / ') }) : ''
     const msg = [
       t('[子 Agent 业务提问 · {0} ({1})]', { 0: worker.title, 1: worker.agentId }),
@@ -1020,8 +1121,10 @@ export class OrchestrationService {
     ].join('\n')
     try {
       await this.host.send(worker.parentSessionId, msg)
+      return true
     } catch {
       // User can still reply inline directly above the composer.
+      return false
     }
   }
 
@@ -1029,7 +1132,8 @@ export class OrchestrationService {
     const worker = this.workers.find(w => w.id === workerId)
     const q = worker?.questions.find(item => item.id === questionId && !item.answer)
     if (!worker || !q) throw new Error(t('未找到待回答的子任务问题。'))
-    await this.wakeParentForQuestion(worker, q)
+    const sent = await this.wakeParentForQuestion(worker, q)
+    if (sent) this.wokenQuestionIds.add(q.id)
   }
 
   replyQuestion(workerId: string, questionId: string, answer: string, by: 'caller' | 'user'): OrchestrationWorker {
@@ -1058,6 +1162,52 @@ export class OrchestrationService {
       worker.status = nextStatus
       this.saveWorkers()
       this.host.notifyChanged(worker.parentSessionId)
+      if (nextStatus === 'awaiting_caller') {
+        void this.drainParent(worker.parentSessionId)
+      }
+    }
+  }
+
+  private async drainParent(parentSessionId: string): Promise<void> {
+    if (this.closed) return
+
+    // 1. Start eligible queued workers in FIFO order up to per-parent concurrency limit.
+    let activeCount = this.workers.filter(
+      w => w.parentSessionId === parentSessionId && ACTIVE_WORKER_STATUSES.has(w.status),
+    ).length
+    const queuedFifo = this.workers
+      .filter(w => w.parentSessionId === parentSessionId && w.status === 'queued')
+      .reverse()
+    const parentBusy = this.host.isSessionBusy(parentSessionId)
+    for (const candidate of queuedFifo) {
+      if (activeCount >= this.limits.maxConcurrentPerParent) break
+      // Readonly workers share parent's cwd, so wait until parent finishes its active turn.
+      if (candidate.mode === 'readonly' && parentBusy) continue
+      this.startWorkerRun(candidate)
+      activeCount += 1
+    }
+
+    // 2. Wake idle parent for pending unanswered child questions or batched worker results.
+    if (this.host.isSessionBusy(parentSessionId) || this.wakingParents.has(parentSessionId)) return
+    this.wakingParents.add(parentSessionId)
+    try {
+      if (this.closed || this.host.isSessionBusy(parentSessionId)) return
+      const waitingFifo = this.workers
+        .filter(w => w.parentSessionId === parentSessionId && w.status === 'awaiting_caller')
+        .reverse()
+      for (const worker of waitingFifo) {
+        const openQuestion = worker.questions.find(q => !q.answer && !this.wokenQuestionIds.has(q.id))
+        if (!openQuestion) continue
+        this.wokenQuestionIds.add(openQuestion.id)
+        const sent = await this.wakeParentForQuestion(worker, openQuestion)
+        if (!sent) {
+          this.wokenQuestionIds.delete(openQuestion.id)
+        }
+        return
+      }
+      await this.deliverCompletedWorkers(parentSessionId)
+    } finally {
+      this.wakingParents.delete(parentSessionId)
     }
   }
 
@@ -1069,7 +1219,7 @@ export class OrchestrationService {
       for (const resolve of waiters) resolve()
     }
 
-    // 2. If this session is an orchestration worker, finalize & attempt batch delivery to parent
+    // 2. If this session is an orchestration worker, finalize & drain parent scheduler/delivery
     const worker = this.workers.find(w => w.childSessionId === sessionId)
     if (worker && !['cancelled'].includes(worker.status)) {
       const hasOpenQuestion = worker.questions.some(q => !q.answer)
@@ -1121,28 +1271,26 @@ export class OrchestrationService {
           }
         }
         this.host.notifyChanged(worker.parentSessionId)
-        if (!this.host.isSessionBusy(worker.parentSessionId)) {
-          void this.deliverCompletedWorkers(worker.parentSessionId)
-        }
       }
+      await this.drainParent(worker.parentSessionId)
     }
 
-    // 3. If this session is a parent session that just finished its turn, kick queued workers & deliver finished results
-    const queuedForParent = this.workers.filter(w => w.parentSessionId === sessionId && w.status === 'queued')
-    if (queuedForParent.length && !this.host.isSessionBusy(sessionId)) {
-      this.startWorkerRun(queuedForParent[0]!)
-    } else if (!this.host.isSessionBusy(sessionId)) {
-      void this.deliverCompletedWorkers(sessionId)
+    // 3. If this session is a parent session that just finished its turn, drain queued workers, questions & results
+    if (this.workers.some(w => w.parentSessionId === sessionId)) {
+      await this.drainParent(sessionId)
     }
   }
 
-  private formatWorkerDeliveryBlock(w: OrchestrationWorker): string {
+  private formatWorkerDeliveryBlock(w: OrchestrationWorker, summaryLimit = this.limits.maxDeliveryWorkerChars): string {
     const wtInfo = w.mode === 'worktree' && w.worktreeBranch
       ? t('\nWorktree 分支：{0}（新增 {1} 个提交，{2} 处未提交改动；未自动合并）', { 0: w.worktreeBranch, 1: w.commitCount ?? 0, 2: w.dirtyCount ?? 0 })
       : ''
+    const summary = w.summary.length > summaryLimit
+      ? `${w.summary.slice(0, Math.max(1, summaryLimit - 1))}…`
+      : w.summary
     return [
       `### ${w.title}（${w.agentId} · ${w.status === 'completed' ? t('已完成') : t('失败')}）${wtInfo}`,
-      w.summary.slice(0, 2000),
+      summary,
     ].join('\n')
   }
 
@@ -1156,6 +1304,8 @@ export class OrchestrationService {
     if (parent.archived) throw new Error(t('父会话已归档，无法回传结果。'))
     if (this.host.isSessionBusy(parent.id)) throw new Error(t('主会话正在运行中，请稍后再回传。'))
 
+    // Explicit manual delivery re-arms the automatic wake-up round counter.
+    this.resetAutoDeliveryRounds(parent.id)
     // Revoke silent_delivery saving since the user explicitly opted to wake the parent session.
     this.revokeWorkerSaving(worker.id, 'silent_delivery')
     worker.delivered = true
@@ -1165,10 +1315,16 @@ export class OrchestrationService {
       t('[收到 {0} 个协作子 Agent 的执行结果]', { 0: 1 }),
       t('以下为各子任务的回传摘要，请结合这些结果继续推进或向用户汇报：'),
       '',
-      this.formatWorkerDeliveryBlock(worker),
+      this.formatWorkerDeliveryBlock(worker, this.limits.maxDeliveryWorkerChars),
     ].join('\n\n')
 
-    await this.host.send(parent.id, message)
+    try {
+      await this.host.send(parent.id, message)
+    } catch (error) {
+      worker.delivered = false
+      this.saveWorkers()
+      throw error
+    }
     this.host.notifyChanged(parent.id)
     return structuredClone(worker)
   }
@@ -1178,40 +1334,49 @@ export class OrchestrationService {
     const autoPendingActive = this.workers.some(
       w => w.parentSessionId === parentSessionId &&
         w.deliveryMode !== 'silent' &&
-        ['queued', 'running', 'awaiting_approval', 'awaiting_caller'].includes(w.status),
+        PENDING_WORKER_STATUSES.has(w.status),
     )
     // Parallel barrier: wait for sibling auto-delivery workers so we wake parent once instead of N times.
     if (autoPendingActive) return
 
-    const ready = this.workers.filter(
-      w => w.parentSessionId === parentSessionId &&
-        w.deliveryMode !== 'silent' &&
-        !w.delivered &&
-        (w.status === 'completed' || w.status === 'failed'),
-    )
+    const ready = this.workers
+      .filter(
+        w => w.parentSessionId === parentSessionId &&
+          w.deliveryMode !== 'silent' &&
+          !w.delivered &&
+          (w.status === 'completed' || w.status === 'failed'),
+      )
+      .reverse()
     if (!ready.length) return
     const parent = (() => { try { return this.store.session(parentSessionId) } catch { return null } })()
     if (!parent || parent.archived) return
 
-    for (const w of ready) w.delivered = true
-    this.saveWorkers()
-
-    if (ready.length >= 2) {
-      const parentCtx = this.estimateSessionContextTokens(parent.id)
-      const savedWakeups = ready.length - 1
-      if (parentCtx > 0) {
-        const tokensSaved = parentCtx * savedWakeups
-        this.recordSaving({
-          kind: 'batched_delivery',
-          parentSessionId: parent.id,
-          tokensSaved,
-          costSavedUsd: this.estimateInputReplayCostUsd(parent, tokensSaved),
-          detail: t('合并 {0} 个并行子任务为 1 次主控回传', { 0: ready.length }),
+    const rounds = this.autoDeliveryRounds.get(parentSessionId) ?? 0
+    if (rounds >= this.limits.maxAutoDeliveryRounds) {
+      const batchKey = ready.map(w => w.id).join(',')
+      if (this.pausedDeliveryAuditKeys.get(parentSessionId) !== batchKey) {
+        this.pausedDeliveryAuditKeys.set(parentSessionId, batchKey)
+        this.governance.recordAudit({
+          sessionId: parent.id,
+          sessionTitle: parent.title,
+          projectId: parent.projectId,
+          agentId: parent.agentId,
+          kind: 'tool',
+          action: t('自动回传轮次达到上限，已暂停自动唤醒'),
+          target: parent.title,
+          outcome: 'info',
+          detail: t('已连续自动回传 {0} 轮，剩余 {1} 个结果保留在协作栏等待人工确认', { 0: rounds, 1: ready.length }),
         })
       }
+      this.host.notifyChanged(parentSessionId)
+      return
     }
 
-    const blocks = ready.map(w => this.formatWorkerDeliveryBlock(w))
+    const perWorkerCap = Math.min(
+      this.limits.maxDeliveryWorkerChars,
+      Math.max(this.limits.minDeliveryWorkerChars, Math.floor(this.limits.maxDeliveryTotalChars / ready.length)),
+    )
+    const blocks = ready.map(w => this.formatWorkerDeliveryBlock(w, perWorkerCap))
 
     const message = [
       t('[收到 {0} 个协作子 Agent 的执行结果]', { 0: ready.length }),
@@ -1220,10 +1385,30 @@ export class OrchestrationService {
       ...blocks,
     ].join('\n\n')
 
+    for (const w of ready) w.delivered = true
+    this.saveWorkers()
+
     try {
       await this.host.send(parentSessionId, message)
+      this.autoDeliveryRounds.set(parentSessionId, rounds + 1)
+      if (ready.length >= 2) {
+        const parentCtx = this.estimateSessionContextTokens(parent.id)
+        const savedWakeups = ready.length - 1
+        if (parentCtx > 0) {
+          const tokensSaved = parentCtx * savedWakeups
+          this.recordSaving({
+            kind: 'batched_delivery',
+            parentSessionId: parent.id,
+            tokensSaved,
+            costSavedUsd: this.estimateInputReplayCostUsd(parent, tokensSaved),
+            detail: t('合并 {0} 个并行子任务为 1 次主控回传', { 0: ready.length }),
+          })
+        }
+      }
     } catch {
-      // Keep results visible in the parent's worker bar even if parent couldn't auto-wake.
+      // Revert delivered flag so the user can still inspect & manually deliver from the worker bar.
+      for (const w of ready) w.delivered = false
+      this.saveWorkers()
     }
     this.host.notifyChanged(parentSessionId)
   }
@@ -1517,5 +1702,10 @@ export class OrchestrationService {
       for (const resolve of set) resolve()
     }
     this.sessionWaiters.clear()
+    this.queuedPrompts.clear()
+    this.wokenQuestionIds.clear()
+    this.autoDeliveryRounds.clear()
+    this.wakingParents.clear()
+    this.pausedDeliveryAuditKeys.clear()
   }
 }

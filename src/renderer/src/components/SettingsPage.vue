@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch, type Component } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { ArrowLeft, Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Server, Settings, ShieldCheck, Terminal, Upload, Volume2 } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, HistoryMode, Project } from '../../../shared/protocol'
@@ -11,11 +11,14 @@ import ModelProvidersSettings from './ModelProvidersSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import BrandMark from './BrandMark.vue'
 import KeyboardShortcuts from './KeyboardShortcuts.vue'
+import LanguageTripStage, { type LanguageTripState } from './LanguageTripStage.vue'
 import PlatformGovernanceSettings from './PlatformGovernanceSettings.vue'
 import RuntimeStatusBanner from './RuntimeStatusBanner.vue'
+import AppUpdateSection from './AppUpdateSection.vue'
+import { useAppUpdate } from '../composables/use-app-update'
 import { sanitizeAppearance, type AppearanceMode, type AppearancePreferences } from '../appearance'
 import { useCurrency } from '../currency'
-import { useI18n, t, liveI18n } from '../i18n'
+import { useI18n, t, liveI18n, type LocaleId } from '../i18n'
 import { isLocalePreference } from '../../../shared/i18n'
 import { useAppToast } from '../toast'
 import { useAppMessage } from '../message'
@@ -39,6 +42,7 @@ const UsagePricingSettings = defineAsyncComponent(() => import('./UsagePricingSe
 
 declare const __KONA_APP_VERSION__: string
 const version = __KONA_APP_VERSION__
+const appUpdate = useAppUpdate()
 const currency = useCurrency()
 const i18n = useI18n()
 const toast = useAppToast()
@@ -68,7 +72,71 @@ const section = defineModel<string>('section', { required: true })
 const search = ref('')
 const searchField = ref<HTMLElement>()
 const detailRoot = ref<HTMLElement>()
+const languageCardWrap = ref<HTMLElement>()
 const providersSettings = ref<InstanceType<typeof ModelProvidersSettings>>()
+const languageTrip = ref<LanguageTripState | null>(null)
+const languageTripMaxHeight = ref(114)
+const localeTransitioning = ref(false)
+let languageTripSeq = 0
+let languageTripTimer: number | undefined
+let localeTransitionTimer: number | undefined
+
+function prefersReducedMotion(): boolean {
+  if (workbenchPreferences.reducedMotion) return true
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
+
+function measureLanguageTripHeadroom() {
+  const wrap = languageCardWrap.value
+  const root = detailRoot.value
+  if (!wrap || !root) return
+  const cardTop = wrap.getBoundingClientRect().top
+  let ceiling = root.getBoundingClientRect().top + 6
+  for (const blocker of root.querySelectorAll<HTMLElement>('.runtime-banner, .settings-search-results')) {
+    const bottom = blocker.getBoundingClientRect().bottom + 6
+    if (bottom > ceiling && bottom < cardTop) ceiling = bottom
+  }
+  const available = Math.floor(cardTop - ceiling)
+  languageTripMaxHeight.value = Math.max(56, Math.min(116, available))
+}
+
+async function triggerLanguageTrip(nextLocale: LocaleId, localeChanged: boolean) {
+  if (prefersReducedMotion()) return
+  await nextTick()
+  measureLanguageTripHeadroom()
+
+  if (localeChanged) {
+    localeTransitioning.value = false
+    window.clearTimeout(localeTransitionTimer)
+    await nextTick()
+    localeTransitioning.value = true
+    localeTransitionTimer = window.setTimeout(() => {
+      localeTransitioning.value = false
+    }, 520)
+  }
+
+  window.clearTimeout(languageTripTimer)
+  languageTrip.value = { id: ++languageTripSeq, locale: nextLocale }
+  languageTripTimer = window.setTimeout(() => {
+    languageTrip.value = null
+  }, 3800)
+}
+
+async function handleLanguagePreferenceChange(value: string) {
+  if (!isLocalePreference(value) || value === i18n.preference.value) return
+  const previousLocale = i18n.locale.value
+  i18n.saving.value = true
+  i18n.error.value = ''
+  try {
+    await i18n.setLocalePreference(value)
+    const nextLocale = i18n.locale.value
+    void triggerLanguageTrip(nextLocale, nextLocale !== previousLocale)
+  } catch {
+    i18n.error.value = t('语言设置保存失败，请重试')
+  } finally {
+    i18n.saving.value = false
+  }
+}
 const emit = defineEmits<{
   close: []
   detect: []
@@ -132,12 +200,12 @@ const sectionGroups: SectionGroup[] = liveI18n(() => ([
     label: t('系统'),
     items: [
       { id: 'network', label: t('网络与远程'), icon: Globe, terms: ['网络', '伴侣', '手机', '移动', 'companion', '局域网', 'ssh', '远程', '主机', 'remote'] },
-      { id: 'about', label: t('关于'), icon: Info, terms: ['版本', 'git', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
+      { id: 'about', label: t('关于'), icon: Info, terms: ['版本', '更新', '升级', '检查更新', 'update', 'release', 'git', '后台', '重新连接', '备份', '导入', '导出', '数据目录', '迁移'] },
     ],
   },
 ]))
 
-const sections = sectionGroups.flatMap(group => group.items)
+const sections = computed(() => sectionGroups.flatMap(group => group.items))
 
 interface SettingEntry {
   id: string
@@ -203,6 +271,7 @@ const settingEntries: SettingEntry[] = liveI18n(() => ([
   { id: 'workspace-terminal-shell', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('自定义默认 Shell 路径'), terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
   { id: 'workspace-worktree-prefix', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('Worktree 默认分支前缀'), terms: ['worktree', '分支前缀', 'branch', 'git'] },
   { id: 'providers-custom', section: 'providers', sectionLabel: t('模型供应商'), label: t('自定义模型供应商与 API Key 管理'), terms: ['模型供应商', '供应商', '自定义模型', 'provider', 'api', 'base url', 'openai', 'anthropic', 'deepseek', 'openrouter', 'ollama', 'glm', 'kimi'] },
+  { id: 'about-update', section: 'about', sectionLabel: t('关于'), label: t('软件更新与自动检查'), terms: ['更新', '升级', '版本', '检查更新', '预发布', 'update', 'release', 'prerelease'] },
   { id: 'about-git', section: 'about', sectionLabel: t('关于'), label: t('Git 运行环境与安装引导'), terms: ['git', '版本', '运行环境', '安装', 'xcode', '命令行'] },
   { id: 'about-data-backup', section: 'about', sectionLabel: t('关于'), label: t('本地数据目录与全量配置备份导出/导入'), terms: ['数据目录', '备份', '导出', '导入', 'backup', 'json', '迁移'] },
 ]))
@@ -233,7 +302,7 @@ const matchedSettings = computed(() => {
 
 const isSearching = computed(() => !!search.value.trim())
 const heading = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
-const title = computed(() => sections.find(item => item.id === section.value)?.label ?? t('通用'))
+const title = computed(() => sections.value.find(item => item.id === section.value)?.label ?? t('通用'))
 const gitEnv = ref<GitEnvironment | null>(null)
 const gitEnvLoading = ref(false)
 const installingGitClt = ref(false)
@@ -588,11 +657,15 @@ const runtimeLabel = computed(() => ({
 })[props.runtime.state])
 
 onMounted(() => { heading.value?.focus() })
+onBeforeUnmount(() => {
+  window.clearTimeout(languageTripTimer)
+  window.clearTimeout(localeTransitionTimer)
+})
 defineExpose({ select })
 </script>
 
 <template>
-  <section class="settings-page" :aria-label="t('设置')" @keydown.esc="handleEscape" @keydown="handlePageKeydown">
+  <section class="settings-page" :data-locale-transitioning="localeTransitioning || undefined" :aria-label="t('设置')" @keydown.esc="handleEscape" @keydown="handlePageKeydown">
     <aside class="settings-page-sidebar">
       <div class="settings-sidebar-top">
         <BButton variant="ghost" @click="emit('close')"><ArrowLeft aria-hidden="true" />{{ t('返回应用') }}</BButton>
@@ -605,7 +678,7 @@ defineExpose({ select })
           <div v-for="group in visibleGroups" :key="group.id" class="settings-nav-group">
             <p class="settings-nav-group-label">{{ group.label }}</p>
             <BButton v-for="item in group.items" :key="item.id" variant="ghost" :aria-current="section === item.id ? 'page' : undefined" @click="select(item.id)">
-              <component :is="item.icon" aria-hidden="true" />{{ item.label }}
+              <component :is="item.icon" aria-hidden="true" />{{ item.label }}<span v-if="item.id === 'about' && appUpdate.hasUpdate.value" class="settings-nav-update-dot" aria-hidden="true" />
             </BButton>
           </div>
           <p v-if="isSearching && !visibleSections.length" class="settings-search-empty muted">{{ t('没有匹配的设置') }}</p>
@@ -659,11 +732,19 @@ defineExpose({ select })
         <template v-if="section === 'general'">
           <section class="settings-group">
             <h2 class="settings-group-title">{{ t('对话与习惯') }}</h2>
-            <div class="settings-card">
-              <div class="settings-row" data-setting-id="general-language">
-                <span>{{ t('语言') }}</span>
-                <BSelectButton v-model="i18n.preference.value" :label="t('语言')" :options="i18n.options.value" :disabled="i18n.saving.value" />
-              </div>
+            <div ref="languageCardWrap" class="settings-card-trip-wrap">
+              <LanguageTripStage :trip="languageTrip" :theme="effectiveTheme" :max-height="languageTripMaxHeight" />
+              <div class="settings-card">
+                <div class="settings-row" data-setting-id="general-language">
+                  <span>{{ t('语言') }}</span>
+                  <BSelectButton
+                    :model-value="i18n.preference.value"
+                    :label="t('语言')"
+                    :options="i18n.options.value"
+                    :disabled="i18n.saving.value"
+                    @update:model-value="handleLanguagePreferenceChange"
+                  />
+                </div>
               <div class="settings-row" data-setting-id="general-send-shortcut">
                 <div class="settings-row-copy">
                   <span>{{ t('发送消息快捷键') }}</span>
@@ -688,6 +769,7 @@ defineExpose({ select })
                   <p class="muted">{{ t('控制文档或对话中外部链接默认打开位置') }}</p>
                 </div>
                 <BSegmentedControl v-model="workbenchPreferences.linkRouting" :label="t('外部链接打开方式')" :options="linkRoutingOptions" />
+              </div>
               </div>
             </div>
           </section>
@@ -882,6 +964,8 @@ defineExpose({ select })
             <h2 class="settings-about-name">Kona</h2>
             <span class="settings-about-version">v{{ version }}</span>
           </section>
+
+          <AppUpdateSection />
 
           <section class="settings-group">
             <h2 class="settings-group-title">{{ t('运行环境') }}</h2>

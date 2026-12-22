@@ -58,7 +58,7 @@ export const DEFAULT_WORKBENCH_PREFERENCES: WorkbenchPreferences = {
   uiZoom: 1,
   reducedMotion: false,
   usageDisplayMode: 'remaining',
-  editorAutoSave: 'off',
+  editorAutoSave: 'delay',
   editorTabSize: 2,
   editorInsertFinalNewline: false,
   terminalCursorStyle: 'block',
@@ -82,7 +82,10 @@ export function sanitizeWorkbenchPreferences(raw: unknown): WorkbenchPreferences
     ? Math.min(1.5, Math.max(0.8, Math.round(input.uiZoom * 100) / 100))
     : DEFAULT_WORKBENCH_PREFERENCES.uiZoom
   const usageDisplayMode: UsageDisplayMode = input.usageDisplayMode === 'used' ? 'used' : 'remaining'
-  const editorAutoSave: EditorAutoSaveMode = input.editorAutoSave === 'delay' ? 'delay' : 'off'
+  const editorAutoSave: EditorAutoSaveMode =
+    input.editorAutoSave === 'off' || input.editorAutoSave === 'delay'
+      ? input.editorAutoSave
+      : DEFAULT_WORKBENCH_PREFERENCES.editorAutoSave
   const editorTabSize: 2 | 4 = input.editorTabSize === 4 ? 4 : 2
   const terminalCursorStyle: TerminalCursorStyle =
     input.terminalCursorStyle === 'bar' || input.terminalCursorStyle === 'underline' ? input.terminalCursorStyle : 'block'

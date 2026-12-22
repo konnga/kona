@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen, GitCompare } from '@lucide/vue'
-import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { BAlertDialog, BBreadcrumb, BButton, BContextMenu, BMenu, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
 import FileExplorer from './FileExplorer.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
@@ -25,11 +25,13 @@ const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap)
 const fileOptionsMenu = computed<MenuEntry[]>(() => [
   { id: 'hidden', label: t('显示隐藏文件'), checked: hidden.value },
   { id: 'wrap', label: t('自动换行'), checked: wrap.value },
+  { id: 'autoSave', label: t('自动保存'), checked: workbenchPreferences.editorAutoSave === 'delay' },
   { id: 'refresh', label: t('刷新目录'), separatorBefore: true },
 ])
 function onOptionCheck(id: string, value: boolean) {
   if (id === 'hidden') hidden.value = value
   else if (id === 'wrap') wrap.value = value
+  else if (id === 'autoSave') workbenchPreferences.editorAutoSave = value ? 'delay' : 'off'
 }
 function onOptionSelect(id: string) {
   if (id === 'refresh') explorer.value?.refresh()
@@ -117,10 +119,15 @@ watch(discardTarget, value => { if (value) discardOpen.value = true })
 const draftLimitReached = computed(() => !fileDraft.value && fileDraftsFull.value)
 const editable = computed(() => active.value?.kind === 'text' && !!active.value.saveRevision && !!props.session
   && !props.session.archived && !draftLimitReached.value)
-const canSave = computed(() => editable.value && dirty.value && !fileDraft.value?.saving
-  && !['starting', 'running', 'awaiting', 'stopping'].includes(props.session?.state ?? ''))
-const canMutateFiles = computed(() => !!props.session && !props.session.archived
-  && !['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
+const sessionBusy = computed(() => ['starting', 'running', 'awaiting', 'stopping'].includes(props.session?.state ?? ''))
+function canSaveDraftFor(session: WorkspaceContext | null | undefined, path: string, allowConflict = false) {
+  if (!session || !path || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)) return false
+  const draft = fileDrafts.get(draftKey(session.id, path))
+  if (!draft || draft.saving || !draft.base.saveRevision || draft.text === draft.base.text) return false
+  if (!allowConflict && draft.disk) return false
+  return true
+}
+const canMutateFiles = computed(() => !!props.session && !props.session.archived && !sessionBusy.value)
 const canReferenceFiles = computed(() => !!props.embedded && !!props.session && !props.session.archived)
 const isDirty = (path: string) => { const draft = props.session && fileDrafts.get(draftKey(props.session.id, path)); return !!draft && draft.text !== draft.base.text }
 function matchesEntryPath(filePath: string, target: string, isDirectory: boolean) {
@@ -232,16 +239,32 @@ function saveFiles() {
 }
 let generation = 0, readGeneration = 0
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+const activeSaves = new Map<string, Promise<boolean>>()
 function clearAutoSave() {
   if (autoSaveTimer !== undefined) { clearTimeout(autoSaveTimer); autoSaveTimer = undefined }
 }
 function scheduleAutoSave() {
   clearAutoSave()
   if (workbenchPreferences.editorAutoSave !== 'delay') return
+  if (!props.session || !activePath.value || fileDraft.value?.disk) return
   autoSaveTimer = setTimeout(() => {
     autoSaveTimer = undefined
-    if (canSave.value) void save()
+    if (workbenchPreferences.editorAutoSave === 'delay' && canSaveDraftFor(props.session, activePath.value)) {
+      void saveDraft(props.session!, activePath.value, { silent: true })
+    }
   }, 1000)
+}
+function flushCurrentAutoSave(session: WorkspaceContext | null | undefined = props.session, path = activePath.value) {
+  clearAutoSave()
+  if (workbenchPreferences.editorAutoSave !== 'delay') return
+  if (session?.id === props.session?.id && path === activePath.value) code.value?.flush()
+  if (canSaveDraftFor(session, path)) void saveDraft(session!, path, { silent: true })
+}
+function onEditorBlur() {
+  flushCurrentAutoSave()
+}
+function onWindowBlur() {
+  if (props.open) flushCurrentAutoSave()
 }
 function api() { if (!window.desktop) throw new Error(t('请在桌面应用中查看文件。')); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('文件读取失败。') }
@@ -274,7 +297,7 @@ async function read(path: string) {
 }
 function rangeReset() { anchor.value = null; focus.value = null; markdownPreview.value = false; svgSourceMode.value = false }
 function selectTab(path: string) {
-  clearAutoSave()
+  if (path !== activePath.value) flushCurrentAutoSave()
   if (!tabs.value.some(tab => tab.path === path && tab.revision)) return read(path)
   readGeneration++; loading.value = false; rangeReset(); activePath.value = path
 }
@@ -316,9 +339,20 @@ function removeTab(path: string) {
     if (tab) tab.focus(); else explorer.value?.focusTree()
   })
 }
-function closeTab(path: string) {
-  const id = props.session?.id; if (!id) return
-  const draft = fileDrafts.get(draftKey(id, path)); if (draft?.saving) return
+async function closeTab(path: string) {
+  const session = props.session; if (!session) return
+  const id = session.id, key = draftKey(id, path)
+  if (path === activePath.value) code.value?.flush()
+  const inFlight = activeSaves.get(key)
+  if (inFlight) {
+    const saved = await inFlight
+    if (!saved || props.session?.id !== id) return
+  }
+  const draft = fileDrafts.get(key); if (draft?.saving) return
+  if (isDirty(path) && workbenchPreferences.editorAutoSave === 'delay' && canSaveDraftFor(session, path)) {
+    const saved = await saveDraft(session, path, { silent: true })
+    if (!saved || props.session?.id !== id || isDirty(path)) return
+  }
   if (isDirty(path)) { discardTarget.value = { sessionId: id, path, close: true, useDisk: false }; return }
   discardDraft(id, path); removeTab(path)
 }
@@ -418,31 +452,58 @@ async function runTabAction(action: string, tab: FilePreview, index: number) {
 }
 function change(text: string) {
   const file = active.value
-  if (!props.session || file?.kind !== 'text' || !editable.value || fileDraft.value?.saving) return
+  if (!props.session || file?.kind !== 'text' || !editable.value) return
   const draft = fileDraft.value ?? openDraft(props.session.id, file)
+  if (draft.text === text) return
   draft.text = text
   anchor.value = null; focus.value = null
-  scheduleAutoSave()
+  if (!draft.saving && !draft.disk) scheduleAutoSave()
 }
-async function save() {
-  clearAutoSave()
-  code.value?.flush()
-  const id = props.session?.id, draft = fileDraft.value; if (!canSave.value || !id || !draft?.base.saveRevision) return
+function saveDraft(session: WorkspaceContext, path: string, options?: { silent?: boolean }): Promise<boolean> {
+  const silent = Boolean(options?.silent)
+  const id = session.id, key = draftKey(id, path)
+  if (id === props.session?.id && path === activePath.value) {
+    clearAutoSave()
+    code.value?.flush()
+  }
+  if (!canSaveDraftFor(session, path, !silent)) return Promise.resolve(false)
+  const draft = fileDrafts.get(key)!
   draft.saving = true; draft.error = ''
   const rawText = draft.text
-  const sent = workbenchPreferences.editorInsertFinalNewline && rawText.length > 0 && !rawText.endsWith('\n')
+  const editorFocused = id === props.session?.id && path === activePath.value && Boolean(code.value?.hasFocus())
+  const sent = (!silent || !editorFocused) && workbenchPreferences.editorInsertFinalNewline && rawText.length > 0 && !rawText.endsWith('\n')
     ? rawText + (rawText.includes('\r\n') ? '\r\n' : '\n')
     : rawText
   if (sent !== draft.text) draft.text = sent
-  try {
-    const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision, sent)
-    if (saved.kind !== 'text') throw new Error(t('保存结果无法读取为文本，请核对文件。'))
-    draft.base = saved; draft.disk = null
-    if (props.session?.id === id) { const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? saved : tab); message.success(t('文件已保存。'), { id: 'file-panel:save', duration: 2400 }) }
-  } catch (value) {
-    draft.error = failure(value)
-    try { const disk = await api().readWorkspaceFile(id, draft.path); if (disk.kind !== 'text' || disk.saveRevision !== draft.base.saveRevision) draft.disk = disk } catch {}
-  } finally { draft.saving = false }
+  const task = (async () => {
+    try {
+      const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision!, sent)
+      if (saved.kind !== 'text') throw new Error(t('保存结果无法读取为文本，请核对文件。'))
+      draft.base = saved; draft.disk = null
+      if (props.session?.id === id) {
+        const at = tabs.value.findIndex(tab => tab.path === draft.path)
+        if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? saved : tab)
+        if (!silent) message.success(t('文件已保存。'), { id: 'file-panel:save', duration: 2400 })
+      }
+      return true
+    } catch (value) {
+      draft.error = failure(value)
+      try { const disk = await api().readWorkspaceFile(id, draft.path); if (disk.kind !== 'text' || disk.saveRevision !== draft.base.saveRevision) draft.disk = disk } catch {}
+      return false
+    } finally {
+      activeSaves.delete(key)
+      draft.saving = false
+      if (draft.text !== draft.base.text && !draft.disk && workbenchPreferences.editorAutoSave === 'delay'
+        && props.session?.id === id && activePath.value === draft.path) {
+        scheduleAutoSave()
+      }
+    }
+  })()
+  activeSaves.set(key, task)
+  return task
+}
+function save() {
+  if (props.session && activePath.value) void saveDraft(props.session, activePath.value, { silent: false })
 }
 function askDiscard(useDisk = false) { if (props.session && active.value && !fileDraft.value?.saving) discardTarget.value = { sessionId: props.session.id, path: active.value.path, close: false, useDisk } }
 function confirmDiscard() {
@@ -457,7 +518,9 @@ function rebaseDraft() {
   if (draft?.disk?.kind === 'text' && draft.disk.saveRevision && !draft.saving) {
     draft.base = draft.disk
     const at = tabs.value.findIndex(tab => tab.path === draft.path); if (at >= 0) tabs.value = tabs.value.map((tab, i) => i === at ? draft.disk! : tab)
-    draft.disk = null; draft.error = ''; message.info(t('保存基准已更新，请核对草稿后保存。'), { id: 'file-panel:notice', duration: 3200 })
+    draft.disk = null; draft.error = ''
+    if (workbenchPreferences.editorAutoSave === 'delay') scheduleAutoSave()
+    message.info(t('保存基准已更新，请核对草稿后保存。'), { id: 'file-panel:notice', duration: 3200 })
   }
 }
 async function reference() {
@@ -487,8 +550,12 @@ function quoteSelection(payload: { text: string; startLine: number; endLine: num
   message.success(t('已引用到会话草稿。'), { id: 'file-panel:notice', duration: 2400 })
 }
 let appliedTarget: typeof props.fileTarget
-watch([() => props.session?.id, () => workspaceFileVersions[props.session?.id ?? '']], ([id]) => {
-  clearAutoSave()
+let lastSession: WorkspaceContext | null = null
+watch([() => props.session?.id, () => workspaceFileVersions[props.session?.id ?? '']], ([id], prev) => {
+  const oldId = prev?.[0]
+  if (oldId && oldId !== id && lastSession?.id === oldId) flushCurrentAutoSave(lastSession, activePath.value)
+  else clearAutoSave()
+  lastSession = props.session
   generation++; readGeneration++; busy.value = false; loading.value = false; rangeReset()
   const saved = id ? savedFiles()[props.storageKey ?? id] : null, paths: string[] = Array.isArray(saved?.paths) ? saved.paths.filter(path => typeof path === 'string' && path.length > 0 && path.length <= 4096).slice(-8) : []
   treeWidth.value = typeof saved?.treeWidth === 'number' && saved.treeWidth >= 20 && saved.treeWidth <= 60 ? saved.treeWidth : 32
@@ -513,7 +580,23 @@ async function openFiles() {
     }
   } else if (activePath.value && !dirty.value && !fileDraft.value?.saving) await read(activePath.value)
 }
-watch(() => props.open, open => { if (open) void openFiles(); else { generation++; readGeneration++; loading.value = false; busy.value = false } })
+watch(() => props.open, open => {
+  if (open) void openFiles()
+  else { flushCurrentAutoSave(); generation++; readGeneration++; loading.value = false; busy.value = false }
+})
+watch(() => props.session?.state, () => {
+  lastSession = props.session
+  if (!sessionBusy.value && workbenchPreferences.editorAutoSave === 'delay' && canSaveDraftFor(props.session, activePath.value)) {
+    scheduleAutoSave()
+  }
+})
+watch(() => workbenchPreferences.editorAutoSave, mode => {
+  if (mode === 'delay') {
+    if (canSaveDraftFor(props.session, activePath.value)) void saveDraft(props.session!, activePath.value, { silent: true })
+  } else {
+    clearAutoSave()
+  }
+})
 watch(() => workbenchPreferences.codeWrap, value => { wrap.value = value })
 watch([tabs, activePath, wrap], saveFiles, { deep: true, flush: 'post' })
 watch(activePath, () => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { flush: 'post' })
@@ -522,7 +605,8 @@ defineExpose({
   canClose: () => !tabs.value.some(tab => isDirty(tab.path) || fileDrafts.get(draftKey(props.session?.id ?? '', tab.path))?.saving),
   openProjectSearch,
 })
-onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
+onMounted(() => { window.addEventListener('blur', onWindowBlur) })
+onUnmounted(() => { window.removeEventListener('blur', onWindowBlur); flushCurrentAutoSave(); generation++; readGeneration++ })
 </script>
 <template>
   <component :is="embedded ? 'section' : BSheet" :open="open" :title="t('文件')" description="" side="right" class="file-panel" :class="{ 'file-panel-embedded': embedded }" :data-explorer="explorerOpen || undefined" :aria-label="t('文件工作区')" @keydown="onPanelKeydown" @update:open="emit('update:open', $event)">
@@ -573,10 +657,6 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
             <ActionButton v-if="isSvg" variant="ghost" size="sm" icon-only :label="svgSourceMode ? t('预览 SVG') : t('查看源码')" @click="svgSourceMode = !svgSourceMode; anchor = null; focus = null"><Eye v-if="svgSourceMode" aria-hidden="true" /><Code2 v-else aria-hidden="true" /></ActionButton>
             <ActionButton variant="ghost" size="sm" icon-only :label="dirty ? t('读取磁盘版本') : t('刷新文件')" :disabled="loading || busy || !!fileDraft?.saving" @click="read(active!.path)"><RefreshCw aria-hidden="true" /></ActionButton>
           </div>
-          <div v-if="dirty || fileDraft?.saving" class="file-edit-actions">
-            <ActionButton variant="primary" size="sm" :label="fileDraft?.saving ? t('正在保存…') : t('保存文件')" shortcut="saveFile" :disabled="!canSave" @click="save">{{ fileDraft?.saving ? t('正在保存…') : t('保存文件') }}</ActionButton>
-            <BButton size="sm" :disabled="!!fileDraft?.saving" @click="askDiscard()">{{ t('放弃修改') }}</BButton>
-          </div>
           <p v-if="fileDraft?.error" role="alert" class="inspection-error">{{ fileDraft.error }}</p>
           <p v-if="active?.kind === 'text' && active.readOnlyReason" class="muted">{{ active.readOnlyReason }}</p>
           <p v-else-if="active?.kind === 'text' && draftLimitReached" class="muted">{{ draftLimitMessage }}</p>
@@ -596,7 +676,7 @@ onUnmounted(() => { clearAutoSave(); generation++; readGeneration++ })
               </BScrollArea>
             </ImageViewer>
             <BScrollArea v-else-if="isMarkdown && markdownPreview" :label="t('Markdown 预览')" class="file-content"><MarkdownMessage class="file-markdown" :text="fileDraft?.text ?? active.text" :session-id="session?.id ?? ''" :cwd="session?.cwd ?? ''" :base-path="active.path" inline-images @open-file="openMarkdownFile" /></BScrollArea>
-            <div v-if="!markdownPreview && !svgPreview" role="region" :aria-label="editable ? t('文件编辑') : t('文件预览')" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :disabled="!!fileDraft?.saving" :range="range" @change="change" @save="save" @find="openProjectSearch" @select-line="selectLine" @quote="quoteSelection" /></div>
+            <div v-if="!markdownPreview && !svgPreview" role="region" :aria-label="editable ? t('文件编辑') : t('文件预览')" class="file-content file-code-content"><CodeEditor :key="`${session?.id}:${active.path}`" ref="code" :text="fileDraft?.text ?? active.text" :path="active.path" :wrap="wrap" :show-line-numbers="workbenchPreferences.codeLineNumbers" :editable="editable" :range="range" @change="change" @save="save" @blur="onEditorBlur" @find="openProjectSearch" @select-line="selectLine" @quote="quoteSelection" /></div>
           </template>
           <ImageViewer v-else-if="active?.kind === 'image' && activeViewerImage" :images="viewerImages" v-slot="{ open: preview }">
             <BScrollArea :label="t('图片预览')" orientation="both" class="file-content">

@@ -15,7 +15,7 @@ import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
 import { platformSettingsState } from '../platform-governance'
 
-const props = defineProps<{ activeView: string; settingsOpen?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const props = defineProps<{ activeView: string; settingsOpen?: boolean; updateAvailable?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
 const emit = defineEmits<{ settings: []; floating: []; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
 const entries = computed(() => {
   const disabled = new Set(platformSettingsState.value.disabledAgents)
@@ -140,8 +140,9 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 <template>
   <footer class="agent-status-bar" :aria-label="t('Agent 状态栏')">
     <div class="agent-status-leading">
-      <ActionButton variant="ghost" size="sm" icon-only class="agent-status-action agent-status-settings" :label="t('设置')" :hint="t('设置')" shortcut="settings" :aria-current="settingsOpen ? 'page' : undefined" @click="emit('settings')">
+      <ActionButton variant="ghost" size="sm" icon-only class="agent-status-action agent-status-settings" :label="updateAvailable ? t('设置（有可用更新）') : t('设置')" :hint="updateAvailable ? t('有可用更新') : t('设置')" shortcut="settings" :aria-current="settingsOpen ? 'page' : undefined" @click="emit('settings')">
         <Settings aria-hidden="true" />
+        <span v-if="updateAvailable" class="agent-status-update-dot" aria-hidden="true" />
       </ActionButton>
     </div>
     <BScrollArea class="agent-status-scroll" orientation="horizontal" :label="t('本机 Agent 额度')">
@@ -245,7 +246,8 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 <style>
 .agent-status-bar { grid-column: 1 / -1; grid-row: 3; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
 .agent-status-leading { display: flex; align-items: center; flex: none; height: 100%; padding-inline: 4px; border-right: 1px solid var(--au-line); }
-.agent-status-settings.au-button { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
+.agent-status-settings.au-button { position: relative; width: 30px; min-width: 30px; padding: 0; justify-content: center; }
+.agent-status-update-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--au-accent); box-shadow: 0 0 0 1.5px var(--au-bg); }
 .agent-status-dirty { padding-inline: 6px; font-size: 12px; color: var(--au-text-tertiary); white-space: nowrap; }
 .agent-status-scroll { flex: 1; height: 100%; min-width: 0; }
 .agent-status-scroll > .au-scroll-area-viewport { height: 100%; }
