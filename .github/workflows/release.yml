@@ -169,8 +169,16 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
 
+          HAS_AUTHORED_NOTES=0
+          DRAFT_FLAG=""
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            HAS_AUTHORED_NOTES=1
+          else
+            DRAFT_FLAG="--draft"
+          fi
+
           PREV_TAG="$(git tag --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)"
-          if [ ! -f "docs/releases/${TAG}.md" ]; then
+          if [ "$HAS_AUTHORED_NOTES" -eq 0 ]; then
             gh api "repos/${GH_REPO}/releases/generate-notes" \
               -f tag_name="$TAG" \
               ${PREV_TAG:+-f previous_tag_name="$PREV_TAG"} \
@@ -181,12 +189,16 @@ jobs:
 
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* --repo "$GH_REPO" --clobber
-            gh release edit "$TAG" --repo "$GH_REPO" --notes-file release-notes.md
+            EXISTING_BODY="$(gh release view "$TAG" --repo "$GH_REPO" --json body --jq '.body // ""' || true)"
+            if [ "$HAS_AUTHORED_NOTES" -eq 1 ] || [ -z "${EXISTING_BODY//[[:space:]]/}" ]; then
+              gh release edit "$TAG" --repo "$GH_REPO" --notes-file release-notes.md
+            fi
           else
             gh release create "$TAG" dist-release/* \
               --repo "$GH_REPO" \
               --verify-tag \
               --title "Kona $TAG" \
               --notes-file release-notes.md \
+              $DRAFT_FLAG \
               $PRERELEASE_FLAG
           fi
