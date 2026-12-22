@@ -29,7 +29,7 @@ The right-hand workspace hosts up to 24 universal tabs per session. Click `+` to
 
 - **File tree & search**: On-demand directory tree (excluding `.git`) with keyboard navigation, `? query` project-wide filename search, local image preview (PNG / JPEG / GIF / WebP up to 5 MB), and Markdown preview.
 - **Code editor**: Powered by CodeMirror with syntax highlighting, line numbers, folding, undo/redo, in-file find/replace, and line-range quoting into the composer draft (up to 200 lines / 12,000 chars).
-- **Atomic save & conflict protection**: Supports UTF-8 text files up to 1 MB with in-memory drafts. Saving (`⌘S` / `Ctrl+S`) verifies file hash and identity before atomic temp-file replacement; external modifications preserve your draft for manual side-by-side merging instead of overwriting. Saving is blocked while an Agent or terminal is active in the same worktree.
+- **Atomic save & conflict protection**: Supports UTF-8 text files up to 1 MB with in-memory drafts. Silent auto-save is enabled by default (saving 1s after typing stops and on tab switch or focus loss, toggleable from the editor `…` menu or Settings, alongside immediate `⌘S` / `Ctrl+S` saving). Every save verifies file hash and identity before atomic temp-file replacement; external modifications preserve your draft for manual side-by-side merging instead of overwriting. Saving pauses while an Agent is active in the same worktree.
 
 ## Built-in Terminal
 

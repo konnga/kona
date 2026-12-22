@@ -7,6 +7,13 @@
 **완성도 높은 멀티 에이전트 작업 경험을 위해.**
 
 <p>
+  <a href="https://github.com/konnga/kona/releases/latest"><img src="https://img.shields.io/github/v/release/konnga/kona?logo=github&amp;label=release&amp;color=1f6feb" alt="최신 릴리스" /></a>
+  <a href="https://github.com/konnga/kona/releases"><img src="https://img.shields.io/github/downloads/konnga/kona/total?logo=github&amp;label=release%20downloads&amp;color=2ea043" alt="릴리스 다운로드" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/konnga/kona?color=d29922" alt="라이선스" /></a>
+  <a href="https://konnga.github.io/kona/en/"><img src="https://img.shields.io/badge/website-English-1f6feb" alt="웹사이트" /></a>
+</p>
+
+<p>
   <a href="README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="README.ja.md">日本語</a> ·

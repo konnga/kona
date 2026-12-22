@@ -7,6 +7,13 @@
 **上質なマルチエージェント操作体験のために。**
 
 <p>
+  <a href="https://github.com/konnga/kona/releases/latest"><img src="https://img.shields.io/github/v/release/konnga/kona?logo=github&amp;label=release&amp;color=1f6feb" alt="最新リリース" /></a>
+  <a href="https://github.com/konnga/kona/releases"><img src="https://img.shields.io/github/downloads/konnga/kona/total?logo=github&amp;label=release%20downloads&amp;color=2ea043" alt="リリースダウンロード数" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/konnga/kona?color=d29922" alt="ライセンス" /></a>
+  <a href="https://konnga.github.io/kona/en/"><img src="https://img.shields.io/badge/website-English-1f6feb" alt="公式サイト" /></a>
+</p>
+
+<p>
   <a href="README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <b>日本語</b> ·

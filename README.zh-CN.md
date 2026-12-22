@@ -6,6 +6,13 @@
 
 **为优质的多 Agent 操作体验而来**
 
+<p> 
+  <a href="https://github.com/konnga/kona/releases/latest"><img src="https://img.shields.io/github/v/release/konnga/kona?logo=github&amp;label=release&amp;color=1f6feb" alt="最新版本" /></a>
+  <a href="https://github.com/konnga/kona/releases"><img src="https://img.shields.io/github/downloads/konnga/kona/total?logo=github&amp;label=release%20downloads&amp;color=2ea043" alt="发布版下载量" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/konnga/kona?color=d29922" alt="开源协议" /></a>
+  <a href="https://konnga.github.io/kona/"><img src="https://img.shields.io/badge/website-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1f6feb" alt="官网" /></a>
+</p>
+
 <p>
   <a href="README.md">English</a> ·
   <b>简体中文</b> ·
