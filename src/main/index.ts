@@ -4,6 +4,8 @@ import { registerCurrencyIPC } from './currency-ipc'
 import type { CurrencyPreferences } from './currency'
 import { registerLocaleIPC } from './locale-ipc'
 import { readStoredLocaleSync, type LocalePreferences } from './locale'
+import { registerAppUpdateIPC } from './app-update-ipc'
+import type { AppUpdaterService } from './app-updater'
 import { ensureLocaleCatalog, setLocale as setSharedLocale, t } from '../shared/i18n'
 import { AgentProfileCredentials } from './agent-profile-credentials'
 import { callRuntimeRequest } from './runtime-request'
@@ -43,6 +45,7 @@ if (!singleInstance) app.quit()
 let usageMonitor: AgentUsageMonitor | undefined
 let currencyPreferences: CurrencyPreferences | undefined
 let localePreferences: LocalePreferences | undefined
+let appUpdater: AppUpdaterService | undefined
 let keepAwakeBlockerId: number | null = null
 async function syncServiceLocale(locale: string): Promise<void> {
   if (service.status().state !== 'connected') return
@@ -193,6 +196,7 @@ void app.whenReady().then(() => {
   localePreferences = registerLocaleIPC(state => { void syncServiceLocale(state.locale) })
   void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
   currencyPreferences = registerCurrencyIPC()
+  appUpdater = registerAppUpdateIPC()
   registerAgentUsageIPC(usageMonitor!)
   registerImageIPC(service)
   registerFileIPC(service)
@@ -592,7 +596,7 @@ void app.whenReady().then(() => {
 })
 
 app.on('second-instance', () => { const window = BrowserWindow.getAllWindows()[0]; if (window) { window.show(); window.focus() } })
-app.on('will-quit', () => { currencyPreferences?.close(); usageMonitor?.close(); service.disconnect(); workbuddy?.close(); doubao?.close(); for (const account of workbuddyAccounts.values()) account.close() })
+app.on('will-quit', () => { appUpdater?.close(); currencyPreferences?.close(); usageMonitor?.close(); service.disconnect(); workbuddy?.close(); doubao?.close(); for (const account of workbuddyAccounts.values()) account.close() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

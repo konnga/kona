@@ -13,6 +13,7 @@ import type { RuntimeStatus } from './runtime'
 import type { WorkBuddyBridge } from './workbuddy'
 import type { DoubaoBridge } from './doubao'
 import type { WorkbuddyAccountBridge } from './workbuddy-account'
+import type { AppUpdateBridge } from './app-update'
 import type { ImageCopyInput, ImageLocation } from './image-actions'
 export interface GitEnvironment {
   installed: boolean
@@ -24,7 +25,7 @@ export interface GitInstallResult {
   ok: boolean
   message: string
 }
-export interface DesktopBridge extends CurrencyBridge, LocaleBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, ModelProviderBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
+export interface DesktopBridge extends AppUpdateBridge, CurrencyBridge, LocaleBridge, UsageDashboardBridge, AgentUsageBridge, BrowserBridge, AgentInstallBridge, AgentProfileBridge, ModelProviderBridge, AgentSetupBridge, RuntimeBridge, WorkBuddyBridge, DoubaoBridge, WorkbuddyAccountBridge {
   windowVisible(): Promise<boolean>
   readonly isMac: boolean
   setWorkspaceTabsVisible(visible: boolean): void

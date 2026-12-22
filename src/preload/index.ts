@@ -43,6 +43,17 @@ const desktop: DesktopBridge = {
     ipcRenderer.on('locale:changed', handler)
     return () => ipcRenderer.removeListener('locale:changed', handler)
   },
+  appUpdateState: () => ipcRenderer.invoke('app-update:state'),
+  checkForAppUpdate: options => ipcRenderer.invoke('app-update:check', options),
+  downloadAppUpdate: () => ipcRenderer.invoke('app-update:download'),
+  installAppUpdate: () => ipcRenderer.invoke('app-update:install'),
+  openAppUpdateRelease: () => ipcRenderer.invoke('app-update:open-release'),
+  setAppUpdatePreferences: patch => ipcRenderer.invoke('app-update:set-preferences', patch),
+  onAppUpdateChange: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
+    ipcRenderer.on('app-update:changed', handler)
+    return () => ipcRenderer.removeListener('app-update:changed', handler)
+  },
   windowVisible: () => ipcRenderer.invoke('window:visible'),
   onWindowVisibility: listener => {
     const handler = (_event: Electron.IpcRendererEvent, visible: boolean) => listener(visible)
