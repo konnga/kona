@@ -119,6 +119,8 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.deb
+            release/*.blockmap
+            release/latest*.yml
           if-no-files-found: error
 
   publish:
@@ -127,10 +129,27 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies for manifest merge
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
       - uses: actions/download-artifact@v4
         with:
-          path: dist-release
-          merge-multiple: true
+          path: raw-artifacts
+          merge-multiple: false
+
+      - name: Merge multi-arch updater manifests
+        run: node scripts/merge-update-manifests.mjs raw-artifacts dist-release
 
       - name: Generate SHA256SUMS
         working-directory: dist-release
@@ -150,31 +169,24 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
 
-          cat <<'EOF' > release-notes.md
-          ### Downloads
+          PREV_TAG="$(git tag --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)"
+          if [ ! -f "docs/releases/${TAG}.md" ]; then
+            gh api "repos/${GH_REPO}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              ${PREV_TAG:+-f previous_tag_name="$PREV_TAG"} \
+              --jq '.body // ""' > auto-notes.md || true
+          fi
 
-          | OS | Architecture | Installers |
-          | --- | --- | --- |
-          | **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | `.dmg` / `.zip` |
-          | **Windows** | `x64` / `arm64` | `.exe` / `.zip` |
-          | **Linux** | `x64` / `arm64` | `.AppImage` / `.deb` |
-
-          > **macOS first launch**: If this build is not notarized with an Apple Developer ID, clear the quarantine attribute after moving `Kona.app` to `/Applications`:
-          > ```sh
-          > xattr -cr /Applications/Kona.app
-          > ```
-
-          Checksums are included in `SHA256SUMS.txt`.
-          EOF
+          node scripts/build-release-notes.mjs "$TAG" release-notes.md auto-notes.md "$PREV_TAG"
 
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" --notes-file release-notes.md
           else
             gh release create "$TAG" dist-release/* \
               --repo "$GH_REPO" \
               --verify-tag \
               --title "Kona $TAG" \
               --notes-file release-notes.md \
-              --generate-notes \
               $PRERELEASE_FLAG
           fi

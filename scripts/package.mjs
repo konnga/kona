@@ -87,6 +87,12 @@ const result = await build({
     productName: 'Kona',
     electronVersion: installedVersion,
     ...(useLocalElectronDist ? { electronDist } : {}),
+    publish: [{
+      provider: 'github',
+      owner: 'konnga',
+      repo: 'kona',
+      releaseType: 'release',
+    }],
     directories: { output: join(root, 'release') },
     files: ['out/**/*', 'licenses/**/*', 'package.json', '!node_modules/**/*'],
     asar: true,
