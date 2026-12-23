@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ChatItem } from '../src/shared/protocol.ts'
-import { conversationEntries, conversationSearchText } from '../src/renderer/src/conversation-presentation.ts'
-import { historyTurns } from '../src/service/agents/native-history.ts'
-import { dshHistoryItems } from '../src/service/agents/dsh-history.ts'
-import { claudeHistoryItems } from '../src/service/agents/claude-history.ts'
-import { piHistoryItems } from '../src/service/agents/pi-history.ts'
-import { codexHistoryItem } from '../src/service/agents/codex-history.ts'
-import { AcpReplay } from '../src/service/agents/acp-history.ts'
+import type { ChatItem } from '@kona/shared/protocol'
+import { conversationEntries, conversationSearchText } from '@kona/web/conversation-presentation'
+import { historyTurns } from '@kona/service/agents/native-history'
+import { dshHistoryItems } from '@kona/service/agents/dsh-history'
+import { claudeHistoryItems } from '@kona/service/agents/claude-history'
+import { piHistoryItems } from '@kona/service/agents/pi-history'
+import { codexHistoryItem } from '@kona/service/agents/codex-history'
+import { AcpReplay } from '@kona/service/agents/acp-history'
 
 const source = { id: 'session', agentId: 'dsh' as const, cwd: '/project', title: '', createdAt: 1, updatedAt: 2, active: false, linkedSessionId: null }
 const item = (id: string, kind: ChatItem['kind'], extra: Partial<ChatItem> = {}): ChatItem => ({ id, sessionId: source.id, runId: '', kind, title: id, text: id, state: 'done', createdAt: 1, ...extra })

@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { buildCommitRefs, buildGitGraph } from '../src/renderer/src/git-graph.ts'
-import { gitLog, gitRepository } from '../src/service/git/history.ts'
-import type { GitCommit, GitRepository } from '../src/shared/git-history.ts'
+import { buildCommitRefs, buildGitGraph } from '@kona/web/git-graph'
+import { gitLog, gitRepository } from '@kona/service/git/history'
+import type { GitCommit, GitRepository } from '@kona/shared/git-history'
 
 function commit(oid: string, parents: string[], subject = oid): GitCommit {
   return { oid, parents, author: 'Tester', email: 'test@example.invalid', authoredAt: 1700000000000, subject, body: '' }

@@ -5,11 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store } from '../src/service/store.ts'
-import { projectWorkspace } from '../src/shared/workspace.ts'
-import { prepareWorkspace, changes, diff } from '../src/service/workspace.ts'
-import { importAttachment, attachmentContext, readAttachment } from '../src/service/attachments.ts'
-import { parseUnifiedDiff } from '../src/renderer/src/diff-review.ts'
+import { Store } from '@kona/service/store'
+import { projectWorkspace } from '@kona/shared/workspace'
+import { prepareWorkspace, changes, diff } from '@kona/service/workspace'
+import { importAttachment, attachmentContext, readAttachment } from '@kona/service/attachments'
+import { parseUnifiedDiff } from '@kona/web/diff-review'
 
 test('worktree isolation, tracked/staged/untracked diffs and literal filenames remain scoped', async () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-workspace-')), project = join(home, 'project'), data = join(home, 'data')

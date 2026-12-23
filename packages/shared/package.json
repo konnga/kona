@@ -1,0 +1,25 @@
+{
+  "name": "@kona/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    "./i18n": "./src/i18n/index.ts",
+    "./i18n/messages": "./src/i18n/messages/index.ts",
+    "./i18n/messages/*": "./src/i18n/messages/*.ts",
+    "./skillbuddy/*": "./src/skillbuddy/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "jsonc-parser": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

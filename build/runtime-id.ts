@@ -26,7 +26,7 @@ export function runtimeBuildId(root: string): string {
       else if (entry.isFile()) files.push(path)
     }
   }
-  collect(join(root, 'src/service')); collect(join(root, 'src/shared'))
+  collect(join(root, 'packages/service/src')); collect(join(root, 'packages/shared/src'))
   files.push(join(root, 'pnpm-lock.yaml'), join(root, 'electron.vite.config.ts'))
   files.push(join(root, 'build/pty.ts'))
   const hash = createHash('sha256')

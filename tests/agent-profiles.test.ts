@@ -4,10 +4,10 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync, copyFileSync, chmodSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { Manager } from '../src/service/manager'
-import { Store } from '../src/service/store'
-import { AgentProfiles, validateProfile } from '../src/service/agent-profiles'
-import { AgentProfileCredentials } from '../src/main/agent-profile-credentials'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
+import { AgentProfiles, validateProfile } from '@kona/service/agent-profiles'
+import { AgentProfileCredentials } from '@kona/desktop/main/agent-profile-credentials'
 
 test('profiles bind new sessions, isolate native homes, keep API secrets out of config and metadata, and survive restart', async () => {
  const home=mkdtempSync(join(tmpdir(),'kona-profiles-')), project=join(home,'project');mkdirSync(project)

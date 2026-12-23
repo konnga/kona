@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback, reviewFeedbackBatch, reviewReferenceRows } from '../src/renderer/src/diff-review.ts'
-import { buildHunkLabels, ensureDiffLanguage, highlightDiffRows } from '../src/renderer/src/diff-highlight.ts'
+import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback, reviewFeedbackBatch, reviewReferenceRows } from '@kona/web/diff-review'
+import { buildHunkLabels, ensureDiffLanguage, highlightDiffRows } from '@kona/editor/diff-highlight'
 
 const patch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -2,3 +2,4 @@ title\n unchanged\n-old\n+new\n+added\n end\n@@ -20 +21 @@\n-before\n+after\n\\ No newline at end of file\n'
 test('unified diff maps old and new line numbers, preserving markers inside file text', () => {

@@ -4,12 +4,12 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { ClaudeHistory } from '../src/service/agents/claude-history.ts'
-import { ClaudeContent } from '../src/service/agents/claude-content.ts'
-import { computeClaudeMetrics } from '../src/service/agents/claude-jsonl.ts'
-import { claudeToolPresentation, parseLocalCommandText, parseTaskNotification } from '../src/service/agents/claude-presentation.ts'
-import { conversationEntries } from '../src/renderer/src/conversation-presentation.ts'
-import type { DriverItem } from '../src/service/agents/driver.ts'
+import { ClaudeHistory } from '@kona/service/agents/claude-history'
+import { ClaudeContent } from '@kona/service/agents/claude-content'
+import { computeClaudeMetrics } from '@kona/service/agents/claude-jsonl'
+import { claudeToolPresentation, parseLocalCommandText, parseTaskNotification } from '@kona/service/agents/claude-presentation'
+import { conversationEntries } from '@kona/web/conversation-presentation'
+import type { DriverItem } from '@kona/service/agents/driver'
 
 test('Claude tool presentation maps built-in tools, diffs, links, and deferred large outputs', () => {
   const fetch = claudeToolPresentation('WebFetch', { url: 'https://mole.fit/releases.md', prompt: 'check' }, {
@@ -264,7 +264,7 @@ test('Live ClaudeContent enriches tool calls, preserves tool identity on result,
 })
 
 test('readClaudeSessionTranscript reads bounded tail when JSONL exceeds 32 MB instead of failing', async () => {
-  const { readClaudeSessionTranscript } = await import('../src/service/agents/claude-jsonl.ts')
+  const { readClaudeSessionTranscript } = await import('@kona/service/agents/claude-jsonl')
   const { openSync, writeSync, closeSync } = await import('node:fs')
   const home = mkdtempSync(join(tmpdir(), 'kona-claude-tail-'))
   try {
@@ -303,7 +303,7 @@ test('readClaudeSessionTranscript reads bounded tail when JSONL exceeds 32 MB in
 })
 
 test('Claude native history exposes user and tool_result images and reads validated PNG previews', async () => {
-  const { readClaudeSessionTranscript, readClaudeNativeImage } = await import('../src/service/agents/claude-jsonl.ts')
+  const { readClaudeSessionTranscript, readClaudeNativeImage } = await import('@kona/service/agents/claude-jsonl')
   // Valid 1x1 transparent PNG
   const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
   const home = mkdtempSync(join(tmpdir(), 'kona-claude-img-'))

@@ -9,9 +9,9 @@ import {
   buildCcSwitchPreview,
   parseCodexToml,
   readCcSwitchProviders,
-} from '../src/main/cc-switch-import'
-import { validateStoredModelProvider } from '../src/service/model-providers'
-import type { ModelProvider } from '../src/shared/model-providers'
+} from '@kona/desktop/main/cc-switch-import'
+import { validateStoredModelProvider } from '@kona/service/model-providers'
+import type { ModelProvider } from '@kona/shared/model-providers'
 
 test('parseCodexToml extracts model, provider section base_url and ignores unrelated sections', () => {
   const toml = `

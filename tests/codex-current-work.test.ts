@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { codexHistoryItem } from '../src/service/agents/codex-presentation.ts'
-import { readCodexCurrentWork } from '../src/service/agents/codex-current-work.ts'
-import { codexQuestionReplies, codexQuestionReplyText } from '../src/service/agents/codex-async-questions.ts'
-import { conversationQuestions, questionMessageText } from '../src/renderer/src/conversation-questions.ts'
-import { conversationUserText } from '../src/renderer/src/conversation-user-text.ts'
-import { pendingWork } from '../src/shared/tasks.ts'
-import type { Session } from '../src/shared/protocol.ts'
-import { conversationProgress, mergeCurrentOutput } from '../src/shared/conversation-progress.ts'
+import { codexHistoryItem } from '@kona/service/agents/codex-presentation'
+import { readCodexCurrentWork } from '@kona/service/agents/codex-current-work'
+import { codexQuestionReplies, codexQuestionReplyText } from '@kona/service/agents/codex-async-questions'
+import { conversationQuestions, questionMessageText } from '@kona/web/conversation-questions'
+import { conversationUserText } from '@kona/web/conversation-user-text'
+import { pendingWork } from '@kona/shared/tasks'
+import type { Session } from '@kona/shared/protocol'
+import { conversationProgress, mergeCurrentOutput } from '@kona/shared/conversation-progress'
 const question = { type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Which scope?\n- All\n- Core', questions: [{ title: 'Which scope?', options: ['All', 'Core'] }] }
 const parse = (item: Record<string, unknown>) => codexHistoryItem('t', 'turn', item, 1)
 const receipt = { questionId: JSON.stringify(['request_user_input_async', 'ask', 0]), question: 'Which scope?', answer: 'All' }

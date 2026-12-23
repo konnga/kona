@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { conversationFile } from '../src/renderer/src/conversation-workspace.ts'
-import { highlightCode, ensureCodeLanguage, codePreview } from '../src/renderer/src/code-highlight.ts'
-import { acpToolDetails, codexToolDetails } from '../src/service/agents/tool-presentation.ts'
-import { conversationLayout, conversationSlots, conversationWindow } from '../src/renderer/src/conversation-window.ts'
-import { restoreConversationScroll } from '../src/renderer/src/conversation-scroll.ts'
-import { conversationEntries } from '../src/renderer/src/conversation-presentation.ts'
-import { turnFileChanges } from '../src/renderer/src/turn-file-changes.ts'
-import type { ChatItem } from '../src/shared/protocol.ts'
+import { conversationFile } from '@kona/web/conversation-workspace'
+import { highlightCode, ensureCodeLanguage, codePreview } from '@kona/editor/code-highlight'
+import { acpToolDetails, codexToolDetails } from '@kona/service/agents/tool-presentation'
+import { conversationLayout, conversationSlots, conversationWindow } from '@kona/web/conversation-window'
+import { restoreConversationScroll } from '@kona/web/conversation-scroll'
+import { conversationEntries } from '@kona/web/conversation-presentation'
+import { turnFileChanges } from '@kona/web/turn-file-changes'
+import type { ChatItem } from '@kona/shared/protocol'
 
 test('long conversation windows keep old actionable requests, including completed-turn containers', () => {
   const items: ChatItem[] = Array.from({ length: 240 }, (_, i) => ({ id: `item-${i}`, sessionId: 'session', runId: `run-${i}`, kind: 'assistant', state: 'done', text: String(i), title: '', createdAt: i }))

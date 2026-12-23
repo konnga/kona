@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { markdownNodes, markdownBlocks, markdownBlockNodes, externalLink, headingSlug } from '../src/renderer/src/markdown.ts'
-import { resolveMarkdownFile } from '../src/renderer/src/conversation-workspace.ts'
-import { formatCodeLanguage } from '../src/renderer/src/code-language.ts'
+import { markdownNodes, markdownBlocks, markdownBlockNodes, externalLink, headingSlug } from '@kona/web/markdown'
+import { resolveMarkdownFile } from '@kona/web/conversation-workspace'
+import { formatCodeLanguage } from '@kona/editor/code-language'
 
 const render = (text: string) => renderToString(h('div', markdownNodes(text, () => {}, () => h('button', { 'aria-label': '复制代码' }, '复制'))))
 test('Markdown renders code, lists and tables through Vue while HTML and active URL schemes remain inert', async () => {

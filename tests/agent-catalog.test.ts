@@ -3,19 +3,19 @@ import assert from 'node:assert/strict'
 import { mkdtemp, chmod, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ACP_ALIGNED_AGENTS, AGENT_IDS } from '../src/shared/protocol.ts'
-import { MODEL_CATALOG_AGENTS } from '../src/shared/agent-models.ts'
-import { INSTALLABLE_AGENTS } from '../src/shared/agent-install.ts'
-import { NATIVE_HISTORY_AGENTS } from '../src/shared/native-history.ts'
-import { acpArgs, agentId, catalog } from '../src/service/agents/catalog.ts'
-import { createDriver } from '../src/service/agents/factory.ts'
-import { AcpHistory } from '../src/service/agents/acp-history.ts'
-import { capabilityPolicy } from '../src/service/capability-scan.ts'
-import { AgentInstaller } from '../src/service/agent-installer.ts'
-import { agentCapabilitySummary } from '../src/shared/platform-governance.ts'
-import { agentBrand } from '../src/renderer/src/brand-identity.ts'
+import { ACP_ALIGNED_AGENTS, AGENT_IDS } from '@kona/shared/protocol'
+import { MODEL_CATALOG_AGENTS } from '@kona/shared/agent-models'
+import { INSTALLABLE_AGENTS } from '@kona/shared/agent-install'
+import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
+import { acpArgs, agentId, catalog } from '@kona/service/agents/catalog'
+import { createDriver } from '@kona/service/agents/factory'
+import { AcpHistory } from '@kona/service/agents/acp-history'
+import { capabilityPolicy } from '@kona/service/capability-scan'
+import { AgentInstaller } from '@kona/service/agent-installer'
+import { agentCapabilitySummary } from '@kona/shared/platform-governance'
+import { agentBrand } from '@kona/web/brand-identity'
 
-test('agent catalog covers all AGENT_IDS and aligns all 18 Antumi/Orca ACP platforms', () => {
+test('agent catalog covers all AGENT_IDS and registers all 18 standard ACP platforms', () => {
   assert.equal(new Set(catalog.map(a => a.id)).size, catalog.length)
   assert.deepEqual(new Set(catalog.map(a => a.id)), new Set(AGENT_IDS))
 

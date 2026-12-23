@@ -1,14 +1,17 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { copyFile, cp } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import type { AliasOptions, UserConfig } from 'vite'
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url))
+const webRoot = resolve(projectRoot, 'apps/web')
+const webRequire = createRequire(resolve(webRoot, 'package.json'))
 const sourcePackages = ['core', 'vue'] as const
-const fileIconTheme = resolve(projectRoot, 'node_modules/material-icon-theme')
+const fileIconTheme = dirname(webRequire.resolve('material-icon-theme/package.json'))
 
 function resolveBuddySourceRoots(): Record<string, string> {
   const roots: Record<string, string> = {}
@@ -22,7 +25,7 @@ function resolveBuddySourceRoots(): Record<string, string> {
         continue
       }
     }
-    const pkgDir = resolve(projectRoot, 'node_modules/@buddy-ui', name)
+    const pkgDir = resolve(webRoot, 'node_modules/@buddy-ui', name)
     if (!existsSync(pkgDir)) continue
     const real = realpathSync(pkgDir)
     // Only alias to local source when linked to a source checkout; published npm packages ship dist/ only.
@@ -55,7 +58,7 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
   const watchedSourceDirs = Object.values(sourceRoots).map((dir) => resolve(dir, 'src'))
 
   return {
-    root: resolve(projectRoot, 'src/renderer'),
+    root: webRoot,
     ...(command === 'serve' && process.env.KONA_DEV_PORT ? { cacheDir: resolve(projectRoot, 'node_modules/.vite/kona-' + process.env.KONA_DEV_PORT) } : {}),
     define: { __KONA_APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8')).version) },
     plugins: [
@@ -92,8 +95,8 @@ export function rendererConfig(command: 'build' | 'serve'): UserConfig {
       fs: { allow: [projectRoot, ...Object.values(sourceRoots)] },
     },
     optimizeDeps: {
-      ...(linkedSourcePackages.length > 0 ? { exclude: linkedSourcePackages.map((name) => `@buddy-ui/${name}`) } : {}),
+      exclude: ['@kona/editor', '@kona/shared', ...linkedSourcePackages.map((name) => `@buddy-ui/${name}`)],
     },
-    build: { rollupOptions: { input: resolve(projectRoot, 'src/renderer/index.html') } },
+    build: { outDir: resolve(projectRoot, 'out/renderer'), rollupOptions: { input: resolve(webRoot, 'index.html') } },
   }
 }

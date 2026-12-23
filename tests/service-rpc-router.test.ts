@@ -3,19 +3,19 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { createServiceRouter } from '../src/service/rpc'
-import { getLocale, isCatalogLoaded, setLocale } from '../src/shared/i18n'
+import { createServiceRouter } from '@kona/service/rpc'
+import { getLocale, isCatalogLoaded, setLocale } from '@kona/shared/i18n'
 
 test('service RPC router registers every preload runtimeCall method and runtime-request target', () => {
   const router = createServiceRouter()
-  const preloadSrc = readFileSync(resolve('src/preload/index.ts'), 'utf8')
+  const preloadSrc = readFileSync(resolve('apps/desktop/src/preload/index.ts'), 'utf8')
   const preloadMethods = [...preloadSrc.matchAll(/runtimeCall\s*\(\s*\{\s*method:\s*'([^']+)'/g)].map(m => m[1]!)
   assert.ok(preloadMethods.length > 200, `Expected >200 preload RPC methods, got ${preloadMethods.length}`)
 
   const missingFromRouter = preloadMethods.filter(method => !router.has(method))
   assert.deepEqual(missingFromRouter, [], `Preload methods missing in service RPC router: ${missingFromRouter.join(', ')}`)
 
-  const runtimeReqSrc = readFileSync(resolve('src/main/runtime-request.ts'), 'utf8')
+  const runtimeReqSrc = readFileSync(resolve('apps/desktop/src/main/runtime-request.ts'), 'utf8')
   const targetBlock = /const accountTargets[\s\S]*?\{([\s\S]*?)\}/.exec(runtimeReqSrc)?.[1] ?? ''
   const targetMethods = [...targetBlock.matchAll(/'([^']+)':/g)].map(m => m[1]!)
   assert.ok(targetMethods.length > 10)

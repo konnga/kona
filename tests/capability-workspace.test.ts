@@ -4,12 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, readFile, rm, writeFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { Manager } from '../src/service/manager'
-import { Store } from '../src/service/store'
-import type { CapabilityBatchAction } from '../src/shared/capability-management'
-import type { CapabilityReport } from '../src/shared/agent-capabilities'
-import { parseDirectoryPage } from '../src/service/mcp-discovery'
-import { readLocalSkill, skillFolders } from '../src/renderer/src/skill-directory-import'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
+import type { CapabilityBatchAction } from '@kona/shared/capability-management'
+import type { CapabilityReport } from '@kona/shared/agent-capabilities'
+import { parseDirectoryPage } from '@kona/service/mcp-discovery'
+import { readLocalSkill, skillFolders } from '@kona/web/skill-directory-import'
 
 async function fixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'kona-capability-workbench-')))
@@ -243,7 +243,7 @@ test('mcp.so directory cards retain the provider when used in the detail request
 })
 
 test('SkillHub follows its archive handoff without trusting unrelated storage redirects', async (t) => {
-  const { inspectMarketSkill, searchSkillMarket } = await import('../src/service/capability-market')
+  const { inspectMarketSkill, searchSkillMarket } = await import('@kona/service/capability-market')
   const item = {
     key: 'skillhub:public/test',
     source: 'skillhub' as const,
@@ -280,7 +280,7 @@ test('SkillHub follows its archive handoff without trusting unrelated storage re
 })
 
 test('mcp.so negotiates HTML and distinguishes provider verification from an empty result', async (t) => {
-  const { searchMcpMarket } = await import('../src/service/capability-market')
+  const { searchMcpMarket } = await import('@kona/service/capability-market')
   let challenge = false
   t.mock.method(globalThis, 'fetch', async (input: URL, init: RequestInit) => {
     assert.equal(input.origin, 'https://mcp.so')
@@ -303,7 +303,7 @@ test('mcp.so negotiates HTML and distinguishes provider verification from an emp
 
 test('market preview indexes the entire Git archive and selects only the chosen Skill and its resources', async () => {
   const { execFileSync } = await import('node:child_process')
-  const { inspectSkillArchive } = await import('../src/service/capability-market')
+  const { inspectSkillArchive } = await import('@kona/service/capability-market')
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'kona-market-archive-')))
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', ...args])

@@ -5,11 +5,11 @@ import { WebSocketServer } from 'ws'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { ServiceClient } from '../src/main/service-client.ts'
-import { RuntimeUpdateRequiredError } from '../src/shared/runtime.ts'
-import { readSessionGit, sessionGitFromState, sessionStatusReadable } from '../src/renderer/src/session-status-read.ts'
-import type { GitState } from '../src/shared/git.ts'
-import type { SessionGit, SessionMetrics } from '../src/shared/session-metrics.ts'
+import { ServiceClient } from '@kona/desktop/main/service-client'
+import { RuntimeUpdateRequiredError } from '@kona/shared/runtime'
+import { readSessionGit, sessionGitFromState, sessionStatusReadable } from '@kona/web/session-status-read'
+import type { GitState } from '@kona/shared/git'
+import type { SessionGit, SessionMetrics } from '@kona/shared/session-metrics'
 
 const gitState: GitState = { isGit: true, root: '/project', branch: 'main', head: 'a', revision: 'v1', operation: null, blocked: null, files: [
   { path: 'main.ts', index: 'M', worktree: 'M', untracked: false, conflict: false, submodule: false },

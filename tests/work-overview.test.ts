@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { Store } from '../src/service/store.ts'
-import { workEntries } from '../src/renderer/src/work-overview.ts'
-import type { Snapshot } from '../src/shared/protocol.ts'
-import type { Task } from '../src/shared/tasks.ts'
+import { Store } from '@kona/service/store'
+import { workEntries } from '@kona/web/work-overview'
+import type { Snapshot } from '@kona/shared/protocol'
+import type { Task } from '@kona/shared/tasks'
 
 test('overview follows independent sessions, hides archived work and retains only native run metadata across restart', () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-overview-'))

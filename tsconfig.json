@@ -12,5 +12,11 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src/renderer/src/**/*.ts", "src/renderer/src/**/*.vue", "src/shared/**/*.ts"]
+  "include": [
+    "apps/web/src/**/*.ts",
+    "apps/web/src/**/*.vue",
+    "packages/editor/src/**/*.ts",
+    "packages/editor/src/**/*.vue",
+    "packages/shared/src/**/*.ts"
+  ]
 }

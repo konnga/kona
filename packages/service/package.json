@@ -1,0 +1,37 @@
+{
+  "name": "@kona/service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./git": "./src/git/index.ts",
+    "./rpc": "./src/rpc/index.ts",
+    "./skillbuddy": "./src/skillbuddy/index.ts",
+    "./skillbuddy/mcp/codecs": "./src/skillbuddy/mcp/codecs/index.ts",
+    "./usage-adapters": "./src/usage-adapters/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@decimalturn/toml-patch": "3.0.2",
+    "@kona/shared": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "fzstd": "0.1.1",
+    "jsonc-parser": "catalog:",
+    "node-pty": "1.1.0",
+    "ws": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

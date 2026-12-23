@@ -1,0 +1,36 @@
+{
+  "name": "@kona/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config ../../vite.renderer.config.ts",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@buddy-ui/vue": "catalog:",
+    "@kona/editor": "workspace:*",
+    "@kona/shared": "workspace:*",
+    "@lobehub/icons-static-svg": "1.107.0",
+    "@lucide/vue": "catalog:",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "entities": "9.0.0",
+    "marked": "18.4.0",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "material-icon-theme": "5.39.0",
+    "tailwindcss": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vue-tsc": "catalog:"
+  }
+}

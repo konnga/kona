@@ -1,0 +1,33 @@
+{
+  "name": "@kona/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --dir ../.. dev",
+    "build": "pnpm --dir ../.. build",
+    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.preload.json",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "exports": {
+    "./main/*": "./src/main/*.ts",
+    "./preload/*": "./src/preload/*.ts"
+  },
+  "dependencies": {
+    "@kona/service": "workspace:*",
+    "@kona/shared": "workspace:*",
+    "@kona/web": "workspace:*",
+    "electron-updater": "^6.8.11",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "electron": "catalog:",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "6.0.0",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

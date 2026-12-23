@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { codexHistoryItem, withCodexTurnEnds } from '../src/service/agents/codex-history.ts'
-import { codexToolDetails } from '../src/service/agents/tool-presentation.ts'
-import { conversationEntries } from '../src/renderer/src/conversation-presentation.ts'
+import { codexHistoryItem, withCodexTurnEnds } from '@kona/service/agents/codex-history'
+import { codexToolDetails } from '@kona/service/agents/tool-presentation'
+import { conversationEntries } from '@kona/web/conversation-presentation'
 const parse = (raw: unknown) => codexHistoryItem('thread', 'turn', raw, 1000)
 
 test('unclassified long commands retain a bounded executable excerpt instead of a generic label', () => {

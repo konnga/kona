@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { CurrencyPreferences, parseCurrencyRates } from '../src/main/currency.ts'
-import { regionalCurrency, localCost } from '../src/shared/currency.ts'
-import { deepseekApiBalance, deepseekHarnessBalance, parseHarnessCredentials, readDeepseekBalance, officialDeepSeekEndpoint } from '../src/service/agents/deepseek-balance.ts'
-import { AgentUsageReader, type UsageContext } from '../src/service/agent-usage.ts'
-import { visibleAgentUsage } from '../src/shared/agent-usage.ts'
+import { CurrencyPreferences, parseCurrencyRates } from '@kona/desktop/main/currency'
+import { regionalCurrency, localCost } from '@kona/shared/currency'
+import { deepseekApiBalance, deepseekHarnessBalance, parseHarnessCredentials, readDeepseekBalance, officialDeepSeekEndpoint } from '@kona/service/agents/deepseek-balance'
+import { AgentUsageReader, type UsageContext } from '@kona/service/agent-usage'
+import { visibleAgentUsage } from '@kona/shared/agent-usage'
 
 const today=new Date().toISOString().slice(0,10)
 const rates=[{date:today,base:'USD',quote:'CNY',rate:7},{date:today,base:'USD',quote:'EUR',rate:.9}]

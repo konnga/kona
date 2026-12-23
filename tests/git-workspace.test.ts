@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { gitState, gitPreview, gitStage, gitStageAll, gitRestoreUnstaged, gitCommit, gitApplyHunk, gitApplyLines } from '../src/service/git/workspace.ts'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { gitChangeSummary, gitFileStatus, gitGroupStats } from '../src/renderer/src/git-changes.ts'
+import { gitState, gitPreview, gitStage, gitStageAll, gitRestoreUnstaged, gitCommit, gitApplyHunk, gitApplyLines } from '@kona/service/git/workspace'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { gitChangeSummary, gitFileStatus, gitGroupStats } from '@kona/web/git-changes'
 function setup(initial = true) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-git-workspace-'))), root = join(home, 'repo'); mkdirSync(root)
   const git = (args: string[], cwd = root) => execFileSync('git', ['--literal-pathspecs', ...args], { cwd, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } })

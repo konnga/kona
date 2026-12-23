@@ -5,7 +5,7 @@ import { register } from 'tsx/esm/api'
 import { fileURLToPath } from 'node:url'
 register()
 void (async () => {
-const { WorkBuddyConnection } = await import('../../src/main/workbuddy.ts')
+const { WorkBuddyConnection } = await import('@kona/desktop/main/workbuddy')
 app.setName('Kona WorkBuddy Verification')
 app.setPath('userData', process.env.KONA_HOME)
 await app.whenReady()

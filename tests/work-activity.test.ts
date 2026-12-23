@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import type { ChatItem, Snapshot } from '../src/shared/protocol.ts'
-import { RunActivity } from '../src/service/work-activity.ts'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { canHandoff, workEntries } from '../src/renderer/src/work-overview.ts'
+import type { ChatItem, Snapshot } from '@kona/shared/protocol'
+import { RunActivity } from '@kona/service/work-activity'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { canHandoff, workEntries } from '@kona/web/work-overview'
 
 function item(key: string, fields: Partial<ChatItem> = {}): ChatItem {
   return { id: `run:${key}`, sessionId: 'session', runId: 'run', kind: 'tool', state: 'running', title: 'Read', text: '{"path":"/project/src/app.ts","content":"PRIVATE_CONTENT"}', createdAt: 1, ...fields }

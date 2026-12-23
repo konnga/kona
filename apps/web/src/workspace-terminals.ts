@@ -1,0 +1,138 @@
+import { t } from './i18n'
+import type { TerminalBridge, TerminalInfo } from '@kona/shared/terminal'
+
+export type WorkspaceTerminalState =
+  | { status: 'idle' | 'opening'; terminalId: null; error: '' }
+  | { status: 'ready'; terminalId: string; error: '' }
+  | { status: 'closing'; terminalId: string | null; error: '' }
+  | { status: 'error'; terminalId: string | null; error: string; operation: 'open' | 'close' }
+
+export interface WorkspaceTerminalTarget { tabId: string; sessionId: string; fresh: boolean }
+type TerminalLifecycleBridge = Pick<TerminalBridge, 'terminals' | 'openTerminal' | 'closeTerminal'>
+interface TerminalHost {
+  bridge(): TerminalLifecycleBridge
+  canCreate(sessionId: string): boolean
+  restore(origin: WorkspaceTerminalTarget, terminal: TerminalInfo): string | null
+}
+interface Entry {
+  target: WorkspaceTerminalTarget
+  terminalId: string | null
+  requestId: string | null
+  opening: Promise<void> | null
+  closing: Promise<boolean> | null
+}
+
+export function terminalFailure(cause: unknown): string {
+  return cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('终端操作失败。')
+}
+
+/** Owns renderer-side PTY bindings. Disposing a view never closes a shell. */
+export class WorkspaceTerminals {
+  private entries = new Map<string, Entry>()
+  private queues = new Map<string, Promise<void>>()
+  private disposed = false
+
+  constructor(readonly states: Map<string, WorkspaceTerminalState>, private host: TerminalHost) {}
+
+  register(target: WorkspaceTerminalTarget, terminalId: string | null = null): void {
+    if (this.disposed) return
+    if (this.entries.has(target.tabId)) throw new Error(t('终端标签已经存在。'))
+    const entry: Entry = { target: { ...target }, terminalId, requestId: null, opening: null, closing: null }
+    this.entries.set(target.tabId, entry)
+    this.publish(entry, terminalId ? { status: 'ready', terminalId, error: '' } : { status: 'idle', terminalId: null, error: '' })
+  }
+
+  private publish(entry: Entry, state: WorkspaceTerminalState): void {
+    if (!this.disposed && this.entries.get(entry.target.tabId) === entry) this.states.set(entry.target.tabId, state)
+  }
+  private canConnect(entry: Entry): boolean {
+    return !this.disposed && !entry.closing && this.entries.get(entry.target.tabId) === entry
+  }
+  private owned(terminalId: string): boolean {
+    return [...this.entries.values()].some(entry => entry.terminalId === terminalId)
+  }
+  private bind(entry: Entry, terminal: TerminalInfo): void {
+    if (terminal.sessionId !== entry.target.sessionId) throw new Error(t('终端不属于此会话。'))
+    if (this.owned(terminal.id)) throw new Error(t('终端已由其他标签使用。'))
+    entry.terminalId = terminal.id
+    this.publish(entry, { status: entry.closing ? 'closing' : 'ready', terminalId: terminal.id, error: '' })
+  }
+
+  connect(tabId: string): Promise<void> {
+    const entry = this.entries.get(tabId)
+    if (!entry || !this.canConnect(entry) || entry.terminalId) return Promise.resolve()
+    if (entry.opening) return entry.opening
+    const { sessionId } = entry.target
+    this.publish(entry, { status: 'opening', terminalId: null, error: '' })
+    const job = (this.queues.get(sessionId) ?? Promise.resolve()).then(async () => {
+      if (!this.canConnect(entry)) return
+      const bridge = this.host.bridge()
+      // Once creation was attempted, retries reuse its request ID instead of adopting
+      // a different shell after an uncertain response.
+      if (!entry.target.fresh && !entry.requestId) {
+        const running = (await bridge.terminals(sessionId)).filter(terminal => terminal.sessionId === sessionId && terminal.state === 'running' && !this.owned(terminal.id))
+        if (!this.canConnect(entry)) return
+        const latest = running.at(-1)
+        if (latest) {
+          this.bind(entry, latest)
+          for (const terminal of running.slice(0, -1)) {
+            if (!this.canConnect(entry) || this.owned(terminal.id)) continue
+            const restoredId = this.host.restore(entry.target, terminal)
+            if (restoredId) this.register({ tabId: restoredId, sessionId, fresh: false }, terminal.id)
+          }
+          return
+        }
+      }
+      if (!this.canConnect(entry) || !this.host.canCreate(sessionId)) {
+        this.publish(entry, { status: 'idle', terminalId: null, error: '' })
+        return
+      }
+      entry.requestId ??= crypto.randomUUID()
+      const terminal = await bridge.openTerminal(sessionId, entry.requestId, 80, 24)
+      // An explicit close waits for this exact ID, even if the view was disposed.
+      this.bind(entry, terminal)
+    }).catch(cause => {
+      if (!entry.closing) this.publish(entry, { status: 'error', terminalId: entry.terminalId, error: terminalFailure(cause), operation: 'open' })
+    }).finally(() => {
+      entry.opening = null
+      if (this.queues.get(sessionId) === job) this.queues.delete(sessionId)
+    })
+    entry.opening = job
+    this.queues.set(sessionId, job)
+    return job
+  }
+
+  close(tabId: string): Promise<boolean> {
+    const entry = this.entries.get(tabId)
+    if (!entry) return Promise.resolve(!this.disposed)
+    if (entry.closing) return entry.closing
+    this.publish(entry, { status: 'closing', terminalId: entry.terminalId, error: '' })
+    const job = Promise.resolve().then(async () => {
+      await entry.opening
+      if (entry.terminalId) {
+        const bridge = this.host.bridge(), { sessionId } = entry.target
+        try { await bridge.closeTerminal(sessionId, entry.terminalId) }
+        catch (cause) {
+          // Absence after a backend restart is confirmed through a read, never guessed.
+          const retained = await bridge.terminals(sessionId)
+          if (retained.some(terminal => terminal.id === entry.terminalId)) throw cause
+        }
+      }
+      this.entries.delete(tabId)
+      if (!this.disposed) this.states.delete(tabId)
+      return true
+    }).catch(cause => {
+      this.publish(entry, { status: 'error', terminalId: entry.terminalId, error: terminalFailure(cause), operation: 'close' })
+      return false
+    }).finally(() => { entry.closing = null })
+    entry.closing = job
+    return job
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.states.clear()
+    this.entries.clear()
+    this.queues.clear()
+  }
+}

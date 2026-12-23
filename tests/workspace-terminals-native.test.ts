@@ -4,8 +4,8 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { WorkspaceTerminals, type WorkspaceTerminalState } from '../src/renderer/src/workspace-terminals'
-import { Terminals } from '../src/service/terminals'
+import { WorkspaceTerminals, type WorkspaceTerminalState } from '@kona/web/workspace-terminals'
+import { Terminals } from '@kona/service/terminals'
 
 test('workspace controller retains real PTYs across view disposal and closes only the selected instance', { skip: process.platform === 'win32' }, async () => {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'kona-workspace-pty-')))

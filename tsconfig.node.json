@@ -4,7 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/service/**/*.ts", "src/shared/**/*.ts", "build/**/*.ts", "*.config.ts"]
+  "include": ["apps/desktop/src/main/**/*.ts", "apps/desktop/src/preload/**/*.ts", "packages/service/src/**/*.ts", "packages/shared/src/**/*.ts", "build/**/*.ts", "*.config.ts"]
 }

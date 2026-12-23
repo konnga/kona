@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { ServiceClient } from '../src/main/service-client.ts'
-import type { ServiceDescriptor, Snapshot, Session, SessionDetail } from '../src/shared/protocol.ts'
+import { ServiceClient } from '@kona/desktop/main/service-client'
+import type { ServiceDescriptor, Snapshot, Session, SessionDetail } from '@kona/shared/protocol'
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 async function until<T>(get: () => Promise<T | null> | T | null, timeout = 20000): Promise<T> {
@@ -24,7 +24,7 @@ test('new client leaves busy service alive, upgrades idle service, then recovers
   const registerUrl = import.meta.resolve('tsx/esm/api')
   function entry(build: string): string {
     const path = join(home, `service-${build}.mjs`)
-    writeFileSync(path, `import {register} from ${JSON.stringify(registerUrl)}; register(); globalThis.__KONA_RUNTIME_BUILD__=${JSON.stringify(build)}; await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/service/index.ts')).href)});`)
+    writeFileSync(path, `import {register} from ${JSON.stringify(registerUrl)}; register(); globalThis.__KONA_RUNTIME_BUILD__=${JSON.stringify(build)}; await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'packages/service/src/index.ts')).href)});`)
     return path
   }
   const oldEntry = entry('old'), nextEntry = entry('next')
@@ -128,7 +128,7 @@ test('explicit forceRestart replaces a busy older service while automatic reconn
   const registerUrl = import.meta.resolve('tsx/esm/api')
   function entry(build: string): string {
     const path = join(home, `service-${build}.mjs`)
-    writeFileSync(path, `import {register} from ${JSON.stringify(registerUrl)}; register(); globalThis.__KONA_RUNTIME_BUILD__=${JSON.stringify(build)}; await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/service/index.ts')).href)});`)
+    writeFileSync(path, `import {register} from ${JSON.stringify(registerUrl)}; register(); globalThis.__KONA_RUNTIME_BUILD__=${JSON.stringify(build)}; await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'packages/service/src/index.ts')).href)});`)
     return path
   }
   const oldEntry = entry('old'), nextEntry = entry('next')

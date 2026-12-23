@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AgentUsageMonitor } from '../src/main/agent-usage-monitor'
-import { AgentUsageReader } from '../src/service/agent-usage'
-import { USAGE_POLL_MS, USAGE_FRESH_MS, type AgentUsage, type AgentUsageUpdate } from '../src/shared/agent-usage'
-import type { AgentInfo } from '../src/shared/protocol'
+import { AgentUsageMonitor } from '@kona/desktop/main/agent-usage-monitor'
+import { AgentUsageReader } from '@kona/service/agent-usage'
+import { USAGE_POLL_MS, USAGE_FRESH_MS, type AgentUsage, type AgentUsageUpdate } from '@kona/shared/agent-usage'
+import type { AgentInfo } from '@kona/shared/protocol'
 const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve() }
 const info: AgentInfo = { id: 'codex', name: 'Codex', command: '/fixture', version: '1', installed: true, supported: true, transport: 'codex', detail: '', probe: null }
 const sample = (profileId = ''): AgentUsage => ({ agentId: 'codex', profileId, state: 'ready', detail: '', checkedAt: Date.now(), updatedAt: Date.now(), windows: [{ id: 'one', label: '5h', durationMinutes: 300, usedPercent: 12, group: 'Codex', resetsAt: Date.now() + 3600000 }], expiresAt: Date.now() + 1800000 })

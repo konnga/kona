@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { Store } from '../src/service/store'
-import { Manager } from '../src/service/manager'
-import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject } from '../src/shared/workspace'
-import { navigationGroups } from '../src/renderer/src/session-navigation'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject } from '@kona/shared/workspace'
+import { navigationGroups } from '@kona/web/session-navigation'
 
 test('Store lazily provisions hidden scratch project without exposing it in projects()', () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-scratch-store-'))

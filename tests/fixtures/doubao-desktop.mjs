@@ -4,8 +4,8 @@ import { register } from 'tsx/esm/api'
 import { fileURLToPath } from 'node:url'
 register()
 void (async () => {
-  const { DoubaoConnection } = await import('../../src/main/doubao.ts')
-  const { DOUBAO_SCOPES } = await import('../../src/shared/doubao.ts')
+  const { DoubaoConnection } = await import('@kona/desktop/main/doubao')
+  const { DOUBAO_SCOPES } = await import('@kona/shared/doubao')
   app.setName('Kona Doubao Verification'); app.setPath('userData', process.env.KONA_HOME); await app.whenReady()
   const stamp = '2026-12-03T00:00:00Z'
   const fixture = globalThis.konaDoubaoFixture = { calls: [], creates: 0, sends: 0, interrupts: 0, hold: false, revoked: false, offline: false, pending: null, sessions: [{ id: 's1', name: '已有豆包会话', status: 'idle', created_at: stamp, updated_at: stamp }], messages: { s1: [

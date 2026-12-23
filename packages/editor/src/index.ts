@@ -1,0 +1,8 @@
+export { default as CodeEditor } from './components/CodeEditor.vue'
+export { default as EditableSplitDiff } from './components/EditableSplitDiff.vue'
+export type { SplitDiffHunk, SplitDiffLineChoice } from './components/EditableSplitDiff.vue'
+export * from './code-language'
+export * from './code-highlight'
+export * from './diff-highlight'
+export * from './code-editor-commands'
+export * from './virtual-wheel'

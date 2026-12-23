@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { AgentProfileCredentials } from '../src/main/agent-profile-credentials'
-import { callRuntimeRequest } from '../src/main/runtime-request'
-import { Manager } from '../src/service/manager'
-import { Store } from '../src/service/store'
-import type { AgentId, Session } from '../src/shared/protocol'
+import { AgentProfileCredentials } from '@kona/desktop/main/agent-profile-credentials'
+import { callRuntimeRequest } from '@kona/desktop/main/runtime-request'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
+import type { AgentId, Session } from '@kona/shared/protocol'
 
 test('handoff and direct send after backend restarts restore API credentials before launching', async () => {
   const home = mkdtempSync(join(tmpdir(), 'kona-handoff-credentials-'))
