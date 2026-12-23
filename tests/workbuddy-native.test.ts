@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID, createHash } from 'node:crypto'
 import { WorkbuddyHistory } from '../src/service/agents/workbuddy-history.ts'
-import { isWorkbuddyDesktopCli, prepareWorkbuddyRuntime, workbuddyEnvironment, WorkbuddyDriver } from '../src/service/agents/workbuddy.ts'
+import { isWorkbuddyDesktopCli, prepareWorkbuddyRuntime, workbuddyEnvironment, WorkbuddyDriver, workbuddyLaunchSpec } from '../src/service/agents/workbuddy.ts'
+import { runtimePath } from '../src/service/agents/runtime-path.ts'
 
 test('WorkBuddy history reads only top-level native transcripts scoped to edition/project, without mutation', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-history-'))), cwd = join(home, 'project'), vendor = join(home, 'native'), folder = join(vendor, 'projects', 'project'), other = join(home, 'other')
@@ -184,5 +185,66 @@ test('WorkBuddy history extracts cumulative session tokens and context usage wit
   } finally {
     await reader.close()
     await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('WorkBuddy launches Node shebang CLI without node on PATH and runtimePath appends nvm default bin', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-node-path-')))
+  try {
+    await mkdir(join(root, 'cli', 'bin'), { recursive: true })
+    await mkdir(join(root, 'cli', 'dist'), { recursive: true })
+    await writeFile(join(root, 'cli', 'dist', 'codebuddy-lite-wb.mjs'), '')
+    const bin = join(root, 'cli', 'bin', 'codebuddy')
+    await writeFile(bin, `#!/usr/bin/env node
+import { createInterface } from 'node:readline'
+const send = frame => process.stdout.write(JSON.stringify(frame) + '\\n')
+for await (const line of createInterface({ input: process.stdin })) {
+  const req = JSON.parse(line)
+  if (req.method === 'initialize') send({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+  else if (req.method === 'session/new') send({ jsonrpc: '2.0', id: req.id, result: { sessionId: 'wb-1', modes: { availableModes: [{ id: 'default' }] }, models: { currentModelId: 'wb-m1', availableModels: [{ modelId: 'wb-m1', name: 'WB Model 1' }] } } })
+  else if (req.method === 'session/set_mode') send({ jsonrpc: '2.0', id: req.id, result: {} })
+}
+`)
+    await chmod(bin, 0o755)
+    const spec = workbuddyLaunchSpec(bin, ['--version'])
+    assert.equal(spec.command, process.execPath)
+    assert.deepEqual(spec.args, [bin, '--version'])
+
+    // Even with a minimal GUI PATH that has no `node` binary, WorkbuddyDriver still starts and loads models.
+    const driver = new WorkbuddyDriver({
+      command: bin,
+      cwd: root,
+      nativeId: null,
+      model: '',
+      probe: true,
+      env: { CODEBUDDY_AUTH_TOKEN: 'tok', CODEBUDDY_CONFIG_DIR: root, PATH: '/usr/bin:/bin' },
+    }, () => {})
+    try {
+      await driver.ready()
+      assert.deepEqual(await driver.models(), [{ id: 'wb-m1', name: 'WB Model 1', isDefault: true }])
+    } finally {
+      driver.dispose()
+      await driver.process.closed
+    }
+
+    if (process.platform !== 'win32') {
+      const fakeHome = join(root, 'home')
+      const nvmBin = join(fakeHome, '.nvm', 'versions', 'node', 'v24.1.0', 'bin')
+      await mkdir(nvmBin, { recursive: true })
+      await mkdir(join(fakeHome, '.nvm', 'alias'), { recursive: true })
+      await writeFile(join(fakeHome, '.nvm', 'alias', 'default'), '24\n')
+      const prevNvm = process.env.NVM_DIR
+      delete process.env.NVM_DIR
+      try {
+        const resolved = runtimePath('/usr/bin:/bin', fakeHome).split(':')
+        assert.equal(resolved[0], '/usr/bin')
+        assert.equal(resolved[1], '/bin')
+        assert.ok(resolved.includes(nvmBin))
+      } finally {
+        if (prevNvm !== undefined) process.env.NVM_DIR = prevNvm
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })

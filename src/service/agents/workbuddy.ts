@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { lstat, mkdir, readlink, realpath, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -57,6 +57,41 @@ export function isWorkbuddyDesktopCli(command: string): boolean {
   } catch {
     return false
   }
+}
+function isNodeScript(command: string): boolean {
+  if (/\.(cjs|mjs|js)$/i.test(command)) return true
+  try {
+    const fd = openSync(command, 'r')
+    try {
+      const buf = Buffer.alloc(160)
+      const bytes = readSync(fd, buf, 0, buf.length, 0)
+      const firstLine = buf.subarray(0, bytes).toString('utf8').split(/\r?\n/, 1)[0] ?? ''
+      return /^#!\s*(?:\/usr\/bin\/env\s+(?:-[^\s]+\s+)*node\b|\S*\/node\b)/.test(firstLine)
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return false
+  }
+}
+/**
+ * WorkBuddy / WorkBuddy AI desktop bundles ship `cli/bin/codebuddy` with a
+ * `#!/usr/bin/env node` shebang and no standalone `node` binary. Launching it
+ * through Kona's own runtime (`ELECTRON_RUN_AS_NODE=1` under Electron) avoids
+ * `env: node: No such file or directory` in GUI-launched apps or machines
+ * without Node on PATH.
+ */
+export function workbuddyLaunchSpec(
+  command: string,
+  args: string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
+  const env: NodeJS.ProcessEnv = { ...extraEnv }
+  if (isWorkbuddyDesktopCli(command) || isNodeScript(command)) {
+    if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
+    return { command: process.execPath, args: [command, ...args], env }
+  }
+  return { command, args, env }
 }
 function formatContextLength(tokens: number): string {
   if (tokens >= 1_000_000 && tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`
@@ -161,8 +196,9 @@ export class WorkbuddyDriver extends AcpDriver {
       ...(launch.probe ? ['--no-session-persistence'] : []),
     ]
     const env = desktopLite ? { ...launch.env, CODEBUDDY_FORCE_LITE_WB_BUNDLE: '1' } : launch.env
+    const spec = workbuddyLaunchSpec(launch.command, args, env)
     const requireDefault = !launch.executionMode || launch.executionMode === 'default'
-    super({ ...launch, env }, emit, { args, requireDefault })
+    super({ ...launch, command: spec.command, env: spec.env }, emit, { args: spec.args, requireDefault })
     this.workbuddyVariant = launch.env.CODEBUDDY_INTERNET_ENVIRONMENT === 'internal' ? 'workbuddy' : 'workbuddy-ai'
   }
 

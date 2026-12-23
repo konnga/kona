@@ -7,8 +7,9 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { AgentId, AgentInfo, AgentProbe, AgentModelCheck } from '../../shared/protocol'
 import type { Store } from '../store'
-import { isWorkbuddyDesktopCli, workbuddyDesktopCliCandidates } from './workbuddy'
+import { isWorkbuddyDesktopCli, workbuddyDesktopCliCandidates, workbuddyLaunchSpec } from './workbuddy'
 import { isZcodeDesktopCli, zcodeDesktopCliCandidates, zcodeLaunchSpec } from './zcode'
+import { runtimePath } from './runtime-path'
 
 const exec = promisify(execFile)
 export interface CatalogEntry extends Pick<AgentInfo, 'id' | 'name' | 'transport' | 'supported'> {
@@ -51,9 +52,7 @@ export function acpArgs(id: AgentId): string[] {
   return [...(entry?.acpArgs ?? ['acp'])]
 }
 export async function findExecutable(command: string): Promise<string | null> {
-  const candidates = isAbsolute(command) ? [command] : [...new Set([
-    ...(process.env.PATH ?? '').split(delimiter), join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin',
-  ])].map(dir => join(dir, command))
+  const candidates = isAbsolute(command) ? [command] : runtimePath().split(delimiter).filter(Boolean).map(dir => join(dir, command))
   for (const file of candidates) {
     try { await access(file, constants.X_OK); return await realpath(file) } catch { /* Try the next installed path. */ }
   }
@@ -68,8 +67,12 @@ export async function discoverAgents(store: Store): Promise<AgentInfo[]> {
     let detail = agent.supported ? (agent.installHint ?? t('未找到可执行程序')) : t('接入方式待验证')
     if (command && agent.supported) {
       try {
-        const spec = agent.id === 'zcode' ? zcodeLaunchSpec(command, ['--version']) : { command, args: ['--version'], env: {} }
-        const result = await exec(spec.command, spec.args, { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true, env: { ...process.env, ...spec.env } })
+        const spec = agent.id === 'zcode'
+          ? zcodeLaunchSpec(command, ['--version'])
+          : (agent.id === 'workbuddy' || agent.id === 'workbuddy-ai')
+            ? workbuddyLaunchSpec(command, ['--version'])
+            : { command, args: ['--version'], env: {} }
+        const result = await exec(spec.command, spec.args, { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true, env: { ...process.env, PATH: runtimePath(), ...spec.env } })
         version = result.stdout.trim().split('\n')[0]?.slice(0, 120) || null
         detail = t('使用本机 CLI 的登录与配置')
       }

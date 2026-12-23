@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PROCESS_HOST_SOURCE } from './process-host'
+import { runtimePath } from './runtime-path'
 
 export type Frame = Record<string, any>
 export type AgentConnection = EventEmitter & Pick<JsonProcess, 'alive' | 'closed' | 'stderr' | 'send' | 'request' | 'kill'>
@@ -21,7 +22,7 @@ export class JsonProcess extends EventEmitter {
   private counter = 0
   constructor(command: string, args: string[], cwd: string, extraEnv: NodeJS.ProcessEnv = {}) {
     super()
-    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', PI_SKIP_VERSION_CHECK: '1', ...extraEnv }
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: runtimePath(process.env.PATH), NO_COLOR: '1', PI_SKIP_VERSION_CHECK: '1', ...extraEnv }
     delete env.CLAUDECODE
     const hostEnv = { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
     const host = spawn(process.execPath, ['-e', PROCESS_HOST_SOURCE], { cwd, env: hostEnv, stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true, shell: false })
