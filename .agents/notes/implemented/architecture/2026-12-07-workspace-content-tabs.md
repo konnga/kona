@@ -8,19 +8,19 @@ Status: implemented
 
 ## Decision
 
-[SessionWorkspace](../../../../src/renderer/src/components/SessionWorkspace.vue)管理按会话保留的通用标签和活动 ID。每个会话最多 24 个，新标签页选择内容后转为实际内容标签；关闭最后一个标签时收起工作区侧栏。视图菜单及原有任务／结果／反馈入口优先定位最近的同类标签；新标签页可创建同类内容的独立实例。扩大工作区后回到对话编辑会恢复分栏。
+[SessionWorkspace](../../../../apps/web/src/components/SessionWorkspace.vue)管理按会话保留的通用标签和活动 ID。每个会话最多 24 个，新标签页选择内容后转为实际内容标签；关闭最后一个标签时收起工作区侧栏。视图菜单及原有任务／结果／反馈入口优先定位最近的同类标签；新标签页可创建同类内容的独立实例。扩大工作区后回到对话编辑会恢复分栏。
 
-新会话的文件、终端、改动与历史使用所选项目根目录，结果入口按项目列出已有执行记录。用户首次从入口选择文件夹时保留正在使用的标签与搜索词。工作区操作通过[目录上下文](../../../../src/shared/workspace.ts)传递项目标识，[后台](../../../../src/service/store.ts)从已登记项目解析路径。已有会话使用自己的工作目录和比较基线。按项目保留的标签与会话标签各自管理草稿、终端和选中项，使浏览项目无需建立 Agent 会话。
+新会话的文件、终端、改动与历史使用所选项目根目录，结果入口按项目列出已有执行记录。用户首次从入口选择文件夹时保留正在使用的标签与搜索词。工作区操作通过[目录上下文](../../../../packages/shared/src/workspace.ts)传递项目标识，[后台](../../../../packages/service/src/store.ts)从已登记项目解析路径。已有会话使用自己的工作目录和比较基线。按项目保留的标签与会话标签各自管理草稿、终端和选中项，使浏览项目无需建立 Agent 会话。
 
 「变更」标签按实例记录比较范围与文件树的开关状态。会话底部的 Git 状态打开未暂存范围。提交草稿随标签保留。
 
-[标签类型](../../../../src/renderer/src/workspace-tabs.ts)以 kind 区分文件目标、浏览器 ID 等字段，内容转换替换完整标签对象而非逐个修改种类与可选字段。终端的异步队列、绑定和错误由[WorkspaceTerminals](../../../../src/renderer/src/workspace-terminals.ts)持有，工作区消费状态并调用连接／关闭；浏览器订阅、创建响应、修订号与关闭由[WorkspaceBrowsers](../../../../src/renderer/src/workspace-browsers.ts)持有，原生页面继续由单一 viewport 显示。创建响应按自身页面 ID 绑定，避免同时到来的弹窗错配；关闭失败保留标签及错误，丢失响应时先读取原生状态确认页面消失。
+[标签类型](../../../../apps/web/src/workspace-tabs.ts)以 kind 区分文件目标、浏览器 ID 等字段，内容转换替换完整标签对象而非逐个修改种类与可选字段。终端的异步队列、绑定和错误由[WorkspaceTerminals](../../../../apps/web/src/workspace-terminals.ts)持有，工作区消费状态并调用连接／关闭；浏览器订阅、创建响应、修订号与关闭由[WorkspaceBrowsers](../../../../apps/web/src/workspace-browsers.ts)持有，原生页面继续由单一 viewport 显示。创建响应按自身页面 ID 绑定，避免同时到来的弹窗错配；关闭失败保留标签及错误，丢失响应时先读取原生状态确认页面消失。
 
 此决定替代[固定标签使用 BTabView 的决定](2026-12-05-buddy-workspace-primitives.md)中工作区标签部分。库目前没有可关闭标签的公开插槽，因此使用本地链接的 BButton、BScrollArea、BMenu 和 BTextField 组合应用层标签栏，保持 tablist／tabpanel、方向键、Home／End、Delete、关闭后焦点和窄栏滚动。通用组件不承担会话或原生资源管理，不复制 registry 源码。整体分栏沿用[会话工作区布局](../simplification/2026-12-05-session-workspace.md)。
 
-[新标签页](../../../../src/renderer/src/components/WorkspaceNewTab.vue)提供文件名／相对路径搜索和 HTTP／HTTPS 地址入口，读取通过具名 preload 与[后台文件服务](../../../../src/service/files.ts)。目录检查复用现有路径／软链接限制，并限制扫描目录、条目、时间和结果数量；不全文搜索、不遍历隐藏及常见生成目录。搜索在前端去抖和串行合并，旧响应不改变当前结果。
+[新标签页](../../../../apps/web/src/components/WorkspaceNewTab.vue)提供文件名／相对路径搜索和 HTTP／HTTPS 地址入口，读取通过具名 preload 与[后台文件服务](../../../../packages/service/src/files.ts)。目录检查复用现有路径／软链接限制，并限制扫描目录、条目、时间和结果数量；不全文搜索、不遍历隐藏及常见生成目录。搜索在前端去抖和串行合并，旧响应不改变当前结果。
 
-文件工作区标签以所打开的工作目录命名，具体文件名显示在[面板内的文件标签](../../../../src/renderer/src/components/FilePanel.vue)中。文件面板按标签隔离路径偏好，编辑草稿仍按会话与文件共享；关闭含未保存文件的标签被阻止，需先保存或放弃。隐藏内容保持挂载，按 open／active 控制读取和交互，切回保留选中文件与当前页面。
+文件工作区标签以所打开的工作目录命名，具体文件名显示在[面板内的文件标签](../../../../apps/web/src/components/FilePanel.vue)中。文件面板按标签隔离路径偏好，编辑草稿仍按会话与文件共享；关闭含未保存文件的标签被阻止，需先保存或放弃。隐藏内容保持挂载，按 open／active 控制读取和交互，切回保留选中文件与当前页面。
 
 浏览器只保留一个 renderer 显示宿主，对应多个主进程 WebContentsView。切换标签选择原生页面并报告显示区域，隐藏、菜单和弹窗遮挡时清空区域；避免多个隐藏宿主发送空区域覆盖活动页。网页新窗口映射为内容标签，关闭网页标签释放 webContents；账号／协议／分区边界继续遵循[浏览器决定](2026-12-06-embedded-browser.md)。
 

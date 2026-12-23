@@ -11,8 +11,8 @@ Status: implemented
 解除终端与 Agent 执行、任务队列、文件保存、Git 写操作、任务验收、会话归档、账号操作及能力变更之间的目录互斥，使全局终端成为与工作区并行的独立开发工具。
 
 保留两类必要边界：
-- 活动终端继续计入[后台管理器](../../../../src/service/manager.ts)的 `activeCount()`，避免后台自动升级强行中断用户正在运行的 Shell；
-- [Worktree 清理](../../../../src/service/platform-governance.ts)继续检查活动终端，避免在 Shell 仍位于该目录时直接删除 Worktree 目录。
+- 活动终端继续计入[后台管理器](../../../../packages/service/src/manager.ts)的 `activeCount()`，避免后台自动升级强行中断用户正在运行的 Shell；
+- [Worktree 清理](../../../../packages/service/src/platform-governance.ts)继续检查活动终端，避免在 Shell 仍位于该目录时直接删除 Worktree 目录。
 
 同时在后台 PTY 与渲染进程间引入实时 IPC 流推送（`terminal:data`），保留 `readTerminal` 断帧恢复与心跳兜底，并在 Zsh 下通过非侵入式 `ZDOTDIR` shim 提供 OSC 7 目录同步与默认提示符增强。
 

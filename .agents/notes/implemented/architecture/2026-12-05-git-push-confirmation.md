@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-[推送后台](../../../../src/service/git/push.ts)接受显式本地分支、远程和远端分支，通过独立具名接口完成检查、取消和确认。原只读接口保持不联网。原生 Git 展开推送地址后，以实际地址读取目标，必要时仅下载缺失提交对象，不更新 FETCH_HEAD、跟踪引用、标签和工作文件。再次读取远端，只有完整提交图可确定为新分支或快进时生成可执行计划。
+[推送后台](../../../../packages/service/src/git/push.ts)接受显式本地分支、远程和远端分支，通过独立具名接口完成检查、取消和确认。原只读接口保持不联网。原生 Git 展开推送地址后，以实际地址读取目标，必要时仅下载缺失提交对象，不更新 FETCH_HEAD、跟踪引用、标签和工作文件。再次读取远端，只有完整提交图可确定为新分支或快进时生成可执行计划。
 
-[Manager](../../../../src/service/manager.ts)为计划生成新的随机 ID，独立于客户端取消请求 ID；计划绑定会话，五分钟有效，执行前即消费。取消可终止正在检查的网络命令；结果迟到不会恢复计划。后台重启丢弃计划，不持久化地址凭据，不重放推送。确认快照包含加载配置、HEAD／引用／worktree、index／工作文件和实际 pre-push 文件身份、权限及内容。
+[Manager](../../../../packages/service/src/manager.ts)为计划生成新的随机 ID，独立于客户端取消请求 ID；计划绑定会话，五分钟有效，执行前即消费。取消可终止正在检查的网络命令；结果迟到不会恢复计划。后台重启丢弃计划，不持久化地址凭据，不重放推送。确认快照包含加载配置、HEAD／引用／worktree、index／工作文件和实际 pre-push 文件身份、权限及内容。
 
 执行前再次核验。命令使用固定提交 ID、一个显式 refs/heads 目标及精确 `--force-with-lease=<ref>:<checked-oid>` 条件；只有事先证明旧提交为新提交祖先或目标不存在才可调用，因此 lease 用于比较并更新，不提供非快进授权。没有 `--force`、正号 refspec 或强推回退。Git 接收端的引用比较继续保护检查后及 pre-push 期间的远端变化。
 
@@ -34,4 +34,4 @@ Status: implemented
 
 用户可以从本机检查进入真实目标预览和单次推送。成本是重复远端读取以及必要的对象下载；取消可能留下已下载对象。首版拒绝浅／partial clone、grafts、镜像／多地址／显式 remote.push、自定义传输／服务端命令、push options 和签名推送。原生钩子与外部配置仍不受 Kona 本地锁完整隔离。
 
-行为见[推送说明](../../../../docs/git-workspace.md)。验证使用[真实 Git 测试](../../../../tests/git-push.test.ts)、原生 git-http-backend 与[Electron 流程](../../../../scripts/verify-git-push.mjs)，不将本机认证服务当作实际托管平台账号或云端 Agent 验收。
+行为见[推送说明](../../../../docs/git-workspace.md)。验证使用[真实 Git 测试](../../../../packages/service/tests/git-push.test.ts)、原生 git-http-backend 与[Electron 流程](../../../../scripts/verify-git-push.mjs)，不将本机认证服务当作实际托管平台账号或云端 Agent 验收。

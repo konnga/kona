@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-[会话类型](../../../../src/shared/protocol.ts)增加 `historyMode=native|local`。桌面新会话对已支持原生历史的 Agent 默认选择“由 Agent 保存”；不支持读取原生历史的 Agent 继续使用本地运行记录。创建 native 会话先实际检查读取接口，失败时不创建会话或自动降级存储。新关联的原生会话使用 native；已有关联返回原记录，不改变旧记录的保存方式。
+[会话类型](../../../../packages/shared/src/protocol.ts)增加 `historyMode=native|local`。桌面新会话对已支持原生历史的 Agent 默认选择“由 Agent 保存”；不支持读取原生历史的 Agent 继续使用本地运行记录。创建 native 会话先实际检查读取接口，失败时不创建会话或自动降级存储。新关联的原生会话使用 native；已有关联返回原记录，不改变旧记录的保存方式。
 
-[Store](../../../../src/service/store.ts) schema v5 给所有已有会话添加默认 local，保留原 items 和 runs。native 模式下，用户消息、工具输入／输出、思考、审批和原始错误只存后台内存，不写 items，也不把原始错误写入 runs.error。新建 native 会话的自动标题不取 Prompt 正文；导入的原生标题和用户重命名仍是持久索引元数据。会话 ID、Agent、cwd、模型选择、标题、时间、运行状态与附件绑定继续保留。
+[Store](../../../../packages/service/src/store.ts) schema v5 给所有已有会话添加默认 local，保留原 items 和 runs。native 模式下，用户消息、工具输入／输出、思考、审批和原始错误只存后台内存，不写 items，也不把原始错误写入 runs.error。新建 native 会话的自动标题不取 Prompt 正文；导入的原生标题和用户重命名仍是持久索引元数据。会话 ID、Agent、cwd、模型选择、标题、时间、运行状态与附件绑定继续保留。
 
 内存显示按会话保留最近一轮；新一轮开始替换上一轮，最多保留最近 20 个已结束会话的临时记录，活跃任务不因该数量限制失去审批。关闭整个后台释放临时记录；只关闭窗口仍可接回当前后台中的审批。新建运行事务失败时既不绑定附件，也不替换先前临时记录。磁盘恢复只生成通用中断／释放提示，不复活审批正文，不补造回复。
 

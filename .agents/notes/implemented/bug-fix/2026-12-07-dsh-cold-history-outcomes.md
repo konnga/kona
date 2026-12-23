@@ -10,9 +10,9 @@ DSH 的冷读查询会为尚无持久化结果的工具补入 isError 记录，�
 
 ## Decision
 
-[DSH 读取器](../../../../src/service/agents/dsh-history.ts)保留结构化错误代码。TOOL_OUTCOME_UNKNOWN／TOOL_NOT_STARTED 映射为未知结果；interrupted 轮尾保持 unknown，不显示确认结束的统计。[统一投影](../../../../src/renderer/src/conversation-presentation.ts)只在明确 completed 的轮次中，将工具失败收进过程，标题保留失败数，原记录与错误全文仍可展开。失败／取消／未知轮次不整轮折叠。
+[DSH 读取器](../../../../packages/service/src/agents/dsh-history.ts)保留结构化错误代码。TOOL_OUTCOME_UNKNOWN／TOOL_NOT_STARTED 映射为未知结果；interrupted 轮尾保持 unknown，不显示确认结束的统计。[统一投影](../../../../apps/web/src/conversation-presentation.ts)只在明确 completed 的轮次中，将工具失败收进过程，标题保留失败数，原记录与错误全文仍可展开。失败／取消／未知轮次不整轮折叠。
 
-[轮尾](../../../../src/renderer/src/components/TurnCompletion.vue)展示 Kona 实际采集的文件类型与有界路径摘要，最多列出 20 个路径。摘要随运行报告保存；DSH 原生 turn ID 精确关联且唯一时补回原生轮尾。外部导入的 DSH 只有概要声明而无文件数据时，显示不可用原因；当前没有连接原 DSH Host 读取内存概要的能力。
+[轮尾](../../../../apps/web/src/components/TurnCompletion.vue)展示 Kona 实际采集的文件类型与有界路径摘要，最多列出 20 个路径。摘要随运行报告保存；DSH 原生 turn ID 精确关联且唯一时补回原生轮尾。外部导入的 DSH 只有概要声明而无文件数据时，显示不可用原因；当前没有连接原 DSH Host 读取内存概要的能力。
 
 此调整细化了[统一聊天展示](../architecture/2026-12-07-unified-conversation-presentation.md)对已完成轮次失败工具的展示规则，不改变执行状态、审批、工具重试和原生存储。
 

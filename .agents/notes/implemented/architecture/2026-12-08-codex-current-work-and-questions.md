@@ -8,19 +8,19 @@ Status: implemented
 
 ## Decision
 
-采用 [Orca／Antumi 源码对照](../../../../docs/workspace.md)中的分离原则，在已有后台上实施以下范围：
+按[当前工作与历史分页分离原则](../../../../docs/workspace.md)，在已有后台上实施以下范围：
 
-- [共享问答结构](../../../../src/shared/conversation-questions.ts)保存问题身份、选项、回答和解决状态。显示状态与操作能力分开；只读历史没有 requestId，不从日志恢复审批权限。
-- [Codex 问答转换](../../../../src/service/agents/codex-async-questions.ts)仅接受完整、已知、限长的回答包装，按 questionItemId 与原问题核对。原始正文继续保留；普通阅读使用问答卡片，逐条记录保留原文。与卡片完全重复的助手替代文本不重复展示。
-- [当前轮次读取](../../../../src/service/agents/codex-current-work.ts)按 turnId 单独查询条目，独立返回 currentWork；最新页为 50 条。活动轮次另保留最近六段公开回复的起始身份，阅读器按需补读前面的连续分页，同时保留正文和工具的原始顺序。问题在会话尾部显示，不要求用户加载旧页；回答到达后更新回执并撤下未回答卡片。最近公开思考摘要／工具摘要与运行计时分别呈现，不把已完成工具称为正在执行。
+- [共享问答结构](../../../../packages/shared/src/conversation-questions.ts)保存问题身份、选项、回答和解决状态。显示状态与操作能力分开；只读历史没有 requestId，不从日志恢复审批权限。
+- [Codex 问答转换](../../../../packages/service/src/agents/codex-async-questions.ts)仅接受完整、已知、限长的回答包装，按 questionItemId 与原问题核对。原始正文继续保留；普通阅读使用问答卡片，逐条记录保留原文。与卡片完全重复的助手替代文本不重复展示。
+- [当前轮次读取](../../../../packages/service/src/agents/codex-current-work.ts)按 turnId 单独查询条目，独立返回 currentWork；最新页为 50 条。活动轮次另保留最近六段公开回复的起始身份，阅读器按需补读前面的连续分页，同时保留正文和工具的原始顺序。问题在会话尾部显示，不要求用户加载旧页；回答到达后更新回执并撤下未回答卡片。最近公开思考摘要／工具摘要与运行计时分别呈现，不把已完成工具称为正在执行。
 - 当前轮次读取采用条目 anchor 接续，按 command、cwd、CODEX_HOME、nativeId、turnId 隔离内存检查点；最多保留 16 个检查点，空闲 5 分钟后重新读取。每次最多 20 页、每页 100 条，有时间、问题数量及问答序列化总长度上限；未读完和接口不可用分别返回 partial／unavailable。只缓存问题、回执、最近回复、近期回复身份和轻量活动，不持久复制全部原生正文。
-- [NativeTranscript](../../../../src/renderer/src/native-transcript.ts)仅让最新页更新 currentWork；旧分页不覆盖它，切换会话／运行来源清空，失败明确降级。UI 不将问题的显示资格等同于可回答资格。
-- Kona 自己持有连接的 [CodexDriver](../../../../src/service/agents/codex.ts)识别 delivery=async，保存当前轮次有效问题，并通过 `turn/steer` 携带 expectedTurnId 和 clientUserMessageId 提交。异步问题与 running 共存；重复提交受保护，响应拒绝可重试，确认丢失不自动重发。用户回答回送按 clientId 合并为同一界面条目。停止、轮次结束、进程退出或问题内容改变会使当前操作失效。
+- [NativeTranscript](../../../../apps/web/src/native-transcript.ts)仅让最新页更新 currentWork；旧分页不覆盖它，切换会话／运行来源清空，失败明确降级。UI 不将问题的显示资格等同于可回答资格。
+- Kona 自己持有连接的 [CodexDriver](../../../../packages/service/src/agents/codex.ts)识别 delivery=async，保存当前轮次有效问题，并通过 `turn/steer` 携带 expectedTurnId 和 clientUserMessageId 提交。异步问题与 running 共存；重复提交受保护，响应拒绝可重试，确认丢失不自动重发。用户回答回送按 clientId 合并为同一界面条目。停止、轮次结束、进程退出或问题内容改变会使当前操作失效。
 - 当前有效问题与审批固定在会话尾部，不受时间线可见条数限制。异步问题不覆盖正在执行的工具活动，也不将 session.state 改为 awaiting；阻塞式请求保留原有语义。
 
-运行内容进一步按[统一活动选择](../../../../src/shared/conversation-progress.ts)处理：真实运行中的工具优先，工具结束后展示最近可读的公开思考摘要，最后才回退到具体工具动作。已完成命令不能覆盖有意义的摘要；无法分类的长命令使用有界原文片段，完整命令继续留在详情，不猜测操作意图。当前工作检查点最多保留 64 条轻量活动事实及最近可读摘要，不缓存工具输出或 diff；新用户消息清除旧工作上下文，避免将上一段思考当作新输入后的进度。
+运行内容进一步按[统一活动选择](../../../../packages/shared/src/conversation-progress.ts)处理：真实运行中的工具优先，工具结束后展示最近可读的公开思考摘要，最后才回退到具体工具动作。已完成命令不能覆盖有意义的摘要；无法分类的长命令使用有界原文片段，完整命令继续留在详情，不猜测操作意图。当前工作检查点最多保留 64 条轻量活动事实及最近可读摘要，不缓存工具输出或 diff；新用户消息清除旧工作上下文，避免将上一段思考当作新输入后的进度。
 
-[活动行](../../../../src/renderer/src/components/NativeTurnStatus.vue)有内容时显示图标与文字，运行中有轻微呼吸效果并遵守 reduced-motion；没有可读内容才显示通用运行提示。结束清除活动行，不将已落盘摘要伪称为尚未落盘的即时推理。正文与当前工作两次读取间出现更新时，按条目身份和完成时间合并更新已有回复，避免同 ID 的新版文字被跳过或重复生成气泡。
+[活动行](../../../../apps/web/src/components/NativeTurnStatus.vue)有内容时显示图标与文字，运行中有轻微呼吸效果并遵守 reduced-motion；没有可读内容才显示通用运行提示。结束清除活动行，不将已落盘摘要伪称为尚未落盘的即时推理。正文与当前工作两次读取间出现更新时，按条目身份和完成时间合并更新已有回复，避免同 ID 的新版文字被跳过或重复生成气泡。
 
 ## Alternatives considered
 
@@ -28,7 +28,7 @@ Status: implemented
 
 **将所有历史问题做成可提交表单。** 历史没有原客户端的请求归属和即时有效性，容易错误回答旧请求。外部问题明确只读。
 
-**照搬竞品后台。** Kona 已有隔离后台、Driver 和事件发布；保留这些边界，增加缺少的数据结构和恢复语义。
+**重写独立后台架构。** Kona 已有隔离后台、Driver 和事件发布；保留这些边界，增加缺少的数据结构和恢复语义。
 
 ## Consequences
 

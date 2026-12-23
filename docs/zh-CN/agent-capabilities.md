@@ -6,7 +6,7 @@
 
 ## 来源与实现
 
-平台目录规则、MCP 编解码（JSON / JSONC / TOML）与指令文档扫描已从 SkillBuddy 核心按需裁剪迁入 Kona 仓内（`src/service/skillbuddy/` 与 `src/shared/skillbuddy/`），不依赖外部仓库。
+平台目录规则、MCP 编解码（JSON / JSONC / TOML）与指令文档扫描已从 SkillBuddy 核心按需裁剪迁入 Kona 仓内（`packages/service/src/skillbuddy/` 与 `packages/shared/src/skillbuddy/`），不依赖外部仓库。
 
 - **扫描范围**：用户视图扫描用户级来源；项目与会话视图从真实 `cwd` 向上扫描至当前 Git worktree 根（非 Git 目录仅扫描 `cwd`），并遵守 `CODEX_HOME`、`DSH_HOME` 与 Kona 独立账号目录。
 - **结果说明**：面板展示磁盘配置候选；不同 Agent 的运行时加载边界如下：

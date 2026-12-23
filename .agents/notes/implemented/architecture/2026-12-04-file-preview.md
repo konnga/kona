@@ -8,11 +8,11 @@ Status: implemented
 
 ## Decision
 
-[文件后台](../../../../src/service/files.ts)通过具名接口按会话 cwd 解析相对路径，目录懒加载，排除 Git 内部路径、软链接和特殊文件。文件打开时核对类型和身份，限制字节数并核对读前读后内容元数据；图片仅按已支持的栅格签名处理。
+[文件后台](../../../../packages/service/src/files.ts)通过具名接口按会话 cwd 解析相对路径，目录懒加载，排除 Git 内部路径、软链接和特殊文件。文件打开时核对类型和身份，限制字节数并核对读前读后内容元数据；图片仅按已支持的栅格签名处理。
 
-[文件面板](../../../../src/renderer/src/components/FilePanel.vue)复用 Buddy TreeView／Sheet／按钮，提供文本、Markdown、图片和标签。文件预览也支持以 Buddy SplitView 固定在对话右侧，分隔条支持拖动／键盘，窄屏纵向排列；分屏偏好与标签路径保存到前端偏好，文件内容保留内存。选中代码引用绑定内容指纹，重读匹配后加入现有会话草稿，不自动执行。
+[文件面板](../../../../apps/web/src/components/FilePanel.vue)复用 Buddy TreeView／Sheet／按钮，提供文本、Markdown、图片和标签。文件预览也支持以 Buddy SplitView 固定在对话右侧，分隔条支持拖动／键盘，窄屏纵向排列；分屏偏好与标签路径保存到前端偏好，文件内容保留内存。选中代码引用绑定内容指纹，重读匹配后加入现有会话草稿，不自动执行。
 
-[Markdown](../../../../src/renderer/src/markdown.ts)使用 marked 分词并转换为白名单 Vue 节点，保留原始 HTML 为文本；图片不自动加载远程地址，HTTP／HTTPS 链接通过具名主进程方法打开。会话中的明确本地文件链接及按需图片／附件预览遵循[统一会话决定](2026-12-07-unified-conversation-presentation.md)，经当前会话工作区或附件归属校验后读取。过长或过深输入退回纯文本。消息搜索仅处理已加载内容，不扩大原生对话持久化范围。
+[Markdown](../../../../apps/web/src/markdown.ts)使用 marked 分词并转换为白名单 Vue 节点，保留原始 HTML 为文本；图片不自动加载远程地址，HTTP／HTTPS 链接通过具名主进程方法打开。会话中的明确本地文件链接及按需图片／附件预览遵循[统一会话决定](2026-12-07-unified-conversation-presentation.md)，经当前会话工作区或附件归属校验后读取。过长或过深输入退回纯文本。消息搜索仅处理已加载内容，不扩大原生对话持久化范围。
 
 ## Alternatives considered
 

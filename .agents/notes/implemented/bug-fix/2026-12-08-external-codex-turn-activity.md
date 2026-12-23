@@ -10,13 +10,13 @@ Status: implemented
 
 ## Decision
 
-[原生状态读取](../../../../src/service/agents/codex-rollout-state.ts)仅从绑定账号 thread/read 返回的 rollout 路径读取生命周期元数据。检查当前 CODEX_HOME 的 sessions／archived_sessions、普通文件、软链接、文件身份、session_meta 原生 ID 与 canonical cwd；读取首部最多 1 MB、尾部最多 4 MB，忽略不完整末行，允许正常追加，拒绝替换、截断和观察到的原地改写。renderer 不提供任意路径。
+[原生状态读取](../../../../packages/service/src/agents/codex-rollout-state.ts)仅从绑定账号 thread/read 返回的 rollout 路径读取生命周期元数据。检查当前 CODEX_HOME 的 sessions／archived_sessions、普通文件、软链接、文件身份、session_meta 原生 ID 与 canonical cwd；读取首部最多 1 MB、尾部最多 4 MB，忽略不完整末行，允许正常追加，拒绝替换、截断和观察到的原地改写。renderer 不提供任意路径。
 
 最新轮次使用原生 turn.startedAt 排序，避免迟到的上一轮条目抢占当前状态。task_started 确认本轮已开始，当前 turn_id 的后续事件更新观察时间；task_complete／turn_aborted 结束状态。超过两分钟没有新证据的未结束记录显示 unconfirmed，不保证长期静默或异常退出的旧轮次仍在运行。明确的服务端结束时间优先，保留 completed／cancelled／failed；仅有冷读 interrupted 而无结束时间时也只能显示未确认，不能据此宣布停止。
 
-[NativeTranscript](../../../../src/renderer/src/native-transcript.ts)即使正文不变化也更新 activity；旧页加载不覆盖当前活动，切会话／来源／Kona 执行清除旧活动，读取失败把先前运行信号降为未确认。活动不写入 Kona runs、不改变 SQLite session.state。
+[NativeTranscript](../../../../apps/web/src/native-transcript.ts)即使正文不变化也更新 activity；旧页加载不覆盖当前活动，切会话／来源／Kona 执行清除旧活动，读取失败把先前运行信号降为未确认。活动不写入 Kona runs、不改变 SQLite session.state。
 
-[外部状态行](../../../../src/renderer/src/components/NativeTurnStatus.vue)在会话尾部显示「Codex 正在处理」与本轮时长；状态不足时显示「本轮尚未确认结束」。不把无法区分的内部思考、等工具或等模型统一伪称为“正在思考”。[状态栏](../../../../src/renderer/src/components/SessionStatusBar.vue)显示 Codex 本轮时间，Kona 累计执行继续在详情中单独说明。外部运行不会出现不可用的 Kona 停止按钮；已观察到外部处理中时禁止从此窗口再发起同一会话，停止仍由原客户端控制。
+[外部状态行](../../../../apps/web/src/components/NativeTurnStatus.vue)在会话尾部显示「Codex 正在处理」与本轮时长；状态不足时显示「本轮尚未确认结束」。不把无法区分的内部思考、等工具或等模型统一伪称为“正在思考”。[状态栏](../../../../apps/web/src/components/SessionStatusBar.vue)显示 Codex 本轮时间，Kona 累计执行继续在详情中单独说明。外部运行不会出现不可用的 Kona 停止按钮；已观察到外部处理中时禁止从此窗口再发起同一会话，停止仍由原客户端控制。
 
 会话导航也消费外部活动：Codex 列表读取保留 path，以相同账号／cwd／文件身份检查读取近期 rollout 的最后明确轮次；较旧文件不读取正文。关联本地会话时保留匹配 profile 的原生条目，避免本地 idle 遮住外部 running。窗口可见时每五秒更新 Codex 列表；当前已打开会话的较新活动直接传给导航，等待后台安全更新时仍能复用已观察状态。会话标题右侧复用 Buddy UI 的 12px spinner，完成／过期停止；阻塞等待与错误继续用各自标记，状态不写入 Kona 的执行记录。
 

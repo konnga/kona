@@ -8,15 +8,15 @@ Kona 管理多个 Agent，用户无法从会话看出本机有哪些 Skills／MC
 
 ## Decision
 
-按需裁剪迁入 SkillBuddy core 中 Kona 实际使用的目录规则、指令扫描与 MCP 编解码模块，按架构分层存放在 [服务端模块](../../../../src/service/skillbuddy/index.ts) 与浏览器安全的 [共享模块](../../../../src/shared/skillbuddy/mcp-import.ts)，不再依赖本地相邻仓库；[运行标识](../../../../build/runtime-id.ts)直接对仓内 `src/service` 与 `src/shared` 计算哈希。
+按需裁剪迁入 SkillBuddy core 中 Kona 实际使用的目录规则、指令扫描与 MCP 编解码模块，按架构分层存放在 [服务端模块](../../../../packages/service/src/skillbuddy/index.ts) 与浏览器安全的 [共享模块](../../../../packages/shared/src/skillbuddy/mcp-import.ts)，不再依赖本地相邻仓库；[运行标识](../../../../build/runtime-id.ts)直接对仓内 `src/service` 与 `src/shared` 计算哈希。
 
-[扫描](../../../../src/service/capability-scan.ts)复用平台目录、补充根、停用目录约定、MCP 来源、codec、归一化与定义比较。仅调用读取方法。Kona 自己对有界文本使用 YAML core schema 解析 Skill 名称／描述，避免 readSkillFile 重新打开文件的竞态和 gray-matter 可执行 frontmatter 引擎；不递归读取资源。
+[扫描](../../../../packages/service/src/capability-scan.ts)复用平台目录、补充根、停用目录约定、MCP 来源、codec、归一化与定义比较。仅调用读取方法。Kona 自己对有界文本使用 YAML core schema 解析 Skill 名称／描述，避免 readSkillFile 重新打开文件的竞态和 gray-matter 可执行 frontmatter 引擎；不递归读取资源。
 
-[会话服务](../../../../src/service/agent-capabilities.ts)根据可信会话 cwd 和真实 Git 根提供扫描上下文，以独立有期限／内存限制的工作进程运行，保留取消期间的名额并拒绝迟到结果。临时缓存正文能力绑定会话、扫描版本、清单 ID、真实目标与内容哈希。扫描不进入数据库，无 schema 迁移，不改变任务验收或原生权限。
+[会话服务](../../../../packages/service/src/agent-capabilities.ts)根据可信会话 cwd 和真实 Git 根提供扫描上下文，以独立有期限／内存限制的工作进程运行，保留取消期间的名额并拒绝迟到结果。临时缓存正文能力绑定会话、扫描版本、清单 ID、真实目标与内容哈希。扫描不进入数据库，无 schema 迁移，不改变任务验收或原生权限。
 
 管理页同时扫描用户配置和已登记项目。扫描报告缓存按数量和估算体积设上限，优先保留近期使用的报告。淘汰时保留版本与原有效期，确需读取或编辑时可以复扫同一范围，扫描版本一致才恢复报告。
 
-[面板](../../../../src/renderer/src/components/AgentCapabilitiesPanel.vue)通过具名 preload 方法展示磁盘事实和单独的 Kona 启动策略。所有 runtimeVerified 均为 false。Pi／WorkBuddy 的限制来自当前启动参数；ACP 空 mcpServers 不推断为禁用所有原生来源。凭据值、命令参数、远程 URL 与原始错误不进入展示，Skill 正文仅按文本显示。
+[面板](../../../../apps/web/src/components/AgentCapabilitiesPanel.vue)通过具名 preload 方法展示磁盘事实和单独的 Kona 启动策略。所有 runtimeVerified 均为 false。Pi／WorkBuddy 的限制来自当前启动参数；ACP 空 mcpServers 不推断为禁用所有原生来源。凭据值、命令参数、远程 URL 与原始错误不进入展示，Skill 正文仅按文本显示。
 
 ## Alternatives considered
 

@@ -8,13 +8,13 @@ Status: implemented
 
 ## Decision
 
-[问题解析器](../../../../src/service/agents/codex-questions.ts)保留 Codex 的 isSecret 语义，校验问题、标识、选项和回答限额。私密问题使用密码输入，不显示明文选项，不预填、不自动提交；空值只能选择跳过，非空值原样交还，不 trim 或转换。它仅适用于 Codex 原生 requestUserInput，不扩大 MCP 私密表单的支持范围。
+[问题解析器](../../../../packages/service/src/agents/codex-questions.ts)保留 Codex 的 isSecret 语义，校验问题、标识、选项和回答限额。私密问题使用密码输入，不显示明文选项，不预填、不自动提交；空值只能选择跳过，非空值原样交还，不 trim 或转换。它仅适用于 Codex 原生 requestUserInput，不扩大 MCP 私密表单的支持范围。
 
-[界面](../../../../src/renderer/src/components/ConversationItem.vue)复用 Buddy UI BTextField，输入只在当前组件内存；提交、跳过、请求终止和组件卸载均清空。相同请求的状态刷新不清空正在填写的草稿。跳过时连同普通字段都不发送草稿。界面说明接收方为 Codex，其原生记录和工具可能保留或使用答案。
+[界面](../../../../apps/web/src/components/ConversationItem.vue)复用 Buddy UI BTextField，输入只在当前组件内存；提交、跳过、请求终止和组件卸载均清空。相同请求的状态刷新不清空正在填写的草稿。跳过时连同普通字段都不发送草稿。界面说明接收方为 Codex，其原生记录和工具可能保留或使用答案。
 
-[Driver](../../../../src/service/agents/codex.ts)沿用当前 thread／turn／request 的绑定、参数签名检查、撤销和停止语义。包含私密字段的整份响应仅写入 Agent stdin 一次，不保存在重复响应缓存。发送后将请求标为已处理，重复通知不重放答案；原生解决通知释放普通请求的缓存。问题状态仍可记录，但回答值不附加到 ChatItem、SQLite、设置或日志。提交失联不自动重发。
+[Driver](../../../../packages/service/src/agents/codex.ts)沿用当前 thread／turn／request 的绑定、参数签名检查、撤销和停止语义。包含私密字段的整份响应仅写入 Agent stdin 一次，不保存在重复响应缓存。发送后将请求标为已处理，重复通知不重放答案；原生解决通知释放普通请求的缓存。问题状态仍可记录，但回答值不附加到 ChatItem、SQLite、设置或日志。提交失联不自动重发。
 
-旧桌面版本可能在后台忙碌时继续连接新后台。主进程通过请求头明确声明 private-input-v1；[后台兼容层](../../../../src/service/client-capabilities.ts)向未声明能力的客户端仅返回状态提示，不返回私密表单或 requestId，并拒绝它们对该请求的回答。旧客户端仍能停止任务。此声明用于版本兼容，不替代本机认证或 Agent 权限。
+旧桌面版本可能在后台忙碌时继续连接新后台。主进程通过请求头明确声明 private-input-v1；[后台兼容层](../../../../packages/service/src/client-capabilities.ts)向未声明能力的客户端仅返回状态提示，不返回私密表单或 requestId，并拒绝它们对该请求的回答。旧客户端仍能停止任务。此声明用于版本兼容，不替代本机认证或 Agent 权限。
 
 ## Alternatives considered
 

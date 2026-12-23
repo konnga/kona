@@ -4,11 +4,11 @@ Status: proposed
 
 ## Problem
 
-原先仅开发[第三方开放平台入口](2026-12-03-workbuddy-open-platform.md)，无法直接复用 WorkBuddy 的本机独立会话。核查 Antumi 后，用户明确同意推进公开 CLI、WorkBuddy 登录身份及原生会话目录这条路线。它不能被混同为 CodeBuddy 默认账号，也不能以 CLI 替身测试代替真实 WorkBuddy 账号验证。
+原先仅开发[第三方开放平台入口](2026-12-03-workbuddy-open-platform.md)，无法直接复用 WorkBuddy 的本机独立会话。因此补充公开 CLI、WorkBuddy 登录身份及原生会话目录这条路线。它不能被混同为 CodeBuddy 默认账号，也不能以 CLI 替身测试代替真实 WorkBuddy 账号验证。
 
 ## Proposal
 
-已经实现国内／国际两个独立 Agent、[账号登录](../../../../src/main/workbuddy-account.ts)、[运行适配](../../../../src/service/agents/workbuddy.ts)和[只读原生历史](../../../../src/service/agents/workbuddy-history.ts)。原有开放平台入口保留。真实账号未完成登录与模型任务，因此本记录保持 proposed；当前行为与证据见 [使用说明](../../../../docs/agent-setup.md)。
+已经实现国内／国际两个独立 Agent、[账号登录](../../../../apps/desktop/src/main/workbuddy-account.ts)、[运行适配](../../../../packages/service/src/agents/workbuddy.ts)和[只读原生历史](../../../../packages/service/src/agents/workbuddy-history.ts)。原有开放平台入口保留。真实账号未完成登录与模型任务，因此本记录保持 proposed；当前行为与证据见 [使用说明](../../../../docs/agent-setup.md)。
 
 公开 CLI 使用 `--acp`，Kona 的 ACP Driver 允许指定启动参数并要求 default 权限模式；未加载其他 settings／MCP／插件来源。2026-12-12 经用户确认补充 macOS 桌面端回退检测：优先查找独立 `codebuddy`／`cbc`，未安装时自动回退至 `WorkBuddy.app`（及国际版 `WorkBuddy AI.app`）内置的 `app.asar.unpacked/cli/bin/codebuddy`；识别为精简版 `codebuddy-lite-wb.mjs` 时注入 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1` 并以 `--serve --port 0 --host 127.0.0.1 --acp` 拉起 ACP（会顺带在 `127.0.0.1` 随机端口开启带密码的本地 HTTP 服务），独立 CLI 路径仍保持纯 stdio `--acp`。账号由主进程系统加密保存，渲染进程不能调用内部凭据 RPC，后台不持久化令牌。开始任务、检查连接、读取模型、模型验证与移交前，由主进程取得／刷新对应版本凭据并注入后台。账号身份改变或退出时不打断正在运行的任务，而是要求先结束任务；刷新后的令牌在下一轮通过原生 ID 重启生效。
 
@@ -24,7 +24,7 @@ Status: proposed
 
 **执行桌面应用内置精简 CLI。** 缺少独立启动契约，继续使用公开 npm 分发，当前验证版本固定为 2.176.0。
 
-**像竞品一样共享 CodeBuddy 插件、MCP、技能等。** 当前仅完成会话与执行接入，尚未验证这些配置与 WorkBuddy 专家／连接器等价，不扩大共享范围。
+**共享 CodeBuddy 插件、MCP、技能等配置。** 当前仅完成会话与执行接入，尚未验证这些配置与 WorkBuddy 专家／连接器等价，不扩大共享范围。
 
 ## Acceptance criteria
 

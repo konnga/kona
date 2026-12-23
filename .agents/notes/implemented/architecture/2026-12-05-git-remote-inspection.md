@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[只读后台](../../../../src/service/git/remotes.ts)通过具名 preload 与校验 RPC 提供远程配置和待推送提交范围。这些只读接口只使用本机 Git 配置、引用与提交对象，不运行 fetch、push、ls-remote、remote show 或 dry-run。读取无需 Git 写入准入，可以在 Agent 运行或终端打开时使用，不改变 HEAD、index、工作文件、任务验收、baseCommit 和原生 ID。
+[只读后台](../../../../packages/service/src/git/remotes.ts)通过具名 preload 与校验 RPC 提供远程配置和待推送提交范围。这些只读接口只使用本机 Git 配置、引用与提交对象，不运行 fetch、push、ls-remote、remote show 或 dry-run。读取无需 Git 写入准入，可以在 Agent 运行或终端打开时使用，不改变 HEAD、index、工作文件、任务验收、baseCommit 和原生 ID。
 
 获取／推送地址通过原生 remote get-url --all 和 --push --all 读取，包含 insteadOf／pushInsteadOf 的实际展开。结构化 URL 隐藏 userinfo、查询参数与 fragment，scp 地址隐藏账号；自定义 helper、控制字符、超长或无法解析地址隐藏原值。原始配置与地址只参与后台内存计算和快照哈希，不发送到渲染进程，不传播可能含配置值的原始 Git 错误。地址以文本显示，不提供自动打开链接。
 
@@ -18,7 +18,7 @@ mirror、matching、nothing、显式 remote.push 规则、多 push URL、本机 
 
 快照绑定仓库、当前 HEAD／分支、全部已有分支引用、worktree／shallow 边界、完整加载配置与展开地址。分页前后复核，URL 凭据变化即使显示文本相同也使旧快照失效。未提交工作文件不参与这个版本，编辑工作文件不会把已提交范围变成另一页。按目标缓存..所选 tip 读取提交，每页 50 条、最多 10000 条；双方独有提交分别计数，分叉不当作快进。提交详情复用原长度分帧读取，SHA-1／SHA-256 对象和原始说明保留。
 
-[远程面板](../../../../src/renderer/src/components/GitHistoryPanel.vue)由工作区「历史」中的「远程」入口打开，原历史组件保持挂载。面板分别显示上游、配置推送目标和本机缓存；选择其他本地分支只读取，不 checkout。可转回固定提交详情，保留已有比较起点。变化后保留已读结果并要求显式刷新；关闭或切换会话丢弃迟到读取结果。页面明确说明未连接远端，窄屏保留地址、分支选择和完整分页能力。
+[远程面板](../../../../apps/web/src/components/GitHistoryPanel.vue)由工作区「历史」中的「远程」入口打开，原历史组件保持挂载。面板分别显示上游、配置推送目标和本机缓存；选择其他本地分支只读取，不 checkout。可转回固定提交详情，保留已有比较起点。变化后保留已读结果并要求显式刷新；关闭或切换会话丢弃迟到读取结果。页面明确说明未连接远端，窄屏保留地址、分支选择和完整分页能力。
 
 ## Alternatives considered
 

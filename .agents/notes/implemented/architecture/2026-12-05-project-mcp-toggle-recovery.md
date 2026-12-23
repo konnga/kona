@@ -10,13 +10,13 @@ Status: implemented
 
 本记录对应原单字段启停入口；后续[资源管理](2026-12-05-capability-resource-management.md)扩展用户／项目增删改和 Skills，保留旧恢复格式。原入口的写入范围限定为未归档 Codex 会话当前 cwd 的 `.codex/config.toml`，且 cwd 必须属于 Git 工作副本。只修改已扫描条目的 `enabled` 布尔值；用户级、祖先目录、其他 Agent 和插件来源保持只读，不创建配置／条目，不编辑命令、参数或凭据。
 
-[准备器](../../../../src/service/mcp-toggle.ts)在原有有界工作进程中复用 SkillBuddy main 的 TOML codec，并对编辑前后的完整解析结果做深比较，确认只有选定 enabled 改变。原始文本及补丁只在后台；[预览](../../../../src/shared/mcp-configuration.ts)只带目标、名称、前后状态、两分钟期限和服务端计划 ID，不回显配置值。计划绑定会话与快照版本、单次消费，关闭／取消使迟到准备失效。
+[准备器](../../../../packages/service/src/mcp-toggle.ts)在原有有界工作进程中复用 SkillBuddy main 的 TOML codec，并对编辑前后的完整解析结果做深比较，确认只有选定 enabled 改变。原始文本及补丁只在后台；[预览](../../../../packages/shared/src/mcp-configuration.ts)只带目标、名称、前后状态、两分钟期限和服务端计划 ID，不回显配置值。计划绑定会话与快照版本、单次消费，关闭／取消使迟到准备失效。
 
-[配置服务](../../../../src/service/mcp-configuration.ts)复用已有文件编辑快照和原子替换，拒绝路径软链、硬链接、不可写／其他用户／特殊权限文件、非 UTF-8 和混合换行。提交前核验文件内容与身份，保持原权限。选择此机制而非上游 transactionalWrite，是为了复用 Kona 已有的完整路径与文件身份检查；上游事务主要校验内容哈希。
+[配置服务](../../../../packages/service/src/mcp-configuration.ts)复用已有文件编辑快照和原子替换，拒绝路径软链、硬链接、不可写／其他用户／特殊权限文件、非 UTF-8 和混合换行。提交前核验文件内容与身份，保持原权限。选择此机制而非上游 transactionalWrite，是为了复用 Kona 已有的完整路径与文件身份检查；上游事务主要校验内容哈希。
 
 应用前将完整原始字节写入 Kona 数据目录 `mcp-recovery`，目录 0700、文件 0600，文件与目录同步后才允许目标替换。每次带独立 receipt；恢复记录绑定原会话／cwd／目标、前后哈希、修改后文件版本与权限。最多保留 100 份，不自动删旧备份。恢复经同样预览／单次应用，仅当当前文件仍对应该次结果、备份可重新生成相同启停结果时允许，防止覆盖后续编辑。重启保留副本和记录，未应用计划不保留、不重放。receipt 更新或提交后核对失败报告结果不确定，保留恢复副本。
 
-[Manager](../../../../src/service/manager.ts)复用 Git／文件写入互斥、Agent／终端工作副本检查和任务验收约束。同 worktree 存在已接受任务时拒绝，待审任务在修改后重新进入进行中。已启动且空闲的同 worktree Codex 进程标为过期，下一次发送时关闭并按原生 ID 恢复；本操作不发送消息、不启动 MCP，也不宣称运行时已连接。
+[Manager](../../../../packages/service/src/manager.ts)复用 Git／文件写入互斥、Agent／终端工作副本检查和任务验收约束。同 worktree 存在已接受任务时拒绝，待审任务在修改后重新进入进行中。已启动且空闲的同 worktree Codex 进程标为过期，下一次发送时关闭并按原生 ID 恢复；本操作不发送消息、不启动 MCP，也不宣称运行时已连接。
 
 ## Alternatives considered
 

@@ -8,7 +8,7 @@ Status: proposed
 
 ## Proposal
 
-已实现 [DoubaoConnection](../../../../src/main/doubao.ts)与 [配置／会话界面](../../../../src/renderer/src/components/DoubaoPanel.vue)，使用官方用户授权和原生会话 ID。配置、凭据加密与网络请求属于 Electron 主进程，renderer 只调用具名 preload。正文仅在界面内存，由豆包保存原生历史，不新增 Kona SQLite 对话副本。
+已实现 [DoubaoConnection](../../../../apps/desktop/src/main/doubao.ts)与 [配置／会话界面](../../../../apps/web/src/components/DoubaoPanel.vue)，使用官方用户授权和原生会话 ID。配置、凭据加密与网络请求属于 Electron 主进程，renderer 只调用具名 preload。正文仅在界面内存，由豆包保存原生历史，不新增 Kona SQLite 对话副本。
 
 OAuth 使用随机 state 与 S256 PKCE，回调绑定 loopback 固定路径。一次性 refresh token 在请求前先从持久凭据中消费，并发刷新合并，失败不重放。请求 scope 限于会话列表／创建／详情、消息读取、事件写入和 offline_access；当前轮询不申请流式事件读取或删除权限。
 

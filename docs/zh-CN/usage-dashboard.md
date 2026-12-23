@@ -14,12 +14,12 @@ Kona 将**历史消耗统计（用量看板）**与**订阅剩余额度 / 账号
 
 ## 采集来源与计价规则
 
-已接入 **42 个本地采集来源**（完整清单见 [`src/shared/usage-sources.ts`](../../src/shared/usage-sources.ts)）：
+已接入 **42 个本地采集来源**（完整清单见 [`packages/shared/src/usage-sources.ts`](../../packages/shared/src/usage-sources.ts)）：
 - **Kona 原生读取（7）**：Codex、Claude Code、Pi、DeepSeek Harness、WorkBuddy（国内/国际）、ZCode、Antigravity。
-- **IDE / 编辑器与 CLI（35）**：Cursor、Trae、GitHub Copilot、Gemini CLI、OpenCode、Kimi、Qwen Code、CodeBuddy、Kiro、Cline、Roo Code、Zed、Warp、Goose、Oh My Pi、Hermes 等（移植自 MIT 许可格式适配，见 [`NOTICE.md`](../../src/service/usage-adapters/NOTICE.md)）。
+- **IDE / 编辑器与 CLI（35）**：Cursor、Trae、GitHub Copilot、Gemini CLI、OpenCode、Kimi、Qwen Code、CodeBuddy、Kiro、Cline、Roo Code、Zed、Warp、Goose、Oh My Pi、Hermes 等（移植自 MIT 许可格式适配，见 [`NOTICE.md`](../../packages/service/src/usage-adapters/NOTICE.md)）。
 
 - **增量采集与隐私边界**：在独立受限进程中分页/分段读取（支持超过 64 MB 的大 JSONL 断点续读），SQLite 仅保存时间、来源、模型、项目、数字统计与文件指纹，**绝不写入对话正文、Prompt、API Key 或工具输出**。
-- **价格目录**：内置 506 项标准文本价格快照（[`src/service/usage-prices.json`](../../src/service/usage-prices.json)），定时从 Models.dev 公开目录刷新有效厂商价格（不上传本地用量）；估算值仅供参考，不代表实际账单或渠道优惠。
+- **价格目录**：内置 506 项标准文本价格快照（[`packages/service/src/usage-prices.json`](../../packages/service/src/usage-prices.json)），定时从 Models.dev 公开目录刷新有效厂商价格（不上传本地用量）；估算值仅供参考，不代表实际账单或渠道优惠。
 - **统计口径**：缺失缓存分项或仅含总量的记录归入「未分类」，文本估算标为「含估算」且不混入真实缓存命中率样本，原生明细优先于 Kona 轮次统计，避免重复计数。
 
 ## 底部 Agent 状态栏（剩余额度与余额）

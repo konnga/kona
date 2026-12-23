@@ -8,7 +8,7 @@ Status: proposed
 
 ## Proposal
 
-已实现[开发者连接客户端](../../../../src/main/workbuddy.ts)、[系统加密存储](../../../../src/main/credential-store.ts)及 [Buddy UI 配置页](../../../../src/renderer/src/components/WorkBuddyPanel.vue)，覆盖自有应用配置、OAuth 流程、两项最小本机助手 scope、在线／文本发送／分页和增量历史。可见配置页按消息 ID 自动更新，关闭或隐藏即暂停，网络错误退避、迟到结果丢弃。HTTP 401 或刷新授权被拒后清除失效 token，应用配置保留；发送不自动重放。尚未用真实应用授权，因此此记录保持 proposed。
+已实现[开发者连接客户端](../../../../apps/desktop/src/main/workbuddy.ts)、[系统加密存储](../../../../apps/desktop/src/main/credential-store.ts)及 [Buddy UI 配置页](../../../../apps/web/src/components/WorkBuddyPanel.vue)，覆盖自有应用配置、OAuth 流程、两项最小本机助手 scope、在线／文本发送／分页和增量历史。可见配置页按消息 ID 自动更新，关闭或隐藏即暂停，网络错误退避、迟到结果丢弃。HTTP 401 或刷新授权被拒后清除失效 token，应用配置保留；发送不自动重放。尚未用真实应用授权，因此此记录保持 proposed。
 
 Local Assistant 是账号共享消息流。当前不加入 CLI 会话适配器，不实现未公开的 cwd、独立 session、停止和轮次完成语义。审批载荷仍需实测，不臆造工具 allow／deny 响应。Cloud Task 的 ACP/SSE 单独设计，不替代本机执行。
 

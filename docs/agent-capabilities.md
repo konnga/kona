@@ -6,7 +6,7 @@ Click **Skills** or **MCP** at the right end of the bottom status bar to open th
 
 ## Source & Scope
 
-Platform directory conventions, MCP config codecs (JSON / JSONC / TOML), and instruction scanning are pruned and vendored directly into Kona (`src/service/skillbuddy/` and browser-safe `src/shared/skillbuddy/`) with no external repository dependency.
+Platform directory conventions, MCP config codecs (JSON / JSONC / TOML), and instruction scanning are pruned and vendored directly into Kona (`packages/service/src/skillbuddy/` and browser-safe `packages/shared/src/skillbuddy/`) with no external repository dependency.
 
 - **Scan scope**: User view scans user-level roots; project and session views walk upward from the real `cwd` to the current Git worktree root (or `cwd` only for non-Git projects), honoring `CODEX_HOME`, `DSH_HOME`, and Kona's isolated account directories.
 - **Interpreting results**: The panel displays on-disk configuration candidates; actual runtime loading depends on each Agent's launch boundary:

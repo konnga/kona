@@ -14,12 +14,12 @@ Open **Usage** in the sidebar to inspect total tokens, estimated cost, model req
 
 ## Data Sources & Pricing Rules
 
-Includes **42 registered local sources** (full list in [`src/shared/usage-sources.ts`](../src/shared/usage-sources.ts)):
+Includes **42 registered local sources** (full list in [`packages/shared/src/usage-sources.ts`](../packages/shared/src/usage-sources.ts)):
 - **Kona native readers (7)**: Codex, Claude Code, Pi, DeepSeek Harness, WorkBuddy (CN / Intl), ZCode, Antigravity.
-- **IDEs, editors & CLIs (35)**: Cursor, Trae, GitHub Copilot, Gemini CLI, OpenCode, Kimi, Qwen Code, CodeBuddy, Kiro, Cline, Roo Code, Zed, Warp, Goose, Oh My Pi, Hermes, and more (adapted under MIT license; see [`NOTICE.md`](../src/service/usage-adapters/NOTICE.md)).
+- **IDEs, editors & CLIs (35)**: Cursor, Trae, GitHub Copilot, Gemini CLI, OpenCode, Kimi, Qwen Code, CodeBuddy, Kiro, Cline, Roo Code, Zed, Warp, Goose, Oh My Pi, Hermes, and more (adapted under MIT license; see [`NOTICE.md`](../packages/service/src/usage-adapters/NOTICE.md)).
 
 - **Incremental & privacy-safe collection**: Runs in bounded worker processes with chunked resume for large (> 64 MB) JSONL logs. SQLite stores only timestamps, sources, models, projects, numeric counts, and file fingerprints—**never prompts, transcripts, API keys, or tool outputs**.
-- **Price catalog**: Bundles 506 standard text price entries ([`src/service/usage-prices.json`](../src/service/usage-prices.json)) and periodically refreshes covered vendors from Models.dev without uploading local usage. Estimates are reference-only and do not reflect subscription plans or provider discounts.
+- **Price catalog**: Bundles 506 standard text price entries ([`packages/service/src/usage-prices.json`](../packages/service/src/usage-prices.json)) and periodically refreshes covered vendors from Models.dev without uploading local usage. Estimates are reference-only and do not reflect subscription plans or provider discounts.
 - **Accounting rules**: Records missing cache breakdowns or reporting totals only go to **Unclassified**; text-estimated records are marked **Estimated** and excluded from real cache hit rate samples; native logs take priority over Kona turn summaries to prevent double counting.
 
 ## Bottom Agent Status Bar (Quotas & Balances)

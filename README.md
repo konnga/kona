@@ -284,4 +284,4 @@ Thanks to everyone helping design, build, and refine Kona.
 
 Kona is licensed under the **[GNU Affero General Public License v3.0](LICENSE)** (`AGPL-3.0-only`). If you distribute modified versions or offer the software as a network service, you must make the corresponding source code available under the same license.
 
-Bundled third-party data and adapted code retain their respective licenses; see [`resources/licenses/`](resources/licenses) and [usage-adapters NOTICE](src/service/usage-adapters/NOTICE.md).
+Bundled third-party data and adapted code retain their respective licenses; see [`resources/licenses/`](resources/licenses) and [usage-adapters NOTICE](packages/service/src/usage-adapters/NOTICE.md).

@@ -12,33 +12,33 @@ Status: implemented
 
 ### 请求准备与账号
 
-[主进程请求准备](../../../../src/main/runtime-request.ts)统一声明启动调用的账号来源和密钥恢复要求；暂停、取消与普通读取不依赖密钥库。[AgentAccounts](../../../../src/service/agent-accounts.ts)持有账号读取、登录准备、取消、账号修订号及运行凭据。启动采用具名参数并显式绑定账号，异步准备后校验身份。Manager 保留跨模块准入与驱动回收，具体边界见[账号与安装](2026-12-06-agent-profiles-and-installs.md)。
+[主进程请求准备](../../../../apps/desktop/src/main/runtime-request.ts)统一声明启动调用的账号来源和密钥恢复要求；暂停、取消与普通读取不依赖密钥库。[AgentAccounts](../../../../packages/service/src/agent-accounts.ts)持有账号读取、登录准备、取消、账号修订号及运行凭据。启动采用具名参数并显式绑定账号，异步准备后校验身份。Manager 保留跨模块准入与驱动回收，具体边界见[账号与安装](2026-12-06-agent-profiles-and-installs.md)。
 
 ### 安装阶段
 
-[安装器](../../../../src/service/agent-installer.ts)分别表达版本准备、下载、入口校验、目录提升、路径启用和清理。版本读取和安装都计入活动数；关闭即停止接收新计划，并等待在途阶段结束。下载进程与版本校验响应同一取消信号。
+[安装器](../../../../packages/service/src/agent-installer.ts)分别表达版本准备、下载、入口校验、目录提升、路径启用和清理。版本读取和安装都计入活动数；关闭即停止接收新计划，并等待在途阶段结束。下载进程与版本校验响应同一取消信号。
 
 目录提升是取消边界：此前可取消并清理临时目录；提升开始后取消等待启用完成，启用失败明确报告失败并保留可能已被宿主引用的目录，不谎称旧路径未变。清理自身失败也必须释放活动槽并报告，不能让 jobs 集合永久保留已结束工作。真实 npm 包选择、准确版本和入口限制沿用既有规则；运行时依赖以窄接口注入便于控制时序验证。
 
 ### 后台历史与会话统计
 
-[NativeHistoryService](../../../../src/service/native-history-service.ts)独占历史排队、环境准备、供应商读取器、超时和关闭。请求携带具名项目、Agent、配置、目录与优先级；排队及环境准备也计入活动数。读取器只关闭一次，关闭失败仍释放队列与活动记录。Manager 只决定读取结果如何参与会话、移交和执行；不持有读取器集合。
+[NativeHistoryService](../../../../packages/service/src/native-history-service.ts)独占历史排队、环境准备、供应商读取器、超时和关闭。请求携带具名项目、Agent、配置、目录与优先级；排队及环境准备也计入活动数。读取器只关闭一次，关闭失败仍释放队列与活动记录。Manager 只决定读取结果如何参与会话、移交和执行；不持有读取器集合。
 
-[SessionMetricsService](../../../../src/service/session-metrics.ts)集中保存会话用量、合并实时更新、合并并发补读、管理缓存和迟到结果校验。新一轮、原生 ID 变化、更新的实时样本或后台退出使旧补读不能覆盖新值。数值语义与持久化格式保持不变，不混同[用量看板](../feature/2026-12-08-usage-dashboard.md)或账号额度。
+[SessionMetricsService](../../../../packages/service/src/session-metrics.ts)集中保存会话用量、合并实时更新、合并并发补读、管理缓存和迟到结果校验。新一轮、原生 ID 变化、更新的实时样本或后台退出使旧补读不能覆盖新值。数值语义与持久化格式保持不变，不混同[用量看板](../feature/2026-12-08-usage-dashboard.md)或账号额度。
 
 Manager 的活动统计按服务、运行和工作区列出；关闭先阻止新操作并启动账号／安装／历史取消，再等待配置及文件操作、执行、统计，最后清理凭据和 SQLite。Manager 继续拥有运行事件及跨模块准入，这是其协调职责；不为缩短文件而再增加一层转发或通用任务框架。
 
 ### 工作区资源
 
-[WorkspaceTerminals](../../../../src/renderer/src/workspace-terminals.ts)拥有终端创建／接管队列、绑定、关闭和重试。明确联合类型替代可选字段组合，重试复用创建标识，关闭确认后宿主才移除标签，卸载保留后台 PTY。见[终端标签生命周期](2026-12-07-terminal-tab-lifecycle.md)。
+[WorkspaceTerminals](../../../../apps/web/src/workspace-terminals.ts)拥有终端创建／接管队列、绑定、关闭和重试。明确联合类型替代可选字段组合，重试复用创建标识，关闭确认后宿主才移除标签，卸载保留后台 PTY。见[终端标签生命周期](2026-12-07-terminal-tab-lifecycle.md)。
 
-[WorkspaceBrowsers](../../../../src/renderer/src/workspace-browsers.ts)拥有原生网页状态订阅、创建响应、修订号和关闭任务。并发弹窗不消耗正在创建的标签；旧快照不覆盖新标题；重复关闭合并，失败保留原标签错误，丢失关闭响应时读取原生状态确认页面消失后才完成。卸载解除订阅、丢弃迟到结果；原生网页仍由主进程窗口持有。[SessionWorkspace](../../../../src/renderer/src/components/SessionWorkspace.vue)保留标签展示、选择和文件草稿保护，并维持单一浏览器 viewport。见[内容标签](2026-12-07-workspace-content-tabs.md)。
+[WorkspaceBrowsers](../../../../apps/web/src/workspace-browsers.ts)拥有原生网页状态订阅、创建响应、修订号和关闭任务。并发弹窗不消耗正在创建的标签；旧快照不覆盖新标题；重复关闭合并，失败保留原标签错误，丢失关闭响应时读取原生状态确认页面消失后才完成。卸载解除订阅、丢弃迟到结果；原生网页仍由主进程窗口持有。[SessionWorkspace](../../../../apps/web/src/components/SessionWorkspace.vue)保留标签展示、选择和文件草稿保护，并维持单一浏览器 viewport。见[内容标签](2026-12-07-workspace-content-tabs.md)。
 
 ### 阅读与协作导航
 
-[useConversationReading](../../../../src/renderer/src/use-conversation-reading.ts)统一搜索、来源位置、跟随输出、审批定位和分页恢复。搜索前捕获位置，在完整消息列表渲染后恢复；切会话／来源和卸载取消旧定位。原生正文与身份校验继续属于 NativeTranscript。
+[useConversationReading](../../../../apps/web/src/use-conversation-reading.ts)统一搜索、来源位置、跟随输出、审批定位和分页恢复。搜索前捕获位置，在完整消息列表渲染后恢复；切会话／来源和卸载取消旧定位。原生正文与身份校验继续属于 NativeTranscript。
 
-[useCollaborationNavigation](../../../../src/renderer/src/use-collaboration-navigation.ts)保存父子往返的工作区、阅读、总览来源与协作焦点。导航修订号拒绝迟到返回，即使用户离开后又进入同一会话也不例外。App 显式连接页面、工作区和反馈事件。见[阅读决定](2026-12-07-unified-conversation-presentation.md)与[父子任务决定](2026-12-05-task-delegation-results.md)。
+[useCollaborationNavigation](../../../../apps/web/src/use-collaboration-navigation.ts)保存父子往返的工作区、阅读、总览来源与协作焦点。导航修订号拒绝迟到返回，即使用户离开后又进入同一会话也不例外。App 显式连接页面、工作区和反馈事件。见[阅读决定](2026-12-07-unified-conversation-presentation.md)与[父子任务决定](2026-12-05-task-delegation-results.md)。
 
 ## Alternatives considered
 

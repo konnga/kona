@@ -4,17 +4,17 @@ Status: implemented
 
 ## Problem
 
-用户指定 Git 交互参考 JetBrains。已有文件暂存与提交只能表达当前 HEAD／index／工作目录，还需要查看分支、提交历史和版本比较。分支会移动、文件会改动，读取历史时不能混用当前工作文件或失效的分页位置。
+已有文件暂存与提交只能表达当前 HEAD／index／工作目录，还需要查看分支、提交历史和版本比较。分支会移动、文件会改动，读取历史时不能混用当前工作文件或失效的分页位置。
 
 ## Decision
 
-[历史后台](../../../../src/service/git/history.ts)通过原生 Git 查询本地／远程分支、upstream、worktree 和提交对象，复用[有界 Git 命令执行器](../../../../src/service/git/command.ts)。所有操作只读，不 checkout、fetch、改 index 或写任务基线；考虑到 Apple Git 2.39 不支持 --no-lazy-fetch，先检查配置并拒绝 partial clone，避免对象读取隐式联网；旧式 grafts 也明确拒绝。
+[历史后台](../../../../packages/service/src/git/history.ts)通过原生 Git 查询本地／远程分支、upstream、worktree 和提交对象，复用[有界 Git 命令执行器](../../../../packages/service/src/git/command.ts)。所有操作只读，不 checkout、fetch、改 index 或写任务基线；考虑到 Apple Git 2.39 不支持 --no-lazy-fetch，先检查配置并拒绝 partial clone，避免对象读取隐式联网；旧式 grafts 也明确拒绝。
 
 分支查询生成绑定仓库、HEAD、引用、worktree 和 shallow 边界的 revision，历史页以固定分支 tip、搜索／路径过滤和偏移读取，前后重新核验。引用变化拒绝继续翻页，界面保留已选的固定比较并提示刷新。
 
 提交详情通过 cat-file 长度协议解析，不用可能出现在说明中的文本分隔符拆记录；读取精确 SHA-1／SHA-256 commit 对象并关闭 replace refs。保留原始父提交列表，合并提交要求选择明确父节点，浅克隆缺失对象不伪装根提交。
 
-[Buddy UI 面板](../../../../src/renderer/src/components/GitHistoryPanel.vue)提供分支筛选、提交说明查询、文件路径历史和比较起点。比较使用两个具体 commit ID 的树；root 对比空版本，非 root 不接受模糊空基准。仅后台验证过的历史差异路径可以读取 patch；禁用外部 diff、textconv 和重命名推断，保持与现有提交工作区一致的差异方向。
+[Buddy UI 面板](../../../../apps/web/src/components/GitHistoryPanel.vue)提供分支筛选、提交说明查询、文件路径历史和比较起点。比较使用两个具体 commit ID 的树；root 对比空版本，非 root 不接受模糊空基准。仅后台验证过的历史差异路径可以读取 patch；禁用外部 diff、textconv 和重命名推断，保持与现有提交工作区一致的差异方向。
 
 ## Alternatives considered
 

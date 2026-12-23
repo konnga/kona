@@ -284,4 +284,4 @@ pnpm verify --list   # 列出各模块专项验证脚本
 
 Kona 以 **[GNU Affero General Public License v3.0](LICENSE)**（`AGPL-3.0-only`）开源：修改后分发本软件，或通过网络向用户提供服务，都须以相同协议提供对应源码。
 
-仓库内随附的第三方数据与移植代码保留各自协议，详见 [`resources/licenses/`](resources/licenses) 与 [usage-adapters NOTICE](src/service/usage-adapters/NOTICE.md)。
+仓库内随附的第三方数据与移植代码保留各自协议，详见 [`resources/licenses/`](resources/licenses) 与 [usage-adapters NOTICE](packages/service/src/usage-adapters/NOTICE.md)。

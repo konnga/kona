@@ -8,11 +8,11 @@ Status: implemented
 
 ## Decision
 
-[共享准备状态](../../../../src/shared/agent-setup.ts)区分未安装、需登录、检查失败和可沿用原生配置。新会话／任务保留全部已接入 Agent，缺项从当前上下文进入[设置面板](../../../../src/renderer/src/components/AgentSetupPanel.vue)，补齐后返回原草稿／目标，不自动发送或调用模型。[Agent 总表](../../../../src/renderer/src/components/AgentSettings.vue)按本机程序检测结果呈现，在对应行内展开安装、账号和诊断，与面板复用[设置内容](../../../../src/renderer/src/components/AgentSetupContent.vue)。重新检测导致行换组时保留该行和展开态。程序选择使用具名 preload 和系统文件对话框，已补充[独立安装与账号配置](../architecture/2026-12-06-agent-profiles-and-installs.md)。
+[共享准备状态](../../../../packages/shared/src/agent-setup.ts)区分未安装、需登录、检查失败和可沿用原生配置。新会话／任务保留全部已接入 Agent，缺项从当前上下文进入[设置面板](../../../../apps/web/src/components/AgentSetupPanel.vue)，补齐后返回原草稿／目标，不自动发送或调用模型。[Agent 总表](../../../../apps/web/src/components/AgentSettings.vue)按本机程序检测结果呈现，在对应行内展开安装、账号和诊断，与面板复用[设置内容](../../../../apps/web/src/components/AgentSetupContent.vue)。重新检测导致行换组时保留该行和展开态。程序选择使用具名 preload 和系统文件对话框，已补充[独立安装与账号配置](../architecture/2026-12-06-agent-profiles-and-installs.md)。
 
-[原生账号后台](../../../../src/service/agents/native-account.ts)使用 Codex app-server 的账号接口及 Claude 原生 CLI 登录／状态命令，账号凭据留在原生存储。Kona 仅在内存保存有限状态和受限官方 HTTPS 登录链接；取消回收子进程组，Codex 完成通知绑定 loginId。请求超时、异常和原生错误只返回固定提示。WorkBuddy 复用已有独立登录，原开放平台配置保留。
+[原生账号后台](../../../../packages/service/src/agents/native-account.ts)使用 Codex app-server 的账号接口及 Claude 原生 CLI 登录／状态命令，账号凭据留在原生存储。Kona 仅在内存保存有限状态和受限官方 HTTPS 登录链接；取消回收子进程组，Codex 完成通知绑定 loginId。请求超时、异常和原生错误只返回固定提示。WorkBuddy 复用已有独立登录，原开放平台配置保留。
 
-[Manager](../../../../src/service/manager.ts)将登录／状态读取纳入忙碌生命周期；存在任务或相关检查时禁止变更登录，登录期间禁止同 Agent 的启动和配置变化，空闲原生进程先回收。Kona 已知的账号或程序变化使旧连接／模型检查失效；[模型目录](../../../../src/renderer/src/components/ModelPicker.vue)缓存包含账号上下文。后台退出取消登录，不重放。
+[Manager](../../../../packages/service/src/manager.ts)将登录／状态读取纳入忙碌生命周期；存在任务或相关检查时禁止变更登录，登录期间禁止同 Agent 的启动和配置变化，空闲原生进程先回收。Kona 已知的账号或程序变化使旧连接／模型检查失效；[模型目录](../../../../apps/web/src/components/ModelPicker.vue)缓存包含账号上下文。后台退出取消登录，不重放。
 
 模型检查继续遵循[显式验证决定](../architecture/2026-12-03-default-model-verification.md)，不会因选择 Agent 或打开设置自动发送模型请求；无法确认登录时不声称可用或不可用，保留原生配置尝试路径。调用失败可从任务旁进入诊断。
 

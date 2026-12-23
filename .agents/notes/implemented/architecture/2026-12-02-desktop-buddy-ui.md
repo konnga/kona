@@ -14,11 +14,11 @@ Kona 需要桌面界面承载多种 Agent。用户选择自研 Buddy UI，但组
 
 [渲染构建配置](../../../../build/renderer.ts) 在开发时将 JS/SFC 与样式导向链接包源码，通过 dedupe 共享 Vue runtime。生产构建先构建 Buddy UI 依赖，再从实际包 exports 消费；不把开发别名当作生产包验证。
 
-Electron 主进程持有窗口与原生项目目录选择器；[preload](../../../../src/preload/index.ts) 暴露具名方法，渲染进程保留 contextIsolation、sandbox 且不启用 Node integration。当前会话工作台和持久后台在此底座上扩展，边界由 [独立后台与工作目录](2026-12-03-runtime-workspaces.md) 记录。运行命令见 [README](../../../../README.md)。
+Electron 主进程持有窗口与原生项目目录选择器；[preload](../../../../apps/desktop/src/preload/index.ts) 暴露具名方法，渲染进程保留 contextIsolation、sandbox 且不启用 Node integration。当前会话工作台和持久后台在此底座上扩展，边界由 [独立后台与工作目录](2026-12-03-runtime-workspaces.md) 记录。运行命令见 [README](../../../../README.md)。
 
 开发窗口允许渲染进程重新加载配置中的 Vite 入口 URL。冷启动时，Vite 首次发现 Buddy UI 的第三方依赖后会触发整页刷新，拦截这次刷新会让界面停在空白页。开发窗口继续拦截其他目标的主框架导航，生产窗口拦截所有渲染进程发起的主框架导航。
 
-macOS 使用 Electron `titleBarStyle: hidden`，保留原生关闭／最小化／全屏按钮，放在侧栏品牌左侧。preload 根据主进程传入的专用启动参数设置布局标记；[样式](../../../../src/renderer/src/styles.css)将会话、任务、总览页眉设为拖动区域，交互控件排除拖动。窄屏页眉与覆盖顶部的侧边弹窗预留按钮空间，底部弹窗沿用 Buddy UI 的间距；其他平台保留原生标题栏。此平台判断只处理 Electron 原生窗口覆盖，不改变 Buddy UI 按视口选择布局的规则。
+macOS 使用 Electron `titleBarStyle: hidden`，保留原生关闭／最小化／全屏按钮，放在侧栏品牌左侧。preload 根据主进程传入的专用启动参数设置布局标记；[样式](../../../../apps/web/src/styles.css)将会话、任务、总览页眉设为拖动区域，交互控件排除拖动。窄屏页眉与覆盖顶部的侧边弹窗预留按钮空间，底部弹窗沿用 Buddy UI 的间距；其他平台保留原生标题栏。此平台判断只处理 Electron 原生窗口覆盖，不改变 Buddy UI 按视口选择布局的规则。
 
 ## Alternatives considered
 

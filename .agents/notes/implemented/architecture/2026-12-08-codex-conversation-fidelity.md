@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-[Codex 展示适配](../../../../src/service/agents/codex-presentation.ts)由历史与实时驱动复用，保留 nativeType、消息 phase、条目时间、结构化动作、来源、记录差异与类型特有字段；[共享结构](../../../../src/shared/conversation-details.ts)与 ChatItem 只携带应用需要的信息。
+[Codex 展示适配](../../../../packages/service/src/agents/codex-presentation.ts)由历史与实时驱动复用，保留 nativeType、消息 phase、条目时间、结构化动作、来源、记录差异与类型特有字段；[共享结构](../../../../packages/shared/src/conversation-details.ts)与 ChatItem 只携带应用需要的信息。
 
 | 原生信息 | 当前呈现与边界 |
 | --- | --- |
@@ -30,9 +30,9 @@ Status: implemented
 | historical questions／memory citations | 展示原问题、选项和引用路径／行号／说明，历史问题不恢复审批权 |
 | unknown | 可展开的有上限原始 JSON，避免只有“不支持”占位；data URI 隐去，未知结构不自动执行 |
 
-[轮次投影](../../../../src/renderer/src/conversation-presentation.ts)将确认完成的原生轮次集中为「用时…」过程，最终回答保持在外，过程展开保留进度、工具、图片和其他事件。最新未结束部分继续按原顺序显示活动记录。只加载到轮次尾部时，过程内明确提示当前仅展示已加载记录；页面原有“加载更早记录”继续可用。
+[轮次投影](../../../../apps/web/src/conversation-presentation.ts)将确认完成的原生轮次集中为「用时…」过程，最终回答保持在外，过程展开保留进度、工具、图片和其他事件。最新未结束部分继续按原顺序显示活动记录。只加载到轮次尾部时，过程内明确提示当前仅展示已加载记录；页面原有“加载更早记录”继续可用。
 
-[工具组件](../../../../src/renderer/src/components/ConversationTool.vue)负责摘要及详情，[差异组件](../../../../src/renderer/src/components/ConversationDiff.vue)呈现执行时的原 diff，[类型详情](../../../../src/renderer/src/components/ConversationDetails.vue)展示计划／协作等。扩展原消息协议采用可选字段，其他 Agent 继续原有行为；Kona 自身实时 Codex 的 reasoning、plan 与 message phase 走相同映射。
+[工具组件](../../../../apps/web/src/components/ConversationTool.vue)负责摘要及详情，[差异组件](../../../../apps/web/src/components/ConversationDiff.vue)呈现执行时的原 diff，[类型详情](../../../../apps/web/src/components/ConversationDetails.vue)展示计划／协作等。扩展原消息协议采用可选字段，其他 Agent 继续原有行为；Kona 自身实时 Codex 的 reasoning、plan 与 message phase 走相同映射。
 
 供应商轮次查询属于补充信息。方法不存在或查询超时时保留可读取的正文，不因旧版本缺少元数据阻断全部历史。补页、只读同步、图片归属和原生正文不落盘继续遵循[已有修正](../bug-fix/2026-12-08-codex-native-images-and-updates.md)。
 

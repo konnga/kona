@@ -8,13 +8,13 @@ Status: implemented
 
 ## Decision
 
-[终端管理器](../../../../src/service/terminals.ts)持有 node-pty 的独立监督进程，渲染进程使用 xterm.js 并通过具名 preload 读取有序输出和提交输入。后台 headless xterm 保存有界屏幕，屏幕快照可重连，原始命令不重放。高流量通过 PTY pause／resume 与解析确认控制内存增长。
+[终端管理器](../../../../packages/service/src/terminals.ts)持有 node-pty 的独立监督进程，渲染进程使用 xterm.js 并通过具名 preload 读取有序输出和提交输入。后台 headless xterm 保存有界屏幕，屏幕快照可重连，原始命令不重放。高流量通过 PTY pause／resume 与解析确认控制内存增长。
 
-[监督进程](../../../../src/service/terminal-host.ts)在后台 IPC 丢失时停止 Shell 和常规作业组。终端输入／输出不写入数据库，Shell 自身历史遵循本机配置。窗口关闭保留终端，后台退出不能重建原 Shell，明确显示原实例不存在。Windows 当前禁用，macOS 真实验证，Linux 实现路径尚未验证。
+[监督进程](../../../../packages/service/src/terminal-host.ts)在后台 IPC 丢失时停止 Shell 和常规作业组。终端输入／输出不写入数据库，Shell 自身历史遵循本机配置。窗口关闭保留终端，后台退出不能重建原 Shell，明确显示原实例不存在。Windows 当前禁用，macOS 真实验证，Linux 实现路径尚未验证。
 
 打开的 Shell 统一视为可能写入，其初始仓库／目录与 Agent、Git 写入、任务验收互斥，纳入后台升级的活动计数（互斥约束已由[全局独立终端决策](2026-12-13-independent-global-terminal.md)解除，升级活动计数保留）。此选择不试图解析 Shell 提示符来判定“闲置”；终端可 cd，不能称为目录沙箱或 OS 级文件锁。
 
-node-pty 原生模块和匹配平台的 spawn-helper 以受控构建产物打包，ASAR 中该目录展开。修复预构建 helper 缺少执行位的安装情况；原生库不进入渲染进程，生产包不依赖开发 node_modules。[界面](../../../../src/renderer/src/components/TerminalPanel.vue)沿用 Buddy 控件；文件分屏采用 Buddy SplitView，保留路径偏好与窄屏功能。
+node-pty 原生模块和匹配平台的 spawn-helper 以受控构建产物打包，ASAR 中该目录展开。修复预构建 helper 缺少执行位的安装情况；原生库不进入渲染进程，生产包不依赖开发 node_modules。[界面](../../../../apps/web/src/components/TerminalPanel.vue)沿用 Buddy 控件；文件分屏采用 Buddy SplitView，保留路径偏好与窄屏功能。
 
 会话顶部终端入口优先返回已有[内容标签](2026-12-07-workspace-content-tabs.md)，没有标签时读取当前会话实例并连接最近的运行 Shell，没有运行实例时自动创建并聚焦输入区。自动创建在后台就绪后只尝试一次，已卸载面板不因迟到的列表响应继续新建；创建失败显示实际错误，不自动重试。旧后台仍允许读取和结束已有终端，版本切换不会替原实例自动重建 Shell。隐藏与窗口重开继续使用后台原实例，不重复启动；窗口恢复的多个运行实例分别显示为标签。新标签页的终端入口明确创建独立 Shell；隐藏标签暂停输出读取和尺寸同步，显式关闭标签按[终端标签生命周期](2026-12-07-terminal-tab-lifecycle.md)结束对应实例，替代原先保留后台实例的选择。全部实例退出并关闭原标签后再次打开会创建新 Shell，原命令和环境不会重放；已有准入与请求去重保持不变。
 

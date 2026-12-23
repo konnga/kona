@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-[后台操作模块](../../../../src/service/git/operations.ts)实现标准 merge、merge 后端的普通 rebase、cherry-pick／revert 及多提交序列的 continue／abort。仅允许仓库根目录会话发起，其他同 worktree 会话仍参与 Agent／PTY／草稿协调。执行前展示当前／原始提交与分支、涉及文件、待处理提交和原生提交说明。
+[后台操作模块](../../../../packages/service/src/git/operations.ts)实现标准 merge、merge 后端的普通 rebase、cherry-pick／revert 及多提交序列的 continue／abort。仅允许仓库根目录会话发起，其他同 worktree 会话仍参与 Agent／PTY／草稿协调。执行前展示当前／原始提交与分支、涉及文件、待处理提交和原生提交说明。
 
 计划在后台绑定会话、动作、仓库／引用／worktree、HEAD、原 index、配置、完整操作元数据、文件内容与身份及已列出的未跟踪文件，五分钟有效，最多保留 16 个。新检查替换同会话旧计划，取消显式撤销，执行只消费一次。继续要求所有文件已标记解决、没有未暂存的已跟踪修改；非 merge 的空提交或 skip 留在原工具。界面阻止同 worktree 的普通文件及冲突脏草稿。
 
@@ -22,7 +22,7 @@ Status: implemented
 
 命令结束或失败后重新读取真实状态，核对中止的原始 HEAD／分支；继续核对首个新提交的完整 tree 与审阅 index、父提交及实际分支。分别返回完成、下一处冲突、仍在进行、失败与结果待核对；提交已生效而命令异常也按真实状态说明。记录结果文件，保留操作前副本，不自动重试。后续提交由原生 Git 重放，不声称每个重放结果都等于初始 index。
 
-[Manager](../../../../src/service/manager.ts)在检查／执行期间复用 Git 准入，执行前关闭同 worktree 空闲 Driver，下一次发送重连原生会话。实际返回操作结果后记录任务事件、撤销待验收状态，保留 nativeId、cwd 和任务 baseCommit。组件只展示检查／确认／结果，通过具名 preload 与校验 RPC 调用后台。
+[Manager](../../../../packages/service/src/manager.ts)在检查／执行期间复用 Git 准入，执行前关闭同 worktree 空闲 Driver，下一次发送重连原生会话。实际返回操作结果后记录任务事件、撤销待验收状态，保留 nativeId、cwd 和任务 baseCommit。组件只展示检查／确认／结果，通过具名 preload 与校验 RPC 调用后台。
 
 ## Alternatives considered
 

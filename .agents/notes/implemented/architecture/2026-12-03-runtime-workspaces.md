@@ -10,15 +10,15 @@ Status: implemented
 
 ## Decision
 
-[独立服务](../../../../src/service/index.ts) 持有 SQLite 与 Agent 子进程，通过认证的 loopback HTTP 和 WebSocket 向 Electron 主进程提供能力；token 保存在用户数据目录，不传到 renderer。preload 仅暴露具名操作。窗口关闭后服务保留，重开应用连接原服务。
+[独立服务](../../../../packages/service/src/index.ts) 持有 SQLite 与 Agent 子进程，通过认证的 loopback HTTP 和 WebSocket 向 Electron 主进程提供能力；token 保存在用户数据目录，不传到 renderer。preload 仅暴露具名操作。窗口关闭后服务保留，重开应用连接原服务。
 
-[版本握手](../../../../src/main/service-client.ts) 使用后台与共享协议源码的构建标识。旧后台忙碌时保留任务，只允许查看、停止和审批等已有会话操作；新任务暂缓。后台用活动操作计数与空闲关闭门闩原子拒绝新请求，客户端经认证请求退出，等待旧描述文件释放后启动新版本。不按 PID 强杀旧后台，不因网络失败自动重放写请求。旧版缺少关闭协议时保留连接并提示人工结束；崩溃后重新启动，Store 标记中断并过期旧审批。
+[版本握手](../../../../apps/desktop/src/main/service-client.ts) 使用后台与共享协议源码的构建标识。旧后台忙碌时保留任务，只允许查看、停止和审批等已有会话操作；新任务暂缓。后台用活动操作计数与空闲关闭门闩原子拒绝新请求，客户端经认证请求退出，等待旧描述文件释放后启动新版本。不按 PID 强杀旧后台，不因网络失败自动重放写请求。旧版缺少关闭协议时保留连接并提示人工结束；崩溃后重新启动，Store 标记中断并过期旧审批。
 
-[进程宿主](../../../../src/service/agents/process-host.ts) 通过 IPC 感知服务退出，持有 Agent 的 stdio 和进程组。所有者断开后先请求终止，超时强制回收，正常关闭需等待输出与子进程退出。它避免服务强杀后普通 Agent 继续写入，但不构成 OS 沙箱，也不承诺回收主动脱离进程组的程序。
+[进程宿主](../../../../packages/service/src/agents/process-host.ts) 通过 IPC 感知服务退出，持有 Agent 的 stdio 和进程组。所有者断开后先请求终止，超时强制回收，正常关闭需等待输出与子进程退出。它避免服务强杀后普通 Agent 继续写入，但不构成 OS 沙箱，也不承诺回收主动脱离进程组的程序。
 
-[Store](../../../../src/service/store.ts) 分别记录项目、会话、原生 ID、运行、消息与附件。启动恢复只将未完成运行标为中断和过期审批，不删除历史或伪称旧任务完成。原生恢复由各适配器完成；ACP 执行优先使用声明的 session/resume，缺少时才使用 loadSession，并核对返回 ID，不将“恢复不重放”与“读取历史”混淆；ACP 加载重放不再复制到应用历史。已有 Codex 会话的只保存引用、按需读取由 [原生会话决定](2026-12-03-native-session-references.md)补充；[原生历史保存决定](2026-12-03-native-history-retention.md)进一步区分新 native 会话的内存正文与旧 local 会话的持久记录，本决定继续约束索引、状态、附件与兼容会话。
+[Store](../../../../packages/service/src/store.ts) 分别记录项目、会话、原生 ID、运行、消息与附件。启动恢复只将未完成运行标为中断和过期审批，不删除历史或伪称旧任务完成。原生恢复由各适配器完成；ACP 执行优先使用声明的 session/resume，缺少时才使用 loadSession，并核对返回 ID，不将“恢复不重放”与“读取历史”混淆；ACP 加载重放不再复制到应用历史。已有 Codex 会话的只保存引用、按需读取由 [原生会话决定](2026-12-03-native-session-references.md)补充；[原生历史保存决定](2026-12-03-native-history-retention.md)进一步区分新 native 会话的内存正文与旧 local 会话的持久记录，本决定继续约束索引、状态、附件与兼容会话。
 
-[适配器](../../../../src/service/agents/driver.ts) 统一消息、工具、审批和问题事件，分别实现 Claude stream-json、Codex app-server、Pi RPC、ACP v1 与 ZCode Protocol。[工厂](../../../../src/service/agents/factory.ts) 显式选择适配器，不把未知产品隐式当成 ACP。
+[适配器](../../../../packages/service/src/agents/driver.ts) 统一消息、工具、审批和问题事件，分别实现 Claude stream-json、Codex app-server、Pi RPC、ACP v1 与 ZCode Protocol。[工厂](../../../../packages/service/src/agents/factory.ts) 显式选择适配器，不把未知产品隐式当成 ACP。
 
 审批随机 ID 绑定当前进程持有的请求，拒绝、取消或完成后失效。不支持的协议请求明确拒绝，不降级为自动同意。Claude 对控制请求按原生 request_id 去重，收到 control_cancel_request 使对应应用审批过期，迟到重复请求不能复活；相同 ID 的参数改变则停止。回复按父工具作用域、message ID 与流式 block index 对齐，单 block 的 assistant 包不覆盖先前内容；原生 session_id 只由顶层会话更新。
 
@@ -44,11 +44,11 @@ Pi 显式加载 Kona 扩展，对读取以外工具逐次确认，扩展就绪�
 
 ZCode 0.18.0 的真实成功／中断状态分别为 completedSuccess／completedInterrupted，助手正文终态为 complete。真实 CLI 加本地模型替身验证发现旧样本中的 completed 状态不准确，导致已显示回复仍等待结束；现在使用实际词汇，并等待本轮 control 终态，不能仅因 turnHeader 提前结束就丢掉后续正文。外部中断以未完成处理，用户停止则正常收束为取消；开始下一轮后忽略旧 session/send 的迟到响应，第二次并发 prompt 不重置已有状态。控制／配置增量合并缺省字段，结束与停止使审批过期。
 
-[工作目录](../../../../src/service/workspace.ts) 可直接使用项目，或从 Git HEAD 创建独立 worktree。会话记录 cwd 与基线提交，diff 包含后续提交、未提交和新文件；读取新文件拒绝越界软链接。归档不删除工作副本或分支。同一 cwd 的 Kona 会话不同时运行，独立目录可并行。
+[工作目录](../../../../packages/service/src/workspace.ts) 可直接使用项目，或从 Git HEAD 创建独立 worktree。会话记录 cwd 与基线提交，diff 包含后续提交、未提交和新文件；读取新文件拒绝越界软链接。归档不删除工作副本或分支。同一 cwd 的 Kona 会话不同时运行，独立目录可并行。
 
 差异支持旧／新侧行级批注、跨文件汇总和加入原会话草稿，范围与变化处理见 [行级反馈决定](2026-12-03-diff-review-feedback.md)。批注不自动发送，也不改变任务执行权限。
 
-[附件](../../../../src/service/attachments.ts) 保存到随机目录，名称不作为目录；输入限额为单个 10 MB、每轮 10 个／30 MB。第一次发送时和运行记录一并绑定会话，通过文件路径交给 Agent 读取。跨 Agent 移交创建新会话，传递可见历史、附件路径和用户补充，保留同一工作目录与原会话，不声称搬迁隐藏推理。
+[附件](../../../../packages/service/src/attachments.ts) 保存到随机目录，名称不作为目录；输入限额为单个 10 MB、每轮 10 个／30 MB。第一次发送时和运行记录一并绑定会话，通过文件路径交给 Agent 读取。跨 Agent 移交创建新会话，传递可见历史、附件路径和用户补充，保留同一工作目录与原会话，不声称搬迁隐藏推理。
 
 ## Alternatives considered
 
