@@ -89,10 +89,69 @@ test('terminal counts against upgrades and stays independent from Agent, Git, fi
   } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }
 })
 
-test('terminal shell environment strips Kona/runtime control variables', () => {
+test('terminal shell environment strips Kona/runtime control variables and ensures UTF-8 locale', () => {
   const env = terminalEnvironment()
   assert(!Object.keys(env).some(key => key.startsWith('KONA_') || key.startsWith('ELECTRON_') || key.startsWith('GIT_')))
   assert.equal(env.TERM, 'xterm-256color'); assert.equal(env.NODE_OPTIONS, undefined)
+
+  const installed = new Set(['zh_CN.UTF-8', 'en_US.UTF-8', 'C.UTF-8'])
+  const hasLocale = (value: string) => installed.has(value)
+
+  // GUI launches without LANG/LC_* fall back to a valid UTF-8 locale matching KONA_SYSTEM_LOCALE.
+  const guiZh = terminalEnvironment({ PATH: '/usr/bin', KONA_SYSTEM_LOCALE: 'zh-Hans-CN' }, { platform: 'darwin', hasLocale })
+  assert.equal(guiZh.LANG, 'zh_CN.UTF-8')
+  assert.equal(guiZh.KONA_SYSTEM_LOCALE, undefined)
+
+  // Unsupported language+region pairs (e.g. en-CN on macOS) fall back to an installed UTF-8 locale.
+  const guiEnCn = terminalEnvironment({ PATH: '/usr/bin', KONA_SYSTEM_LOCALE: 'en-CN' }, { platform: 'darwin', hasLocale })
+  assert.equal(guiEnCn.LANG, 'en_US.UTF-8')
+
+  // POSIX/C and broken UTF-8 values like bare "UTF-8" or lowercase "en_US.utf8" on macOS are normalized.
+  assert.equal(terminalEnvironment({ LANG: 'C' }, { platform: 'darwin', systemLocale: 'zh-CN', hasLocale }).LANG, 'zh_CN.UTF-8')
+  assert.equal(terminalEnvironment({ LANG: 'UTF-8' }, { platform: 'darwin', systemLocale: 'zh-CN', hasLocale }).LANG, 'zh_CN.UTF-8')
+  assert.equal(terminalEnvironment({ LANG: 'en_US.utf8' }, { platform: 'darwin', systemLocale: 'zh-CN', hasLocale }).LANG, 'en_US.UTF-8')
+
+  // Valid UTF-8 LANG and explicit LC_ALL / LC_CTYPE are preserved.
+  assert.equal(terminalEnvironment({ LANG: 'zh_CN.UTF-8' }, { platform: 'darwin', systemLocale: 'en-US', hasLocale }).LANG, 'zh_CN.UTF-8')
+  const withLcCtype = terminalEnvironment({ LC_CTYPE: 'UTF-8' }, { platform: 'darwin', systemLocale: 'zh-CN', hasLocale })
+  assert.equal(withLcCtype.LC_CTYPE, 'UTF-8')
+  assert.equal(withLcCtype.LANG, undefined)
+  const withLcAll = terminalEnvironment({ LC_ALL: 'C' }, { platform: 'darwin', systemLocale: 'zh-CN', hasLocale })
+  assert.equal(withLcAll.LC_ALL, 'C')
+  assert.equal(withLcAll.LANG, undefined)
+})
+
+test('real PTY renders UTF-8 git log pager output even when parent process has no locale env', { skip: process.platform === 'win32' }, async () => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'kona-terminal-utf8-')))
+  const git = (args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'pipe' })
+  git(['init', '-q'])
+  writeFileSync(join(repo, 'note.txt'), 'hello\n')
+  git(['add', '.'])
+  git(['commit', '-qm', 'fix: 优化图片预览加载失败时的提示'])
+
+  const saved: Record<string, string | undefined> = {}
+  for (const key of Object.keys(process.env)) {
+    if (key === 'LANG' || key.startsWith('LC_')) {
+      saved[key] = process.env[key]
+      delete process.env[key]
+    }
+  }
+  const terminals = new Terminals(() => {})
+  try {
+    const terminal = await terminals.open('s', randomUUID(), repo, repo, 120, 30)
+    await terminals.write('s', terminal.id, randomUUID(), 'git log -n 1\r')
+    await until(async () => (await terminals.read('s', terminal.id)).data.includes('优化图片预览加载失败时的提示'))
+    const screen = await terminals.read('s', terminal.id)
+    assert(screen.data.includes('优化图片预览加载失败时的提示'))
+    assert(!screen.data.includes('<E4><BC><98>'))
+    await terminals.write('s', terminal.id, randomUUID(), 'q')
+  } finally {
+    await terminals.dispose()
+    for (const [key, value] of Object.entries(saved)) {
+      if (value !== undefined) process.env[key] = value
+    }
+    rmSync(repo, { recursive: true, force: true })
+  }
 })
 
 test('cross-platform shell resolution and OSC 7 cwd parsing handle macOS, Linux and Windows shells', () => {

@@ -67,6 +67,9 @@ const service = new ServiceClient(app.getPath('userData'), notice => {
   if (notice.reason === 'connected' || notice.reason === 'disconnected' || notice.reason === 'runtime-status') usageMonitor?.reconnect()
   if (notice.reason === 'connected' && localePreferences) void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
 }, {
+  systemLocale: () => {
+    try { return app.getSystemLocale() || app.getLocale() || '' } catch { return '' }
+  },
   onTerminalData: event => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('terminal:data', event)

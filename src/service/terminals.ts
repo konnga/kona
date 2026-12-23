@@ -1,8 +1,8 @@
 import { t } from '../shared/i18n'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { basename, isAbsolute, relative } from 'node:path'
 import type { Terminal as HeadlessTerminal } from '@xterm/headless'
@@ -24,11 +24,107 @@ interface Entry {
   inputs: Map<string, Promise<void>>; inputChars: number
 }
 function within(root: string, cwd: string) { const path = relative(root, cwd); return !path || (!isAbsolute(path) && path !== '..' && !path.startsWith('../') && !path.startsWith('..\\')) }
-export function terminalEnvironment(): Record<string, string> {
+const UTF8_LOCALE_RE = /utf-?8/i
+const DEFAULT_ASCII_LOCALES = new Set(['', 'C', 'POSIX'])
+let cachedDarwinLocales: Set<string> | null | undefined
+let cachedLinuxLocales: Set<string> | null | undefined
+
+function darwinLocales(): Set<string> | null {
+  if (cachedDarwinLocales !== undefined) return cachedDarwinLocales
+  try {
+    const entries = new Set(readdirSync('/usr/share/locale'))
+    // macOS only supports bare "UTF-8" in LC_CTYPE, not LANG.
+    entries.delete('UTF-8')
+    cachedDarwinLocales = entries
+    return entries
+  } catch {
+    cachedDarwinLocales = null
+    return null
+  }
+}
+
+function linuxLocaleKeys(): Set<string> | null {
+  if (cachedLinuxLocales !== undefined) return cachedLinuxLocales
+  try {
+    const output = execFileSync('locale', ['-a'], { encoding: 'utf8', timeout: 1000 })
+    const keys = new Set<string>()
+    for (const line of output.split(/\r?\n/)) {
+      const value = line.trim()
+      if (value) keys.add(value.toLowerCase().replace(/[^a-z0-9]/g, ''))
+    }
+    cachedLinuxLocales = keys
+    return keys
+  } catch {
+    cachedLinuxLocales = null
+    return null
+  }
+}
+
+function defaultLocaleAvailable(locale: string, platform: NodeJS.Platform): boolean {
+  if (platform === 'darwin') {
+    const entries = darwinLocales()
+    return entries ? entries.has(locale) : locale === 'en_US.UTF-8' || locale === 'C.UTF-8'
+  }
+  if (platform === 'linux') {
+    const keys = linuxLocaleKeys()
+    return keys ? keys.has(locale.toLowerCase().replace(/[^a-z0-9]/g, '')) : locale === 'C.UTF-8' || locale === 'en_US.UTF-8'
+  }
+  return true
+}
+
+function utf8LocaleCandidates(rawLocales: Array<string | undefined>): string[] {
+  const candidates: string[] = []
+  const add = (value: string) => { if (value && !candidates.includes(value)) candidates.push(value) }
+  for (const raw of rawLocales) {
+    const cleaned = raw?.trim().replace(/\.[^@]+/, '').replace(/@.+$/, '').replace(/_/g, '-')
+    if (!cleaned || DEFAULT_ASCII_LOCALES.has(cleaned) || /^utf-?8$/i.test(cleaned)) continue
+    try {
+      const parsed = new Intl.Locale(cleaned)
+      if (parsed.language && parsed.region) add(`${parsed.language}_${parsed.region}.UTF-8`)
+      const maximized = parsed.maximize()
+      if (maximized.language && maximized.region) add(`${maximized.language}_${maximized.region}.UTF-8`)
+      if (parsed.language) {
+        const langMax = new Intl.Locale(parsed.language).maximize()
+        if (langMax.language && langMax.region) add(`${langMax.language}_${langMax.region}.UTF-8`)
+      }
+    } catch {
+      // Ignore malformed locale tags and fall back to standard UTF-8 locales.
+    }
+  }
+  add('en_US.UTF-8')
+  add('C.UTF-8')
+  return candidates
+}
+
+export function resolveTerminalLocale(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  options: { platform?: NodeJS.Platform; systemLocale?: string; hasLocale?: (locale: string) => boolean } = {},
+): string | undefined {
+  if (baseEnv.LC_ALL?.trim() || baseEnv.LC_CTYPE?.trim()) return undefined
+  const platform = options.platform ?? process.platform
+  const hasLocale = options.hasLocale ?? (locale => defaultLocaleAvailable(locale, platform))
+  const lang = baseEnv.LANG?.trim() ?? ''
+  if (lang && !DEFAULT_ASCII_LOCALES.has(lang)) {
+    if (!UTF8_LOCALE_RE.test(lang)) return undefined
+    if (hasLocale(lang)) return undefined
+  }
+  const systemHint = options.systemLocale ?? baseEnv.KONA_SYSTEM_LOCALE ?? baseEnv.KONA_LOCALE ?? Intl.DateTimeFormat().resolvedOptions().locale
+  for (const candidate of utf8LocaleCandidates([lang, systemHint])) {
+    if (hasLocale(candidate)) return candidate
+  }
+  return platform === 'linux' ? 'C.UTF-8' : 'en_US.UTF-8'
+}
+
+export function terminalEnvironment(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  options?: { platform?: NodeJS.Platform; systemLocale?: string; hasLocale?: (locale: string) => boolean },
+): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) if (typeof value === 'string' && !key.startsWith('KONA_') && !key.startsWith('ELECTRON_') && !key.startsWith('GIT_') && !['NODE_OPTIONS','NODE_PATH','CLAUDECODE','NO_COLOR'].includes(key)) env[key] = value
+  for (const [key, value] of Object.entries(baseEnv)) if (typeof value === 'string' && !key.startsWith('KONA_') && !key.startsWith('ELECTRON_') && !key.startsWith('GIT_') && !['NODE_OPTIONS','NODE_PATH','CLAUDECODE','NO_COLOR'].includes(key)) env[key] = value
+  const resolvedLang = resolveTerminalLocale(baseEnv, options)
   return {
     ...env,
+    ...(resolvedLang ? { LANG: resolvedLang } : {}),
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
     TERM_PROGRAM: 'Kona',

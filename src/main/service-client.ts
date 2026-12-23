@@ -13,7 +13,7 @@ const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop'
 // These stable v1 read requests can be attempted against older builds. An absent interface defers only that read.
 const OLD_SERVICE_READS = new Set(['native.list', 'native.read', 'sessions.metrics', 'sessions.gitSummary', 'git.state'])
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-export interface ServiceClientOptions { servicePath?: string; executablePath?: string; buildId?: string; onTerminalData?: (event: TerminalStreamEvent) => void }
+export interface ServiceClientOptions { servicePath?: string; executablePath?: string; buildId?: string; systemLocale?: () => string; onTerminalData?: (event: TerminalStreamEvent) => void }
 
 export class ServiceClient {
   private descriptor: ServiceDescriptor | null = null
@@ -135,8 +135,14 @@ export class ServiceClient {
     }
     await mkdir(this.home, { recursive: true, mode: 0o700 })
     const log = openSync(join(this.home, 'service.log'), 'a', 0o600)
+    const systemLocale = this.options.systemLocale?.().trim()
     const child = spawn(this.options.executablePath ?? process.execPath, ['--max-old-space-size=512', this.options.servicePath ?? fileURLToPath(new URL('./service.js', import.meta.url))], {
-      env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), KONA_HOME: this.home },
+      env: {
+        ...process.env,
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+        KONA_HOME: this.home,
+        ...(systemLocale && !process.env.KONA_SYSTEM_LOCALE ? { KONA_SYSTEM_LOCALE: systemLocale } : {}),
+      },
       stdio: ['ignore', log, log], detached: true, windowsHide: true,
     })
     let failure: Error | undefined
