@@ -23,6 +23,8 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
     .add('files.save', z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: hash64, text: z.string().max(1048576) }), (p, { manager }) => manager.saveWorkspaceFile(p.id, p.path, p.revision, p.text))
     .add('files.create', z.object({ method: z.literal('files.create'), id: short, parentPath: z.string().max(4096), name: z.string().min(1).max(255), kind: z.enum(['file', 'directory']) }), (p, { manager }) => manager.createWorkspaceEntry(p.id, p.parentPath, p.name, p.kind))
     .add('files.rename', z.object({ method: z.literal('files.rename'), id: short, path: z.string().min(1).max(4096), newName: z.string().min(1).max(255) }), (p, { manager }) => manager.renameWorkspaceEntry(p.id, p.path, p.newName))
+    .add('files.copy', z.object({ method: z.literal('files.copy'), id: short, sourcePath: z.string().min(1).max(4096), targetParentPath: z.string().max(4096) }), (p, { manager }) => manager.copyWorkspaceEntry(p.id, p.sourcePath, p.targetParentPath))
+    .add('files.move', z.object({ method: z.literal('files.move'), id: short, sourcePath: z.string().min(1).max(4096), targetParentPath: z.string().max(4096) }), (p, { manager }) => manager.moveWorkspaceEntry(p.id, p.sourcePath, p.targetParentPath))
 
   // Git conflicts, operations, remotes, branches, history, staging & commit
   router

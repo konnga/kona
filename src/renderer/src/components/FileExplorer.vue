@@ -1,3 +1,15 @@
+<script lang="ts">
+import { ref as moduleRef } from 'vue'
+
+interface ExplorerClipboard {
+  workspaceId: string
+  path: string
+  kind: 'file' | 'directory'
+  mode: 'copy' | 'cut'
+}
+
+const explorerClipboard = moduleRef<ExplorerClipboard | null>(null)
+</script>
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
@@ -9,6 +21,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   ClipboardCopy,
+  ClipboardPaste,
   Copy,
   Ellipsis,
   FilePlus,
@@ -22,6 +35,7 @@ import {
   Pencil,
   RefreshCw,
   Regex,
+  Scissors,
   Search,
   Trash2,
   WholeWord,
@@ -52,7 +66,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  file: [path: string]
+  file: [path: string, focusEditor?: boolean]
   openMatch: [payload: { path: string; line: number; column: number; endColumn: number }]
   reference: [path: string, kind: 'file' | 'directory']
   renamed: [from: string, to: string, kind: FileEntry['kind']]
@@ -492,7 +506,7 @@ async function reveal(path: string, folder = false) {
 }
 function showFolder(path: string) { query.value = ''; return reveal(path, true) }
 
-function choose(path?: string) {
+function choose(path?: string, focusEditor = false) {
   if (!path || path === creatingId) return
   const filtered = !!term.value
   query.value = ''
@@ -504,7 +518,7 @@ function choose(path?: string) {
   } else {
     selected.value = [path]
     if (filtered && props.activePath === path) void reveal(path)
-    emit('file', path)
+    emit('file', path, focusEditor || filtered)
   }
 }
 
@@ -599,7 +613,7 @@ function closeContextMenu(event: Event) {
   context.value = undefined
   if (deferred) {
     deferred()
-  } else if (document.activeElement === document.body) {
+  } else if (document.activeElement === document.body || document.activeElement === menuTrigger.value) {
     current?.anchor?.focus({ preventScroll: true })
   }
 }
@@ -607,6 +621,10 @@ function closeContextMenu(event: Event) {
 const isMac = computed(() => !!window.desktop?.isMac)
 const revealLabel = computed(() => isMac.value ? t('在 Finder 中显示') : t('在文件管理器中显示'))
 const revealRootLabel = computed(() => isMac.value ? t('在 Finder 中打开') : t('在文件管理器中打开'))
+const canPaste = computed(() => Boolean(props.canMutate && props.workspaceId && explorerClipboard.value && explorerClipboard.value.workspaceId === props.workspaceId))
+const cutPath = computed(() => explorerClipboard.value?.mode === 'cut' && explorerClipboard.value.workspaceId === props.workspaceId ? explorerClipboard.value.path : '')
+const pasting = ref(false)
+let lastClipboardEvent: { action: 'copy' | 'cut' | 'paste'; time: number } = { action: 'copy', time: 0 }
 
 const menuIcons: Record<string, typeof Copy> = {
   open: FileText,
@@ -616,6 +634,9 @@ const menuIcons: Record<string, typeof Copy> = {
   'refresh-dir': RefreshCw,
   'refresh-all': RefreshCw,
   'collapse-all': ChevronsDownUp,
+  cut: Scissors,
+  copy: Copy,
+  paste: ClipboardPaste,
   rename: Pencil,
   'copy-path': Copy,
   'copy-abs-path': ClipboardCopy,
@@ -629,15 +650,23 @@ const contextItems = computed<MenuEntry[]>(() => {
   if (!target) return []
   const canReveal = !!window.desktop?.revealWorkspacePath
   const canTrash = props.canMutate && !!window.desktop?.trashWorkspaceEntry
+  const mod = isMac.value ? '⌘' : 'Ctrl+'
+  const cutShortcut = `${mod}X`
+  const copyShortcut = `${mod}C`
+  const pasteShortcut = `${mod}V`
+  const copyAbsShortcut = isMac.value ? '⌥⌘C' : 'Shift+Alt+C'
+  const copyRelShortcut = isMac.value ? '⇧⌥⌘C' : 'Ctrl+Shift+Alt+C'
+  const deleteShortcut = isMac.value ? '⌘⌫' : 'Del'
   const items: MenuEntry[] = []
 
   if (target.kind === 'root') {
     items.push(
       { id: 'new-file', label: t('新建文件…'), disabled: !props.canMutate },
       { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
+      { id: 'paste', label: t('粘贴'), shortcut: pasteShortcut, separatorBefore: true, disabled: !canPaste.value || pasting.value },
       { id: 'refresh-all', label: t('刷新目录'), separatorBefore: true },
       { id: 'collapse-all', label: t('全部折叠'), disabled: expanded.value.length <= 1 },
-      { id: 'copy-abs-path', label: t('复制绝对路径'), separatorBefore: true, disabled: !props.cwd },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), shortcut: copyAbsShortcut, separatorBefore: true, disabled: !props.cwd },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealRootLabel.value })
     return items
@@ -645,8 +674,8 @@ const contextItems = computed<MenuEntry[]>(() => {
 
   if (target.kind === 'symlink' || target.kind === 'other') {
     items.push(
-      { id: 'copy-path', label: t('复制相对路径') },
-      { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), shortcut: copyAbsShortcut, disabled: !props.cwd },
+      { id: 'copy-path', label: t('复制相对路径'), shortcut: copyRelShortcut },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
     return items
@@ -659,13 +688,16 @@ const contextItems = computed<MenuEntry[]>(() => {
       { id: 'new-file', label: t('新建文件…'), separatorBefore: true, disabled: !props.canMutate },
       { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
       { id: 'refresh-dir', label: t('刷新') },
-      { id: 'rename', label: t('重命名'), separatorBefore: true, disabled: !props.canMutate },
-      { id: 'copy-path', label: t('复制相对路径'), separatorBefore: true },
-      { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
+      { id: 'cut', label: t('剪切'), shortcut: cutShortcut, separatorBefore: true, disabled: !props.canMutate },
+      { id: 'copy', label: t('复制'), shortcut: copyShortcut },
+      { id: 'paste', label: t('粘贴'), shortcut: pasteShortcut, disabled: !canPaste.value || pasting.value },
+      { id: 'copy-abs-path', label: t('复制绝对路径'), shortcut: copyAbsShortcut, separatorBefore: true, disabled: !props.cwd },
+      { id: 'copy-path', label: t('复制相对路径'), shortcut: copyRelShortcut },
+      { id: 'rename', label: t('重命名'), shortcut: 'F2', separatorBefore: true, disabled: !props.canMutate },
     )
     if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
     if (props.canReference) items.push({ id: 'reference', label: t('引用路径到会话'), separatorBefore: true })
-    items.push({ id: 'delete', label: t('移至废纸篓'), separatorBefore: true, danger: true, disabled: !canTrash })
+    items.push({ id: 'delete', label: t('移至废纸篓'), shortcut: deleteShortcut, separatorBefore: true, danger: true, disabled: !canTrash })
     return items
   }
 
@@ -674,13 +706,16 @@ const contextItems = computed<MenuEntry[]>(() => {
     { id: 'open', label: t('打开') },
     { id: 'new-file', label: t('新建文件…'), separatorBefore: true, disabled: !props.canMutate },
     { id: 'new-folder', label: t('新建文件夹…'), disabled: !props.canMutate },
-    { id: 'rename', label: t('重命名'), separatorBefore: true, disabled: !props.canMutate },
-    { id: 'copy-path', label: t('复制相对路径'), separatorBefore: true },
-    { id: 'copy-abs-path', label: t('复制绝对路径'), disabled: !props.cwd },
+    { id: 'cut', label: t('剪切'), shortcut: cutShortcut, separatorBefore: true, disabled: !props.canMutate },
+    { id: 'copy', label: t('复制'), shortcut: copyShortcut },
+    { id: 'paste', label: t('粘贴'), shortcut: pasteShortcut, disabled: !canPaste.value || pasting.value },
+    { id: 'copy-abs-path', label: t('复制绝对路径'), shortcut: copyAbsShortcut, separatorBefore: true, disabled: !props.cwd },
+    { id: 'copy-path', label: t('复制相对路径'), shortcut: copyRelShortcut },
+    { id: 'rename', label: t('重命名'), shortcut: 'F2', separatorBefore: true, disabled: !props.canMutate },
   )
   if (canReveal) items.push({ id: 'reveal-os', label: revealLabel.value })
   if (props.canReference) items.push({ id: 'reference', label: t('引用文件路径到会话'), separatorBefore: true })
-  items.push({ id: 'delete', label: t('移至废纸篓'), separatorBefore: true, danger: true, disabled: !canTrash })
+  items.push({ id: 'delete', label: t('移至废纸篓'), shortcut: deleteShortcut, separatorBefore: true, danger: true, disabled: !canTrash })
   return items
 })
 
@@ -711,7 +746,7 @@ async function finishCreate(name?: string) {
     await reloadDirectory(pending.parent)
     selected.value = [created.path]
     if (created.kind === 'file') {
-      emit('file', created.path)
+      emit('file', created.path, true)
     } else if (created.kind === 'directory') {
       if (!expanded.value.includes(created.path)) expanded.value = [...expanded.value, created.path]
       listings.set(created.path, [])
@@ -763,6 +798,13 @@ async function finishRename(path: string, newName?: string) {
     }
     await reloadDirectory(parent)
     selected.value = [renamed.path]
+    if (explorerClipboard.value && explorerClipboard.value.workspaceId === props.workspaceId) {
+      const clip = explorerClipboard.value
+      if (clip.path === path) explorerClipboard.value = { ...clip, path: renamed.path }
+      else if (renamed.kind === 'directory' && clip.path.startsWith(`${path}/`)) {
+        explorerClipboard.value = { ...clip, path: `${renamed.path}${clip.path.slice(path.length)}` }
+      }
+    }
     emit('renamed', path, renamed.path, renamed.kind)
   } catch (cause) {
     message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
@@ -803,11 +845,99 @@ async function confirmDelete() {
       }
     }
     selected.value = selected.value.filter(item => item !== target.path && !item.startsWith(`${target.path}/`))
+    if (explorerClipboard.value && explorerClipboard.value.workspaceId === props.workspaceId
+      && (explorerClipboard.value.path === target.path || explorerClipboard.value.path.startsWith(`${target.path}/`))) {
+      explorerClipboard.value = null
+    }
     await reloadDirectory(parent)
     emit('deleted', target.path, target.kind)
     message.success(t('已移至废纸篓'), { id: 'file-explorer:notice', duration: 1800 })
   } catch (cause) {
     message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
+  }
+}
+
+function stageClipboard(path: string, kind: EntryKind, mode: 'copy' | 'cut') {
+  if (!props.workspaceId || (kind !== 'file' && kind !== 'directory')) return
+  if (mode === 'cut') {
+    if (!props.canMutate) return
+    if (props.hasDirtyPath?.(path, kind === 'directory')) {
+      message.error(t('请先保存或放弃该文件或目录中未保存的修改，再移动。'), { id: 'file-explorer:error', duration: 4500, closable: true })
+      return
+    }
+  }
+  explorerClipboard.value = { workspaceId: props.workspaceId, path, kind, mode }
+  message.success(
+    mode === 'cut' ? t('已剪切 {0}', { 0: entryNameOf(path) }) : t('已复制 {0}', { 0: entryNameOf(path) }),
+    { id: 'file-explorer:notice', duration: 1600 },
+  )
+}
+
+async function pasteInto(targetPath: string, targetKind: EntryKind) {
+  const clip = explorerClipboard.value
+  if (!clip || !props.workspaceId || !props.canMutate || clip.workspaceId !== props.workspaceId || pasting.value) return
+  if (clip.mode === 'cut' && props.hasDirtyPath?.(clip.path, clip.kind === 'directory')) {
+    message.error(t('请先保存或放弃该文件或目录中未保存的修改，再移动。'), { id: 'file-explorer:error', duration: 4500, closable: true })
+    return
+  }
+  const targetParent = targetKind === 'root' || targetKind === 'directory' ? targetPath : parentDirOf(targetPath)
+  const targetApiParent = targetParent === root ? '' : targetParent
+  pasting.value = true
+  try {
+    if (clip.mode === 'copy') {
+      const copied = await window.desktop!.copyWorkspaceEntry(props.workspaceId, clip.path, targetApiParent)
+      if (term.value) query.value = ''
+      if (targetParent !== root) {
+        await reveal(targetParent, true)
+      } else if (!expanded.value.includes(root)) {
+        expanded.value = [root, ...expanded.value]
+      }
+      await reloadDirectory(targetParent)
+      selected.value = [copied.path]
+      await nextTick()
+      const index = visiblePaths.value.indexOf(copied.path)
+      if (index >= 0) {
+        treeView.value?.scrollToIndex(index)
+        await nextTick()
+        viewport.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+      }
+    } else {
+      const oldParent = parentDirOf(clip.path)
+      const moved = await window.desktop!.moveWorkspaceEntry(props.workspaceId, clip.path, targetApiParent)
+      explorerClipboard.value = null
+      if (moved.path === clip.path) return
+      if (moved.kind === 'directory') {
+        const oldPrefix = `${clip.path}/`
+        const newPrefix = `${moved.path}/`
+        expanded.value = expanded.value.map(item =>
+          item === clip.path ? moved.path : item.startsWith(oldPrefix) ? `${newPrefix}${item.slice(oldPrefix.length)}` : item,
+        )
+        for (const key of [...listings.keys()]) {
+          if (key === clip.path || key.startsWith(oldPrefix)) listings.delete(key)
+        }
+      }
+      if (term.value) query.value = ''
+      if (targetParent !== root) {
+        await reveal(targetParent, true)
+      } else if (!expanded.value.includes(root)) {
+        expanded.value = [root, ...expanded.value]
+      }
+      await reloadDirectory(targetParent)
+      if (oldParent !== targetParent) await reloadDirectory(oldParent)
+      selected.value = [moved.path]
+      emit('renamed', clip.path, moved.path, moved.kind)
+      await nextTick()
+      const index = visiblePaths.value.indexOf(moved.path)
+      if (index >= 0) {
+        treeView.value?.scrollToIndex(index)
+        await nextTick()
+        viewport.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+      }
+    }
+  } catch (cause) {
+    message.error(failure(cause), { id: 'file-explorer:error', duration: 4500, closable: true })
+  } finally {
+    pasting.value = false
   }
 }
 
@@ -824,7 +954,7 @@ async function runContextAction(action: string) {
   const target = context.value
   if (!target) return
   if (action === 'open') {
-    choose(target.path)
+    afterMenuClose = () => choose(target.path, true)
     return
   }
   if (action === 'toggle-expand') {
@@ -852,6 +982,14 @@ async function runContextAction(action: string) {
   }
   if (action === 'collapse-all') {
     expanded.value = [root]
+    return
+  }
+  if (action === 'cut' || action === 'copy') {
+    stageClipboard(target.path, target.kind, action)
+    return
+  }
+  if (action === 'paste') {
+    void pasteInto(target.path, target.kind)
     return
   }
   if (action === 'rename') {
@@ -895,16 +1033,114 @@ function searchKeys(event: KeyboardEvent) {
   buttons[Math.max(0, Math.min(buttons.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus()
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable
+}
+
+function activeTreeEntry(target: EventTarget | null): { path: string; kind: EntryKind } | null {
+  const fromTarget = rowFromTarget(target)
+  if (fromTarget) return { path: fromTarget.path, kind: fromTarget.kind }
+  const picked = selected.value[0]
+  if (picked && picked !== creatingId) return { path: picked, kind: entryKind(picked) }
+  return null
+}
+
+function triggerTreeClipboard(action: 'copy' | 'cut' | 'paste', target: EventTarget | null): boolean {
+  if (creating.value || renaming.value || isEditableTarget(target)) return false
+  if ((action === 'copy' || action === 'cut') && window.getSelection()?.toString()) return false
+  const entry = activeTreeEntry(target)
+  if (action === 'paste') {
+    if (!canPaste.value) return false
+    lastClipboardEvent = { action, time: performance.now() }
+    void pasteInto(entry?.path ?? root, entry?.kind ?? 'root')
+    return true
+  }
+  if (!entry || (entry.kind !== 'file' && entry.kind !== 'directory')) return false
+  if (action === 'cut' && !props.canMutate) return false
+  lastClipboardEvent = { action, time: performance.now() }
+  stageClipboard(entry.path, entry.kind, action)
+  return true
+}
+
+function onTreeClipboard(event: ClipboardEvent, action: 'copy' | 'cut' | 'paste') {
+  const now = performance.now()
+  if (lastClipboardEvent.action === action && now - lastClipboardEvent.time < 120) {
+    event.preventDefault()
+    return
+  }
+  if (triggerTreeClipboard(action, event.target)) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}
+
 function treeKey(event: KeyboardEvent) {
+  if (event.isComposing || isEditableTarget(event.target)) return
   if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
     openContextMenu(event)
     return
   }
+  if (event.key === 'Escape' && explorerClipboard.value?.workspaceId === props.workspaceId) {
+    explorerClipboard.value = null
+    return
+  }
+  const mod = isMac.value ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+  const key = event.key.toLowerCase()
+  if (mod && !event.altKey && !event.shiftKey) {
+    if (key === 'c' || event.code === 'KeyC') {
+      if (triggerTreeClipboard('copy', event.target)) { event.preventDefault(); event.stopPropagation() }
+      return
+    }
+    if (key === 'x' || event.code === 'KeyX') {
+      if (triggerTreeClipboard('cut', event.target)) { event.preventDefault(); event.stopPropagation() }
+      return
+    }
+    if (key === 'v' || event.code === 'KeyV') {
+      if (triggerTreeClipboard('paste', event.target)) { event.preventDefault(); event.stopPropagation() }
+      return
+    }
+  }
+  // Copy absolute / relative path shortcuts (VS Code parity: Opt+Cmd+C / Shift+Opt+Cmd+C on Mac, Shift+Alt+C / Ctrl+Shift+Alt+C on Win/Linux)
+  if ((key === 'c' || event.code === 'KeyC') && event.altKey) {
+    const entry = activeTreeEntry(event.target)
+    if (entry) {
+      if (isMac.value && event.metaKey && !event.ctrlKey && !event.shiftKey && props.cwd) {
+        event.preventDefault(); event.stopPropagation()
+        void copyText(joinWorkspacePath(props.cwd, entry.path), t('已复制绝对路径'))
+        return
+      }
+      if (isMac.value && event.metaKey && !event.ctrlKey && event.shiftKey && entry.path !== root) {
+        event.preventDefault(); event.stopPropagation()
+        void copyText(entry.path, t('已复制相对路径'))
+        return
+      }
+      if (!isMac.value && !event.metaKey && event.shiftKey && !event.ctrlKey && props.cwd) {
+        event.preventDefault(); event.stopPropagation()
+        void copyText(joinWorkspacePath(props.cwd, entry.path), t('已复制绝对路径'))
+        return
+      }
+      if (!isMac.value && !event.metaKey && event.shiftKey && event.ctrlKey && entry.path !== root) {
+        event.preventDefault(); event.stopPropagation()
+        void copyText(entry.path, t('已复制相对路径'))
+        return
+      }
+    }
+  }
+  if ((isMac.value && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key === 'Backspace')
+    || (!isMac.value && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key === 'Delete')) {
+    const entry = activeTreeEntry(event.target)
+    if (entry && entry.kind !== 'root' && props.canMutate && window.desktop?.trashWorkspaceEntry) {
+      event.preventDefault(); event.stopPropagation()
+      askDelete(entry.path, entry.kind)
+      return
+    }
+  }
   if (event.key === 'F2' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-    const row = rowFromTarget(event.target)
-    if (row && row.kind !== 'root' && row.kind !== 'symlink' && row.kind !== 'other') {
+    const entry = activeTreeEntry(event.target)
+    if (entry && entry.kind !== 'root' && entry.kind !== 'symlink' && entry.kind !== 'other') {
       event.preventDefault()
-      void beginRename(row.path, row.kind)
+      void beginRename(entry.path, entry.kind)
     }
   }
 }
@@ -1129,8 +1365,17 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
         {{ t('仅显示部分结果，请缩小搜索范围。') }}
       </p>
     </BScrollArea>
-    <div v-show="!term" ref="viewport" class="file-tree-viewport" @contextmenu="openContextMenu" @keydown.capture="treeKey">
-      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" :label="t('工作目录文件')" show-lines virtual sticky-scroll :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0])">
+    <div
+      v-show="!term"
+      ref="viewport"
+      class="file-tree-viewport"
+      @contextmenu="openContextMenu"
+      @keydown.capture="treeKey"
+      @copy="onTreeClipboard($event, 'copy')"
+      @cut="onTreeClipboard($event, 'cut')"
+      @paste="onTreeClipboard($event, 'paste')"
+    >
+      <BTreeView ref="treeView" :model-value="selected" v-model:expanded="expanded" :items="tree" :loading-ids="loading" :label="t('工作目录文件')" show-lines virtual sticky-scroll :height="height" :item-height="30" @load="load($event.id)" @update:model-value="choose($event[0], false)">
         <template #icon="{ item, expanded: open }">
           <FileEntryIcon
             v-if="item.id === creatingId && creating"
@@ -1166,6 +1411,8 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             :data-file-path="item.id"
             :data-file-kind="entryKind(item.id)"
             :data-context-target="context?.path === item.id || undefined"
+            :data-cut="cutPath === item.id || undefined"
+            @dblclick="entryKind(item.id) === 'file' && choose(item.id, true)"
           >{{ item.label }}</span>
         </template>
       </BTreeView>

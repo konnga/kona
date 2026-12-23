@@ -1,6 +1,6 @@
 import { t } from '../shared/i18n'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import type { DirectoryListing, FileEntry, FilePreview, FileSearch, TextSearchFileResult, TextSearchMatch, TextSearchOptions, TextSearchResult } from '../shared/files'
@@ -196,6 +196,124 @@ export async function renameWorkspaceEntry(cwd: string, path: string, newName: s
   await rename(source.full, target)
   const kind: FileEntry['kind'] = source.meta.isDirectory() ? 'directory' : source.meta.isFile() ? 'file' : 'other'
   return { name: validName, path: parentPath ? `${parentPath}/${validName}` : validName, kind }
+}
+
+const MAX_COPY_ENTRIES = 5000
+const MAX_COPY_BYTES = 256 * 1024 * 1024
+
+function splitCopyName(name: string, isDirectory: boolean): { stem: string; ext: string; startIndex: number } {
+  let base = name
+  let ext = ''
+  if (!isDirectory) {
+    const dot = name.lastIndexOf('.')
+    if (dot > 0) {
+      base = name.slice(0, dot)
+      ext = name.slice(dot)
+    }
+  }
+  const match = /^(.*) copy(?: (\d+))?$/.exec(base)
+  if (match && match[1]) {
+    const parsed = match[2] ? Number(match[2]) : 1
+    return {
+      stem: match[1],
+      ext,
+      startIndex: Number.isSafeInteger(parsed) && parsed >= 1 ? parsed + 1 : 2,
+    }
+  }
+  return { stem: base, ext, startIndex: 1 }
+}
+
+async function existsAt(fullPath: string): Promise<boolean> {
+  try {
+    await lstat(fullPath)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+async function pickCopyTargetName(parentFull: string, name: string, isDirectory: boolean): Promise<string> {
+  if (!(await existsAt(join(parentFull, name)))) return name
+  const { stem, ext, startIndex } = splitCopyName(name, isDirectory)
+  for (let offset = 0; offset < 1000; offset++) {
+    const index = startIndex + offset
+    const suffix = index === 1 ? ' copy' : ` copy ${index}`
+    const maxStem = Math.max(1, 255 - suffix.length - ext.length)
+    const candidate = `${stem.slice(0, maxStem)}${suffix}${ext}`
+    if (!(await existsAt(join(parentFull, candidate)))) return candidate
+  }
+  throw new Error(t('目标目录中同名副本过多，请手动重命名后再复制。'))
+}
+
+async function copyTreeBounded(srcFull: string, destFull: string, budget: { entries: number; bytes: number }): Promise<void> {
+  const meta = await lstat(srcFull)
+  if (meta.isSymbolicLink()) throw new Error(t('暂不跟随软链接，请在原编辑器中查看。'))
+  if (++budget.entries > MAX_COPY_ENTRIES) throw new Error(t('复制内容超过 5000 项，请在系统文件管理器中处理。'))
+  if (meta.isFile()) {
+    budget.bytes += meta.size
+    if (budget.bytes > MAX_COPY_BYTES) throw new Error(t('复制内容超过 256 MB，请在系统文件管理器中处理。'))
+    await copyFile(srcFull, destFull, constants.COPYFILE_EXCL)
+    return
+  }
+  if (!meta.isDirectory()) throw new Error(t('仅支持复制普通文件或文件夹。'))
+  await mkdir(destFull)
+  const dir = await opendir(srcFull)
+  try {
+    for await (const entry of dir) {
+      if (entry.name.toLowerCase() === '.git' || entry.name.startsWith('.kona-save-')) continue
+      await copyTreeBounded(join(srcFull, entry.name), join(destFull, entry.name), budget)
+    }
+  } finally {
+    await dir.close().catch(() => {})
+  }
+}
+
+export async function copyWorkspaceEntry(cwd: string, sourcePath: string, targetParentPath: string): Promise<FileEntry> {
+  const source = await resolvePath(cwd, sourcePath, false)
+  if (!source.meta.isFile() && !source.meta.isDirectory()) throw new Error(t('仅支持复制普通文件或文件夹。'))
+  const parent = await resolvePath(cwd, targetParentPath, true)
+  if (!parent.meta.isDirectory()) throw new Error(t('目标路径不是目录。'))
+  if (source.meta.isDirectory()) {
+    const relToSource = relative(source.full, parent.full)
+    if (relToSource === '' || (!relToSource.startsWith('..') && !isAbsolute(relToSource))) {
+      throw new Error(t('不能将文件夹复制到其自身或子目录中。'))
+    }
+  }
+  const slash = sourcePath.lastIndexOf('/')
+  const sourceName = validateEntryName(slash >= 0 ? sourcePath.slice(slash + 1) : sourcePath)
+  const targetName = validateEntryName(await pickCopyTargetName(parent.full, sourceName, source.meta.isDirectory()))
+  const dest = join(parent.full, targetName)
+  const rel = relative(parent.root, dest)
+  if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) throw new Error(t('文件位于工作目录之外。'))
+  await copyTreeBounded(source.full, dest, { entries: 0, bytes: 0 })
+  const kind: FileEntry['kind'] = source.meta.isDirectory() ? 'directory' : 'file'
+  return { name: targetName, path: targetParentPath ? `${targetParentPath}/${targetName}` : targetName, kind }
+}
+
+export async function moveWorkspaceEntry(cwd: string, sourcePath: string, targetParentPath: string): Promise<FileEntry> {
+  const source = await resolvePath(cwd, sourcePath, false)
+  if (source.full === source.root) throw new Error(t('不能移动工作区根目录。'))
+  const parent = await resolvePath(cwd, targetParentPath, true)
+  if (!parent.meta.isDirectory()) throw new Error(t('目标路径不是目录。'))
+  if (source.meta.isDirectory()) {
+    const relToSource = relative(source.full, parent.full)
+    if (relToSource === '' || (!relToSource.startsWith('..') && !isAbsolute(relToSource))) {
+      throw new Error(t('不能将文件夹移动到其自身或子目录中。'))
+    }
+  }
+  const slash = sourcePath.lastIndexOf('/')
+  const sourceName = validateEntryName(slash >= 0 ? sourcePath.slice(slash + 1) : sourcePath)
+  const kind: FileEntry['kind'] = source.meta.isDirectory() ? 'directory' : source.meta.isFile() ? 'file' : 'other'
+  if (dirname(source.full) === parent.full) {
+    return { name: sourceName, path: sourcePath, kind }
+  }
+  const dest = join(parent.full, sourceName)
+  const rel = relative(source.root, dest)
+  if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) throw new Error(t('文件位于工作目录之外。'))
+  if (await existsAt(dest)) throw new Error(t('同名文件或文件夹已存在。'))
+  await rename(source.full, dest)
+  return { name: sourceName, path: targetParentPath ? `${targetParentPath}/${sourceName}` : sourceName, kind }
 }
 
 export async function resolveWorkspaceRevealPath(cwd: string, path: string): Promise<string> {

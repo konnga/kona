@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createWorkspaceEntry, listFiles, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, searchFiles } from '../src/service/files.ts'
+import { copyWorkspaceEntry, createWorkspaceEntry, listFiles, moveWorkspaceEntry, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, searchFiles } from '../src/service/files.ts'
 test('file browsing is lazy and bounded, preserves paths and contents, and distinguishes binary/raster files', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kona-files-'))
   try {
@@ -86,5 +86,56 @@ test('workspace entry create, rename, reveal and delete path resolution enforce 
     await assert.rejects(() => resolveWorkspaceDeletePath(root, 'ext-dir'), /软链接/)
     await assert.rejects(() => resolveWorkspaceDeletePath(root, ''), /路径无效/)
     await assert.rejects(() => createWorkspaceEntry(root, 'ext-dir', 'x.txt', 'file'), /软链接/)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test('workspace entry copy and move support VS Code duplicate naming, recursive directories, and safety boundaries', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-files-copy-')), root = join(home, 'repo'); mkdirSync(root)
+  try {
+    mkdirSync(join(root, 'src/nested'), { recursive: true })
+    mkdirSync(join(root, 'dest'))
+    writeFileSync(join(root, 'src/app.ts'), 'export const x = 1\n')
+    writeFileSync(join(root, 'src/.env'), 'SECRET=1\n')
+    writeFileSync(join(root, 'src/nested/util.ts'), 'export const u = 2\n')
+
+    // Same-folder duplicate naming: app.ts -> app copy.ts -> app copy 2.ts -> copying copy -> app copy 3.ts
+    const copy1 = await copyWorkspaceEntry(root, 'src/app.ts', 'src')
+    assert.deepEqual(copy1, { name: 'app copy.ts', path: 'src/app copy.ts', kind: 'file' })
+    assert.equal(readFileSync(join(root, copy1.path), 'utf8'), 'export const x = 1\n')
+    const copy2 = await copyWorkspaceEntry(root, 'src/app.ts', 'src')
+    assert.deepEqual(copy2, { name: 'app copy 2.ts', path: 'src/app copy 2.ts', kind: 'file' })
+    const copy3 = await copyWorkspaceEntry(root, 'src/app copy.ts', 'src')
+    assert.deepEqual(copy3, { name: 'app copy 3.ts', path: 'src/app copy 3.ts', kind: 'file' })
+
+    // Dotfile copy preserves leading dot
+    const envCopy = await copyWorkspaceEntry(root, 'src/.env', 'src')
+    assert.deepEqual(envCopy, { name: '.env copy', path: 'src/.env copy', kind: 'file' })
+
+    // Cross-folder copy keeps original name, second paste appends copy
+    const destCopy1 = await copyWorkspaceEntry(root, 'src/app.ts', 'dest')
+    assert.deepEqual(destCopy1, { name: 'app.ts', path: 'dest/app.ts', kind: 'file' })
+    const destCopy2 = await copyWorkspaceEntry(root, 'src/app.ts', 'dest')
+    assert.deepEqual(destCopy2, { name: 'app copy.ts', path: 'dest/app copy.ts', kind: 'file' })
+
+    // Recursive directory copy & descendant rejection
+    const dirCopy = await copyWorkspaceEntry(root, 'src/nested', 'dest')
+    assert.deepEqual(dirCopy, { name: 'nested', path: 'dest/nested', kind: 'directory' })
+    assert.equal(readFileSync(join(root, 'dest/nested/util.ts'), 'utf8'), 'export const u = 2\n')
+    await assert.rejects(() => copyWorkspaceEntry(root, 'src', 'src/nested'), /自身或子目录/)
+
+    // Symlink inside copied directory is rejected
+    mkdirSync(join(root, 'with-link'))
+    symlinkSync(join(root, 'src/app.ts'), join(root, 'with-link/link.ts'))
+    await assert.rejects(() => copyWorkspaceEntry(root, 'with-link', 'dest'), /软链接/)
+
+    // Move file and folder, same-dir no-op, collision and descendant rejection
+    const noopMove = await moveWorkspaceEntry(root, 'src/app.ts', 'src')
+    assert.deepEqual(noopMove, { name: 'app.ts', path: 'src/app.ts', kind: 'file' })
+    await assert.rejects(() => moveWorkspaceEntry(root, 'src/app.ts', 'dest'), /已存在/)
+    const movedFile = await moveWorkspaceEntry(root, 'src/app copy 3.ts', 'dest')
+    assert.deepEqual(movedFile, { name: 'app copy 3.ts', path: 'dest/app copy 3.ts', kind: 'file' })
+    assert.equal(existsSync(join(root, 'src/app copy 3.ts')), false)
+    assert.equal(existsSync(join(root, 'dest/app copy 3.ts')), true)
+    await assert.rejects(() => moveWorkspaceEntry(root, 'src', 'src/nested'), /自身或子目录/)
   } finally { rmSync(home, { recursive: true, force: true }) }
 })

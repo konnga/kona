@@ -5927,5 +5927,15 @@ export const messages: Record<string, string> = {
   "已超出预算上限，已暂停自动派发新子 Agent。请在「治理与巡检」中调整预算后再试。": "Budget limit exceeded; dispatching new child agents is paused. Adjust the budget in Governance & Inspection and retry.",
   "单个子任务提问次数已达上限（{0} 次），请基于已有上下文直接完成或列出假设后收尾。": "This worker has reached the question limit ({0}). Proceed with your best judgment using existing context and state your assumptions.",
   "自动回传轮次达到上限，已暂停自动唤醒": "Auto-delivery round limit reached; automatic wake-up paused",
-  "已连续自动回传 {0} 轮，剩余 {1} 个结果保留在协作栏等待人工确认": "Completed {0} consecutive auto-delivery rounds; {1} remaining result(s) kept in the collaboration bar for manual confirmation"
+  "已连续自动回传 {0} 轮，剩余 {1} 个结果保留在协作栏等待人工确认": "Completed {0} consecutive auto-delivery rounds; {1} remaining result(s) kept in the collaboration bar for manual confirmation",
+  "请先保存或放弃该文件或目录中未保存的修改，再移动。": "Save or discard unsaved changes in this file or folder before moving.",
+  "已剪切 {0}": "Cut {0}",
+  "已复制 {0}": "Copied {0}",
+  "目标目录中同名副本过多，请手动重命名后再复制。": "Too many copies with the same name in the destination folder. Rename manually before copying.",
+  "复制内容超过 5000 项，请在系统文件管理器中处理。": "Copy exceeds 5,000 items. Please handle it in the system file manager.",
+  "复制内容超过 256 MB，请在系统文件管理器中处理。": "Copy exceeds 256 MB. Please handle it in the system file manager.",
+  "仅支持复制普通文件或文件夹。": "Only regular files and folders can be copied.",
+  "不能将文件夹复制到其自身或子目录中。": "Cannot copy a folder into itself or a subfolder.",
+  "不能移动工作区根目录。": "Cannot move the workspace root directory.",
+  "不能将文件夹移动到其自身或子目录中。": "Cannot move a folder into itself or a subfolder."
 }

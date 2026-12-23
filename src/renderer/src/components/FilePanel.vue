@@ -301,11 +301,11 @@ function selectTab(path: string) {
   if (!tabs.value.some(tab => tab.path === path && tab.revision)) return read(path)
   readGeneration++; loading.value = false; rangeReset(); activePath.value = path
 }
-async function activateFile(path: string) {
+async function activateFile(path: string, focusEditor = true) {
   const selected = selectTab(path), seq = readGeneration
   await selected
   await nextTick()
-  if (props.open && seq === readGeneration && activePath.value === path && editable.value) code.value?.focus()
+  if (focusEditor && props.open && seq === readGeneration && activePath.value === path && editable.value) code.value?.focus()
 }
 async function openMarkdownFile(target: { path: string; line?: number }) {
   const selected = selectTab(target.path), seq = readGeneration

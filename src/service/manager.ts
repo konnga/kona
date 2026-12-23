@@ -74,7 +74,7 @@ import type { GitOperationAction, GitOperationPlan } from '../shared/git-operati
 import type { GitSide } from '../shared/git'
 import { pendingWork, type CreateTask, type PendingRequest, type TaskAction, type TaskContent } from '../shared/tasks'
 import { taskContent } from './task-store'
-import { artifactPreview, createWorkspaceEntry, listFiles, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, saveWorkspaceFile, searchFiles, searchWorkspaceText, verifiedImagePath, workspaceFileSnapshot } from './files'
+import { artifactPreview, copyWorkspaceEntry, createWorkspaceEntry, listFiles, moveWorkspaceEntry, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, saveWorkspaceFile, searchFiles, searchWorkspaceText, verifiedImagePath, workspaceFileSnapshot } from './files'
 import { resultArtifacts, sampleWorkspace, validResultPath } from './run-results'
 import type { ArtifactFilePreview, RunArtifact, RunEvidence, RunResults, TaskResultReceipt } from '../shared/run-results'
 import { Terminals } from './terminals'
@@ -1773,6 +1773,12 @@ export class Manager {
   }
   renameWorkspaceEntry(id: string, path: string, newName: string): Promise<import('../shared/files').FileEntry> {
     return this.runWorkspaceFileWrite(id, session => renameWorkspaceEntry(session.cwd, path, newName))
+  }
+  copyWorkspaceEntry(id: string, sourcePath: string, targetParentPath: string): Promise<import('../shared/files').FileEntry> {
+    return this.runWorkspaceFileWrite(id, session => copyWorkspaceEntry(session.cwd, sourcePath, targetParentPath))
+  }
+  moveWorkspaceEntry(id: string, sourcePath: string, targetParentPath: string): Promise<import('../shared/files').FileEntry> {
+    return this.runWorkspaceFileWrite(id, session => moveWorkspaceEntry(session.cwd, sourcePath, targetParentPath))
   }
   workspaceRevealPath(id: string, path: string): Promise<string> {
     return resolveWorkspaceRevealPath(this.store.workspace(id).cwd, path)

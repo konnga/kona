@@ -40,4 +40,6 @@ export interface FileBridge {
   saveWorkspaceFile(sessionId: string, path: string, revision: string, text: string): Promise<FilePreview>
   createWorkspaceEntry(sessionId: string, parentPath: string, name: string, kind: 'file' | 'directory'): Promise<FileEntry>
   renameWorkspaceEntry(sessionId: string, path: string, newName: string): Promise<FileEntry>
+  copyWorkspaceEntry(sessionId: string, sourcePath: string, targetParentPath: string): Promise<FileEntry>
+  moveWorkspaceEntry(sessionId: string, sourcePath: string, targetParentPath: string): Promise<FileEntry>
 }
