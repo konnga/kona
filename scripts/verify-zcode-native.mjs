@@ -4,10 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { ZcodeDriver } from '../src/service/agents/zcode.ts'
-import { ZcodeHistory } from '../src/service/agents/zcode-history.ts'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
+import { ZcodeDriver } from '@kona/service/agents/zcode'
+import { ZcodeHistory } from '@kona/service/agents/zcode-history'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
 
 if (!process.env.KONA_ZCODE_BINARY) throw new Error('Set KONA_ZCODE_BINARY to the installed ZCode app-server executable.')
 const command = resolve(process.env.KONA_ZCODE_BINARY), root = process.cwd(), home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-zcode-native-'))), cwd = join(home, 'project')

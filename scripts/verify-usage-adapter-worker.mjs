@@ -2,7 +2,7 @@ import { mkdtempSync,mkdirSync,writeFileSync,rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { JsonProcess } from '../src/service/agents/json-process.ts'
+import { JsonProcess } from '@kona/service/agents/json-process'
 const home=mkdtempSync(join(tmpdir(),'kona-built-usage-')),gemini=join(home,'gemini'),chats=join(gemini,'tmp/project/chats');mkdirSync(chats,{recursive:true})
 const date=new Date().toISOString();writeFileSync(join(chats,'session-test.json'),JSON.stringify({sessionId:'native',projectHash:'project',startTime:date,lastUpdated:date,messages:[{id:'one',type:'gemini',timestamp:date,model:'gemini-3-pro',content:'PRIVATE_MUST_NOT_LEAVE_WORKER',tokens:{input:100,output:20,cached:40,thoughts:5,tool:0,total:165}}]}))
 const worker=new JsonProcess(process.execPath,[join(process.cwd(),'out/main/usage-adapter-worker.js')],home,{GEMINI_HOME:gemini});worker.on('fault',()=>worker.kill())

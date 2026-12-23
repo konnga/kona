@@ -3,8 +3,8 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { createDriver } from '../src/service/agents/factory.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { createDriver } from '@kona/service/agents/factory'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const home = await mkdtemp(join(tmpdir(), 'kona-model-catalog-')), cwd = join(home, 'project'), piHome = join(home, 'pi'), zcodeHome = join(home, 'zcode'), results = []
 await mkdir(cwd); await mkdir(piHome); await mkdir(zcodeHome)

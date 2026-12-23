@@ -6,9 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { sampleWorkspace } from '../src/service/run-results.ts'
-import { runFileChangeSummary } from '../src/shared/run-results.ts'
+import { Store } from '@kona/service/store'
+import { sampleWorkspace } from '@kona/service/run-results'
+import { runFileChangeSummary } from '@kona/shared/run-results'
 
 const root = process.cwd(), require = createRequire(import.meta.url)
 const home = mkdtempSync(join(tmpdir(), 'kona-dsh-display-')), project = join(home, 'project'), data = join(home, 'data')

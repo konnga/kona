@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { ClaudeDriver } from '../src/service/agents/claude.ts'
-import { AcpDriver } from '../src/service/agents/acp.ts'
-import { ClaudeHistory } from '../src/service/agents/claude-history.ts'
-import { AcpHistory } from '../src/service/agents/acp-history.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { ClaudeDriver } from '@kona/service/agents/claude'
+import { AcpDriver } from '@kona/service/agents/acp'
+import { ClaudeHistory } from '@kona/service/agents/claude-history'
+import { AcpHistory } from '@kona/service/agents/acp-history'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const root = process.cwd(), home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-additional-native-')))
 mkdirSync(join(root, '.verification'), { recursive: true })

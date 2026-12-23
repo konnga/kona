@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { ClaudeDriver } from '../src/service/agents/claude.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { ClaudeDriver } from '@kona/service/agents/claude'
+import { findExecutable } from '@kona/service/agents/catalog'
 import { verifyNativeRetention } from './verification/native-retention.mjs'
 
 const command = await findExecutable(process.env.KONA_CLAUDE_BINARY || 'claude')

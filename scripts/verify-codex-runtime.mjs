@@ -4,8 +4,8 @@ import { mkdtemp, mkdir, readFile, access, writeFile, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { CodexDriver } from '../src/service/agents/codex.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const command = await findExecutable(process.env.KONA_CODEX_BINARY || 'codex')
 if (!command) throw new Error('Installed Codex is required')

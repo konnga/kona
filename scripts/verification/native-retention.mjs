@@ -3,8 +3,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { Manager } from '../../src/service/manager.ts'
-import { Store } from '../../src/service/store.ts'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
 
 export async function verifyNativeRetention({ command, cwd, home, agentId, model, env, turns, timeoutMs = 30000, onFailure }) {
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))

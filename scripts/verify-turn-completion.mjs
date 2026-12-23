@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 const root = process.cwd(), require = createRequire(import.meta.url), home = mkdtempSync(join(tmpdir(), 'kona-turn-footer-')), data = join(home, 'data'), project = join(home, 'project')
 mkdirSync(project); mkdirSync('.verification', { recursive: true })
 const store = new Store(data), p = store.addProject(project), session = store.createSession(p.id, 'dsh', '', { cwd: project, baseCommit: null, worktree: false }, 'local')

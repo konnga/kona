@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 
 const require = createRequire(import.meta.url), root = fileURLToPath(new URL('..', import.meta.url))
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-status-bar-'))), data = join(home, 'data'), project = join(home, 'Kona'), command = join(home, 'usage-agent')

@@ -7,10 +7,10 @@ import { join, resolve } from 'node:path'
 import { randomBytes, createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { PiDriver } from '../src/service/agents/pi.ts'
-import { PiHistory } from '../src/service/agents/pi-history.ts'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
+import { PiDriver } from '@kona/service/agents/pi'
+import { PiHistory } from '@kona/service/agents/pi-history'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
 
 if (!process.env.KONA_PI_BINARY) throw new Error('Set KONA_PI_BINARY to an npm-installed Pi 1.7+ executable.')
 const command = resolve(process.env.KONA_PI_BINARY), root = process.cwd(), home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-pi-native-')))

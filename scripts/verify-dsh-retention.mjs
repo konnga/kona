@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const binary = await findExecutable(process.env.KONA_DSH_BINARY || '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')
 if (!binary) throw new Error('Installed DeepSeek Harness required')

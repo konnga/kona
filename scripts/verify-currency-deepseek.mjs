@@ -6,8 +6,8 @@ import { mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,realpathSync } 
 import { join } from 'node:path'
 import { tmpdir,homedir } from 'node:os'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { regionalCurrency } from '../src/shared/currency.ts'
+import { Store } from '@kona/service/store'
+import { regionalCurrency } from '@kona/shared/currency'
 const require=createRequire(import.meta.url),root=process.cwd(),home=realpathSync(mkdtempSync(join(tmpdir(),'kona-currency-ui-'))),data=join(home,'data'),codexHome=join(home,'codex'),projectPath=join(home,'Project')
 mkdirSync(projectPath);mkdirSync(join(codexHome,'sessions'),{recursive:true})
 const store=new Store(data),project=store.addProject(projectPath),session=store.createSession(project.id,'codex');store.nativeId(session.id,'native');store.close()

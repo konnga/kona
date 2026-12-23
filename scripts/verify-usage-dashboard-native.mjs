@@ -6,11 +6,11 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { zstdDecompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { UsageDashboardService } from '../src/service/usage-dashboard.ts'
-import { usageRoots } from '../src/service/usage-collector.ts'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { UsageDashboardService } from '@kona/service/usage-dashboard'
+import { usageRoots } from '@kona/service/usage-collector'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
 const home=realpathSync(mkdtempSync(join(tmpdir(),'kona-usage-dashboard-native-'))),project=join(home,'project');mkdirSync(project)
 let installed=[];try{installed=JSON.parse(readFileSync('.verification/agent-install-live.json','utf8')).results}catch{}
 const report={date:new Date().toISOString(),evidence:'real installed Codex/Claude/Pi/DSH through Manager and isolated account profiles; local deterministic model HTTP, no cloud model',passed:false,results:[],requests:[]}

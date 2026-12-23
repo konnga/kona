@@ -7,11 +7,11 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { CodexDriver } from '../src/service/agents/codex.ts'
-import { CodexHistory } from '../src/service/agents/codex-history.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
+import { CodexHistory } from '@kona/service/agents/codex-history'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
 
 const root = process.cwd(), home = mkdtempSync(join(tmpdir(), 'kona-native-live-')), projectPath = join(home, 'project')
 mkdirSync(projectPath); mkdirSync(join(root, '.verification'), { recursive: true })

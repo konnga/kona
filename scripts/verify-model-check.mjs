@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { checkDefaultModel } from '../src/service/agents/model-check.ts'
-import { findExecutable, catalog } from '../src/service/agents/catalog.ts'
+import { checkDefaultModel } from '@kona/service/agents/model-check'
+import { findExecutable, catalog } from '@kona/service/agents/catalog'
 const selected = (process.env.KONA_CHECK_AGENTS || 'codex,antigravity').split(',')
 if (selected.some(id => !catalog.some(agent => agent.id === id && agent.supported))) throw new Error('Unknown executable Agent')
 const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-real-model-check-'))), reports = []

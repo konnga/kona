@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { CodexDriver } from '../src/service/agents/codex.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
 const cwd = await mkdtemp(join(tmpdir(), 'kona-codex-async-native-'))
 const report = { passed: false, actualAgent: 'installed Codex', events: [], asyncQuestion: false, answerAccepted: false }
 let driver, answer, timer

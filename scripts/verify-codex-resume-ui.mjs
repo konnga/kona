@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpath
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'kona-resume-ui-')))
 const cwd = join(root, 'project'), data = join(root, 'data'), account = join(root, 'account'), command = join(root, 'codex')

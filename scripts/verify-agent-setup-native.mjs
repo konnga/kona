@@ -3,8 +3,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, existsSync } 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { readNativeAccount, NativeAccountLogin } from '../src/service/agents/native-account.ts'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { readNativeAccount, NativeAccountLogin } from '@kona/service/agents/native-account'
 const home = mkdtempSync(join(tmpdir(), 'kona-native-setup-'))
 const report = { date: new Date().toISOString(), evidence: 'installed native CLIs with isolated native homes; login initiation/cancellation only, no completed vendor account authorization or model call', results: [] }
 try {

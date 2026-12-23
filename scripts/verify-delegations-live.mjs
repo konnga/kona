@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { taskPrompt } from '../src/shared/tasks.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { taskPrompt } from '@kona/shared/tasks'
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-delegation-live-'))), project = join(home, 'project'), data = join(home, 'data'); mkdirSync(project)
 const git = args => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: project, stdio: 'pipe', encoding: 'utf8' })
 git(['init', '-qb', 'main']); writeFileSync(join(project, 'result.txt'), 'before\n'); git(['add', '.']); git(['commit', '-qm', 'baseline']); const base = git(['rev-parse', 'HEAD']).trim()

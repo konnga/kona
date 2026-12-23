@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
 const root = fileURLToPath(new URL('..', import.meta.url)), home = mkdtempSync(join(tmpdir(), 'kona-native-usage-'))
 const manager = new Manager(new Store(home), () => {}), report = { date: new Date().toISOString(), evidence: 'actual installed native CLIs and quota endpoints; no model turn', passed: false, agents: [] }
 try {

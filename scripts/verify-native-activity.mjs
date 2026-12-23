@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, co
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 const root=process.cwd(),require=createRequire(import.meta.url),home=mkdtempSync(join(tmpdir(),'kona-native-activity-'))
 const project=join(home,'project'),data=join(home,'data'),account=join(home,'codex-home'),command=join(home,'codex'),rollout=join(account,'sessions','rollout.jsonl')
 mkdirSync(project);mkdirSync(join(account,'sessions'),{recursive:true});mkdirSync('.verification',{recursive:true})

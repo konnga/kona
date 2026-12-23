@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSy
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 const root = fileURLToPath(new URL('..', import.meta.url)), require = createRequire(import.meta.url)
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-usage-ui-'))), data = join(home, 'data')
 const projectPath = join(home, 'Kona'), codexHome = join(home, 'codex'), claudeHome = join(home, 'claude')

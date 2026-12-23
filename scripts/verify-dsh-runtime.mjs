@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { AcpDriver } from '../src/service/agents/acp.ts'
-import { DshHistory } from '../src/service/agents/dsh-history.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { AcpDriver } from '@kona/service/agents/acp'
+import { DshHistory } from '@kona/service/agents/dsh-history'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const command = await findExecutable(process.env.KONA_DSH_BINARY || '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')
 if (!command) throw new Error('Installed DeepSeek Harness is required')

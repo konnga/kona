@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { CodexDriver } from '../src/service/agents/codex.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { Store } from '../src/service/store.ts'
-import { diff, prepareWorkspace, changes } from '../src/service/workspace.ts'
-import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback } from '../src/renderer/src/diff-review.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { Store } from '@kona/service/store'
+import { diff, prepareWorkspace, changes } from '@kona/service/workspace'
+import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback } from '@kona/web/diff-review'
 
 const command = await findExecutable(process.env.KONA_CODEX_BINARY || 'codex')
 if (!command) throw new Error('Installed Codex required')

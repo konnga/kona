@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { zstdDecompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), executable = await findExecutable(process.env.KONA_CODEX_BINARY || 'codex')
 if (!executable) throw new Error('Installed Codex required')

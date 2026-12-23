@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { findExecutable } from '@kona/service/agents/catalog'
 import { verifyNativeRetention } from './verification/native-retention.mjs'
 const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-dsh-cloud-'))), cwd = join(home, 'project')
 await mkdir(cwd)

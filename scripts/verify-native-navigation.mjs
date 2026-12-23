@@ -15,7 +15,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { Store } from "../src/service/store.ts";
+import { Store } from "@kona/service/store";
 import { createServer } from "vite";
 const root = process.cwd(),
   require = createRequire(import.meta.url),

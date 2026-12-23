@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { taskPrompt } from '../src/shared/tasks.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { taskPrompt } from '@kona/shared/tasks'
 const command = await findExecutable('codex'); if (!command) throw new Error('Installed Codex required')
 const home = mkdtempSync(join(tmpdir(), 'kona-task-live-')), project = join(home, 'project'), data = join(home, 'data')
 mkdirSync(project)

@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { zstdDecompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { CodexDriver } from '../src/service/agents/codex.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const executable = await findExecutable(process.env.KONA_CODEX_BINARY || 'codex')
 if (!executable) throw new Error('Installed Codex required')

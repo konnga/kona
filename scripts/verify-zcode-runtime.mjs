@@ -5,10 +5,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpa
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { ZcodeDriver } from '../src/service/agents/zcode.ts'
-import { ZcodeHistory } from '../src/service/agents/zcode-history.ts'
-import { ZcodeFrames } from '../src/service/agents/zcode-frames.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { ZcodeDriver } from '@kona/service/agents/zcode'
+import { ZcodeHistory } from '@kona/service/agents/zcode-history'
+import { ZcodeFrames } from '@kona/service/agents/zcode-frames'
+import { findExecutable } from '@kona/service/agents/catalog'
 import { verifyNativeRetention } from './verification/native-retention.mjs'
 
 const command = await findExecutable(process.env.KONA_ZCODE_BINARY || resolve('.verification/runtimes/node_modules/.bin/zcode'))

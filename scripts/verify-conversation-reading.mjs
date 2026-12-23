@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { importAttachment } from '../src/service/attachments.ts'
+import { Store } from '@kona/service/store'
+import { importAttachment } from '@kona/service/attachments'
 const root = process.cwd(), require = createRequire(import.meta.url), home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-reading-'))), project = join(home, 'project'), data = join(home, 'data')
 mkdirSync(join(project, 'src'), { recursive: true }); mkdirSync('.verification', { recursive: true })
 const source = Array.from({ length: 120 }, (_, i) => `export const value${i + 1} = ${i + 1}`).join('\n')

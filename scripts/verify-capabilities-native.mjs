@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { AgentCapabilities } from '../src/service/agent-capabilities.ts'
+import { AgentCapabilities } from '@kona/service/agent-capabilities'
 const temporary = mkdtempSync(join(tmpdir(), 'kona-native-capabilities-')), service = new AgentCapabilities(temporary)
 const digest = file => { try { return createHash('sha256').update(readFileSync(file)).digest('hex') } catch { return null } }
 const result = { date: new Date().toISOString(), evidence: 'real installed config/Skill files; no runtime loading or MCP connection verified', passed: false, agents: [] }

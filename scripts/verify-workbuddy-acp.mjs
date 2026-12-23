@@ -4,8 +4,8 @@ import { mkdtemp, mkdir, rm, realpath, readFile, writeFile, readdir } from 'node
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
-import { WorkbuddyDriver, prepareWorkbuddyRuntime, workbuddyEnvironment } from '../src/service/agents/workbuddy.ts'
-import { WorkbuddyHistory } from '../src/service/agents/workbuddy-history.ts'
+import { WorkbuddyDriver, prepareWorkbuddyRuntime, workbuddyEnvironment } from '@kona/service/agents/workbuddy'
+import { WorkbuddyHistory } from '@kona/service/agents/workbuddy-history'
 const command = await realpath(process.env.KONA_WORKBUDDY_BINARY || '.verification/runtimes/node_modules/.bin/codebuddy')
 const home = await realpath(await mkdtemp(join(tmpdir(), 'kona-wb-acp-'))), cwd = join(home, 'project'); await mkdir(cwd)
 let driver, failure, mode = 'reply', allow = false, requests = 0, approvals = 0, nativeId = '', reply = '', seenHeaders = [], toolNames = [], nativeIds = []

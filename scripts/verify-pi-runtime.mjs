@@ -1,5 +1,5 @@
 // Real Pi process, deterministic local model: validates tool approval, not cloud-model success.
-import{createServer}from'node:http';import{PiDriver}from'../src/service/agents/pi.ts';import{mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join,resolve}from'node:path';import assert from'node:assert/strict';
+import{createServer}from'node:http';import{PiDriver}from'@kona/service/agents/pi';import{mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync}from'node:fs';import{tmpdir}from'node:os';import{join,resolve}from'node:path';import assert from'node:assert/strict';
 const binary=process.env.KONA_PI_BINARY;
 if(!binary)throw new Error('Set KONA_PI_BINARY to a Pi 1.7+ executable. This verification uses a local fixture model only.');
 const home=mkdtempSync(join(tmpdir(),'kona-pi-runtime-')),project=join(home,'project'),config=join(home,'config');mkdirSync(project);mkdirSync(config);

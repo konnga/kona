@@ -9,11 +9,11 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 const root=fileURLToPath(new URL('..',import.meta.url)),require=createRequire(import.meta.url)
 const home=mkdtempSync(join(tmpdir(),'kona-terminal-upgrade-')),project=join(home,'project');mkdirSync(project)
 const store=new Store(home),p=store.addProject(project),session=store.createSession(p.id,'codex');store.rename(session.id,'终端升级验证');store.close()
-const entry=join(home,'old-service.mjs');writeFileSync(entry,`import {register} from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};register();globalThis.__KONA_RUNTIME_BUILD__='terminal-old';await import(${JSON.stringify(pathToFileURL(join(root,'src/service/index.ts')).href)});`)
+const entry=join(home,'old-service.mjs');writeFileSync(entry,`import {register} from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};register();globalThis.__KONA_RUNTIME_BUILD__='terminal-old';await import(${JSON.stringify(pathToFileURL(join(root,'packages/service/src/index.ts')).href)});`)
 const env={...process.env,KONA_HOME:home,KONA_TEST_MODE:'1',ZDOTDIR:home,HISTFILE:'/dev/null'};delete env.ELECTRON_RUN_AS_NODE
 const report={date:new Date().toISOString(),passed:false,packaged:!!process.env.KONA_EXECUTABLE,checks:[]};let app,pid,old,vite
 const descriptor=()=>{try{return JSON.parse(readFileSync(join(home,'service.json'),'utf8'))}catch{return null}}

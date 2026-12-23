@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = join(root, 'src/renderer/src/assets/language-trips')
+const outDir = join(root, 'apps/web/src/assets/language-trips')
 const scriptsDir = join(root, 'scripts/language-trips')
 const require = createRequire(join(root, 'package.json'))
 const { chromium } = require('@playwright/test')

@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { zstdDecompressSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
-import { CodexHistory } from '../src/service/agents/codex-history.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
+import { CodexHistory } from '@kona/service/agents/codex-history'
 const home = mkdtempSync(join(tmpdir(), 'kona-codex-usage-')), project = join(home, 'project'); mkdirSync(project)
 const command = await findExecutable(process.env.KONA_CODEX_BINARY || 'codex'); if (!command) throw new Error('Installed Codex CLI required')
 let requests = 0, failure

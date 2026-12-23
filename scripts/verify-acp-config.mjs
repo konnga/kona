@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { JsonProcess } from '../src/service/agents/json-process.ts'
-import { AcpDriver, acpModelChoice } from '../src/service/agents/acp.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { JsonProcess } from '@kona/service/agents/json-process'
+import { AcpDriver, acpModelChoice } from '@kona/service/agents/acp'
+import { findExecutable } from '@kona/service/agents/catalog'
 
 const root = fileURLToPath(new URL('..', import.meta.url)), folder = await mkdtemp(join(tmpdir(), 'kona-acp-model-')), results = []
 try {

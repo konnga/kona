@@ -2,11 +2,11 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store } from '../src/service/store.ts'
-import { ExternalUsageCollector } from '../src/service/usage-external.ts'
-import { usageRoots, UsageCollector } from '../src/service/usage-collector.ts'
-import { aggregateDashboard } from '../src/service/usage-dashboard.ts'
-import { USAGE_SOURCES } from '../src/shared/usage-sources.ts'
+import { Store } from '@kona/service/store'
+import { ExternalUsageCollector } from '@kona/service/usage-external'
+import { usageRoots, UsageCollector } from '@kona/service/usage-collector'
+import { aggregateDashboard } from '@kona/service/usage-dashboard'
+import { USAGE_SOURCES } from '@kona/shared/usage-sources'
 const home=await mkdtemp(join(tmpdir(),'kona-all-sources-')),store=new Store(home),native=new UsageCollector(store.usage),external=new ExternalUsageCollector(store.usage,home),roots=usageRoots(home,[])
 const start=Date.now()
 try {

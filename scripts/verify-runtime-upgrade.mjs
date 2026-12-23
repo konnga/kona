@@ -12,7 +12,7 @@ const home = mkdtempSync(join(tmpdir(), 'kona-upgrade-desktop-')), project = joi
 mkdirSync(project); mkdirSync(join(root, '.verification'), { recursive: true })
 copyFileSync(join(root, 'tests/fixtures/claude-agent.mjs'), fixture); chmodSync(fixture, 0o755)
 const source = join(home, 'old-service.mjs')
-writeFileSync(source, `import {register} from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register(); globalThis.__KONA_RUNTIME_BUILD__='desktop-old'; await import(${JSON.stringify(pathToFileURL(join(root, 'src/service/index.ts')).href)});`)
+writeFileSync(source, `import {register} from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register(); globalThis.__KONA_RUNTIME_BUILD__='desktop-old'; await import(${JSON.stringify(pathToFileURL(join(root, 'packages/service/src/index.ts')).href)});`)
 const env = { ...process.env, KONA_HOME: home, KONA_TEST_MODE: '1' }; delete env.ELECTRON_RUN_AS_NODE
 let app, old
 const logs = [], errors = []

@@ -6,9 +6,9 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { zstdDecompressSync } from 'node:zlib'
-import { CodexDriver } from '../src/service/agents/codex.ts'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
+import { CodexDriver } from '@kona/service/agents/codex'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
 
 const cli = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 const home = mkdtempSync('/private/tmp/kona-share-'), cwd = join(home, 'project'), data = join(home, 'kona')

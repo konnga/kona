@@ -14,10 +14,10 @@ const project = join(sandbox, 'project'),
 await mkdir(project, { recursive: true })
 await mkdir(data, { recursive: true })
 const { searchSkillMarket, searchMcpMarket, fetchMcpMarketCandidates } =
-  await import('../src/service/capability-market.ts')
-const { AgentCapabilities } = await import('../src/service/agent-capabilities.ts')
-const { CapabilityManagement } = await import('../src/service/capability-management.ts')
-const { codecFor } = await import('../src/service/capability-patch.ts')
+  await import('@kona/service/capability-market')
+const { AgentCapabilities } = await import('@kona/service/agent-capabilities')
+const { CapabilityManagement } = await import('@kona/service/capability-management')
+const { codecFor } = await import('@kona/service/capability-patch')
 const capabilities = new AgentCapabilities(data),
   management = new CapabilityManagement(data, capabilities)
 const session = { id: randomUUID(), agentId: 'codex', cwd: project, archived: false }

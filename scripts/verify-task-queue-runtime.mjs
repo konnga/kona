@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { findExecutable } from '../src/service/agents/catalog.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { findExecutable } from '@kona/service/agents/catalog'
 const executable = await findExecutable('codex'); if (!executable) throw new Error('Real installed Codex required')
 const live = process.env.KONA_QUEUE_MODEL === 'live', home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-queue-runtime-'))), cwd = join(home, 'repo'), data = join(home, 'data'); mkdirSync(cwd)
 const git = args => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Kona Queue Runtime', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' })

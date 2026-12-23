@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
 const cli=process.env.KONA_CODEX_BINARY||execFileSync('which',['codex'],{encoding:'utf8'}).trim(),home=realpathSync(mkdtempSync(join(tmpdir(),'kona-mcp-native-'))),project=join(home,'project'),codexHome=join(home,'codex'),marker=join(home,'mcp-executed')
 mkdirSync(join(project,'.codex'),{recursive:true});mkdirSync(codexHome)
 execFileSync('git',['init','-q',project])

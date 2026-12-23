@@ -4,9 +4,9 @@ import { join,resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { Store } from '../src/service/store.ts'
-import { Manager } from '../src/service/manager.ts'
-import { CodexDriver } from '../src/service/agents/codex.ts'
+import { Store } from '@kona/service/store'
+import { Manager } from '@kona/service/manager'
+import { CodexDriver } from '@kona/service/agents/codex'
 const home=realpathSync(mkdtempSync(join(tmpdir(),'kona-capability-runtime-'))),cwd=join(home,'project'),native=join(home,'codex'),calls=join(home,'mcp-calls.jsonl'),cli=execFileSync('which',['codex'],{encoding:'utf8'}).trim()
 mkdirSync(join(cwd,'.agents/skills/runtime-skill'),{recursive:true});mkdirSync(native);execFileSync('git',['init','-q',cwd]);writeFileSync(join(cwd,'.agents/skills/runtime-skill/SKILL.md'),'---\nname: runtime-skill\ndescription: Native capability verification\n---\nDo not execute anything.\n')
 const server=join(home,'mcp-server.mjs');writeFileSync(server,`import {createInterface} from 'node:readline';import{appendFileSync}from'node:fs';for await(const line of createInterface({input:process.stdin})){const p=JSON.parse(line);appendFileSync(${JSON.stringify(calls)},p.method+'\\n');if(!('id'in p))continue;const result=p.method==='initialize'?{protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:{name:'kona-verification',version:'1'}}:p.method==='tools/list'?{tools:[{name:'read_status',description:'Status only',inputSchema:{type:'object',properties:{}}}]}:p.method==='resources/list'?{resources:[]}:p.method==='resources/templates/list'?{resourceTemplates:[]}:{};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:p.id,result})+'\\n')}`)

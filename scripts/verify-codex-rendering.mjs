@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmo
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
+import { Store } from '@kona/service/store'
 const root = process.cwd(), require = createRequire(import.meta.url), home = mkdtempSync(join(tmpdir(), 'kona-codex-render-'))
 const project = join(home, 'project'), data = join(home, 'data'), command = join(home, 'codex'), image = join(home, 'clipboard.png')
 mkdirSync(project); mkdirSync('.verification', { recursive: true })

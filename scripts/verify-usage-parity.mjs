@@ -8,10 +8,12 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DatabaseSync, backup } from 'node:sqlite'
 import assert from 'node:assert/strict'
-import { Store } from '../src/service/store.ts'
-import { UsageCollector, usageRoots } from '../src/service/usage-collector.ts'
-import { aggregateDashboard } from '../src/service/usage-dashboard.ts'
-const reference = resolve(process.env.KONA_USAGE_REFERENCE ?? '../juejin-usage/packages/core/src')
+import { Store } from '@kona/service/store'
+import { UsageCollector, usageRoots } from '@kona/service/usage-collector'
+import { aggregateDashboard } from '@kona/service/usage-dashboard'
+const rawReference = process.env.KONA_USAGE_REFERENCE?.trim()
+if (!rawReference) throw new Error('Set KONA_USAGE_REFERENCE to the local reference parser src directory.')
+const reference = resolve(rawReference)
 const workbuddy = await import(pathToFileURL(join(reference, 'parsers/workbuddy.ts')))
 const zcode = await import(pathToFileURL(join(reference, 'parsers/zcode.ts')))
 const antigravity = await import(pathToFileURL(join(reference, 'parsers/antigravity.ts')))

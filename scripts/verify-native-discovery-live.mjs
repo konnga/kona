@@ -4,9 +4,9 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { Manager } from '../src/service/manager.ts'
-import { Store } from '../src/service/store.ts'
-import { NATIVE_HISTORY_AGENTS } from '../src/shared/native-history.ts'
+import { Manager } from '@kona/service/manager'
+import { Store } from '@kona/service/store'
+import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 const home = await mkdtemp(join(tmpdir(), 'kona-discovery-live-')), manager = new Manager(new Store(home), () => {})
 const report = { date: new Date().toISOString(), evidence: 'real installed native runtimes; metadata listing only; no message body, imports or model calls', results: [], passed: false }
 try {

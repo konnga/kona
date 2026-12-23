@@ -33,16 +33,19 @@ const stage = join(root, '.package'), manifest = JSON.parse(await readFile(join(
 const require = createRequire(import.meta.url)
 const electronPkgPath = require.resolve('electron/package.json')
 const electronPkg = JSON.parse(await readFile(electronPkgPath, 'utf8'))
-if (electronPkg.version !== manifest.devDependencies.electron) {
-  throw new Error(`Installed Electron package (${electronPkg.version}) does not match the pinned packaging version (${manifest.devDependencies.electron})`)
+const expectedElectronVersion = manifest.devDependencies.electron === 'catalog:'
+  ? (await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8')).match(/^\s*electron:\s*['"]?([^\s'"]+)/m)?.[1]
+  : manifest.devDependencies.electron
+if (!expectedElectronVersion || electronPkg.version !== expectedElectronVersion) {
+  throw new Error(`Installed Electron package (${electronPkg.version}) does not match the pinned packaging version (${expectedElectronVersion})`)
 }
 const electronDist = join(dirname(electronPkgPath), 'dist')
 const electronDistVersionFile = join(electronDist, 'version')
 let useLocalElectronDist = false
 if (targetArch === process.arch && existsSync(electronDistVersionFile)) {
   const distVersion = (await readFile(electronDistVersionFile, 'utf8')).trim().replace(/^v/, '')
-  if (distVersion !== manifest.devDependencies.electron) {
-    throw new Error(`Local Electron dist (${distVersion}) does not match the pinned packaging version (${manifest.devDependencies.electron})`)
+  if (distVersion !== expectedElectronVersion) {
+    throw new Error(`Local Electron dist (${distVersion}) does not match the pinned packaging version (${expectedElectronVersion})`)
   }
   useLocalElectronDist = true
 }
@@ -58,10 +61,11 @@ await rm(stage, { recursive: true, force: true })
 await mkdir(stage, { recursive: true })
 await cp(join(root, 'out'), join(stage, 'out'), { recursive: true })
 // The shared parser is bundled into the scanner. Carry the upstream notice.
+const serviceRequire = createRequire(new URL('../packages/service/package.json', import.meta.url))
 await mkdir(join(stage, 'licenses'), { recursive: true })
 await cp(join(root, 'resources/licenses/juejin-usage.txt'), join(stage, 'licenses/juejin-usage.txt'))
-await cp(join(root, 'src/service/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))
-await cp(join(root, 'node_modules/fzstd/LICENSE'), join(stage, 'licenses/fzstd.txt'))
+await cp(join(root, 'packages/service/src/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))
+await cp(join(dirname(serviceRequire.resolve('fzstd/package.json')), 'LICENSE'), join(stage, 'licenses/fzstd.txt'))
 await cp(join(root, 'LICENSE'), join(stage, 'licenses/AGPL-3.0.txt'))
 await writeFile(join(stage, 'package.json'), JSON.stringify({
   name: manifest.name,
