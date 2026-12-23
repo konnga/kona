@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const DOWNLOADS_SECTION = `<!-- kona:downloads-start -->
@@ -34,13 +34,12 @@ export function composeReleaseNotes({ authoredNotes, generatedNotes, previousTag
 }
 
 async function main() {
-  const [tag, outputArg, generatedArg, previousTag] = process.argv.slice(2)
+  const [tag, outputArg, generatedArg, previousTag, tagNotesArg] = process.argv.slice(2)
   if (!tag || !outputArg) {
-    console.error('Usage: node scripts/build-release-notes.mjs <tag> <output-file> [generated-notes-file] [previous-tag]')
+    console.error('Usage: node scripts/build-release-notes.mjs <tag> <output-file> [generated-notes-file] [previous-tag] [tag-notes-file]')
     process.exit(1)
   }
-  const authoredPath = join(process.cwd(), 'docs', 'releases', `${tag}.md`)
-  const authoredNotes = existsSync(authoredPath) ? await readFile(authoredPath, 'utf8') : ''
+  const authoredNotes = tagNotesArg && existsSync(tagNotesArg) ? await readFile(tagNotesArg, 'utf8') : ''
   const generatedNotes = generatedArg && existsSync(generatedArg) ? await readFile(generatedArg, 'utf8') : ''
   const content = composeReleaseNotes({
     authoredNotes,
