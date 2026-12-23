@@ -1,0 +1,100 @@
+name: Bug Report / 缺陷反馈
+description: Report a bug, crash, or unexpected behavior in Kona. / 反馈 Kona 中的问题、崩溃或异常行为。
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please check [existing issues](https://github.com/konnga/kona/issues) first, and **never paste API keys, auth tokens, or private credentials**.
+        感谢反馈！提交前请先搜索是否已有相同 Issue，并注意**不要粘贴任何 API Key、登录凭据或敏感隐私信息**。
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / 问题描述
+      description: Briefly describe the bug. / 简要说明遇到的问题。
+      placeholder: e.g. Opening a DeepSeek Harness session fails to load native history...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: List the steps needed to reproduce the issue. / 请按顺序列出复现该问题的操作步骤。
+      placeholder: |
+        1. Open project ...
+        2. Select agent ...
+        3. Click / run ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 预期行为
+      description: What did you expect to happen instead? / 正常情况下应该发生什么？
+    validations:
+      required: true
+
+  - type: input
+    id: kona_version
+    attributes:
+      label: Kona version / Kona 版本
+      description: Release version (e.g. v0.1.0) or git commit if running from source. / 发行版本号或源码 commit。
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system / 操作系统
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Related Agent / 涉及的 Agent
+      description: Select the agent involved, if applicable. / 如与特定 Agent 有关，请选择对应项。
+      options:
+        - Not Agent-specific / 与特定 Agent 无关
+        - Claude Code
+        - Codex
+        - DeepSeek Harness (dsh)
+        - Pi
+        - ZCode
+        - WorkBuddy / WorkBuddy AI
+        - Antigravity
+        - Cursor
+        - OpenCode
+        - Gemini CLI
+        - Kimi Code
+        - CodeBuddy
+        - Other (specify in logs / context) / 其他（请在下方注明）
+    validations:
+      required: false
+
+  - type: input
+    id: agent_version
+    attributes:
+      label: Agent CLI / App version / Agent 版本（可选）
+      description: Output of `<agent> --version` or desktop app version, if relevant. / 如涉及 Agent，可填写其 CLI 或桌面端版本号。
+      placeholder: e.g. claude 2.x / dsh 0.2.x
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, error messages, or screenshots / 报错日志或截图（可选）
+      description: Paste relevant error text or drag & drop screenshots here. Remember to redact secrets. / 可粘贴报错信息或直接拖入截图，请先脱敏凭据信息。
+    validations:
+      required: false

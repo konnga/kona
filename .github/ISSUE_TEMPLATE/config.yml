@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation / 使用文档
+    url: https://konnga.github.io/kona/en/
+    about: Browse setup guides, workspace features, and troubleshooting docs. / 查看安装配置、工作区功能与使用说明。
+  - name: Releases / 版本发布
+    url: https://github.com/konnga/kona/releases
+    about: Check the latest release notes and downloads before reporting an issue. / 反馈前可先查看最新版本与更新记录。

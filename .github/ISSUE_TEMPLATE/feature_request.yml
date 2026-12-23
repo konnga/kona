@@ -1,0 +1,45 @@
+name: Feature Request / 功能建议
+description: Suggest a new feature or UX improvement for Kona. / 为 Kona 提出新功能或体验改进建议。
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 涉及模块
+      options:
+        - Workbench & Conversation UI / 工作台与对话界面
+        - Split Panes & Multi-Agent Collaboration / 分屏与多 Agent 协作
+        - Git, Worktree & Diff Review / Git、Worktree 与差异评审
+        - Native History & Session Management / 原生历史与会话管理
+        - Model Providers & Accounts / 模型供应商与账号
+        - Usage Dashboard & Billing / 用量面板与计费
+        - Terminal & Workspace Files / 终端与工作区文件
+        - Settings & Shortcuts / 设置与快捷键
+        - Other / 其他
+    validations:
+      required: false
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case / 使用场景与痛点
+      description: What workflow or problem are you trying to solve? / 你在什么场景下遇到了什么不方便或缺失？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / 期望的方案
+      description: Describe how you would like this feature to work. / 描述你期望的交互方式或功能表现。
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 补充说明（可选）
+      description: Screenshots, mockups, or links to similar workflows. / 可附上截图、草图或参考示例。
+    validations:
+      required: false

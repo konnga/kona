@@ -1,0 +1,45 @@
+name: Agent Integration / 新增或完善 Agent 接入
+description: Request support for a new CLI/ACP agent or improve an existing adapter. / 申请接入新的 CLI/ACP Agent，或补充现有 Agent 能力。
+title: "[Agent]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: agent_name
+    attributes:
+      label: Agent name & link / Agent 名称与链接
+      description: Name and official website or repository URL. / 请提供 Agent 名称及官网或代码仓库地址。
+      placeholder: e.g. Example CLI (https://github.com/example/cli)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Integration scope / 需求类型
+      options:
+        - New Agent support / 新增 Agent 接入
+        - ACP / CLI protocol compatibility / 协议或 CLI 兼容改进
+        - Native history & session resume / 原生历史与会话恢复
+        - Model catalog, auth, or usage tracking / 模型目录、账号或用量统计
+    validations:
+      required: true
+
+  - type: textarea
+    id: protocol
+    attributes:
+      label: Protocol & CLI details / 协议与 CLI 信息
+      description: Does it support ACP, JSON-RPC, or a documented headless CLI mode? How are sessions and config stored? / 是否支持 ACP、JSON-RPC 或标准 headless CLI？会话与配置保存在哪里？
+      placeholder: |
+        - CLI command & args: ...
+        - Protocol (ACP / JSON-RPC / SDK): ...
+        - Official docs: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 补充说明（可选）
+      description: Any OS constraints, auth requirements, or edge cases worth noting. / 操作系统限制、登录方式或其他注意事项。
+    validations:
+      required: false
