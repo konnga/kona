@@ -242,6 +242,10 @@ export class AcpDriver extends Driver {
     if (frame.method !== 'session/update') return
     if (this.sessionId && params.sessionId !== this.sessionId) return
     const update = record(params.update)
+    if (update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
+      this.mergeConfigOptions(update.configOptions)
+      return
+    }
     if (update.sessionUpdate === 'usage_update') {
       const value = context(update.used, update.size, 'agent')
       if (value && (value.used > 0 || value.limit !== null)) this.emit({ type: 'usage', usage: { context: value } })
