@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BAlertDialog, BButton, BCheckbox, BSheet, BTextArea } from '@buddy-ui/vue'
 import { ArrowUpRight, ChevronLeft, ChevronRight, ChevronsUpDown, GitCommitHorizontal, ListMinus, ListPlus, Minus, Plus, RotateCcw, Undo2 } from '@lucide/vue'
 import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
-import type { ChangeFileGroup, ChangeScope } from '../change-workspace'
+import { changeDiffDisplay, type ChangeFileGroup, type ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
 import type { WorkspaceContext } from '../../../shared/workspace'
 import type { GitChangeLine, GitFile, GitHunk, GitSide, GitState } from '../../../shared/git'
@@ -15,16 +15,24 @@ import GitOperationPanel from './GitOperationPanel.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
+import type EditableSplitDiffComponent from './EditableSplitDiff.vue'
+import type { SplitDiffHunk, SplitDiffLineChoice } from './EditableSplitDiff.vue'
 import type { GitOperationAction, GitOperationResult } from '../../../shared/git-operations'
-import { conflictDrafts, dirtyConflictDraft, workspaceDirtyFiles } from '../file-drafts'
+import { conflictDrafts, dirtyConflictDraft, discardDraft, draftKey, fileDrafts, fileDraftsFull, openDraft, workspaceDirtyFiles, type TextFile } from '../file-drafts'
 import { splitSourceLines } from '../diff-highlight'
 import { parseUnifiedDiff } from '../diff-review'
 import { gitFileStatus, gitGroupStats } from '../git-changes'
+import { useAppMessage } from '../message'
+import { workbenchPreferences } from '../workbench-preferences'
+const EditableSplitDiff = defineAsyncComponent(() => import('./EditableSplitDiff.vue'))
+const appMessage = useAppMessage()
 const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; scope: 'working' | 'conflict'; turnAvailable: boolean }>()
 const treeOpen = defineModel<boolean>('treeOpen', { required: true })
 const emit = defineEmits<{ scope: [value: ChangeScope]; workspaceChanged: [root: string]; history: []; openFile: [path: string]; reviewFile: [path: string] }>()
 const state = ref<GitState | null>(null), selected = ref<{ path: string; side: GitSide | 'conflict' } | null>(null)
 const patch = ref(''), truncated = ref(false), error = ref(''), notice = ref(''), stale = ref(false)
+const originalText = ref<string | null>(null), workingFile = ref<TextFile | null>(null)
+const splitEditor = ref<InstanceType<typeof EditableSplitDiffComponent>>()
 const hunks = ref<GitHunk[]>([])
 const lines = ref<GitChangeLine[]>([]), chosen = ref(new Set<string>())
 const lineRows = computed(() => new Map(lines.value.map(line => [line.patchLine, line.id])))
@@ -94,21 +102,101 @@ const active = computed(() => !!props.session && ['starting', 'running', 'awaiti
 const disabled = computed(() => loading.value || reading.value || writing.value || conflictBusy.value || operationBusy.value || stale.value || active.value || !!state.value?.blocked || !!props.session?.archived)
 const selectedFile = computed(() => selected.value ? entries.value.find(entry => entry.path === selected.value!.path && entry.side === selected.value!.side)?.file ?? state.value?.files.find(file => file.path === selected.value!.path) : undefined)
 const selectedStats = computed(() => !selected.value || selected.value.side === 'conflict' ? undefined : selectedFile.value?.stats?.[selected.value.side])
-const canStage = computed(() => !disabled.value && !!selected.value && selected.value.side !== 'conflict' && !selectedFile.value?.submodule && previewRevision.value === state.value?.revision)
+const selectedEditorPath = computed(() => selected.value ? editorPath(selected.value.path) : null)
+const selectedDraft = computed(() => props.session && selectedEditorPath.value ? fileDrafts.get(draftKey(props.session.id, selectedEditorPath.value)) : undefined)
+const selectedWorkingBase = computed<TextFile | null>(() => selectedDraft.value?.base ?? workingFile.value)
+const selectedDraftText = computed(() => selectedDraft.value?.text ?? workingFile.value?.text ?? '')
+const selectedDraftDirty = computed(() => !!selectedDraft.value && selectedDraft.value.text !== selectedDraft.value.base.text)
+const selectedDraftSaving = computed(() => !!selectedDraft.value?.saving)
+const splitEditable = computed(() =>
+  changeDiffDisplay.split
+  && selected.value?.side === 'unstaged'
+  && originalText.value !== null
+  && !!selectedWorkingBase.value
+  && !!selectedWorkingBase.value.saveRevision
+  && !selectedFile.value?.submodule
+  && !(selectedFile.value && gitFileStatus(selectedFile.value, 'unstaged') === 'D'),
+)
+const splitCanEdit = computed(() =>
+  splitEditable.value
+  && !active.value
+  && !props.session?.archived
+  && !writing.value
+  && !conflictBusy.value
+  && !operationBusy.value
+  && !selectedDraft.value?.disk
+  && (!!selectedDraft.value || !fileDraftsFull.value),
+)
+const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
+const splitHunks = computed<SplitDiffHunk[]>(() => {
+  if (!hunks.value.length) return []
+  const diffRows = rows.value
+  const hideCtx = changeDiffDisplay.hideContext
+  return hunks.value.map((hunk, index) => {
+    const header = diffRows[hunk.headerLine]?.text ?? ''
+    const match = HUNK_HEADER_RE.exec(header)
+    const oldStart = match ? Number(match[1]) : 1
+    const oldCount = match ? (match[2] === undefined ? 1 : Number(match[2])) : 1
+    const newStart = match ? Number(match[3]) : 1
+    const newCount = match ? (match[4] === undefined ? 1 : Number(match[4])) : 1
+    const context = (match?.[5] ?? '').trim()
+    let changeOld: number | null = null
+    let changeNew: number | null = null
+    for (let i = hunk.headerLine + 1; i < hunk.endLine && i < diffRows.length; i++) {
+      const row = diffRows[i]
+      if (!row) continue
+      if (changeOld === null && row.kind === 'remove' && row.oldLine !== null) changeOld = row.oldLine
+      if (changeNew === null && row.kind === 'add' && row.newLine !== null) changeNew = row.newLine
+      if (changeOld !== null && changeNew !== null) break
+    }
+    const defaultOld = oldCount === 0 ? oldStart + 1 : Math.max(1, oldStart)
+    const defaultNew = newCount === 0 ? newStart + 1 : Math.max(1, newStart)
+    return {
+      id: hunk.id,
+      number: index + 1,
+      oldLine: hideCtx ? (changeOld ?? defaultOld) : defaultOld,
+      newLine: hideCtx ? (changeNew ?? defaultNew) : defaultNew,
+      label: header,
+      context,
+    }
+  })
+})
+const splitLineChoices = computed(() => {
+  const oldMap = new Map<number, SplitDiffLineChoice>()
+  const newMap = new Map<number, SplitDiffLineChoice>()
+  if (!lines.value.length) return { oldMap, newMap }
+  const map = lineRows.value
+  for (const row of rows.value) {
+    const id = map.get(row.index)
+    if (!id) continue
+    if (row.kind === 'remove' && row.oldLine !== null) oldMap.set(row.oldLine, { id, patchLine: row.index })
+    else if (row.kind === 'add' && row.newLine !== null) newMap.set(row.newLine, { id, patchLine: row.index })
+  }
+  return { oldMap, newMap }
+})
+const canStage = computed(() => !disabled.value && !selectedDraftDirty.value && !selectedDraftSaving.value && !!selected.value && selected.value.side !== 'conflict' && !selectedFile.value?.submodule && previewRevision.value === state.value?.revision)
 const canStageAllUnstaged = computed(() => !disabled.value && props.scope === 'working' && !!unstaged.value.length && !unstaged.value.some(file => file.submodule))
 const canUnstageAll = computed(() => !disabled.value && props.scope === 'working' && !!staged.value.length && !staged.value.some(file => file.submodule))
-const dirty = computed(() => !!state.value && !!workspaceDirtyFiles(state.value.root, props.sessions).length)
+const dirtyPathSet = computed(() => {
+  if (!state.value) return new Set<string>()
+  const paths = new Set<string>()
+  for (const draft of workspaceDirtyFiles(state.value.root, props.sessions)) paths.add(draft.path)
+  return paths
+})
+const dirty = computed(() => dirtyPathSet.value.size > 0)
+const filesByPath = computed(() => new Map((state.value?.files ?? []).map(file => [file.path, file])))
 const canRestore = computed(() => canStageAllUnstaged.value && !!state.value?.head && !dirty.value)
 function fileDirty(path: string) {
-  if (!state.value) return false
+  if (!state.value || !dirtyPathSet.value.size) return false
+  if (dirtyPathSet.value.has(path)) return true
   const target = editorPath(path)
-  return workspaceDirtyFiles(state.value.root, props.sessions).some(draft => draft.path === path || (!!target && draft.path === target))
+  return !!target && dirtyPathSet.value.has(target)
 }
 function canStageFile(path: string) {
-  return !disabled.value && !state.value?.files.find(file => file.path === path)?.submodule
+  return !disabled.value && !filesByPath.value.get(path)?.submodule
 }
 function canDiscardFile(path: string) {
-  const file = state.value?.files.find(item => item.path === path)
+  const file = filesByPath.value.get(path)
   return !disabled.value && !!file && !file.conflict && !file.submodule && file.worktree !== ' ' && !fileDirty(path)
 }
 function askDiscardFile(path: string) {
@@ -124,7 +212,10 @@ function confirmDiscardFile() {
     void mutate('discard', undefined, undefined, target.path, target.untracked)
   }
 }
-let generation = 0, previewGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined
+let generation = 0, previewGeneration = 0, workingReadGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined
+let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+const activeSaves = new Map<string, Promise<boolean>>()
+let lastSession: WorkspaceContext | null = null
 function api() { if (!window.desktop) throw new Error(t('请在桌面应用中操作 Git。')); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('Git 操作失败。') }
 function editorPath(path: string) {
@@ -136,6 +227,179 @@ function openFile(path: string, review = false) {
     if (review) emit('reviewFile', file)
     else emit('openFile', file)
   }
+}
+function clearAutoSave() {
+  if (autoSaveTimer !== undefined) { clearTimeout(autoSaveTimer); autoSaveTimer = undefined }
+}
+function canSaveEditDraft(session: WorkspaceContext | null | undefined, targetPath: string | null | undefined, allowConflict = false) {
+  if (!session || !targetPath || session.archived || ['starting', 'running', 'awaiting', 'stopping'].includes(session.state)) return false
+  const draft = fileDrafts.get(draftKey(session.id, targetPath))
+  if (!draft || draft.saving || !draft.base.saveRevision || draft.text === draft.base.text) return false
+  if (!allowConflict && draft.disk) return false
+  return true
+}
+function scheduleAutoSave() {
+  clearAutoSave()
+  if (workbenchPreferences.editorAutoSave !== 'delay') return
+  const session = props.session, targetPath = selectedEditorPath.value, gitPath = selected.value?.path
+  if (!session || !targetPath || !gitPath || selectedDraft.value?.disk) return
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = undefined
+    if (workbenchPreferences.editorAutoSave === 'delay' && canSaveEditDraft(props.session, selectedEditorPath.value) && selected.value?.path === gitPath) {
+      void saveEditDraft(props.session!, selectedEditorPath.value!, gitPath, { silent: true })
+    }
+  }, 1000)
+}
+function flushCurrentAutoSave(
+  session: WorkspaceContext | null | undefined = props.session,
+  targetPath: string | null | undefined = selectedEditorPath.value,
+  gitPath: string | null | undefined = selected.value?.path,
+): Promise<boolean> {
+  clearAutoSave()
+  if (session?.id === props.session?.id && targetPath === selectedEditorPath.value) splitEditor.value?.flush()
+  const inFlight = session && targetPath ? activeSaves.get(draftKey(session.id, targetPath)) : undefined
+  if (inFlight) return inFlight
+  if (workbenchPreferences.editorAutoSave !== 'delay') return Promise.resolve(false)
+  if (gitPath && canSaveEditDraft(session, targetPath)) return saveEditDraft(session!, targetPath!, gitPath, { silent: true })
+  return Promise.resolve(false)
+}
+function onWindowBlur() {
+  if (props.open) flushCurrentAutoSave()
+}
+async function loadWorkingFile(path: string, previewSeq: number) {
+  const id = props.session?.id
+  const target = editorPath(path)
+  if (!id || !target || !window.desktop) { workingFile.value = null; return }
+  const readSeq = ++workingReadGeneration
+  try {
+    const preview = await window.desktop.readWorkspaceFile(id, target)
+    if (readSeq !== workingReadGeneration || previewSeq !== previewGeneration || props.session?.id !== id) return
+    const draft = fileDrafts.get(draftKey(id, target))
+    if (draft && draft.text !== draft.base.text) {
+      if (preview.kind !== 'text' || preview.saveRevision !== draft.base.saveRevision) {
+        draft.disk = preview
+        draft.error = t('未保存草稿已保留，下方显示重新读取的磁盘版本。')
+      }
+      workingFile.value = draft.base
+      return
+    }
+    if (draft) discardDraft(id, target)
+    workingFile.value = preview.kind === 'text' && preview.saveRevision ? preview : null
+  } catch {
+    if (readSeq === workingReadGeneration && previewSeq === previewGeneration) workingFile.value = null
+  }
+}
+function onSplitEditChange(text: string) {
+  const base = selectedWorkingBase.value
+  if (!props.session || !base || !splitCanEdit.value) return
+  const draft = selectedDraft.value ?? openDraft(props.session.id, base)
+  if (draft.text === text) return
+  draft.text = text
+  clearLines()
+  if (!draft.saving && !draft.disk) scheduleAutoSave()
+}
+async function syncGitAfterSave(sessionId: string, gitPath: string) {
+  if (props.session?.id !== sessionId || writing.value || conflictBusy.value || operationBusy.value) return
+  const seq = generation
+  try {
+    const next = await api().gitState(sessionId)
+    if (seq !== generation || props.session?.id !== sessionId) return
+    state.value = next
+    stale.value = false
+    if (selected.value?.path === gitPath && selected.value.side === 'unstaged') {
+      const stillUnstaged = next.files.some(file => !file.conflict && file.worktree !== ' ' && file.path === gitPath)
+      if (!stillUnstaged) {
+        patch.value = ''; hunks.value = []; lines.value = []; truncated.value = false; previewRevision.value = ''; clearLines()
+        return
+      }
+      const pSeq = previewGeneration
+      const result = await api().gitPreview(sessionId, gitPath, 'unstaged', next.revision)
+      if (seq !== generation || pSeq !== previewGeneration || selected.value?.path !== gitPath) return
+      patch.value = result.patch
+      hunks.value = result.hunks ?? []
+      lines.value = result.lines ?? []
+      truncated.value = result.truncated
+      previewRevision.value = result.revision
+      originalText.value = result.originalText ?? originalText.value
+      clearLines()
+    }
+  } catch {
+    if (seq === generation) stale.value = true
+  }
+}
+function saveEditDraft(session: WorkspaceContext, targetPath: string, gitPath: string, options?: { silent?: boolean }): Promise<boolean> {
+  const silent = Boolean(options?.silent)
+  const id = session.id, key = draftKey(id, targetPath)
+  if (id === props.session?.id && targetPath === selectedEditorPath.value) {
+    clearAutoSave()
+    splitEditor.value?.flush()
+  }
+  if (!canSaveEditDraft(session, targetPath, !silent)) return Promise.resolve(false)
+  const draft = fileDrafts.get(key)!
+  draft.saving = true; draft.error = ''
+  const rawText = draft.text
+  const editorFocused = id === props.session?.id && targetPath === selectedEditorPath.value && Boolean(splitEditor.value?.hasFocus())
+  const sent = (!silent || !editorFocused) && workbenchPreferences.editorInsertFinalNewline && rawText.length > 0 && !rawText.endsWith('\n')
+    ? rawText + (rawText.includes('\r\n') ? '\r\n' : '\n')
+    : rawText
+  if (sent !== draft.text) draft.text = sent
+  const task = (async () => {
+    try {
+      const saved = await api().saveWorkspaceFile(id, draft.path, draft.base.saveRevision!, sent)
+      if (saved.kind !== 'text') throw new Error(t('保存结果无法读取为文本，请核对文件。'))
+      draft.base = saved; draft.disk = null
+      if (props.session?.id === id && selectedEditorPath.value === draft.path) {
+        workingFile.value = saved
+        if (!silent) appMessage.success(t('文件已保存。'), { id: 'git-panel:save', duration: 2400 })
+      }
+      if (state.value?.root) emit('workspaceChanged', state.value.root)
+      await syncGitAfterSave(id, gitPath)
+      return true
+    } catch (value) {
+      draft.error = failure(value)
+      try {
+        const disk = await api().readWorkspaceFile(id, draft.path)
+        if (disk.kind !== 'text' || disk.saveRevision !== draft.base.saveRevision) draft.disk = disk
+      } catch {}
+      return false
+    } finally {
+      activeSaves.delete(key)
+      draft.saving = false
+      if (draft.text !== draft.base.text && !draft.disk && workbenchPreferences.editorAutoSave === 'delay'
+        && props.session?.id === id && selectedEditorPath.value === draft.path) {
+        scheduleAutoSave()
+      }
+    }
+  })()
+  activeSaves.set(key, task)
+  return task
+}
+function saveActiveEdit(silent = false) {
+  if (props.session && selectedEditorPath.value && selected.value?.path) {
+    void saveEditDraft(props.session, selectedEditorPath.value, selected.value.path, { silent })
+  }
+}
+function rebaseEditDraft() {
+  const draft = selectedDraft.value
+  if (draft?.disk?.kind === 'text' && draft.disk.saveRevision && !draft.saving) {
+    draft.base = draft.disk
+    workingFile.value = draft.disk
+    draft.disk = null; draft.error = ''
+    if (workbenchPreferences.editorAutoSave === 'delay') scheduleAutoSave()
+    appMessage.info(t('保存基准已更新，请核对草稿后保存。'), { id: 'git-panel:notice', duration: 3200 })
+  }
+}
+function adoptDiskEditVersion() {
+  const draft = selectedDraft.value
+  if (!props.session || !draft || draft.saving) return
+  const replacement = draft.disk?.kind === 'text' && draft.disk.saveRevision ? draft.disk : null
+  discardDraft(props.session.id, draft.path)
+  workingFile.value = replacement
+  void refresh()
+}
+function onSplitChooseLine(patchLine: number, checked: boolean, shiftKey: boolean) {
+  lineShift = shiftKey
+  chooseLine(patchLine, checked)
 }
 function adjacent(step: number) {
   const entry = entries.value[fileIndex.value + step]
@@ -160,18 +424,31 @@ function chooseLine(at: number, checked: boolean) {
   chosen.value = next; anchor = at
 }
 async function select(path: string, side: GitSide | 'conflict') {
-  const id = props.session?.id, revision = state.value?.revision, seq = ++previewGeneration
+  const id = props.session?.id, revision = state.value?.revision
   if (!id || !revision || writing.value || conflictBusy.value || operationBusy.value) return
-  selected.value = { path, side }; patch.value = ''; hunks.value = []; lines.value = []; clearLines(); previewRevision.value = ''; reading.value = true; error.value = ''
+  if (selected.value && (selected.value.path !== path || selected.value.side !== side)) flushCurrentAutoSave()
+  const seq = ++previewGeneration
+  workingReadGeneration++
+  selected.value = { path, side }; patch.value = ''; originalText.value = null; workingFile.value = null; hunks.value = []; lines.value = []; clearLines(); previewRevision.value = ''; reading.value = true; error.value = ''
   if (side === 'conflict') { conflictRefresh.value++; reading.value = false; return }
-  try { const result = await api().gitPreview(id, path, side, revision); if (seq !== previewGeneration) return; patch.value = result.patch; hunks.value = result.hunks ?? []; lines.value = result.lines ?? []; truncated.value = result.truncated; previewRevision.value = result.revision }
+  try {
+    const result = await api().gitPreview(id, path, side, revision)
+    if (seq !== previewGeneration) return
+    patch.value = result.patch; hunks.value = result.hunks ?? []; lines.value = result.lines ?? []; truncated.value = result.truncated; previewRevision.value = result.revision
+    originalText.value = side === 'unstaged' ? (result.originalText ?? null) : null
+    if (side === 'unstaged' && changeDiffDisplay.split && originalText.value !== null) {
+      await loadWorkingFile(path, seq)
+    }
+  }
   catch (value) { if (seq === previewGeneration) { error.value = failure(value); stale.value = true } }
   finally { if (seq === previewGeneration) reading.value = false }
 }
 async function refresh() {
   const id = props.session?.id, seq = ++generation
   if (!id || writing.value) return
-  previewGeneration++; loading.value = true; reading.value = false; error.value = ''; previewRevision.value = ''; patch.value = ''; lines.value = []; clearLines()
+  await flushCurrentAutoSave()
+  if (seq !== generation || props.session?.id !== id) return
+  previewGeneration++; workingReadGeneration++; loading.value = true; reading.value = false; error.value = ''; previewRevision.value = ''; patch.value = ''; originalText.value = null; workingFile.value = null; lines.value = []; clearLines()
   try {
     const next = await api().gitState(id); if (seq !== generation) return
     state.value = next; stale.value = false
@@ -183,12 +460,12 @@ async function refresh() {
         ?? entries.value[0])
       : entries.value[0]
     if (nextEntry) await select(nextEntry.path, nextEntry.side)
-    else { selected.value = null; patch.value = ''; hunks.value = [] }
+    else { selected.value = null; patch.value = ''; originalText.value = null; workingFile.value = null; hunks.value = [] }
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
   finally { if (seq === generation) loading.value = false }
 }
 async function check() {
-  if (!props.open || !props.session || document.hidden || !state.value?.isGit || loading.value || writing.value || conflictBusy.value || operationBusy.value || checking || stale.value) return
+  if (!props.open || !props.session || document.hidden || !state.value?.isGit || loading.value || writing.value || conflictBusy.value || operationBusy.value || checking || stale.value || selectedDraftSaving.value || activeSaves.size > 0) return
   checking = true; const seq = generation, id = props.session.id
   try { const value = await api().gitState(id); if (seq === generation && props.open) { if (value.revision !== state.value?.revision) stale.value = true; else if (state.value) state.value.blocked = value.blocked } }
   catch { if (seq === generation && props.open) stale.value = true }
@@ -235,15 +512,46 @@ async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines' | 'all' | 'res
   } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
   finally { if (seq === generation) { writing.value = false; if (!error.value) await refresh() } }
 }
-watch([() => props.open, () => props.session?.id], () => {
+watch([() => props.open, () => props.session?.id], (_next, prev) => {
+  const oldId = prev?.[1]
+  if (lastSession && (oldId === lastSession.id || !props.open)) {
+    flushCurrentAutoSave(lastSession, selectedEditorPath.value, selected.value?.path)
+  } else {
+    clearAutoSave()
+  }
+  lastSession = props.session
   if (!operationBusy.value) operationOpen.value = false
   commitOpen.value = false; restoreOpen.value = false; discardOpen.value = false; discardTarget.value = null
-  generation++; previewGeneration++; loading.value = false; reading.value = false; writing.value = false
-  state.value = null; selected.value = null; patch.value = ''; error.value = ''; notice.value = ''; stale.value = false
+  generation++; previewGeneration++; workingReadGeneration++; loading.value = false; reading.value = false; writing.value = false
+  state.value = null; selected.value = null; patch.value = ''; originalText.value = null; workingFile.value = null; error.value = ''; notice.value = ''; stale.value = false
   hunks.value = []; lines.value = []; clearLines()
   if (props.open) void refresh()
 }, { immediate: true })
 watch(() => props.scope, () => { if (props.open) void refresh() })
+watch(() => changeDiffDisplay.split, split => {
+  if (!split) {
+    flushCurrentAutoSave()
+    return
+  }
+  if (selected.value?.side === 'unstaged' && originalText.value !== null && !workingFile.value && !reading.value) {
+    void loadWorkingFile(selected.value.path, previewGeneration)
+  }
+})
+watch(() => props.session?.state, () => {
+  lastSession = props.session
+  if (!active.value && workbenchPreferences.editorAutoSave === 'delay' && canSaveEditDraft(props.session, selectedEditorPath.value)) {
+    scheduleAutoSave()
+  }
+})
+watch(() => workbenchPreferences.editorAutoSave, mode => {
+  if (mode === 'delay') {
+    if (canSaveEditDraft(props.session, selectedEditorPath.value) && selected.value?.path) {
+      void saveEditDraft(props.session!, selectedEditorPath.value!, selected.value.path, { silent: true })
+    }
+  } else {
+    clearAutoSave()
+  }
+})
 async function loadWorkingContext(): Promise<string[] | null> {
   const id = props.session?.id, current = selected.value
   if (!id || !current || current.side !== 'unstaged' || !window.desktop) return null
@@ -254,8 +562,8 @@ async function loadWorkingContext(): Promise<string[] | null> {
   const preview = await window.desktop.readWorkspaceFile(id, target)
   return preview.kind === 'text' ? splitSourceLines(preview.text) : null
 }
-onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEventListener('focus', check) })
-onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check) })
+onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEventListener('focus', check); window.addEventListener('blur', onWindowBlur) })
+onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; workingReadGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check); window.removeEventListener('blur', onWindowBlur) })
 </script>
 <template>
   <ChangeWorkspaceLayout v-model:tree-open="treeOpen" :scope="scope" :selected="selectedKey" :files="treeFiles" :groups="treeGroups"
@@ -314,8 +622,13 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
       </template>
     </template>
     <template #status>
-      <div v-if="error || notice || stale || state?.operation || state?.blocked || active" class="change-status">
+      <div v-if="error || selectedDraft?.error || notice || stale || state?.operation || state?.blocked || active" class="change-status">
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
+        <p v-if="selectedDraft?.error" class="inspection-error" role="alert">{{ selectedDraft.error }}</p>
+        <div v-if="selectedDraft?.disk" class="git-operation-actions">
+          <BButton size="sm" :disabled="selectedDraft.disk.kind !== 'text' || !selectedDraft.disk.saveRevision || selectedDraft.saving" @click="rebaseEditDraft">{{ t('已合并，更新基准') }}</BButton>
+          <BButton size="sm" variant="ghost" :disabled="selectedDraft.saving" @click="adoptDiskEditVersion">{{ t('采用磁盘版本') }}</BButton>
+        </div>
         <p v-if="notice" role="status">{{ notice }}</p>
         <p v-if="stale">{{ t('文件或暂存区已变化，请刷新后继续。') }}</p>
         <div v-else-if="state?.operation" class="git-operation-actions">
@@ -338,7 +651,7 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
           <header class="change-diff-heading">
             <BButton :title="selected.path" :aria-label="t('打开文件 {0}', { 0: selected.path })" variant="ghost" size="sm" class="change-diff-name"
               :disabled="!editorPath(selected.path) || !!selectedFile && gitFileStatus(selectedFile, selected.side) === 'D'" @click="openFile(selected.path)">
-              <FileEntryIcon :path="selected.path" /><span>{{ selected.path }}</span>
+              <FileEntryIcon :path="selected.path" /><span>{{ selected.path }}</span><span v-if="selectedDraftDirty" class="file-dirty-dot" :aria-label="t('未保存')">●</span>
             </BButton>
             <span class="change-side-badge" :data-side="selected.side">{{ selected.side === 'staged' ? t('已暂存') : t('未暂存') }}</span>
             <span v-if="selectedStats?.binary" class="change-summary-count">{{ t('二进制') }}</span>
@@ -354,12 +667,21 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
             <BButton v-if="lines.length" size="sm" variant="ghost" :disabled="!canStage || !chosen.size" @click="mutate('lines')">
               {{ selected.side === 'staged' ? t('取消暂存所选行') : t('暂存所选行') }}（{{ chosen.size }}）
             </BButton>
+            <BButton v-if="splitEditable && selectedDraftDirty && workbenchPreferences.editorAutoSave !== 'delay'" size="sm" variant="ghost" :disabled="selectedDraftSaving || !splitCanEdit" @click="saveActiveEdit(false)">{{ t('保存') }}</BButton>
             <BButton v-if="selected.side === 'unstaged'" size="sm" variant="ghost" class="change-discard-btn" :disabled="!canDiscardFile(selected.path)" @click="askDiscardFile(selected.path)">{{ t('放弃更改') }}</BButton>
             <BButton v-if="editorPath(selected.path)" size="sm" variant="ghost" @click="openFile(selected.path, true)">{{ t('批注') }}</BButton>
             <BButton v-if="chosen.size" size="sm" variant="ghost" :disabled="writing" @click="clearLines">{{ t('清除选择') }}</BButton>
           </div>
         </div>
         <ChangeDiffSkeleton v-if="reading" variant="diff" :label="t('读取 Git 差异')" />
+        <EditableSplitDiff v-else-if="splitEditable" :key="`${session?.id}:${selected.path}`" ref="splitEditor"
+          class="change-git-diff" :label="t('提交差异')" :original-text="originalText!" :text="selectedDraftText" :path="selected.path"
+          :editable="splitCanEdit" :disabled="writing"
+          :wrap="changeDiffDisplay.wrap" :hide-context="changeDiffDisplay.hideContext"
+          :hunks="splitHunks" :old-line-choices="splitLineChoices.oldMap" :new-line-choices="splitLineChoices.newMap"
+          :selected-line-ids="chosen" :stage-disabled="!canStage"
+          @change="onSplitEditChange" @save="saveActiveEdit(false)" @blur="flushCurrentAutoSave()"
+          @stage-hunk="mutate('hunk', $event)" @choose-line="onSplitChooseLine" />
         <WorkspaceReviewDiff v-else-if="patch" :label="t('提交差异')" class="change-git-diff git-diff-scroll"
           :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="false"
           :load-context="selected.side === 'unstaged' ? loadWorkingContext : undefined">
@@ -388,7 +710,7 @@ onUnmounted(() => { generation++; previewGeneration++; if (timer) clearInterval(
             </div>
           </template>
         </WorkspaceReviewDiff>
-        <p v-if="patch && truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
+        <p v-if="!splitEditable && patch && truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
       </section>
       <div v-else class="change-empty illustrated-empty-state">
         <EmptyStateIllustration scene="gitClean" />

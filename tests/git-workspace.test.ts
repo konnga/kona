@@ -384,3 +384,27 @@ test('hunk actions are withheld when character or rendered row limits hide part 
     assert.equal(f.git(['diff', '--cached']), '')
   } finally { f.clean() }
 })
+
+test('gitPreview returns originalText for editable unstaged text files and omits it for staged or non-text targets', async () => {
+  const f = setup()
+  try {
+    writeFileSync(join(f.root, 'binary.dat'), Buffer.from([1, 0, 2]))
+    f.git(['add', 'binary.dat']); f.git(['commit', '-qm', 'add binary'])
+    writeFileSync(join(f.root, 'a.txt'), 'staged version\n'); f.git(['add', 'a.txt'])
+    writeFileSync(join(f.root, 'a.txt'), 'working version\n')
+    rmSync(join(f.root, 'b.txt'))
+    writeFileSync(join(f.root, 'binary.dat'), Buffer.from([1, 0, 3]))
+    writeFileSync(join(f.root, 'fresh.txt'), 'brand new\n')
+    const state = await gitState(f.root)
+    const modified = await gitPreview(f.root, 'a.txt', 'unstaged', state.revision)
+    assert.equal(modified.originalText, 'staged version\n')
+    const staged = await gitPreview(f.root, 'a.txt', 'staged', state.revision)
+    assert.equal(staged.originalText, undefined)
+    const untracked = await gitPreview(f.root, 'fresh.txt', 'unstaged', state.revision)
+    assert.equal(untracked.originalText, '')
+    const deleted = await gitPreview(f.root, 'b.txt', 'unstaged', state.revision)
+    assert.equal(deleted.originalText, null)
+    const binary = await gitPreview(f.root, 'binary.dat', 'unstaged', state.revision)
+    assert.equal(binary.originalText, null)
+  } finally { f.clean() }
+})

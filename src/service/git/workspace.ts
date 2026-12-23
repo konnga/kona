@@ -137,6 +137,19 @@ function splitHunks(patch: string, revision: string, path: string, side: GitSide
   }
   return hunks
 }
+async function readUnstagedOriginal(ctx: Context, file: GitFile, path: string): Promise<string | null> {
+  if (file.submodule || file.conflict || file.worktree === 'D') return null
+  if (file.untracked) return ''
+  const entry = (await git(ctx.root, ['ls-files', '--stage', '-z', '--', path])).toString()
+  if (!entry) return ''
+  const match = /^(100(?:644|755)) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t/.exec(entry)
+  if (!match || entry.slice(match[0].length) !== path + '\0') return null
+  const size = Number((await git(ctx.root, ['--no-replace-objects', 'cat-file', '-s', match[2]!])).toString().trim())
+  if (!Number.isFinite(size) || size > 1024 * 1024) return null
+  const bytes = await git(ctx.root, ['--no-replace-objects', 'cat-file', 'blob', match[2]!])
+  const text = bytes.toString('utf8')
+  return !bytes.includes(0) && Buffer.from(text).equals(bytes) ? text : null
+}
 async function preview(ctx: Context, state: GitState, path: string, side: GitSide): Promise<GitPreview> {
   const file = state.files.find(file => file.path === path)
   if (!file || (side === 'staged' ? file.index === ' ' : file.worktree === ' ')) throw new Error(t('文件不在所选改动列表中。'))
@@ -161,7 +174,8 @@ async function preview(ctx: Context, state: GitState, path: string, side: GitSid
   const eligible = !tooLong && utf8 && !file.submodule && !file.conflict && !file.untracked && (side === 'staged' ? file.index : file.worktree) === 'M'
   const hunks = eligible ? splitHunks(patch, state.revision, path, side) : []
   const hunkUnavailable = hunks.length ? null : tooLong ? t('差异过长，请使用整个文件操作。') : t('此差异仅支持整个文件操作。')
-  return { revision: state.revision, patch: patch.slice(0, 200000), truncated, hunks, lines: changeLines(patch, hunks), hunkUnavailable }
+  const originalText = side === 'unstaged' ? await readUnstagedOriginal(ctx, file, path) : undefined
+  return { revision: state.revision, patch: patch.slice(0, 200000), truncated, hunks, lines: changeLines(patch, hunks), hunkUnavailable, ...(originalText !== undefined ? { originalText } : {}) }
 }
 export async function gitPreview(cwd: string, path: string, side: GitSide, revision: string): Promise<GitPreview> {
   const ctx = await context(cwd); if (!ctx) throw new Error(t('当前目录不属于 Git 仓库。'))

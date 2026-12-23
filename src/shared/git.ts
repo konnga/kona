@@ -8,7 +8,7 @@ export interface GitState {
 }
 export interface GitHunk { id: string; headerLine: number; endLine: number }
 export interface GitChangeLine { id: string; patchLine: number }
-export interface GitPreview { revision: string; patch: string; truncated: boolean; hunks: GitHunk[]; lines: GitChangeLine[]; hunkUnavailable: string | null }
+export interface GitPreview { revision: string; patch: string; truncated: boolean; hunks: GitHunk[]; lines: GitChangeLine[]; hunkUnavailable: string | null; originalText?: string | null }
 export interface GitCommitResult { oid: string; verified: boolean; message: string }
 export interface GitInitResult { root: string; branch: string; alreadyInitialized: boolean }
 export interface GitBridge {

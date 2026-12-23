@@ -34,7 +34,7 @@ try{
  const session=await page.evaluate(async({command,project})=>{await window.desktop.configureAgent('claude',command);const p=await window.desktop.addProject(project);const s=await window.desktop.createSession({projectId:p.id,agentId:'claude',historyMode:'local'});await window.desktop.rename(s.id,'Git 历史验证');return s},{command,project})
  await page.getByRole('button',{name:'Git 历史验证',exact:true}).click();await openWorkspace(page, '历史')
  const panel=page.getByRole('tabpanel', { name: '历史', exact: true }),list=panel.getByRole('region',{name:'提交历史',exact:true}),detail=panel.getByRole('region',{name:'提交详情',exact:true})
- await expect(list.getByRole('button')).toHaveCount(50);await expect(panel.getByRole('button',{name:'查看分支 feature/review',exact:true})).toContainText('其他工作副本')
+ await expect(list.getByRole('button')).toHaveCount(50);await expect(panel.getByRole('button',{name:'查看分支 feature/review',exact:true})).toContainText('worktree')
  await expect(panel.locator('.history-branch-detail')).toContainText('领先 56 / 落后 0')
  await panel.getByRole('button',{name:'加载更早提交',exact:true}).click();await expect(list.getByRole('button')).toHaveCount(58)
  await list.getByRole('button',{name:`查看提交 ${merged.slice(0,12)} Merge feature review`,exact:true}).click()

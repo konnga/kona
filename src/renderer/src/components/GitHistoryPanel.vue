@@ -672,7 +672,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                   <GitBranch class="history-branch-icon" aria-hidden="true" />
                   <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
                   <small v-if="sidebarRows[index]!.current" class="history-branch-badge history-branch-current">{{ t('当前') }}</small>
-                  <small v-else-if="sidebarRows[index]!.worktree" class="history-branch-badge">{{ t('其他工作副本') }}</small>
+                  <small v-else-if="sidebarRows[index]!.worktree" class="history-branch-badge">worktree</small>
                 </div>
                 <div
                   v-else-if="sidebarRows[index]?.kind === 'tag'"
@@ -842,7 +842,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                               :key="badge.key"
                               class="history-ref-pill"
                               :data-kind="badge.kind"
-                              :title="badge.worktree ? t('{0}（其他工作副本）', { 0: badge.label }) : badge.label"
+                              :title="badge.worktree ? `${badge.label} (worktree)` : badge.label"
                             ><Tag v-if="badge.kind === 'tag'" class="history-ref-pill-icon" aria-hidden="true" />{{ badge.label }}</span>
                             <span
                               v-if="commitRows[index]!.overflowCount"
