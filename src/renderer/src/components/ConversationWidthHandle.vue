@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { onBeforeUnmount, ref } from 'vue'
+import { setDragCursor } from '../drag-cursor'
 
 const props = defineProps<{ side: 'left' | 'right'; modelValue: number; min: number; max: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 const handle = ref<HTMLElement>(), dragging = ref(false)
+const dragCursorToken = Symbol('conversation-width-handle')
 let pointerId: number | null = null, startX = 0, startWidth = 0
 let hovered = false, currentY: number | null = null, targetY: number | null = null
 let rafId: number | null = null, lastFrame = 0
@@ -71,6 +73,7 @@ function down(event: PointerEvent) {
   event.preventDefault()
   trackY(event, !hovered)
   pointerId = event.pointerId; startX = event.clientX; startWidth = props.modelValue; dragging.value = true
+  setDragCursor(dragCursorToken, 'col-resize')
   handle.value?.focus({ preventScroll: true }); handle.value?.setPointerCapture(event.pointerId)
 }
 function move(event: PointerEvent) {
@@ -81,6 +84,7 @@ function move(event: PointerEvent) {
 }
 function finish(restore = false) {
   const id = pointerId; pointerId = null; dragging.value = false
+  setDragCursor(dragCursorToken, null)
   if (restore) update(startWidth)
   if (id !== null && handle.value?.hasPointerCapture(id)) handle.value.releasePointerCapture(id)
 }
@@ -148,11 +152,6 @@ onBeforeUnmount(() => { stopFollow(); finish() })
   .conversation-width-handle:hover::after { opacity: 1; }
 }
 .conversation-width-handle:is(:focus-visible, [data-dragging])::after { opacity: 1; }
-.workspace:has(.conversation-width-handle[data-dragging]),
-.workspace:has(.conversation-width-handle[data-dragging]) * {
-  cursor: col-resize !important;
-  user-select: none !important;
-}
 @media (prefers-reduced-motion: reduce) {
   .conversation-width-handle::after { transition: none; }
 }

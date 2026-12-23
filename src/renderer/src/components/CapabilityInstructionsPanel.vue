@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { setDragCursor } from '../drag-cursor'
 import {
   BAlertDialog,
   BButton,
@@ -95,6 +96,7 @@ const clampedTreeWidth = computed(() =>
 )
 const treeResizeHandle = ref<HTMLElement>()
 const treeDragging = ref(false)
+const treeDragCursorToken = Symbol('inst-tree-resize')
 let treePointerId: number | null = null
 let treeStartX = 0
 let treeStartWidth = 0
@@ -109,6 +111,7 @@ function onTreeResizeDown(event: PointerEvent): void {
   treeStartX = event.clientX
   treeStartWidth = clampedTreeWidth.value
   treeDragging.value = true
+  setDragCursor(treeDragCursorToken, 'col-resize')
   treeResizeHandle.value?.focus({ preventScroll: true })
   treeResizeHandle.value?.setPointerCapture(event.pointerId)
 }
@@ -119,6 +122,7 @@ function finishTreeResize(): void {
   const id = treePointerId
   treePointerId = null
   treeDragging.value = false
+  setDragCursor(treeDragCursorToken, null)
   if (id !== null && treeResizeHandle.value?.hasPointerCapture(id)) {
     treeResizeHandle.value.releasePointerCapture(id)
   }
@@ -1274,12 +1278,6 @@ defineExpose({ reload, openCreate })
 
 .inst-tree-resize:focus-visible::after {
   width: 2px;
-}
-
-:global(.inst-workbench:has(.inst-tree-resize[data-dragging])),
-:global(.inst-workbench:has(.inst-tree-resize[data-dragging]) *) {
-  cursor: col-resize !important;
-  user-select: none !important;
 }
 
 .inst-workbench[data-narrow] .inst-tree {

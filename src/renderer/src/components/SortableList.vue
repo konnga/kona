@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { useBContext } from '@buddy-ui/vue'
+import { setDragCursor } from '../drag-cursor'
 
 defineOptions({ inheritAttrs: false })
+const dragCursorToken = Symbol('sortable-list')
 const props = defineProps<{
   horizontal?: boolean
   virtualGroups?: ReadonlyMap<string, readonly { id: string; start: number; end: number }[]>
@@ -124,6 +126,7 @@ function finish() {
   if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
   scrollFrame = undefined
   drag.value = undefined
+  setDragCursor(dragCursorToken, null)
 }
 
 function track(event: PointerEvent) {
@@ -134,6 +137,7 @@ function track(event: PointerEvent) {
     if (Math.hypot(event.clientX - current.start.x, event.clientY - current.start.y) < 5) return
     suppressClick = true
     current.handle.setPointerCapture(event.pointerId)
+    setDragCursor(dragCursorToken, 'grabbing')
   }
   event.preventDefault()
   if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
@@ -246,7 +250,6 @@ onBeforeUnmount(finish)
 
 <style>
 .sortable-list [data-sort-id] { cursor: grab; user-select: none; }
-html:has(.sort-overlay), html:has(.sort-overlay) * { cursor: grabbing !important; }
 .sortable-list [data-sort-source] { opacity: .27; }
 .sort-overlay { pointer-events: none; position: fixed; z-index: 1000; inset: 0; }
 .sort-insertion { position: absolute; height: 2px; color: var(--au-accent); background: currentColor; border-radius: 2px; transform: translateY(-50%); }

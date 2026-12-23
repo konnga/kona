@@ -2,6 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 import type { ConversationEntry } from './conversation-presentation'
 import { conversationLayout, conversationSlots, entryIdentity, type ConversationSelection } from './conversation-window'
 import type { ConversationScrollPosition } from './conversation-scroll'
+import { attachVirtualWheel } from './virtual-wheel'
 
 /** One virtual window per timeline, inside the existing conversation scroll area. */
 export function useConversationViewport(
@@ -106,6 +107,7 @@ export function useConversationViewport(
     focus.value = row && mounted.has(row) ? row.dataset.entryId! : ''
   }
   function focusOut() { queueMicrotask(retainFocus) }
+  let detachWheel: (() => void) | undefined
   onMounted(() => {
     viewport = host.value?.closest<HTMLElement>('.au-scroll-area-viewport') ?? undefined
     if (!viewport || !host.value) return
@@ -114,6 +116,16 @@ export function useConversationViewport(
     observer.observe(host.value)
     mounted.forEach(row => observer!.observe(row, { box: 'border-box' }))
     viewport.addEventListener('scroll', sync, { passive: true })
+    detachWheel = attachVirtualWheel(viewport, {
+      isActive: () => layout.value.entries.length > 0,
+      getViewport: () => viewport,
+      getLineHeight: () => 40,
+      onScrollTo: (nextTop) => {
+        if (!viewport) return
+        viewport.scrollTop = nextTop
+        sync()
+      },
+    })
     host.value.addEventListener('focusin', retainFocus)
     host.value.addEventListener('focusout', focusOut)
     document.addEventListener('selectionchange', retainSelection)
@@ -121,6 +133,8 @@ export function useConversationViewport(
     sync()
   })
   onBeforeUnmount(() => {
+    detachWheel?.()
+    detachWheel = undefined
     observer?.disconnect()
     viewport?.removeEventListener('scroll', sync)
     host.value?.removeEventListener('focusin', retainFocus)

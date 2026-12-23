@@ -185,8 +185,8 @@ async function searchFiles() {
 .change-toolbar :deep(.au-button:focus-visible) { outline: 2px solid var(--au-focus); outline-offset: -2px; }
 .change-toolbar-actions :deep(.au-button .lucide) { width: 15px; height: 15px; stroke-width: 1.7; }
 .change-split { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; gap: 0; }
-.change-split > :deep(.au-split-primary) { min-width: 0; }
-.change-split > :deep(.au-split-secondary) { min-width: 0; container: change-files / inline-size; background: var(--au-bg); }
+.change-split > :deep(.au-split-primary) { min-width: 0; contain: layout style; }
+.change-split > :deep(.au-split-secondary) { min-width: 0; container: change-files / inline-size; contain: layout style; background: var(--au-bg); }
 .change-split > :deep(.au-split-primary > .au-scroll-area-viewport > .au-scroll-area-content) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 100%; }
 .change-split > :deep(.au-split-secondary > .au-scroll-area-viewport) { overflow: hidden !important; }
 .change-split > :deep(.au-split-secondary > .au-scroll-area-viewport > .au-scroll-area-content) { width: 100%; height: 100%; min-width: 0; }

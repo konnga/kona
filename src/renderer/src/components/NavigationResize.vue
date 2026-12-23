@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { setDragCursor } from '../drag-cursor'
 
 const props = defineProps<{ modelValue: number; min: number; max: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: number]; reset: [] }>()
 const handle = ref<HTMLElement>(), dragging = ref(false)
+const dragCursorToken = Symbol('navigation-resize')
 let pointerId: number | null = null, startX = 0, startWidth = 0
 function update(value: number) { emit('update:modelValue', Math.round(Math.max(props.min, Math.min(props.max, value)))) }
 function down(event: PointerEvent) {
   if (event.button !== 0 || !event.isPrimary || pointerId !== null) return
   event.preventDefault()
   pointerId = event.pointerId; startX = event.clientX; startWidth = props.modelValue; dragging.value = true
+  setDragCursor(dragCursorToken, 'col-resize')
   handle.value?.focus({ preventScroll: true }); handle.value?.setPointerCapture(event.pointerId)
 }
 function move(event: PointerEvent) { if (event.pointerId === pointerId) update(startWidth + event.clientX - startX) }
 function finish() {
   const id = pointerId; pointerId = null; dragging.value = false
+  setDragCursor(dragCursorToken, null)
   if (id !== null && handle.value?.hasPointerCapture(id)) handle.value.releasePointerCapture(id)
 }
 function up(event: PointerEvent) { if (event.pointerId === pointerId) { move(event); finish() } }
@@ -53,6 +57,5 @@ onBeforeUnmount(() => {
 .navigation-resize::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: 4px; width: 1px; background: transparent; pointer-events: none; }
 .navigation-resize:is(:hover, :focus-visible, [data-dragging])::after { background: var(--au-accent); }
 .navigation-resize:focus-visible::after { width: 2px; }
-.workspace:has(.navigation-resize[data-dragging]), .workspace:has(.navigation-resize[data-dragging]) * { cursor: col-resize !important; user-select: none !important; }
 @media (forced-colors: active) { .navigation-resize:is(:hover, :focus-visible, [data-dragging])::after { background: Highlight; } }
 </style>

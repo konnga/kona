@@ -150,7 +150,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
         <template #default="{ draggedId }">
         <BPopover v-for="agent in entries" :key="agent.id" :open="opened[agent.id] ?? false" @update:open="opened[agent.id] = $event" :label="agent.name" :show-close="false" side="top" align="start" :width="320" class="agent-usage-popover">
           <template #trigger>
-            <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)" :title="buttonLabel(agent)"
+            <BButton variant="ghost" size="sm" class="agent-status-item" :data-current="agent.id === activeAgentId || undefined" :data-running="running(agent) || undefined" :data-stale="usage(agent)?.state === 'stale' || undefined" :data-agent="agent.id" :aria-label="buttonLabel(agent)"
               :data-sort-id="entries.length > 1 ? agent.id : undefined" :data-sort-group="entries.length > 1 ? 'agents' : undefined"
               :data-sort-source="draggedId === agent.id || undefined" :aria-keyshortcuts="entries.length > 1 ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined">
               <AgentIcon :agent="agent.id" /><span class="agent-status-name">{{ agent.name }}</span><span v-if="accountName(agent)" class="agent-status-account">{{ accountName(agent) }}</span>
@@ -255,7 +255,6 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
 .agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
 .agent-status-items .agent-status-item[data-sort-id] { cursor: pointer; }
-.agent-status-item[data-current], .agent-status-action.au-button[aria-current="page"], .agent-status-action.au-button[aria-pressed="true"] { color: var(--au-text); background: var(--au-selection-surface); }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 .agent-status-quota { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }

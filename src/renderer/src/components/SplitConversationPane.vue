@@ -443,7 +443,7 @@ defineExpose({
     </div>
 
     <div class="conversation-body">
-      <BScrollArea ref="scroll" :label="t('分屏会话内容')" class="conversation-scroll" @scroll="onScroll">
+      <BScrollArea ref="scroll" :label="t('分屏会话内容')" class="conversation-scroll" :data-welcome="(!displayedItems.length && !loading && !(transcript.source === 'native' && (transcript.loading || transcript.error || transcript.waitingForRuntime))) || undefined" @scroll="onScroll">
         <div v-if="(loading && !displayedItems.length) || (transcript.source === 'native' && transcript.loading)" class="native-transcript-actions">
           <BSpinner :label="t('正在读取会话')" size="sm" />
         </div>

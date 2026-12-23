@@ -47,6 +47,7 @@ import {
 } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { codeLanguage, loadCodeLanguage } from '../code-language'
+import { attachVirtualWheel, flushEditorMeasure } from '../virtual-wheel'
 import { workbenchPreferences } from '../workbench-preferences'
 import {
   copyEmptySelectionLine,
@@ -79,6 +80,7 @@ let hasDeferredChange = false
 let scrollRefreshFrame: number | undefined
 let gutterAnchorLine: number | null = null
 let stopGutterDrag: (() => void) | undefined
+let detachWheel: (() => void) | undefined
 
 function scheduleScrollRefresh() {
   if (scrollRefreshFrame !== undefined) return
@@ -504,6 +506,19 @@ onMounted(() => {
     }),
   })
   scrollTarget.value = editor.scrollDOM
+  detachWheel = attachVirtualWheel(editor.scrollDOM, {
+    isActive: () => Boolean(editor),
+    getViewport: () => editor?.scrollDOM,
+    getLineHeight: () => editor?.defaultLineHeight ?? 20,
+    onScrollTo: (nextTop, nextLeft) => {
+      if (!editor) return
+      scrollArea.value?.scrollTo({
+        top: nextTop,
+        ...(nextLeft !== undefined ? { left: nextLeft } : {}),
+      })
+      flushEditorMeasure(editor)
+    },
+  })
   if (!codeLanguage(props.path, props.text)) syncLanguage(props.path, props.text)
   if (props.range !== undefined) editor.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden')
   if (pendingReveal !== undefined) { const target = pendingReveal; pendingReveal = undefined; revealLine(target.line, target.column, target.endColumn) }
@@ -546,6 +561,8 @@ onUnmounted(() => {
   }
   stopGutterDrag?.()
   stopGutterDrag = undefined
+  detachWheel?.()
+  detachWheel = undefined
   scrollTarget.value = null
   languageGeneration++
   editor?.destroy()

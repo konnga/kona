@@ -17,6 +17,10 @@ import { workspaceFolderName } from '../workspace-tabs'
 import { GLOBAL_TERMINAL_SESSION_ID, type TerminalInfo } from '../../../shared/terminal'
 import type { Project, Session, Snapshot } from '../../../shared/protocol'
 import { projectWorkspace, workspaceProjectId, type WorkspaceContext } from '../../../shared/workspace'
+import { setDragCursor } from '../drag-cursor'
+
+const resizeCursorToken = Symbol('global-terminal-resize')
+const splitCursorToken = Symbol('global-terminal-split')
 
 interface GlobalTerminalPane {
   id: string
@@ -566,6 +570,7 @@ function startResize(event: PointerEvent) {
   startY = event.clientY
   startHeight = height.value
   dragging.value = true
+  setDragCursor(resizeCursorToken, 'row-resize')
   resizeHandle.value?.focus({ preventScroll: true })
   resizeHandle.value?.setPointerCapture(event.pointerId)
 }
@@ -577,6 +582,7 @@ function finishResize() {
   const id = pointerId
   pointerId = null
   dragging.value = false
+  setDragCursor(resizeCursorToken, null)
   if (id !== null && resizeHandle.value?.hasPointerCapture(id)) {
     resizeHandle.value.releasePointerCapture(id)
   }
@@ -630,6 +636,7 @@ function startSplitResize(tab: GlobalTerminalTab, index: number, event: PointerE
   splitStartLeft = ratios[index]!
   splitStartRight = ratios[index + 1]!
   splitDraggingIndex.value = index
+  setDragCursor(splitCursorToken, 'col-resize')
   splitTargetEl.focus({ preventScroll: true })
   splitTargetEl.setPointerCapture(event.pointerId)
 }
@@ -654,6 +661,7 @@ function finishSplitResize() {
   splitTabRef = null
   splitIndex = -1
   splitDraggingIndex.value = null
+  setDragCursor(splitCursorToken, null)
   if (id !== null && el?.hasPointerCapture(id)) {
     el.releasePointerCapture(id)
   }
@@ -1050,11 +1058,6 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
 .global-terminal-resize:focus-visible::after {
   height: 2px;
 }
-.workspace:has(.global-terminal-resize[data-dragging]),
-.workspace:has(.global-terminal-resize[data-dragging]) * {
-  cursor: row-resize !important;
-  user-select: none !important;
-}
 .global-terminal-header {
   display: flex;
   align-items: center;
@@ -1343,11 +1346,6 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   .global-terminal-split-handle:is(:hover, :focus-visible, [data-dragging])::after {
     background: Highlight;
   }
-}
-.workspace:has(.global-terminal-split-handle[data-dragging]),
-.workspace:has(.global-terminal-split-handle[data-dragging]) * {
-  cursor: col-resize !important;
-  user-select: none !important;
 }
 .global-terminal-spin {
   animation: global-terminal-spin 0.8s linear infinite;

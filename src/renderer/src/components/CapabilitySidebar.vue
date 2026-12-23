@@ -4,6 +4,9 @@ import { onBeforeUnmount, ref, type Component } from 'vue'
 import { BButton, BDisclosureGroup, BScrollArea } from '@buddy-ui/vue'
 import { Folder, FolderOpen, MessageSquare } from '@lucide/vue'
 import AgentIcon from './AgentIcon.vue'
+import { setDragCursor } from '../drag-cursor'
+
+const dragCursorToken = Symbol('cap-sidebar-resize')
 
 interface Choice { value: string; label: string; count?: number | undefined }
 interface ProjectChoice extends Choice { path: string; agents: Choice[] }
@@ -58,6 +61,7 @@ function onResizeDown(event: PointerEvent) {
   startX = event.clientX
   startWidth = props.width ?? resizeHandle.value?.parentElement?.getBoundingClientRect().width ?? 200
   dragging.value = true
+  setDragCursor(dragCursorToken, 'col-resize')
   resizeHandle.value?.focus({ preventScroll: true })
   resizeHandle.value?.setPointerCapture(event.pointerId)
 }
@@ -70,6 +74,7 @@ function finishResize() {
   const id = pointerId
   pointerId = null
   dragging.value = false
+  setDragCursor(dragCursorToken, null)
   if (id !== null && resizeHandle.value?.hasPointerCapture(id)) {
     resizeHandle.value.releasePointerCapture(id)
   }
@@ -300,10 +305,5 @@ onBeforeUnmount(finishResize)
 }
 .cap-sidebar-resize:focus-visible::after {
   width: 2px;
-}
-:global(.cap-workbench:has(.cap-sidebar-resize[data-dragging])),
-:global(.cap-workbench:has(.cap-sidebar-resize[data-dragging]) *) {
-  cursor: col-resize !important;
-  user-select: none !important;
 }
 </style>
