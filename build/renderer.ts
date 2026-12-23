@@ -12,7 +12,16 @@ const fileIconTheme = resolve(projectRoot, 'node_modules/material-icon-theme')
 
 function resolveBuddySourceRoots(): Record<string, string> {
   const roots: Record<string, string> = {}
+  const envRoot = process.env.BUDDY_UI_SRC?.trim()
+  const explicitBase = envRoot ? resolve(projectRoot, envRoot) : undefined
   for (const name of [...sourcePackages, 'tokens']) {
+    if (explicitBase) {
+      const candidate = resolve(explicitBase, 'packages', name)
+      if (existsSync(resolve(candidate, 'src'))) {
+        roots[name] = realpathSync(candidate)
+        continue
+      }
+    }
     const pkgDir = resolve(projectRoot, 'node_modules/@buddy-ui', name)
     if (!existsSync(pkgDir)) continue
     const real = realpathSync(pkgDir)
@@ -25,10 +34,14 @@ function resolveBuddySourceRoots(): Record<string, string> {
 export function rendererConfig(command: 'build' | 'serve'): UserConfig {
   const sourceRoots = resolveBuddySourceRoots()
   const linkedSourcePackages = sourcePackages.filter((name) => Boolean(sourceRoots[name]))
-  const aliases: AliasOptions = command === 'serve'
+  const useSourceAliases = command === 'serve' || Boolean(process.env.BUDDY_UI_SRC?.trim())
+  const aliases: AliasOptions = useSourceAliases
     ? [
         ...(sourceRoots.vue && existsSync(resolve(sourceRoots.vue, 'src/style.css'))
           ? [{ find: /^@buddy-ui\/vue\/styles$/, replacement: resolve(sourceRoots.vue, 'src/style.css') }]
+          : []),
+        ...(sourceRoots.tokens && existsSync(resolve(sourceRoots.tokens, 'src/tokens.css'))
+          ? [{ find: /^@buddy-ui\/tokens\/styles$/, replacement: resolve(sourceRoots.tokens, 'src/tokens.css') }]
           : []),
         ...linkedSourcePackages
           .filter((name) => existsSync(resolve(sourceRoots[name]!, 'src/index.ts')))
