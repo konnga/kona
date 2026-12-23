@@ -35,8 +35,8 @@ export class DshHistory implements NativeHistoryReader {
   }
   async list(cursor?: string, search?: string): Promise<NativeThreadPage> {
     const offset = listOffset(cursor), process = await this.ready()
-    const result = z.object({ sessions: z.array(infoSchema).max(30), more: z.boolean() }).parse(await process.request('list', { offset, ...(search?.trim() ? { search: search.trim() } : {}) }))
-    return { threads: result.sessions.map(thread), nextCursor: result.more ? String(offset + 30) : null }
+    const result = z.object({ sessions: z.array(infoSchema).max(30), more: z.boolean(), nextOffset: z.number().int().nonnegative().optional() }).parse(await process.request('list', { offset, ...(search?.trim() ? { search: search.trim() } : {}) }))
+    return { threads: result.sessions.map(thread), nextCursor: result.more ? String(result.nextOffset ?? offset + 30) : null }
   }
   async thread(id: string): Promise<NativeThread> {
     const result = thread((await (await this.ready()).request('info', { nativeId: id })).info)

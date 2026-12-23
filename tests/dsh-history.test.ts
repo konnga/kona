@@ -75,3 +75,48 @@ test('DSH native query retains explicit turn boundaries and completion without i
     assert.equal(tool?.state, 'pending'); assert.equal(tool?.tool?.status, 'unknown'); assert.equal(tool?.text, 'original recovery guidance')
   } finally { await reader.close(); rmSync(home, { recursive: true, force: true }) }
 })
+
+test('DSH history list hides blank and side sessions, recovers untitled titles from first user message, and paginates cleanly across blanks', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'kona-dsh-blank-'))), cwd = join(home, 'project'), command = join(home, 'dsh')
+  mkdirSync(cwd); copyFileSync('tests/fixtures/dsh-history-agent.mjs', command); chmodSync(command, 0o755)
+  const make = (id: string, extra: Record<string, unknown> = {}) => ({ header: { id, cwd, createdAt: 10 }, persisted: true, live: false, sizeBytes: 320, ...extra })
+  const blanks = Array.from({ length: 32 }, (_, i) => make(`blank-${i}`))
+  const side = { ...make('side-1', { title: '侧边对话' }), header: { id: 'side-1', cwd, createdAt: 10, origin: 'side' } }
+  const untitledReal = make('untitled-real')
+  const titledReals = Array.from({ length: 34 }, (_, i) => make(`real-${i}`, { title: `真实会话 ${i}` }))
+  const events: Record<string, unknown[]> = {
+    'untitled-real': [
+      { seq: 0, time: 11, type: 'permission/preset', data: { preset: 'workspace-write' } },
+      { seq: 1, time: 12, type: 'user/message', data: { source: { kind: 'context' }, content: [{ type: 'text', text: 'injected context' }] } },
+      { seq: 2, time: 15, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '修复装修单\n附件预览' }] } },
+      { seq: 3, time: 20, type: 'turn/start', data: { turn: 1 } },
+      { seq: 4, time: 50, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    ],
+  }
+  for (const blank of blanks) {
+    events[blank.header.id] = [
+      { seq: 0, time: 10, type: 'permission/preset', data: { preset: 'workspace-write' } },
+      { seq: 1, time: 10, type: 'sandbox/mode', data: { mode: 'workspace-write' } },
+      { seq: 2, time: 10, type: 'approval/policy', data: { policy: 'ask' } },
+    ]
+  }
+  writeFileSync(join(cwd, '.dsh-history-fixture.json'), JSON.stringify({ sessions: [...blanks, side, untitledReal, ...titledReals], events }))
+  const reader = new DshHistory(command, cwd)
+  try {
+    const page1 = await reader.list()
+    assert.equal(page1.threads.length, 30)
+    assert.equal(page1.threads[0]?.id, 'untitled-real')
+    assert.equal(page1.threads[0]?.title, '修复装修单 附件预览')
+    assert.equal(page1.threads[0]?.updatedAt, 50)
+    assert.ok(page1.nextCursor)
+    const page2 = await reader.list(page1.nextCursor!)
+    assert.equal(page2.threads.length, 5)
+    assert.equal(page2.nextCursor, null)
+    const ids = [...page1.threads, ...page2.threads].map(t => t.id)
+    assert.equal(new Set(ids).size, 35)
+    assert(!ids.some(id => id.startsWith('blank-') || id === 'side-1'))
+    const searched = await reader.list(undefined, '装修单')
+    assert.deepEqual(searched.threads.map(t => t.id), ['untitled-real'])
+    await assert.rejects(() => reader.read('side-1'), /不存在|所选目录/)
+  } finally { await reader.close(); rmSync(home, { recursive: true, force: true }) }
+})

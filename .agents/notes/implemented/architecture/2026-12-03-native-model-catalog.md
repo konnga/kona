@@ -12,7 +12,7 @@ Status: implemented
 
 同 Agent、工作目录和账号的并发读取合并，最多三项读取，纳入后台忙碌状态。读取期间拒绝改该 Agent 执行路径，关闭服务回收读取进程。目录读取限时三十秒，期间只启动临时运行时。
 
-Claude 使用 no-session-persistence，Codex 使用 ephemeral thread，Pi 使用 no-session，ZCode 使用 deferred session。ACP 的标准模型目录依赖 session/new，会初始化空原生会话，供应商可能保留其元数据，随后优先用 session/close 关闭。查询由用户主动打开 Codex 输入框的模型选择或点击「读取模型」「刷新模型」触发。
+Claude 使用 no-session-persistence，Codex 使用 ephemeral thread，Pi 使用 no-session，ZCode 使用 deferred session，DeepSeek Harness 探测与目录读取额外通过临时 `--patch` 将 `session-persistence-jsonl` 重定向到临时目录并禁用 `session-projection-cache`（进程退出后删除），避免在用户项目目录留下空原生会话。其他 ACP Agent 的标准模型目录依赖 session/new，供应商可能保留空会话元数据，随后优先用 session/close 关闭。查询由模型选择器读取或用户点击刷新触发。
 
 [ModelPicker](../../../../src/renderer/src/components/ModelPicker.vue)使用 Buddy UI 选择器，提供默认模型、原生候选和手动填写；未接入目录的 Agent 保留文本框。模型 ID 原样存入新会话并交给适配器，不解码 ACP value、不把标签当 ID。当前目录只缓存于界面内存，按 Agent、执行路径、版本、Kona 已知的账号上下文和项目隔离；关闭再打开设置可复用，切换 Agent／项目清除旧选择，迟到结果丢弃。列表失败不发任务、不自动改选模型。原生配置变化由用户刷新目录，真实任务仍由 Agent 最终校验可用性。
 

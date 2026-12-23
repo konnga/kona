@@ -23,7 +23,7 @@ loaded.apply({
     listSessions: async () => { log('listSessions'); return config().sessions },
     readTitleSnapshots: async ids => {
       log('readTitleSnapshots', { ids })
-      return ids.map(sessionId => { try { return { sessionId, status: 'fulfilled', value: { session: read(sessionId).session, title: { title: metadata(sessionId).title, updatedAt: 2 } } } } catch (reason) { return { sessionId, status: 'rejected', reason } } })
+      return ids.map(sessionId => { try { const row = metadata(sessionId); return { sessionId, status: 'fulfilled', value: { session: read(sessionId).session, ...(row.title !== undefined ? { title: { title: row.title, updatedAt: 2 } } : {}) } } } catch (reason) { return { sessionId, status: 'rejected', reason } } })
     },
     readSession: async id => { log('readSession', { id }); return read(id) },
   },

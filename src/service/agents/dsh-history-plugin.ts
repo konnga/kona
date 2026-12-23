@@ -14,12 +14,34 @@ export function apply(ctx) {
   const cwd = realpath(process.cwd())
   const ownError = message => Object.assign(new Error(message), { konaHistory: true })
   async function scoped(header, id) {
-    if (!header || typeof header.id !== 'string' || (id !== undefined && header.id !== id) || header.origin === 'subagent' || typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) return false
+    if (!header || typeof header.id !== 'string' || (id !== undefined && header.id !== id) || header.origin === 'subagent' || header.origin === 'side' || typeof header.cwd !== 'string' || !isAbsolute(header.cwd)) return false
     try { return await realpath(header.cwd) === await cwd } catch { return false }
   }
-  async function info(header, title) {
+  function hasConversation(events) {
+    return Array.isArray(events) && events.some(event => event.type === 'turn/start' || event.type === 'user/message' || event.type === 'assistant/message')
+  }
+  function fallbackTitle(events) {
+    if (!Array.isArray(events)) return ''
+    for (const event of events) {
+      if (event.type !== 'user/message') continue
+      const kind = event.data?.source?.kind
+      if (kind !== 'user' && kind !== 'user-rpc') continue
+      if (!Array.isArray(event.data?.content)) continue
+      const text = event.data.content
+        .filter(block => block && block.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (text) return text.slice(0, 200)
+    }
+    return ''
+  }
+  async function info(header, title, fallback) {
     if (!await scoped(header)) throw ownError('原生会话不存在或不属于所选目录。')
-    return { id: header.id, cwd: header.cwd, title: typeof title?.title === 'string' ? title.title.slice(0, 200) : '未命名会话', createdAt: header.createdAt, updatedAt: title?.updatedAt ?? header.createdAt }
+    const primary = typeof title?.title === 'string' ? title.title.trim() : ''
+    const secondary = typeof fallback === 'string' ? fallback.trim() : ''
+    return { id: header.id, cwd: header.cwd, title: (primary || secondary || '未命名会话').slice(0, 200), createdAt: header.createdAt, updatedAt: title?.updatedAt ?? header.createdAt }
   }
   async function metadata(id) {
     const metadata = await ctx.sessionPersistence.stat(id, { signal: lifetime.signal })
@@ -33,9 +55,23 @@ export function apply(ctx) {
     if (!await scoped(snapshot.session, id)) throw ownError('原生会话目录在读取期间发生变化。')
     if (snapshot.events.length > 20000) throw ownError('原生历史超过 20000 个事件，请在 DeepSeek Harness 中查看。')
     const title = snapshot.events.findLast(event => event.type === 'session/title')
-    const summary = await info(snapshot.session, title ? { ...title.data, updatedAt: title.time } : undefined)
+    const summary = await info(snapshot.session, title ? { ...title.data, updatedAt: title.time } : undefined, fallbackTitle(snapshot.events))
     summary.updatedAt = snapshot.events.at(-1)?.time ?? summary.updatedAt
     return { snapshot, summary }
+  }
+  async function summarizeRecord(record, title) {
+    // A corrupt title must not be presented as an empty but readable chat.
+    if (!title || title.status !== 'fulfilled') throw ownError('部分原生会话无法读取，请在 DeepSeek Harness 中检查记录。')
+    if (!await scoped(title.value.session, record.header.id)) throw ownError('原生会话目录在读取期间发生变化。')
+    const hasTitle = typeof title.value.title?.title === 'string' && title.value.title.title.trim().length > 0
+    if (hasTitle) return await info(title.value.session, title.value.title)
+    // Align with DSH desktop's blank filter: skip persisted sessions that never started a turn or recorded messages.
+    const snapshot = await ctx.sessionQuery.readSession(record.header.id)
+    if (!await scoped(snapshot.session, record.header.id)) throw ownError('原生会话目录在读取期间发生变化。')
+    if (!hasConversation(snapshot.events)) return null
+    const summary = await info(snapshot.session, title.value.title, fallbackTitle(snapshot.events))
+    summary.updatedAt = snapshot.events.at(-1)?.time ?? summary.updatedAt
+    return summary
   }
   function content(blocks) {
     if (!Array.isArray(blocks)) throw ownError('原生消息内容格式不兼容。')
@@ -107,20 +143,39 @@ export function apply(ctx) {
       if (records.length > 10000) throw ownError('原生会话数量超过读取上限，请在 DeepSeek Harness 中查看。')
       const selected = []
       for (const record of records) if (record.persisted && await scoped(record.header)) selected.push(record)
-      const candidates = search ? selected : selected.slice(offset, offset + 30)
-      if (search && candidates.length > 1000) throw ownError('此项目会话较多，请在 DeepSeek Harness 中搜索。')
-      for (const record of candidates) await metadata(record.header.id)
-      const titles = await ctx.sessionQuery.readTitleSnapshots(candidates.map(record => record.header.id), lifetime.signal)
-      const summaries = []
-      for (let i = 0; i < candidates.length; i++) {
-        const title = titles.find(value => value.sessionId === candidates[i].header.id)
-        // A corrupt title must not be presented as an empty but readable chat.
-        if (!title || title.status !== 'fulfilled') throw ownError('部分原生会话无法读取，请在 DeepSeek Harness 中检查记录。')
-        if (!await scoped(title.value.session, candidates[i].header.id)) throw ownError('原生会话目录在读取期间发生变化。')
-        summaries.push(await info(title.value.session, title.value.title))
+      if (search) {
+        if (selected.length > 1000) throw ownError('此项目会话较多，请在 DeepSeek Harness 中搜索。')
+        for (const record of selected) await metadata(record.header.id)
+        const titles = await ctx.sessionQuery.readTitleSnapshots(selected.map(record => record.header.id), lifetime.signal)
+        const summaries = []
+        for (const record of selected) {
+          const title = titles.find(value => value.sessionId === record.header.id)
+          const summary = await summarizeRecord(record, title)
+          if (summary) summaries.push(summary)
+        }
+        const found = summaries.filter(value => value.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+        const more = offset + 30 < found.length
+        return { sessions: found.slice(offset, offset + 30), more, ...(more ? { nextOffset: offset + 30 } : {}) }
       }
-      const found = search ? summaries.filter(value => value.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : summaries
-      return { sessions: search ? found.slice(offset, offset + 30) : found, more: search ? offset + 30 < found.length : offset + 30 < selected.length }
+      const summaries = []
+      let cursor = offset
+      while (cursor < selected.length && summaries.length < 30) {
+        const batch = selected.slice(cursor, cursor + 30)
+        for (const record of batch) await metadata(record.header.id)
+        const titles = await ctx.sessionQuery.readTitleSnapshots(batch.map(record => record.header.id), lifetime.signal)
+        for (let i = 0; i < batch.length; i++) {
+          cursor++
+          const record = batch[i]
+          const title = titles.find(value => value.sessionId === record.header.id)
+          const summary = await summarizeRecord(record, title)
+          if (summary) {
+            summaries.push(summary)
+            if (summaries.length >= 30) break
+          }
+        }
+      }
+      const more = cursor < selected.length
+      return { sessions: summaries, more, ...(more ? { nextOffset: cursor } : {}) }
     }
     if (!['info', 'messages', 'metrics', 'turn-metrics'].includes(frame.method)) throw ownError('此历史进程只支持只读查询。')
     if (typeof params.nativeId !== 'string' || !params.nativeId.length || params.nativeId.length > 1024) throw ownError('原生会话标识无效。')

@@ -7,6 +7,7 @@ import type { WorkbuddyAgent } from '../shared/workbuddy-account'
 import type { AgentProfiles } from './agent-profiles'
 import type { Launch } from './agents/driver'
 import { NativeAccountLogin, readNativeAccount } from './agents/native-account'
+import { prepareDshNativeProviderPatch } from './agents/dsh-providers'
 import { prepareWorkbuddyRuntime, workbuddyCredentialSchema, workbuddyEnvironment } from './agents/workbuddy'
 
 interface AccountHost {
@@ -150,6 +151,10 @@ export class AgentAccounts {
     const profile = profileId ? this.profiles.get(profileId) : null
     if (profile && profile.agentId !== agentId) throw new Error(t('账号与 Agent 不匹配。'))
     const launch: Launch = { command, cwd, nativeId, model: model || this.profiles.model(profileId), env: await this.profiles.environment(profileId, true), ...(probe ? { probe: true } : {}) }
+    if (agentId === 'dsh' && profile?.kind !== 'api' && !launch.env?.KONA_DSH_PATCH) {
+      const patchPath = await prepareDshNativeProviderPatch(this.home, launch.env)
+      if (patchPath) launch.env = { ...launch.env, KONA_DSH_PATCH: patchPath }
+    }
     if (isWorkbuddyAgent(agentId) && profile?.kind !== 'api') {
       const auth = this.workbuddyCredential(agentId, profileId)
       if (!auth) throw new Error(t('请先登录对应版本的 WorkBuddy 账号。'))

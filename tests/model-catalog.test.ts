@@ -199,3 +199,49 @@ test('ACP sessions switch models in place via Manager, persist session model, an
   } finally { await manager.close(); rmSync(home, { recursive: true, force: true }) }
 })
 
+test('DSH probe driver redirects session persistence to a temporary patch directory and cleans it up on exit', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-dsh-probe-patch-')), cwd = join(home, 'project'), command = join(home, 'dsh')
+  mkdirSync(cwd)
+  const providerPatch = join(home, 'providers.yaml')
+  writeFileSync(providerPatch, '[]')
+  const recordPath = join(home, 'argv.json')
+  writeFileSync(command, [
+    '#!/usr/bin/env node',
+    'import { createInterface } from "node:readline"',
+    'import { readFileSync, writeFileSync } from "node:fs"',
+    `const args = process.argv.slice(2)`,
+    'const patches = []',
+    'for (let i = 0; i < args.length; i++) if (args[i] === "--patch" && args[i + 1]) patches.push({ path: args[i + 1], body: JSON.parse(readFileSync(args[i + 1], "utf8")) })',
+    `writeFileSync(${JSON.stringify(recordPath)}, JSON.stringify({ args, patches, hasPatchEnv: "KONA_DSH_PATCH" in process.env }))`,
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const f = JSON.parse(line)',
+    '  if (f.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: f.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { close: {} } } } }) + "\\n")',
+    '  else if (f.method === "session/new") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: f.id, result: { sessionId: "ephemeral-1", configOptions: [{ id: "model", category: "model", type: "select", currentValue: "m1", options: [{ value: "m1", name: "M1" }] }] } }) + "\\n")',
+    '  else if (f.method === "session/close") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: f.id, result: {} }) + "\\n")',
+    '}',
+  ].join('\n'))
+  chmodSync(command, 0o755)
+  const driver = createDriver('dsh', { command, cwd, nativeId: null, model: '', probe: true, env: { KONA_DSH_PATCH: providerPatch } }, () => {})
+  let probePatchPath = ''
+  try {
+    await driver.ready()
+    assert.deepEqual(await driver.models(), [{ id: 'm1', name: 'M1', isDefault: true }])
+    const captured = JSON.parse(readFileSync(recordPath, 'utf8'))
+    assert.equal(captured.hasPatchEnv, false)
+    assert.equal(captured.patches.length, 2)
+    assert.equal(captured.patches[0].path, providerPatch)
+    probePatchPath = captured.patches[1].path
+    assert.equal(captured.patches[1].body[0].id, 'session-persistence-jsonl')
+    assert.equal(typeof captured.patches[1].body[0].config.root, 'string')
+    assert.deepEqual(captured.patches[1].body[1], { id: 'session-projection-cache', disabled: true })
+    assert.deepEqual(captured.patches[1].body[2], { id: 'acp', inject: ['acpAppStartup', 'credentials'] })
+  } finally {
+    driver.dispose()
+    await driver.process.closed
+    // Wait a tick for the closed.finally cleanup promise.
+    await new Promise(resolve => setTimeout(resolve, 50))
+    if (probePatchPath) assert.throws(() => readFileSync(probePatchPath))
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
