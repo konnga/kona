@@ -53,7 +53,7 @@ async function loadPreview() {
     preview.value = await window.desktop.orchestrationPreviewWorktreeMerge(targetPayload.value)
   } catch (cause) {
     preview.value = null
-    error.value = cause instanceof Error ? cause.message : t('读取 Worktree 状态失败。')
+    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : t('读取 Worktree 状态失败。')
   } finally {
     loading.value = false
   }
@@ -90,7 +90,7 @@ async function submitMerge() {
       toast.notify({ title: res.message, duration: 3000 })
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : t('合并 Worktree 分支失败，请检查 Git 状态。')
+    error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : t('合并 Worktree 分支失败，请检查 Git 状态。')
   } finally {
     merging.value = false
   }

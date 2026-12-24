@@ -1,13 +1,24 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge } from '@kona/shared/desktop'
 import { RuntimeUpdateRequiredError, type RuntimeCallDeferred } from '@kona/shared/runtime'
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']+': (?:Error: )?/
+
 async function runtimeCall<T>(request: unknown): Promise<T> {
-  const result = await ipcRenderer.invoke('runtime:call', request)
-  if (result && typeof result === 'object' && (result as RuntimeCallDeferred).konaRuntimeDeferred === true && typeof result.message === 'string') {
-    // contextBridge preserves message across realms; the marker distinguishes deferred work from real failures.
-    throw new RuntimeUpdateRequiredError(`[KONA_RUNTIME_UPDATE] ${result.message}`)
+  let result: unknown
+  try {
+    result = await ipcRenderer.invoke('runtime:call', request)
+  } catch (cause) {
+    if (cause instanceof Error) {
+      const cleaned = cause.message.replace(IPC_ERROR_PREFIX, '')
+      if (cleaned && cleaned !== cause.message) throw new Error(cleaned)
+    }
+    throw cause
   }
-  return result
+  if (result && typeof result === 'object' && (result as RuntimeCallDeferred).konaRuntimeDeferred === true && typeof (result as RuntimeCallDeferred).message === 'string') {
+    // contextBridge preserves message across realms; the marker distinguishes deferred work from real failures.
+    throw new RuntimeUpdateRequiredError(`[KONA_RUNTIME_UPDATE] ${(result as RuntimeCallDeferred).message}`)
+  }
+  return result as T
 }
 
 
@@ -107,10 +118,10 @@ const desktop: DesktopBridge = {
   sessionAttachedProjects: sessionId => runtimeCall({ method: 'phase3.attached-list', sessionId }),
   attachSessionProject: input => runtimeCall({ method: 'phase3.attached-add', input }),
   detachSessionProject: (sessionId, projectId) => runtimeCall({ method: 'phase3.attached-remove', sessionId, projectId }),
-  inboxList: (projectId, provider) => runtimeCall({ method: 'phase3.inbox-list', projectId, provider }),
-  inboxGitHubComments: (projectId, issueNumber) => runtimeCall({ method: 'phase3.inbox-gh-comments', projectId, issueNumber }),
+  inboxList: (projectId, provider, kind) => runtimeCall({ method: 'phase3.inbox-list', projectId, provider, ...(kind ? { kind } : {}) }),
+  inboxGitHubComments: (projectId, issueNumber, kind) => runtimeCall({ method: 'phase3.inbox-gh-comments', projectId, issueNumber, ...(kind ? { kind } : {}) }),
   inboxIssueImage: (projectId, url) => runtimeCall({ method: 'phase3.inbox-issue-image', projectId, url }),
-  inboxCommentGitHub: (projectId, issueNumber, body) => runtimeCall({ method: 'phase3.inbox-comment-gh', projectId, issueNumber, body }),
+  inboxCommentGitHub: (projectId, issueNumber, body, kind) => runtimeCall({ method: 'phase3.inbox-comment-gh', projectId, issueNumber, body, ...(kind ? { kind } : {}) }),
   inboxSaveGitHubToken: token => runtimeCall({ method: 'phase3.inbox-github-token', token }),
   inboxGitHubStatus: () => runtimeCall({ method: 'phase3.inbox-github-status' }),
   inboxSaveLinearKey: apiKey => runtimeCall({ method: 'phase3.inbox-linear-key', apiKey }),

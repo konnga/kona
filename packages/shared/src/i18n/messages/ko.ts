@@ -5937,5 +5937,17 @@ export const messages: Record<string, string> = {
   "仅支持复制普通文件或文件夹。": "일반 파일 또는 폴더만 복사할 수 있습니다.",
   "不能将文件夹复制到其自身或子目录中。": "폴더를 자기 자신이나 하위 폴더로 복사할 수 없습니다.",
   "不能移动工作区根目录。": "워크스페이스 루트 디렉터리는 이동할 수 없습니다.",
-  "不能将文件夹移动到其自身或子目录中。": "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다."
+  "不能将文件夹移动到其自身或子目录中。": "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.",
+  "GitHub 类型": "GitHub 유형",
+  "当前项目未关联 github.com 远端仓库，无法读取 GitHub Pull Requests。": "이 프로젝트는 github.com 원격 저장소에 연결되어 있지 않아 GitHub Pull Requests를 불러올 수 없습니다.",
+  "无法读取 {0} 的 Pull Requests（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。": "{0}의 Pull Requests를 불러올 수 없습니다(비공개 저장소인 경우 로컬 Git으로 로그인하거나 GitHub Token을 입력하세요).",
+  "当前仓库没有未关闭的 GitHub Pull Requests。": "현재 저장소에 열린 GitHub Pull Requests가 없습니다.",
+  "直连 GitHub API 读取 Pull Requests 失败：{0}": "GitHub API에서 Pull Requests를 불러오지 못했습니다: {0}",
+  "无效的 Pull Request 编号。": "유효하지 않은 Pull Request 번호입니다.",
+  "回写 GitHub Pull Request #{0}": "GitHub Pull Request #{0}에 댓글 기록",
+  "已评论到 GitHub Pull Request #{0}。": "GitHub Pull Request #{0}에 댓글을 남겼습니다.",
+  "已回写评论到 GitHub Pull Request": "GitHub Pull Request에 댓글을 남겼습니다",
+  "输入要写回 GitHub Pull Request 的评审意见或说明…": "GitHub Pull Request에 남길 리뷰 의견이나 설명을 입력하세요…",
+  "分支：{0} → {1}": "브랜치: {0} → {1}",
+  "活动终端": "활성 터미널"
 }

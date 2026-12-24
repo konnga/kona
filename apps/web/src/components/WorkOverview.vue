@@ -179,7 +179,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
               <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
                 <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
-                <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
+                <span v-if="entry.session.worktree" class="overview-tag">worktree</span>
                 <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
               </div>
               <BDisclosureGroup v-if="entry.pending.length > 1" :open="expanded[entry.session.id] ?? false" variant="plain" :label="t('其他待处理（{0}）', { 0: entry.pending.length - 1 })" @update:open="expanded[entry.session.id] = $event">
@@ -227,7 +227,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
               <p v-if="summary(entry)" class="overview-activity overview-activity-clamp" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
                 <span class="overview-meta-agent"><AgentIcon :agent="entry.session.agentId" /><span>{{ entry.project ? `${entry.project} · ${entry.agent}` : entry.agent }}</span></span>
-                <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
+                <span v-if="entry.session.worktree" class="overview-tag">worktree</span>
                 <span v-if="entry.session.updatedAt" class="overview-time">{{ formatRelativeTime(entry.session.updatedAt) }}</span>
               </div>
             </div>
@@ -252,7 +252,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
               <AgentIcon :agent="entry.session.agentId" />
               <button type="button" class="overview-row-title overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
               <span v-if="entry.task?.status === 'accepted'" class="overview-badge" data-tone="success">{{ t('已接受') }}</span>
-              <span v-if="entry.session.worktree" class="overview-tag">{{ t('独立副本') }}</span>
+              <span v-if="entry.session.worktree" class="overview-tag">worktree</span>
             </div>
             <div class="overview-recent-side">
               <div v-if="hasSecondaryRecentActions(entry)" class="overview-recent-actions">

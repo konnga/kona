@@ -513,6 +513,7 @@ export class PlatformGovernanceService {
           sessionState: matched?.state ?? null,
           dirty: dirtyCount > 0,
           dirtyCount,
+          hasActiveTerminal: this.hooks.hasActiveTerminal(entryPath),
           isMain,
           prunable: entry.prunable,
         })

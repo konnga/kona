@@ -149,6 +149,7 @@ export interface WorktreeRecord {
   sessionState: SessionState | null
   dirty: boolean
   dirtyCount: number
+  hasActiveTerminal?: boolean
   isMain: boolean
   prunable: boolean
 }

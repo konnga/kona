@@ -5937,5 +5937,17 @@ export const messages: Record<string, string> = {
   "仅支持复制普通文件或文件夹。": "Only regular files and folders can be copied.",
   "不能将文件夹复制到其自身或子目录中。": "Cannot copy a folder into itself or a subfolder.",
   "不能移动工作区根目录。": "Cannot move the workspace root directory.",
-  "不能将文件夹移动到其自身或子目录中。": "Cannot move a folder into itself or a subfolder."
+  "不能将文件夹移动到其自身或子目录中。": "Cannot move a folder into itself or a subfolder.",
+  "GitHub 类型": "GitHub Type",
+  "当前项目未关联 github.com 远端仓库，无法读取 GitHub Pull Requests。": "This project is not linked to a github.com remote repository to load GitHub Pull Requests.",
+  "无法读取 {0} 的 Pull Requests（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。": "Unable to load Pull Requests for {0} (for private repos, sign in with local Git or add a GitHub Token).",
+  "当前仓库没有未关闭的 GitHub Pull Requests。": "Current repository has no open GitHub Pull Requests.",
+  "直连 GitHub API 读取 Pull Requests 失败：{0}": "Failed to fetch Pull Requests via GitHub API: {0}",
+  "无效的 Pull Request 编号。": "Invalid Pull Request number.",
+  "回写 GitHub Pull Request #{0}": "Comment on GitHub Pull Request #{0}",
+  "已评论到 GitHub Pull Request #{0}。": "Commented on GitHub Pull Request #{0}.",
+  "已回写评论到 GitHub Pull Request": "Posted comment to GitHub Pull Request",
+  "输入要写回 GitHub Pull Request 的评审意见或说明…": "Enter review feedback or notes to post to this GitHub Pull Request…",
+  "分支：{0} → {1}": "Branch: {0} → {1}",
+  "活动终端": "Active terminal"
 }

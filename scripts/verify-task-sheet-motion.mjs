@@ -117,7 +117,7 @@ try {
   const first = await page.evaluate(async () => (await window.desktop.snapshot()).tasks[0])
   assert.equal(first.plan, '检查表单\n核对创建结果'); assert.equal(first.latestRun, null); assert(first.presets.template)
   await goal.fill('创建失败时保留草稿')
-  await choose('执行位置', '独立副本'); await create.click()
+  await choose('执行位置', 'worktree'); await create.click()
   await expect(sheet.getByRole('alert')).toBeVisible(); await expect(goal).toHaveValue('创建失败时保留草稿')
   assert.equal(await page.evaluate(async () => (await window.desktop.snapshot()).tasks.length), 1)
   await choose('执行位置', '当前目录')

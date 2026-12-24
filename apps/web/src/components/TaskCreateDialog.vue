@@ -57,7 +57,7 @@ const agentOptions = computed(() => agentList.value.map(agent => ({ value: agent
 const projectOptions = computed(() => props.snapshot.projects.map(project => ({ value: project.id, label: project.name })))
 const workspaceOptions = liveI18n(() => ([
   { value: 'current', label: t('当前目录') },
-  { value: 'isolated', label: t('独立副本') },
+  { value: 'isolated', label: 'worktree' },
 ]))
 const selectedAgent = computed(() => props.snapshot.agents.find(agent => agent.id === agentId.value))
 const supportsNativeHistory = computed(() => NATIVE_HISTORY_AGENTS.includes(agentId.value))

@@ -491,7 +491,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                         <Check v-if="item.ref === repository.currentRef" />
                       </span>
                       <span class="session-branch-name">{{ item.name }}</span>
-                      <span v-if="item.worktrees.length && item.ref !== repository.currentRef" class="session-branch-tag">{{ t('其他副本') }}</span>
+                      <span v-if="item.worktrees.length && item.ref !== repository.currentRef" class="session-branch-tag">worktree</span>
                       <code v-else class="session-branch-oid">{{ item.oid.slice(0, 7) }}</code>
                     </button>
                     <div v-if="item.ref === repository.currentRef && git.changed" class="session-branch-dirty">

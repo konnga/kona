@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { FolderGit2, RefreshCw, Trash2 } from '@lucide/vue'
-import { BButton, BCheckbox, BScrollArea, BSelectButton } from '@buddy-ui/vue'
+import { BAlert, BButton, BCheckbox, BScrollArea, BSelectButton } from '@buddy-ui/vue'
 import type { Snapshot } from '@kona/shared/protocol'
 import type { WorktreeRecord } from '@kona/shared/platform-governance'
 import { useAppToast } from '../toast'
@@ -19,6 +19,11 @@ const onlyCleanable = ref(false)
 const deleteBranch = ref(true)
 const busy = reactive(new Set<string>())
 
+function failure(cause: unknown, fallback: string): string {
+  if (!(cause instanceof Error)) return fallback
+  return cause.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '').trim() || fallback
+}
+
 async function refresh() {
   if (!window.desktop?.platformWorktrees) return
   loading.value = true
@@ -26,7 +31,7 @@ async function refresh() {
   try {
     records.value = await window.desktop.platformWorktrees()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : t('无法读取 Worktree 列表。')
+    error.value = failure(cause, t('无法读取 Worktree 列表。'))
   } finally {
     loading.value = false
   }
@@ -35,17 +40,21 @@ async function refresh() {
 const filtered = computed(() =>
   records.value.filter(item => {
     if (projectFilter.value !== 'all' && item.projectId !== projectFilter.value) return false
-    if (onlyCleanable.value) {
-      return !item.isMain && !item.dirty && (!item.sessionState || item.sessionState === 'idle' || item.sessionState === 'error')
-    }
+    if (onlyCleanable.value) return canPrune(item)
     return true
   }),
 )
 
+function pruneBlockReason(item: WorktreeRecord): string {
+  if (item.isMain) return t('不能删除项目主工作目录。')
+  if (item.sessionState && !['idle', 'error'].includes(item.sessionState)) return t('该 Worktree 关联的会话仍在运行，请先停止。')
+  if (item.hasActiveTerminal) return t('该 Worktree 仍有活动终端，请先关闭终端。')
+  if (item.dirty) return t('该 Worktree 包含未提交改动，请先处理或提交后再清理。')
+  return ''
+}
+
 function canPrune(item: WorktreeRecord): boolean {
-  if (item.isMain || item.dirty) return false
-  if (item.sessionState && !['idle', 'error'].includes(item.sessionState)) return false
-  return true
+  return !pruneBlockReason(item)
 }
 
 async function prune(item: WorktreeRecord) {
@@ -58,7 +67,7 @@ async function prune(item: WorktreeRecord) {
     await refresh()
     emit('changed')
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : t('清理 Worktree 失败。')
+    error.value = failure(cause, t('清理 Worktree 失败。'))
   } finally {
     busy.delete(item.path)
   }
@@ -82,7 +91,7 @@ onMounted(() => { void refresh() })
       <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
     </div>
 
-    <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+    <BAlert v-if="error" tone="danger" :title="error" closable :close-label="t('关闭')" @close="error = ''" />
 
     <BScrollArea :label="t('Worktree 列表')" class="worktree-scroll">
       <p v-if="!loading && !filtered.length" class="muted">{{ t('没有符合条件的 Worktree。') }}</p>
@@ -98,6 +107,7 @@ onMounted(() => { void refresh() })
               <span v-else-if="item.prunable" class="worktree-pill warn">{{ t('已失效') }}</span>
               <span v-else-if="item.dirty" class="worktree-pill warn">{{ item.dirtyCount }} {{ t('处未提交') }}</span>
               <span v-else class="worktree-pill ok">{{ t('干净') }}</span>
+              <span v-if="!item.isMain && item.hasActiveTerminal" class="worktree-pill warn">{{ t('活动终端') }}</span>
               <span v-if="item.sessionArchived" class="worktree-pill">{{ t('关联会话已归档') }}</span>
               <span v-else-if="!item.isMain && !item.sessionId" class="worktree-pill">{{ t('孤立副本') }}</span>
             </div>
@@ -110,6 +120,7 @@ onMounted(() => { void refresh() })
               v-if="!item.isMain"
               size="sm"
               variant="ghost"
+              :title="pruneBlockReason(item) || undefined"
               :disabled="!available || !canPrune(item) || busy.has(item.path)"
               @click="prune(item)"
             >

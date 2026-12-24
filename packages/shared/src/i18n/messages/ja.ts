@@ -5937,5 +5937,17 @@ export const messages: Record<string, string> = {
   "仅支持复制普通文件或文件夹。": "通常のファイルまたはフォルダーのみコピーできます。",
   "不能将文件夹复制到其自身或子目录中。": "フォルダーを自身またはサブフォルダーにコピーできません。",
   "不能移动工作区根目录。": "ワークスペースのルートディレクトリは移動できません。",
-  "不能将文件夹移动到其自身或子目录中。": "フォルダーを自身またはサブフォルダーに移動できません。"
+  "不能将文件夹移动到其自身或子目录中。": "フォルダーを自身またはサブフォルダーに移動できません。",
+  "GitHub 类型": "GitHub 種別",
+  "当前项目未关联 github.com 远端仓库，无法读取 GitHub Pull Requests。": "このプロジェクトは github.com のリモートリポジトリに紐付いていないため、GitHub Pull Requests を読み込めません。",
+  "无法读取 {0} 的 Pull Requests（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。": "{0} の Pull Requests を読み込めません（プライベートリポジトリの場合はローカル Git でサインインするか、GitHub Token を入力してください）。",
+  "当前仓库没有未关闭的 GitHub Pull Requests。": "現在のリポジトリに未解決の GitHub Pull Requests はありません。",
+  "直连 GitHub API 读取 Pull Requests 失败：{0}": "GitHub API から Pull Requests の読み込みに失敗しました：{0}",
+  "无效的 Pull Request 编号。": "無効な Pull Request 番号です。",
+  "回写 GitHub Pull Request #{0}": "GitHub Pull Request #{0} にコメントを書き戻す",
+  "已评论到 GitHub Pull Request #{0}。": "GitHub Pull Request #{0} にコメントしました。",
+  "已回写评论到 GitHub Pull Request": "GitHub Pull Request にコメントを送信しました",
+  "输入要写回 GitHub Pull Request 的评审意见或说明…": "GitHub Pull Request に書き戻すレビュー意見やメモを入力…",
+  "分支：{0} → {1}": "ブランチ：{0} → {1}",
+  "活动终端": "アクティブな端末"
 }

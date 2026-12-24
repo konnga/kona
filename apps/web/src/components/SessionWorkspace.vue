@@ -181,7 +181,7 @@ function tabProjectMenuItems(tab: WorkspaceTab): MenuEntry[] {
     const folder = workspaceFolderName(origin.cwd)
     items.push({
       id: 'project:origin',
-      label: originSession?.worktree ? `${folder} · ${t('独立副本')}` : folder,
+      label: originSession?.worktree ? `${folder} · worktree` : folder,
       checked: !override,
     })
   }

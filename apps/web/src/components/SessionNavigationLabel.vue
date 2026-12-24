@@ -92,7 +92,7 @@ const spinnerLabel = computed(() =>
     <AgentIcon v-if="!grouped || node.pinned" :agent="node.row.agentId" />
     <span class="session-link-copy"
       ><span class="session-title">{{ node.label }}</span
-      ><small v-if="row?.session?.worktree">{{ t('独立副本') }}</small></span
+      ><small v-if="row?.session?.worktree">worktree</small></span
     >
     <BSpinner v-if="active" size="sm" :label="spinnerLabel || t('会话运行中')" class="navigation-session-spinner" />
     <span
