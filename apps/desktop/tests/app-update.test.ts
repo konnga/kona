@@ -442,3 +442,95 @@ test('selectLocalizedReleaseNotes picks active language section and strips downl
   const legacyClean = selectLocalizedReleaseNotes(legacyBody, 'zh-CN')
   assert.equal(legacyClean, `## What's Changed\n* feat: add split panes`)
 })
+
+test('AppUpdaterService uses ETag 304 for background checks, honors foreground cooldown, and retries transient failures', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'kona-updater-etag-'))
+  try {
+    let clock = 1_700_000_000_000
+    let callCount = 0
+    const seenIfNoneMatch: Array<string | null> = []
+    let mode: 'fail-once' | 'up-to-date' | 'new-release' = 'fail-once'
+
+    const fetchMock = (async (_input: string | URL, init?: RequestInit) => {
+      callCount++
+      const headers = new Headers(init?.headers)
+      const etag = headers.get('if-none-match')
+      seenIfNoneMatch.push(etag)
+      if (mode === 'fail-once') {
+        mode = 'up-to-date'
+        throw new Error('fetch failed')
+      }
+      if (mode === 'up-to-date') {
+        if (etag === '"v0.1.0-etag"') {
+          return new Response(null, { status: 304 })
+        }
+        return new Response(JSON.stringify([
+          { tag_name: 'v0.1.0', name: 'Kona v0.1.0', body: '', draft: false, prerelease: false, assets: [] },
+        ]), { status: 200, headers: { 'content-type': 'application/json', etag: '"v0.1.0-etag"' } })
+      }
+      return new Response(JSON.stringify([
+        {
+          tag_name: 'v0.2.0',
+          name: 'Kona v0.2.0',
+          body: 'Fresh notes',
+          html_url: 'https://github.com/konnga/kona/releases/tag/v0.2.0',
+          draft: false,
+          prerelease: false,
+          assets: [
+            {
+              name: 'Kona-0.2.0-mac-arm64.dmg',
+              browser_download_url: 'https://github.com/konnga/kona/releases/download/v0.2.0/Kona-0.2.0-mac-arm64.dmg',
+            },
+          ],
+        },
+      ]), { status: 200, headers: { 'content-type': 'application/json', etag: '"v0.2.0-etag"' } })
+    }) as typeof fetch
+
+    const service = new AppUpdaterService({
+      currentVersion: '0.1.0',
+      userDataDir: join(root, 'userData'),
+      downloadsDir: join(root, 'downloads'),
+      platform: 'darwin',
+      arch: 'arm64',
+      isPackaged: true,
+      mode: 'manual',
+      now: () => clock,
+      initialDelayMs: 10,
+      checkIntervalMs: 60 * 60 * 1000,
+      foregroundCooldownMs: 30 * 60 * 1000,
+      foregroundDebounceMs: 10,
+      retryBackoffMs: [25],
+      fetchImpl: fetchMock,
+    })
+
+    await service.init()
+    // Initial check fails transiently, then backoff retry (25ms) succeeds and caches ETag.
+    await new Promise(resolve => setTimeout(resolve, 90))
+    assert.equal(callCount, 2)
+    assert.equal((await service.getState()).phase, 'up-to-date')
+
+    // Foreground focus within 30min cooldown is a pure in-memory no-op.
+    clock += 10 * 60 * 1000
+    service.notifyForegroundActivity()
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.equal(callCount, 2)
+
+    // After cooldown expires, foreground focus sends If-None-Match and handles 304 cleanly.
+    clock += 25 * 60 * 1000
+    service.notifyForegroundActivity()
+    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.equal(callCount, 3)
+    assert.equal(seenIfNoneMatch[2], '"v0.1.0-etag"')
+    assert.equal((await service.getState()).phase, 'up-to-date')
+
+    // Manual check bypasses If-None-Match to always inspect fresh release metadata.
+    mode = 'new-release'
+    const manual = await service.check({ manual: true })
+    assert.equal(seenIfNoneMatch[3], null)
+    assert.equal(manual.phase, 'available')
+    assert.equal(manual.availableVersion, '0.2.0')
+    service.close()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -22,12 +22,23 @@ import {
 } from '@kona/shared/app-update'
 import { t } from '@kona/shared/i18n'
 
-const CHECK_INITIAL_DELAY_MS = 12_000
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+const CHECK_INITIAL_DELAY_MS = 8_000
+const CHECK_INTERVAL_MS = 60 * 60 * 1000
+const FOREGROUND_CHECK_COOLDOWN_MS = 30 * 60 * 1000
+const FOREGROUND_CHECK_DEBOUNCE_MS = 1_500
+const FOREGROUND_RETRY_FLOOR_MS = 60 * 1000
+const RETRY_BACKOFF_MS = [2 * 60 * 1000, 10 * 60 * 1000, 30 * 60 * 1000] as const
 const REQUEST_TIMEOUT_MS = 15_000
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000
 const RELEASES_API_URL = `https://api.github.com/repos/${KONA_GITHUB_OWNER}/${KONA_GITHUB_REPO}/releases?per_page=10`
 const ALLOWED_RELEASE_HOST = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'codeload.github.com'])
+
+interface StoredUpdatePreferences extends Partial<AppUpdatePreferences> {
+  lastCheckedAt?: number
+  releasesEtag?: string
+  releasesEtagVersion?: string
+  releasesEtagPrerelease?: boolean
+}
 
 interface GitHubReleaseRecord {
   tag_name?: string
@@ -66,6 +77,12 @@ export interface AppUpdaterOptions {
   mode?: AppUpdateMode
   detectMode?: () => Promise<AppUpdateMode>
   disableAutoSchedule?: boolean
+  now?: () => number
+  initialDelayMs?: number
+  checkIntervalMs?: number
+  foregroundCooldownMs?: number
+  foregroundDebounceMs?: number
+  retryBackoffMs?: readonly number[]
   fetchImpl?: typeof fetch
   openExternal?: (url: string) => Promise<void>
   openPath?: (path: string) => Promise<string>
@@ -89,9 +106,14 @@ function sanitizeAssetFileName(name: string): string {
   return base
 }
 
-async function hashFileSha256(filePath: string): Promise<string> {
-  const content = await readFile(filePath)
-  return createHash('sha256').update(content).digest('hex')
+function hashFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256')
+    const stream = createReadStream(filePath)
+    stream.on('error', reject)
+    stream.on('data', chunk => hash.update(chunk))
+    stream.on('end', () => resolve(hash.digest('hex')))
+  })
 }
 
 function formatErrorMessage(error: unknown): string {
@@ -118,6 +140,12 @@ export class AppUpdaterService {
   private readonly onChange: ((state: AppUpdateState) => void) | undefined
   private readonly detectModeFn: () => Promise<AppUpdateMode>
   private readonly disableAutoSchedule: boolean
+  private readonly nowFn: () => number
+  private readonly initialDelayMs: number
+  private readonly checkIntervalMs: number
+  private readonly foregroundCooldownMs: number
+  private readonly foregroundDebounceMs: number
+  private readonly retryBackoffMs: readonly number[]
 
   private stateValue: AppUpdateState
   private modeResolved: Promise<AppUpdateMode> | null = null
@@ -130,8 +158,16 @@ export class AppUpdaterService {
   private lastCheckWasManual = false
   private downloadSilent = false
   private pendingChecksumsUrl: string | null = null
+  private lastCheckedAtMs: number | null = null
+  private lastAttemptAtMs = 0
+  private releasesEtag: string | null = null
+  private releasesEtagPrerelease = false
+  private consecutiveBackgroundFailures = 0
   private initialTimer: NodeJS.Timeout | undefined
   private intervalTimer: NodeJS.Timeout | undefined
+  private retryTimer: NodeJS.Timeout | undefined
+  private foregroundTimer: NodeJS.Timeout | undefined
+  private cleanupHooks: Array<() => void> = []
   private closed = false
 
   constructor(options: AppUpdaterOptions) {
@@ -148,6 +184,12 @@ export class AppUpdaterService {
     this.applyMacSelfReplaceFn = options.applyMacSelfReplace
     this.onChange = options.onChange
     this.disableAutoSchedule = options.disableAutoSchedule ?? false
+    this.nowFn = options.now ?? (() => Date.now())
+    this.initialDelayMs = options.initialDelayMs ?? CHECK_INITIAL_DELAY_MS
+    this.checkIntervalMs = options.checkIntervalMs ?? CHECK_INTERVAL_MS
+    this.foregroundCooldownMs = options.foregroundCooldownMs ?? FOREGROUND_CHECK_COOLDOWN_MS
+    this.foregroundDebounceMs = options.foregroundDebounceMs ?? FOREGROUND_CHECK_DEBOUNCE_MS
+    this.retryBackoffMs = options.retryBackoffMs ?? RETRY_BACKOFF_MS
     this.detectModeFn = options.detectMode ?? (async () => options.mode ?? 'manual')
 
     this.stateValue = {
@@ -192,14 +234,27 @@ export class AppUpdaterService {
   private async loadPreferences(): Promise<void> {
     try {
       const raw = await readFile(this.prefsPath, 'utf8')
-      const parsed = JSON.parse(raw) as Partial<AppUpdatePreferences>
+      const parsed = JSON.parse(raw) as StoredUpdatePreferences
+      const includePrerelease = typeof parsed.includePrerelease === 'boolean' ? parsed.includePrerelease : DEFAULT_APP_UPDATE_PREFERENCES.includePrerelease
       this.stateValue = {
         ...this.stateValue,
         preferences: {
           autoCheck: typeof parsed.autoCheck === 'boolean' ? parsed.autoCheck : DEFAULT_APP_UPDATE_PREFERENCES.autoCheck,
           autoDownload: typeof parsed.autoDownload === 'boolean' ? parsed.autoDownload : DEFAULT_APP_UPDATE_PREFERENCES.autoDownload,
-          includePrerelease: typeof parsed.includePrerelease === 'boolean' ? parsed.includePrerelease : DEFAULT_APP_UPDATE_PREFERENCES.includePrerelease,
+          includePrerelease,
         },
+      }
+      if (typeof parsed.lastCheckedAt === 'number' && Number.isFinite(parsed.lastCheckedAt) && parsed.lastCheckedAt > 0) {
+        this.lastCheckedAtMs = parsed.lastCheckedAt
+      }
+      if (
+        typeof parsed.releasesEtag === 'string'
+        && parsed.releasesEtag.trim().length > 0
+        && parsed.releasesEtagVersion === this.currentVersion
+        && parsed.releasesEtagPrerelease === includePrerelease
+      ) {
+        this.releasesEtag = parsed.releasesEtag.trim()
+        this.releasesEtagPrerelease = includePrerelease
       }
     } catch {
       // Missing or invalid preference file falls back to defaults.
@@ -209,7 +264,16 @@ export class AppUpdaterService {
   private async savePreferences(preferences: AppUpdatePreferences): Promise<void> {
     try {
       await mkdir(join(this.prefsPath, '..'), { recursive: true })
-      await writeFile(this.prefsPath, JSON.stringify(preferences, null, 2), 'utf8')
+      const payload: StoredUpdatePreferences = {
+        ...preferences,
+        ...(this.lastCheckedAtMs !== null ? { lastCheckedAt: this.lastCheckedAtMs } : {}),
+        ...(this.releasesEtag ? {
+          releasesEtag: this.releasesEtag,
+          releasesEtagVersion: this.currentVersion,
+          releasesEtagPrerelease: this.releasesEtagPrerelease,
+        } : {}),
+      }
+      await writeFile(this.prefsPath, JSON.stringify(payload, null, 2), 'utf8')
     } catch {
       // Ignore disk persistence errors.
     }
@@ -223,21 +287,95 @@ export class AppUpdaterService {
       if (!this.closed && this.stateValue.preferences.autoCheck) {
         void this.check({ manual: false }).catch(() => {})
       }
-    }, CHECK_INITIAL_DELAY_MS)
+    }, this.initialDelayMs)
     this.initialTimer.unref()
     this.intervalTimer = setInterval(() => {
       if (!this.closed && this.stateValue.preferences.autoCheck) {
         void this.check({ manual: false }).catch(() => {})
       }
-    }, CHECK_INTERVAL_MS)
+    }, this.checkIntervalMs)
     this.intervalTimer.unref()
+  }
+
+  private scheduleBackgroundRetry(): void {
+    if (this.closed || this.disableAutoSchedule || !this.isPackaged || !this.stateValue.preferences.autoCheck) return
+    if (this.consecutiveBackgroundFailures >= this.retryBackoffMs.length) return
+    const delay = this.retryBackoffMs[this.consecutiveBackgroundFailures]
+    this.consecutiveBackgroundFailures += 1
+    if (delay === undefined || delay <= 0) return
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      if (!this.closed && this.stateValue.preferences.autoCheck && !this.checkInFlight) {
+        void this.check({ manual: false }).catch(() => {})
+      }
+    }, delay)
+    this.retryTimer.unref()
+  }
+
+  private recordSuccessfulCheck(etag?: string | null): void {
+    this.consecutiveBackgroundFailures = 0
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = undefined
+    }
+    this.lastCheckedAtMs = this.nowFn()
+    if (etag !== undefined) {
+      this.releasesEtag = etag
+      this.releasesEtagPrerelease = this.stateValue.preferences.includePrerelease
+    }
+    void this.savePreferences(this.stateValue.preferences)
+  }
+
+  /**
+   * Called on window focus or system resume. Performs only an in-memory timestamp
+   * check so frequent focus switches have zero disk/network overhead; only when the
+   * cooldown has elapsed does it schedule a debounced silent check.
+   */
+  notifyForegroundActivity(): void {
+    if (
+      this.closed
+      || this.disableAutoSchedule
+      || !this.isPackaged
+      || !this.stateValue.preferences.autoCheck
+      || this.checkInFlight
+      || this.downloadInFlight
+      || this.initialTimer
+      || this.foregroundTimer
+      || this.stateValue.phase === 'downloading'
+      || this.stateValue.phase === 'downloaded'
+    ) {
+      return
+    }
+    const now = this.nowFn()
+    if (this.lastCheckedAtMs !== null && now - this.lastCheckedAtMs < this.foregroundCooldownMs) return
+    if (this.lastAttemptAtMs > 0 && now - this.lastAttemptAtMs < Math.min(FOREGROUND_RETRY_FLOOR_MS, this.foregroundCooldownMs)) return
+    this.foregroundTimer = setTimeout(() => {
+      this.foregroundTimer = undefined
+      if (!this.closed && this.stateValue.preferences.autoCheck && !this.checkInFlight) {
+        void this.check({ manual: false }).catch(() => {})
+      }
+    }, this.foregroundDebounceMs)
+    this.foregroundTimer.unref()
+  }
+
+  onClose(cleanup: () => void): void {
+    if (this.closed) {
+      cleanup()
+      return
+    }
+    this.cleanupHooks.push(cleanup)
   }
 
   private clearTimers(): void {
     if (this.initialTimer) clearTimeout(this.initialTimer)
     if (this.intervalTimer) clearInterval(this.intervalTimer)
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    if (this.foregroundTimer) clearTimeout(this.foregroundTimer)
     this.initialTimer = undefined
     this.intervalTimer = undefined
+    this.retryTimer = undefined
+    this.foregroundTimer = undefined
   }
 
   private patchState(patch: Partial<AppUpdateState>): void {
@@ -272,6 +410,9 @@ export class AppUpdaterService {
       includePrerelease: typeof patch.includePrerelease === 'boolean' ? patch.includePrerelease : this.stateValue.preferences.includePrerelease,
     }
     const prereleaseChanged = nextPrefs.includePrerelease !== this.stateValue.preferences.includePrerelease
+    if (prereleaseChanged) {
+      this.releasesEtag = null
+    }
     this.patchState({ preferences: nextPrefs })
     await this.savePreferences(nextPrefs)
     if (this.autoUpdaterPromise) {
@@ -400,6 +541,7 @@ export class AppUpdaterService {
   }
 
   private async runCheck(manual: boolean): Promise<AppUpdateState> {
+    this.lastAttemptAtMs = this.nowFn()
     this.patchState({ phase: 'checking', error: null })
     if (this.stateValue.mode === 'auto') {
       const updater = await this.ensureAutoUpdater()
@@ -408,8 +550,9 @@ export class AppUpdaterService {
           await updater.checkForUpdates()
           // If autoUpdater found a newer release, keep its state; otherwise enrich or keep up-to-date.
           if (this.stateValue.phase === 'checking') {
-            this.patchState({ phase: 'up-to-date', checkedAt: new Date().toISOString() })
+            this.patchState({ phase: 'up-to-date', checkedAt: new Date(this.nowFn()).toISOString() })
           }
+          this.recordSuccessfulCheck()
           if (this.stateValue.phase === 'available' && !manual && this.stateValue.preferences.autoDownload) {
             void this.download({ silent: true }).catch(() => {})
           }
@@ -417,9 +560,10 @@ export class AppUpdaterService {
         } catch (error) {
           if (!manual) {
             this.patchState({ phase: 'idle', error: null })
+            this.scheduleBackgroundRetry()
             return this.snapshot()
           }
-          this.patchState({ phase: 'error', error: formatErrorMessage(error), checkedAt: new Date().toISOString() })
+          this.patchState({ phase: 'error', error: formatErrorMessage(error), checkedAt: new Date(this.nowFn()).toISOString() })
           return this.snapshot()
         }
       }
@@ -432,13 +576,28 @@ export class AppUpdaterService {
 
   private async checkViaGithubReleases(manual: boolean): Promise<AppUpdateState> {
     try {
+      const useConditionalEtag = !manual
+        && Boolean(this.releasesEtag)
+        && this.releasesEtagPrerelease === this.stateValue.preferences.includePrerelease
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `Kona/${this.currentVersion}`,
+        ...(useConditionalEtag && this.releasesEtag ? { 'If-None-Match': this.releasesEtag } : {}),
+      }
       const response = await this.fetchImpl(RELEASES_API_URL, {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': `Kona/${this.currentVersion}`,
-        },
+        headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
+      const nowIso = new Date(this.nowFn()).toISOString()
+      if (response.status === 304 && useConditionalEtag) {
+        this.patchState({
+          phase: 'up-to-date',
+          checkedAt: nowIso,
+          error: null,
+        })
+        this.recordSuccessfulCheck()
+        return this.snapshot()
+      }
       if (!response.ok) {
         if (response.status === 404) {
           this.patchState({
@@ -452,13 +611,15 @@ export class AppUpdaterService {
             assetName: null,
             downloadedFilePath: null,
             progress: null,
-            checkedAt: new Date().toISOString(),
+            checkedAt: nowIso,
             error: null,
           })
+          this.recordSuccessfulCheck(null)
           return this.snapshot()
         }
         throw new Error(`HTTP ${response.status}`)
       }
+      const responseEtag = response.headers.get('etag')?.trim() || null
       const releases = await response.json() as unknown
       if (!Array.isArray(releases)) throw new Error('Invalid release response')
 
@@ -468,7 +629,6 @@ export class AppUpdaterService {
         .sort((a, b) => compareSemver(b.tag_name!, a.tag_name!))
 
       const latest = candidates[0]
-      const now = new Date().toISOString()
       if (!latest || !isNewerVersion(latest.tag_name!, this.currentVersion)) {
         this.pendingChecksumsUrl = null
         this.patchState({
@@ -482,9 +642,10 @@ export class AppUpdaterService {
           assetName: null,
           downloadedFilePath: null,
           progress: null,
-          checkedAt: now,
+          checkedAt: nowIso,
           error: null,
         })
+        this.recordSuccessfulCheck(responseEtag)
         return this.snapshot()
       }
 
@@ -520,9 +681,11 @@ export class AppUpdaterService {
         assetName: selected?.name ?? null,
         downloadedFilePath: null,
         progress: null,
-        checkedAt: now,
+        checkedAt: nowIso,
         error: null,
       })
+      // Never cache ETag when an update is available so subsequent checks can pick up edited notes or assets.
+      this.recordSuccessfulCheck(null)
       if (!manual && this.stateValue.preferences.autoDownload && downloadUrl && selected?.name) {
         void this.download({ silent: true }).catch(() => {})
       }
@@ -530,12 +693,13 @@ export class AppUpdaterService {
     } catch (error) {
       if (!manual) {
         this.patchState({ phase: 'idle', error: null })
+        this.scheduleBackgroundRetry()
         return this.snapshot()
       }
       this.patchState({
         phase: 'error',
         progress: null,
-        checkedAt: new Date().toISOString(),
+        checkedAt: new Date(this.nowFn()).toISOString(),
         error: formatErrorMessage(error),
       })
       return this.snapshot()
@@ -785,5 +949,9 @@ export class AppUpdaterService {
     this.clearTimers()
     this.activeDownloadAbort?.abort()
     this.activeDownloadAbort = null
+    for (const cleanup of this.cleanupHooks) {
+      try { cleanup() } catch { /* ignore listener cleanup errors */ }
+    }
+    this.cleanupHooks = []
   }
 }

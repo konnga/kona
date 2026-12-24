@@ -169,10 +169,14 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
 
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}" || true
           PREV_TAG="$(git tag --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)"
-          TAG_NOTES="$(git tag -l --format='%(contents)' "$TAG" | sed -e 's/[[:space:]]*$//' || true)"
-          if [ "$TAG_NOTES" = "Release $TAG" ] || [ "$TAG_NOTES" = "$TAG" ]; then
-            TAG_NOTES=""
+          TAG_NOTES=""
+          if [ "$(git for-each-ref --format='%(objecttype)' "refs/tags/${TAG}")" = "tag" ]; then
+            TAG_NOTES="$(git for-each-ref --format='%(contents)' "refs/tags/${TAG}" | sed -e 's/[[:space:]]*$//' || true)"
+            if [ "$TAG_NOTES" = "Release $TAG" ] || [ "$TAG_NOTES" = "$TAG" ]; then
+              TAG_NOTES=""
+            fi
           fi
           printf '%s' "$TAG_NOTES" > tag-notes.md
 

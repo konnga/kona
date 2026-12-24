@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import { z } from 'zod'
 import type { AppUpdateMode } from '@kona/shared/app-update'
 import { AppUpdaterService, type AutoUpdaterLike } from './app-updater'
@@ -134,6 +134,16 @@ export function registerAppUpdateIPC(): AppUpdaterService {
     checkCaller(event)
     const parsed = preferencesPatchSchema.parse(patch)
     return updater.setPreferences(parsed)
+  })
+
+  const handleForegroundActivity = () => {
+    updater.notifyForegroundActivity()
+  }
+  app.on('browser-window-focus', handleForegroundActivity)
+  powerMonitor.on('resume', handleForegroundActivity)
+  updater.onClose(() => {
+    app.off('browser-window-focus', handleForegroundActivity)
+    powerMonitor.off('resume', handleForegroundActivity)
   })
 
   void updater.init().catch(() => {})
