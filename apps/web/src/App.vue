@@ -16,6 +16,8 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provi
 import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
+import RuntimeTurnStatus from './components/RuntimeTurnStatus.vue'
+import type { SessionState } from '@kona/shared/protocol'
 import NativeSubagentBar from './components/NativeSubagentBar.vue'
 import { openSubagentViewKey } from './subagent-view'
 const NativeSubagentView = defineAsyncComponent(() => import('./components/NativeSubagentView.vue'))
@@ -607,6 +609,18 @@ const showNativeCurrentWork = computed(() => {
   const hasQuestions = !!transcript.currentWork?.questions.some(item => item.questionSet?.resolution === 'unconfirmed')
   const hasSubagents = !!transcript.currentWork?.subagents?.length
   return active || hasQuestions || hasSubagents
+})
+const latestSessionRun = computed(() => session.value ? snapshot.value.latestRuns?.find(run => run.sessionId === session.value!.id) : undefined)
+const runtimeTurnState = computed<SessionState | null>(() => {
+  if (showNativeCurrentWork.value || messageSearchOpen.value || recordView.value) return null
+  if (nativeTurnControl.value) return nativeTurnControl.value.stopping ? 'stopping' : 'running'
+  const state = session.value?.state
+  return state === 'starting' || state === 'running' || state === 'stopping' ? state : null
+})
+const runtimeTurnStartedAt = computed(() => {
+  if (nativeTurnControl.value) return transcript.activity?.startedAt ?? null
+  const run = latestSessionRun.value
+  return run && !run.endedAt ? run.startedAt : null
 })
 const selectedSubagentId = ref<string | null>(null)
 const sessionSubagents = computed(() =>
@@ -2090,8 +2104,8 @@ useWorkbenchShortcuts({
         <div class="conversation-header-actions">
           <BMenu v-if="session" :items="menuItems" @select="menu" @close-auto-focus="onSessionMenuClose"><ActionButton variant="ghost" size="sm" icon-only :label="t('会话操作')" side="bottom"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
           <ActionButton variant="ghost" size="sm" icon-only :label="t('浏览器')" :hint="t('打开浏览器')" side="bottom" :aria-pressed="workspaceOpen && workspaceView === 'browser' && (!isMultiPane || focusedPaneId === 'primary')" @click="focusPane('primary'); openBrowser()"><Globe aria-hidden="true" /></ActionButton>
-          <WorkspaceToggle v-if="!workspaceOpen || workspaceOverlayMode" :open="workspaceOpen && (!isMultiPane || focusedPaneId === 'primary')" @toggle="handlePaneWorkspaceToggle('primary')" />
           <ActionButton v-if="canAddSplitPane" variant="ghost" size="sm" icon-only :label="t('拆分对话面板')" shortcut="splitPane" side="bottom" @click="openInSplitPane()"><Columns2 aria-hidden="true" /></ActionButton>
+          <WorkspaceToggle v-if="!workspaceOpen || workspaceOverlayMode" :open="workspaceOpen && (!isMultiPane || focusedPaneId === 'primary')" @toggle="handlePaneWorkspaceToggle('primary')" />
           <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="zoomedPaneId === 'primary' ? t('还原分屏') : t('最大化分屏')" :hint="zoomedPaneId === 'primary' ? t('还原分屏') : t('最大化分屏')" side="bottom" @click="toggleZoomPane('primary')"><Minimize2 v-if="zoomedPaneId === 'primary'" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" /></ActionButton>
           <ActionButton v-if="isMultiPane" variant="ghost" size="sm" icon-only :label="t('关闭分屏')" :hint="t('关闭分屏')" side="bottom" @click="closePane('primary')"><X aria-hidden="true" /></ActionButton>
         </div>
@@ -2163,6 +2177,7 @@ useWorkbenchShortcuts({
           <ConversationTimeline ref="timeline" paged :following="followOutput" :agent-id="session?.agentId" :live-turn-id="liveCodexTurn" :pinned-questions="pinnedQuestionIds" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" :highlight-id="searchCurrent" :items="filteredItems" :scope="activeId" :ungrouped="recordView || messageSearchOpen" @answer="work.answer" @reference="referenceMessage" @fork="openFork" />
         </div>
         <div v-if="showNativeCurrentWork" class="transcript transcript-current-work"><NativeCurrentWork :work="transcript.currentWork" :activity="transcript.activity" :items="displayedItems" :agent-name="activeAgent?.name" :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined" :workspace="conversationWorkspace" /></div>
+        <div v-else-if="runtimeTurnState" class="transcript transcript-current-work"><RuntimeTurnStatus :key="activeId" :state="runtimeTurnState" :items="displayedItems" :agent-name="activeAgent?.name" :started-at="runtimeTurnStartedAt" /></div>
         <div v-if="runtimeRequests.length && !messageSearchOpen && !recordView" class="transcript"><section v-for="item in runtimeRequests" :key="item.id" class="pending-request" :data-pending-item="item.id" :data-request-id="item.requestId" :aria-label="t('待处理请求')" tabindex="-1"><ConversationItem :item="item" @answer="work.answer" /></section></div>
         </template>
       </BScrollArea>
@@ -2198,7 +2213,7 @@ useWorkbenchShortcuts({
           </div>
         </div>
         <NativeSubagentBar v-if="visibleSubagents.length" v-model="selectedSubagentId" :subagents="visibleSubagents" :main-running="!!liveCodexTurn" />
-        <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session || activeProject" :session="session" :project="activeProject ?? null" :sessions="snapshot.sessions" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="session ? snapshot.latestRuns?.find(run => run.sessionId === session!.id) : undefined" @changes="openWorkspace('commit')" />
+        <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session || activeProject" :session="session" :project="activeProject ?? null" :sessions="snapshot.sessions" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="latestSessionRun" @changes="openWorkspace('commit')" />
         <BScrollArea v-if="!session?.archived && planReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的计划引用')">
           <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">{{ t('计划第') }} {{ reference.line + 1 }} {{ t('行') }} <ArrowUpRight aria-hidden="true" /></BButton>
         </BScrollArea>

@@ -9,13 +9,14 @@ import ConversationItem from './ConversationItem.vue'
 import ConversationTimeline from './ConversationTimeline.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import NativeCurrentWork from './NativeCurrentWork.vue'
+import RuntimeTurnStatus from './RuntimeTurnStatus.vue'
 import SessionStatusBar from './SessionStatusBar.vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { openBrowserKey } from '../browser-context'
 import { AgentComposer, BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
 import { Columns2, Folder, Globe, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
-import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, Snapshot } from '@kona/shared/protocol'
+import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, SessionState, Snapshot } from '@kona/shared/protocol'
 import type { RuntimeStatus } from '@kona/shared/runtime'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 import { SCRATCH_PROJECT_ID, isScratchProject } from '@kona/shared/workspace'
@@ -177,6 +178,17 @@ const canCompose = computed(() => Boolean(
 ))
 
 const latestRun = computed(() => session.value ? props.snapshot.latestRuns?.find(run => run.sessionId === session.value!.id) : undefined)
+const runtimeTurnState = computed<SessionState | null>(() => {
+  if (showNativeCurrentWork.value) return null
+  if (nativeTurnControl.value) return nativeTurnControl.value.stopping ? 'stopping' : 'running'
+  const state = session.value?.state
+  return state === 'starting' || state === 'running' || state === 'stopping' ? state : null
+})
+const runtimeTurnStartedAt = computed(() => {
+  if (nativeTurnControl.value) return transcript.activity?.startedAt ?? null
+  const run = latestRun.value
+  return run && !run.endedAt ? run.startedAt : null
+})
 const refreshing = computed(() => loading.value || transcript.loading || transcript.waitingForRuntime)
 
 let disposed = false
@@ -428,8 +440,8 @@ defineExpose({
       </span>
       <div class="conversation-header-actions">
         <ActionButton variant="ghost" size="sm" icon-only :label="t('浏览器')" :hint="t('打开浏览器')" side="bottom" @click="emit('focus'); emit('openWorkspace', 'browser')"><Globe aria-hidden="true" /></ActionButton>
-        <WorkspaceToggle :open="focused && workspaceOpen" @toggle="emit('openWorkspace')" />
         <ActionButton v-if="canSplit" variant="ghost" size="sm" icon-only :label="t('拆分对话面板')" :hint="t('拆分对话面板')" side="bottom" @click="emit('split')"><Columns2 aria-hidden="true" /></ActionButton>
+        <WorkspaceToggle :open="focused && workspaceOpen" @toggle="emit('openWorkspace')" />
         <ActionButton variant="ghost" size="sm" icon-only :label="zoomed ? t('还原分屏') : t('最大化分屏')" :hint="zoomed ? t('还原分屏') : t('最大化分屏')" side="bottom" @click="emit('toggleZoom')">
           <Minimize2 v-if="zoomed" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
         </ActionButton>
@@ -516,6 +528,15 @@ defineExpose({
             :agent-name="activeAgent?.name"
             :native-context="session?.nativeId ? { projectId: session.projectId, agentId: session.agentId, nativeId: session.nativeId, sessionId: session.id } : undefined"
             :workspace="conversationWorkspace"
+          />
+        </div>
+        <div v-else-if="runtimeTurnState" class="transcript transcript-current-work">
+          <RuntimeTurnStatus
+            :key="sessionId"
+            :state="runtimeTurnState"
+            :items="displayedItems"
+            :agent-name="activeAgent?.name"
+            :started-at="runtimeTurnStartedAt"
           />
         </div>
         <div v-if="runtimeRequests.length" class="transcript">

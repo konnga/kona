@@ -39,10 +39,21 @@ const icon = computed(() => props.progress?.kind === 'thinking' ? Wrench : ({ co
 </template>
 <style scoped>
 .native-turn-status { display: grid; justify-items: start; gap: 4px; color: var(--au-text-secondary); font-size: 13px; min-height: 32px; padding-block: 8px; line-height: 20px; }
+.native-turn-status[data-state='running'] :deep(.au-spinner) { color: var(--au-accent); }
+.native-turn-status[data-state='running'] .native-progress-label,
+.native-turn-status[data-state='running'] .native-progress-status > span:first-of-type { font-weight: 500; color: var(--au-text); animation: native-turn-breathe 2.2s ease-in-out infinite; }
 .native-progress-activity, .native-progress-status { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
 .native-progress-status { align-items: center; }
 .native-turn-status time, .native-progress-tokens { font-variant-numeric: tabular-nums; flex: none; }
 .native-progress-icon { width: 16px; height: 16px; margin-top: 2px; flex: none; }
 .native-progress-label { flex: none; }
 .native-progress-text { overflow-wrap: anywhere; min-width: 0; }
+@keyframes native-turn-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.52; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .native-turn-status[data-state='running'] .native-progress-label,
+  .native-turn-status[data-state='running'] .native-progress-status > span:first-of-type { animation: none; }
+}
 </style>
