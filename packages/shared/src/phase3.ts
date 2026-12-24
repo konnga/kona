@@ -1,9 +1,9 @@
 import type { AttachedProject, AttachProjectInput } from './attached-projects'
-import type { InboxComment, InboxFetchResult, InboxProvider, LocalIdea, LocalIdeaStatus, SaveLocalIdeaInput } from './issue-inbox'
+import type { GitHubInboxKind, InboxComment, InboxFetchResult, InboxItemKind, InboxProvider, LocalIdea, LocalIdeaStatus, SaveLocalIdeaInput } from './issue-inbox'
 import type { CompanionStatus, RemoteHost, RemoteHostInput, RemoteRepoInfo } from './remote-hosts'
 
 export type { AttachedProject, AttachedProjectMode, AttachProjectInput } from './attached-projects'
-export type { InboxComment, InboxFetchResult, InboxIssue, InboxProvider, LocalIdea, LocalIdeaStatus, SaveLocalIdeaInput } from './issue-inbox'
+export type { GitHubInboxKind, InboxComment, InboxFetchResult, InboxIssue, InboxItemKind, InboxProvider, LocalIdea, LocalIdeaStatus, SaveLocalIdeaInput } from './issue-inbox'
 export type { CompanionStatus, RemoteHost, RemoteHostInput, RemoteRepoInfo } from './remote-hosts'
 
 export interface Phase3Bridge {
@@ -13,10 +13,10 @@ export interface Phase3Bridge {
   detachSessionProject(sessionId: string, projectId: string): Promise<AttachedProject[]>
 
   // Inbound issue inbox (Local ideas + GitHub via gh or REST API / Linear via GraphQL)
-  inboxList(projectId: string, provider: InboxProvider): Promise<InboxFetchResult>
-  inboxGitHubComments(projectId: string, issueNumber: string): Promise<{ comments: InboxComment[]; note: string }>
+  inboxList(projectId: string, provider: InboxProvider, kind?: GitHubInboxKind): Promise<InboxFetchResult>
+  inboxGitHubComments(projectId: string, issueNumber: string, kind?: InboxItemKind): Promise<{ comments: InboxComment[]; note: string }>
   inboxIssueImage(projectId: string, url: string): Promise<{ dataUrl: string } | null>
-  inboxCommentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }>
+  inboxCommentGitHub(projectId: string, issueNumber: string, body: string, kind?: InboxItemKind): Promise<{ ok: boolean; message: string }>
   inboxSaveGitHubToken(token: string): Promise<{ configured: boolean }>
   inboxGitHubStatus(): Promise<{ configured: boolean }>
   inboxSaveLinearKey(apiKey: string): Promise<{ configured: boolean }>

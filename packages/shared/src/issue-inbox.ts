@@ -1,4 +1,6 @@
 export type InboxProvider = 'github' | 'linear'
+export type GitHubInboxKind = 'issues' | 'pulls'
+export type InboxItemKind = 'issue' | 'pull_request'
 export type LocalIdeaStatus = 'open' | 'promoted' | 'archived'
 
 export interface LocalIdea {
@@ -24,6 +26,7 @@ export interface SaveLocalIdeaInput {
 export interface InboxIssue {
   id: string
   provider: InboxProvider
+  kind?: InboxItemKind | undefined
   number: string
   title: string
   body: string
@@ -33,10 +36,18 @@ export interface InboxIssue {
   author: string
   updatedAt: string
   projectId: string
+  draft?: boolean | undefined
+  headRef?: string | undefined
+  baseRef?: string | undefined
+  additions?: number | undefined
+  deletions?: number | undefined
+  changedFiles?: number | undefined
+  reviewDecision?: string | undefined
 }
 
 export interface InboxFetchResult {
   provider: InboxProvider
+  kind?: GitHubInboxKind | undefined
   issues: InboxIssue[]
   note: string
 }

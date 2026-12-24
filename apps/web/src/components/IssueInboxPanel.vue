@@ -11,6 +11,8 @@ import {
   Eye,
   FileText,
   Folder,
+  GitBranch,
+  GitPullRequest,
   Image as ImageIcon,
   Inbox,
   KeyRound,
@@ -24,7 +26,7 @@ import {
 } from '@lucide/vue'
 import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSheet, BSkeleton, BTextArea, BTextField } from '@buddy-ui/vue'
 import type { Snapshot } from '@kona/shared/protocol'
-import type { InboxComment, InboxIssue, InboxProvider, LocalIdea, LocalIdeaStatus } from '@kona/shared/phase3'
+import type { GitHubInboxKind, InboxComment, InboxIssue, InboxProvider, LocalIdea, LocalIdeaStatus } from '@kona/shared/phase3'
 import { agentCanStart } from '@kona/shared/agent-setup'
 import { markdownExcerpt } from '../markdown'
 import MarkdownMessage from './MarkdownMessage.vue'
@@ -44,9 +46,14 @@ const toast = useAppToast()
 const source = ref<InboxSource>('local')
 const sourceOptions = liveI18n(() => ([
   { value: 'local', label: t('灵感') },
-  { value: 'github', label: 'GitHub Issues' },
+  { value: 'github', label: 'GitHub' },
   { value: 'linear', label: 'Linear' },
 ]))
+const githubKind = ref<GitHubInboxKind>('issues')
+const githubKindOptions = [
+  { value: 'issues', label: 'Issues' },
+  { value: 'pulls', label: 'Pull Requests' },
+] as const
 
 // External issues state (GitHub / Linear)
 const projectId = ref(props.snapshot.projects[0]?.id ?? '')
@@ -54,6 +61,7 @@ const query = ref('')
 const issues = ref<InboxIssue[]>([])
 const note = ref('')
 const loading = ref(false)
+let listLoadGeneration = 0
 const linearConfigured = ref(false)
 const linearKeyDraft = ref('')
 const githubTokenConfigured = ref(false)
@@ -132,7 +140,7 @@ const filteredIssues = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return issues.value
   return issues.value.filter(i =>
-    `${i.number} ${i.title} ${i.body} ${i.labels.join(' ')} ${i.author}`.toLowerCase().includes(q),
+    `${i.number} ${i.title} ${i.body} ${i.labels.join(' ')} ${i.author} ${i.headRef ?? ''} ${i.baseRef ?? ''}`.toLowerCase().includes(q),
   )
 })
 
@@ -153,10 +161,15 @@ const openIdeaCount = computed(() => ideas.value.filter(i => i.status === 'open'
 const noteInfo = computed(() => {
   const raw = note.value.trim()
   if (!raw) return null
-  if (/未关闭的 GitHub Issues|没有活跃的未完成事项/.test(raw)) {
+  const emptyNotes = new Set([
+    t('当前仓库没有未关闭的 GitHub Issues。'),
+    t('当前仓库没有未关闭的 GitHub Pull Requests。'),
+    t('Linear 中没有活跃的未完成事项。'),
+  ])
+  if (emptyNotes.has(raw) || /未关闭的 GitHub (Issues|Pull Requests)|没有活跃的未完成事项/.test(raw)) {
     return { title: t('暂无未关闭事项'), detail: raw, needsGithubToken: false }
   }
-  const needsGithubToken = source.value === 'github' && /GitHub Token|私有仓库|无权访问|匿名限流/.test(raw)
+  const needsGithubToken = source.value === 'github' && /GitHub Token|私有仓库|无权访问|匿名限流|private|permission|rate limit/i.test(raw)
   return { title: t('无法同步事项'), detail: raw, needsGithubToken }
 })
 
@@ -240,7 +253,7 @@ async function refreshDetailComments(issue: InboxIssue) {
   detailCommentsLoading.value = true
   detailCommentsNote.value = ''
   try {
-    const res = await window.desktop.inboxGitHubComments(issue.projectId, issue.number)
+    const res = await window.desktop.inboxGitHubComments(issue.projectId, issue.number, issue.kind)
     if (seq !== detailLoadGeneration) return
     detailComments.value = res.comments
     detailCommentsNote.value = res.note
@@ -261,8 +274,9 @@ async function sendDetailComment() {
   if (!issue || !detailCommentText.value.trim() || !window.desktop?.inboxCommentGitHub) return
   detailCommenting.value = true
   try {
-    const res = await window.desktop.inboxCommentGitHub(issue.projectId, issue.number, detailCommentText.value)
-    toast.notify({ title: res.ok ? t('已回写评论到 GitHub Issue') : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
+    const res = await window.desktop.inboxCommentGitHub(issue.projectId, issue.number, detailCommentText.value, issue.kind)
+    const successTitle = issue.kind === 'pull_request' ? t('已回写评论到 GitHub Pull Request') : t('已回写评论到 GitHub Issue')
+    toast.notify({ title: res.ok ? successTitle : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
     if (res.ok) {
       detailCommentText.value = ''
       await refreshDetailComments(issue)
@@ -312,25 +326,30 @@ async function refreshIdeas() {
 async function refreshExternal() {
   if (source.value === 'local') return
   if (!projectId.value || !window.desktop?.inboxList) return
+  const seq = ++listLoadGeneration
+  const currentSource = source.value
+  const currentKind = currentSource === 'github' ? githubKind.value : undefined
   loading.value = true
   note.value = ''
   try {
-    if (source.value === 'linear') {
+    if (currentSource === 'linear') {
       linearConfigured.value = (await window.desktop.inboxLinearStatus()).configured
-    } else if (source.value === 'github' && window.desktop.inboxGitHubStatus) {
+    } else if (currentSource === 'github' && window.desktop.inboxGitHubStatus) {
       githubTokenConfigured.value = (await window.desktop.inboxGitHubStatus()).configured
     }
-    const res = await window.desktop.inboxList(projectId.value, source.value)
+    const res = await window.desktop.inboxList(projectId.value, currentSource, currentKind)
+    if (seq !== listLoadGeneration) return
     issues.value = res.issues
     note.value = res.note
     for (const issue of res.issues) {
       loadRemoteImages(issue.projectId, issuePreviewImages(issue.body))
     }
   } catch (cause) {
+    if (seq !== listLoadGeneration) return
     note.value = cleanError(cause, t('读取收件箱失败。'))
     issues.value = []
   } finally {
-    loading.value = false
+    if (seq === listLoadGeneration) loading.value = false
   }
 }
 
@@ -483,11 +502,15 @@ async function promoteToTask(issue: InboxIssue) {
   if (!window.desktop?.createTask) return
   const agent = props.snapshot.agents.find(a => a.supported && agentCanStart(a))?.id ?? 'codex'
   try {
+    const baseGoal = t('来源：{0}\n\n{1}', { 0: issue.url, 1: issue.body || issue.title })
+    const goal = issue.kind === 'pull_request' && issue.headRef && issue.baseRef
+      ? `${t('分支：{0} → {1}', { 0: issue.headRef, 1: issue.baseRef })}\n${baseGoal}`
+      : baseGoal
     const task = await window.desktop.createTask({
       projectId: issue.projectId,
       agentId: agent,
       title: `${issue.number} ${issue.title}`.slice(0, 180),
-      goal: t('来源：{0}\n\n{1}', { 0: issue.url, 1: issue.body || issue.title }),
+      goal,
       plan: '',
       isolated: true,
       historyMode: 'local',
@@ -505,8 +528,10 @@ async function sendComment() {
   if (!commentIssue.value || !commentText.value.trim() || !window.desktop?.inboxCommentGitHub) return
   commenting.value = true
   try {
-    const res = await window.desktop.inboxCommentGitHub(commentIssue.value.projectId, commentIssue.value.number, commentText.value)
-    toast.notify({ title: res.ok ? t('已回写评论到 GitHub Issue') : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
+    const target = commentIssue.value
+    const res = await window.desktop.inboxCommentGitHub(target.projectId, target.number, commentText.value, target.kind)
+    const successTitle = target.kind === 'pull_request' ? t('已回写评论到 GitHub Pull Request') : t('已回写评论到 GitHub Issue')
+    toast.notify({ title: res.ok ? successTitle : t('回写失败'), description: res.message, tone: res.ok ? 'success' : 'error', duration: 4000 })
     if (res.ok) {
       commentIssue.value = null
       commentText.value = ''
@@ -521,13 +546,30 @@ function openExternal(url: string) {
 }
 
 watch(source, () => {
+  listLoadGeneration++
   query.value = ''
   issues.value = []
   note.value = ''
+  commentIssue.value = null
+  commentText.value = ''
   void refresh()
 })
+watch(githubKind, () => {
+  if (source.value !== 'github') return
+  listLoadGeneration++
+  issues.value = []
+  note.value = ''
+  commentIssue.value = null
+  commentText.value = ''
+  void refreshExternal()
+})
 watch(projectId, () => {
-  if (source.value !== 'local') void refreshExternal()
+  if (source.value !== 'local') {
+    listLoadGeneration++
+    commentIssue.value = null
+    commentText.value = ''
+    void refreshExternal()
+  }
 })
 watch(() => props.refreshKey, () => {
   void refreshIdeas()
@@ -743,6 +785,13 @@ onMounted(() => { void refresh() })
     </template>
 
     <template v-else>
+      <div v-if="source === 'github'" class="inbox-subbar">
+        <BSegmentedControl
+          v-model="githubKind"
+          :label="t('GitHub 类型')"
+          :options="githubKindOptions"
+        />
+      </div>
       <div v-if="source === 'github' && githubTokenOpen" class="inbox-linear-bar settings-card">
         <BTextField v-model="githubTokenDraft" type="password" label="GitHub Personal Access Token" hidden-label :placeholder="githubTokenConfigured ? t('已配置 GitHub Token（输入新令牌覆盖，留空保存可清除）') : t('输入 GitHub Token (ghp_... / github_pat_...)，可选')" />
         <BButton size="sm" :disabled="!available" @click="saveGitHubToken">{{ t('保存密钥') }}</BButton>
@@ -785,8 +834,18 @@ onMounted(() => { void refresh() })
           <p v-if="note" class="muted inbox-note" role="status">{{ note }}</p>
           <div v-for="issue in filteredIssues" :key="issue.id" class="inbox-row">
             <div class="inbox-row-top">
-              <code class="inbox-num">{{ issue.number }}</code>
+              <code class="inbox-num" :class="{ 'inbox-num-pr': issue.kind === 'pull_request' }">
+                <GitPullRequest v-if="issue.kind === 'pull_request'" aria-hidden="true" />{{ issue.number }}
+              </code>
               <button type="button" class="inbox-title-link" @click="openIssueDetail(issue)">{{ issue.title }}</button>
+              <span v-if="issue.draft" class="sheet-pill">Draft</span>
+              <span v-if="issue.headRef && issue.baseRef" class="inbox-branch-pill">
+                <GitBranch aria-hidden="true" />{{ issue.headRef }} → {{ issue.baseRef }}
+              </span>
+              <span v-if="typeof issue.additions === 'number' || typeof issue.deletions === 'number'" class="inbox-diff-stat">
+                <span class="inbox-diff-add">+{{ issue.additions ?? 0 }}</span>
+                <span class="inbox-diff-del">-{{ issue.deletions ?? 0 }}</span>
+              </span>
               <span v-if="issueImageCount(issue.body)" class="idea-project-pill">
                 <ImageIcon aria-hidden="true" />{{ issueImageCount(issue.body) }}
               </span>
@@ -815,7 +874,12 @@ onMounted(() => { void refresh() })
               <BButton size="sm" variant="ghost" @click="openExternal(issue.url)"><ExternalLink aria-hidden="true" />{{ t('打开原链接') }}</BButton>
             </div>
             <form v-if="commentIssue?.id === issue.id" class="inbox-comment-form" @submit.prevent="sendComment">
-              <BTextArea v-model="commentText" :label="t('评论内容')" :placeholder="t('输入要写回 GitHub Issue 的进展或说明…')" :rows="3" />
+              <BTextArea
+                v-model="commentText"
+                :label="t('评论内容')"
+                :placeholder="issue.kind === 'pull_request' ? t('输入要写回 GitHub Pull Request 的评审意见或说明…') : t('输入要写回 GitHub Issue 的进展或说明…')"
+                :rows="3"
+              />
               <div class="inbox-comment-actions">
                 <BButton size="sm" variant="primary" type="submit" :disabled="commenting || !commentText.trim()"><Send aria-hidden="true" />{{ t('发送评论') }}</BButton>
                 <BButton size="sm" variant="ghost" type="button" @click="commentIssue = null">{{ t('取消') }}</BButton>
@@ -835,7 +899,15 @@ onMounted(() => { void refresh() })
     >
       <div v-if="detailIssue" class="inbox-detail">
         <div class="inbox-detail-meta">
-          <span class="sheet-pill" data-tone="accent">{{ detailIssue.state }}</span>
+          <span class="sheet-pill" data-tone="accent">{{ detailIssue.draft ? 'Draft' : detailIssue.state }}</span>
+          <span v-if="detailIssue.headRef && detailIssue.baseRef" class="inbox-branch-pill">
+            <GitBranch aria-hidden="true" />{{ detailIssue.headRef }} → {{ detailIssue.baseRef }}
+          </span>
+          <span v-if="typeof detailIssue.additions === 'number' || typeof detailIssue.deletions === 'number'" class="inbox-diff-stat">
+            <span class="inbox-diff-add">+{{ detailIssue.additions ?? 0 }}</span>
+            <span class="inbox-diff-del">-{{ detailIssue.deletions ?? 0 }}</span>
+            <span v-if="typeof detailIssue.changedFiles === 'number'" class="muted">· {{ detailIssue.changedFiles }} {{ t('个文件') }}</span>
+          </span>
           <span v-if="detailIssue.author" class="muted">{{ detailIssue.author }}</span>
           <span v-if="detailIssue.updatedAt" class="muted">{{ formatTime(detailIssue.updatedAt) }}</span>
           <span v-for="label in detailIssue.labels" :key="label" class="inbox-label">{{ label }}</span>
@@ -910,7 +982,13 @@ onMounted(() => { void refresh() })
           </div>
 
           <form class="inbox-comment-form" @submit.prevent="sendDetailComment">
-            <BTextArea v-model="detailCommentText" :label="t('发表评论')" :placeholder="t('输入要写回 GitHub Issue 的进展或说明…')" :rows="3" :disabled="detailCommenting || !available" />
+            <BTextArea
+              v-model="detailCommentText"
+              :label="t('发表评论')"
+              :placeholder="detailIssue.kind === 'pull_request' ? t('输入要写回 GitHub Pull Request 的评审意见或说明…') : t('输入要写回 GitHub Issue 的进展或说明…')"
+              :rows="3"
+              :disabled="detailCommenting || !available"
+            />
             <div class="inbox-comment-actions">
               <BButton size="sm" variant="primary" type="submit" :disabled="detailCommenting || !available || !detailCommentText.trim()">
                 <Send aria-hidden="true" />{{ t('发送评论') }}
@@ -935,6 +1013,7 @@ onMounted(() => { void refresh() })
 .inbox-panel { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
 .inbox-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inbox-toolbar .au-search-field { flex: 1; min-width: 160px; }
+.inbox-subbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inbox-linear-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
 .inbox-linear-bar > :first-child { flex: 1; min-width: 0; }
 .idea-composer { display: grid; gap: 10px; padding: 12px 14px; }
@@ -976,6 +1055,21 @@ onMounted(() => { void refresh() })
 }
 .idea-project-pill svg { width: 12px; height: 12px; flex: none; }
 .inbox-num { padding: 1px 6px; border-radius: 5px; background: var(--au-surface-muted); font: 12px var(--au-font-mono); }
+.inbox-num-pr { display: inline-flex; align-items: center; gap: 4px; }
+.inbox-num-pr svg { width: 12px; height: 12px; flex: none; color: var(--au-text-secondary); }
+.inbox-branch-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px; border-radius: 999px;
+  background: var(--au-surface-muted); color: var(--au-text-secondary);
+  font: 11.5px var(--au-font-mono); max-width: 100%; overflow-wrap: anywhere;
+}
+.inbox-branch-pill svg { width: 12px; height: 12px; flex: none; }
+.inbox-diff-stat {
+  display: inline-flex; align-items: center; gap: 4px;
+  font: 11.5px var(--au-font-mono); white-space: nowrap;
+}
+.inbox-diff-add { color: var(--au-success-text); }
+.inbox-diff-del { color: var(--au-danger); }
 .inbox-label { padding: 1px 7px; border-radius: 999px; background: var(--au-accent-subtle, var(--au-surface-muted)); font-size: 11.5px; color: var(--au-text-secondary); }
 .inbox-meta { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .inbox-body { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--au-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }

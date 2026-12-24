@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { t } from '@kona/shared/i18n'
 import type {
+  GitHubInboxKind,
   InboxComment,
   InboxFetchResult,
   InboxIssue,
+  InboxItemKind,
   InboxProvider,
   LocalIdea,
   LocalIdeaStatus,
@@ -167,17 +169,22 @@ export class IssueInboxService {
     }
   }
 
-  private async fetchGitHubIssuesViaApi(project: { id: string; path: string }): Promise<InboxFetchResult> {
+  private async fetchGitHubViaApi(project: { id: string; path: string }, kind: GitHubInboxKind): Promise<InboxFetchResult> {
+    const isPulls = kind === 'pulls'
     const repo = await this.resolveGitHubRepo(project.path)
     if (!repo) {
       return {
         provider: 'github',
+        kind,
         issues: [],
-        note: t('当前项目未关联 github.com 远端仓库，无法读取 GitHub Issues。'),
+        note: isPulls
+          ? t('当前项目未关联 github.com 远端仓库，无法读取 GitHub Pull Requests。')
+          : t('当前项目未关联 github.com 远端仓库，无法读取 GitHub Issues。'),
       }
     }
     const token = await this.resolveGitHubToken(project.path)
-    const apiUrl = `https://api.github.com/repos/${repo}/issues?state=open&per_page=30&sort=updated&direction=desc`
+    const resource = isPulls ? 'pulls' : 'issues'
+    const apiUrl = `https://api.github.com/repos/${repo}/${resource}?state=open&per_page=30&sort=updated&direction=desc`
     try {
       let usedToken = Boolean(token)
       let response = await fetch(apiUrl, {
@@ -195,6 +202,7 @@ export class IssueInboxService {
         if (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') {
           return {
             provider: 'github',
+            kind,
             issues: [],
             note: t('GitHub API 已达到匿名限流，请配置 GitHub Token 或安装 gh 后重试。'),
           }
@@ -202,13 +210,49 @@ export class IssueInboxService {
         if (response.status === 401 || response.status === 403 || response.status === 404) {
           return {
             provider: 'github',
+            kind,
             issues: [],
             note: usedToken
               ? t('当前 GitHub 凭据无权访问 {0}，请核对仓库权限或更新 GitHub Token。', { 0: repo })
-              : t('无法读取 {0} 的 Issues（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。', { 0: repo }),
+              : isPulls
+                ? t('无法读取 {0} 的 Pull Requests（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。', { 0: repo })
+                : t('无法读取 {0} 的 Issues（若为私有仓库，请在本机 Git 登录或填写 GitHub Token）。', { 0: repo }),
           }
         }
         throw new Error(`GitHub API HTTP ${response.status}`)
+      }
+      if (isPulls) {
+        const parsed = await response.json() as {
+          number: number
+          title: string
+          body?: string | null
+          html_url: string
+          state: string
+          updated_at: string
+          draft?: boolean
+          user?: { login?: string } | null
+          labels?: ({ name?: string } | string)[]
+          head?: { ref?: string } | null
+          base?: { ref?: string } | null
+        }[]
+        const issues: InboxIssue[] = parsed.map(item => ({
+          id: `gh-pr-${project.id}-${item.number}`,
+          provider: 'github',
+          kind: 'pull_request',
+          number: `#${item.number}`,
+          title: item.title,
+          body: (item.body ?? '').slice(0, 8000),
+          url: item.html_url,
+          state: item.state.toUpperCase(),
+          labels: (item.labels ?? []).map(l => typeof l === 'string' ? l : (l.name ?? '')).filter(Boolean),
+          author: item.user?.login ?? '',
+          updatedAt: item.updated_at,
+          projectId: project.id,
+          draft: Boolean(item.draft),
+          headRef: item.head?.ref || undefined,
+          baseRef: item.base?.ref || undefined,
+        }))
+        return { provider: 'github', kind, issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Pull Requests。') }
       }
       const parsed = await response.json() as {
         number: number
@@ -226,6 +270,7 @@ export class IssueInboxService {
         .map(item => ({
           id: `gh-${project.id}-${item.number}`,
           provider: 'github',
+          kind: 'issue',
           number: `#${item.number}`,
           title: item.title,
           body: (item.body ?? '').slice(0, 8000),
@@ -236,23 +281,72 @@ export class IssueInboxService {
           updatedAt: item.updated_at,
           projectId: project.id,
         }))
-      return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
+      return { provider: 'github', kind, issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
     } catch (error) {
       return {
         provider: 'github',
+        kind,
         issues: [],
-        note: t('直连 GitHub API 读取 Issues 失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') }),
+        note: isPulls
+          ? t('直连 GitHub API 读取 Pull Requests 失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') })
+          : t('直连 GitHub API 读取 Issues 失败：{0}', { 0: error instanceof Error ? error.message : t('网络或凭据异常') }),
       }
     }
   }
 
-  async list(projectId: string, provider: InboxProvider): Promise<InboxFetchResult> {
+  async list(projectId: string, provider: InboxProvider, kind: GitHubInboxKind = 'issues'): Promise<InboxFetchResult> {
     const project = this.store.project(projectId)
     if (provider === 'github') {
       const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
       const ghExecutable = await findExecutable(ghCmd)
       if (ghExecutable) {
         try {
+          if (kind === 'pulls') {
+            const { stdout } = await exec(
+              ghExecutable,
+              ['pr', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,url,labels,state,updatedAt,author,isDraft,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision'],
+              { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+            )
+            const parsed = JSON.parse(stdout) as {
+              number: number
+              title: string
+              body?: string
+              url: string
+              state: string
+              updatedAt: string
+              isDraft?: boolean
+              headRefName?: string
+              baseRefName?: string
+              additions?: number
+              deletions?: number
+              changedFiles?: number
+              reviewDecision?: string
+              author?: { login?: string }
+              labels?: { name?: string }[]
+            }[]
+            const issues: InboxIssue[] = parsed.map(item => ({
+              id: `gh-pr-${project.id}-${item.number}`,
+              provider: 'github',
+              kind: 'pull_request',
+              number: `#${item.number}`,
+              title: item.title,
+              body: (item.body ?? '').slice(0, 8000),
+              url: item.url,
+              state: item.state,
+              labels: (item.labels ?? []).map(l => l.name ?? '').filter(Boolean),
+              author: item.author?.login ?? '',
+              updatedAt: item.updatedAt,
+              projectId: project.id,
+              draft: Boolean(item.isDraft),
+              headRef: item.headRefName || undefined,
+              baseRef: item.baseRefName || undefined,
+              additions: typeof item.additions === 'number' ? item.additions : undefined,
+              deletions: typeof item.deletions === 'number' ? item.deletions : undefined,
+              changedFiles: typeof item.changedFiles === 'number' ? item.changedFiles : undefined,
+              reviewDecision: item.reviewDecision || undefined,
+            }))
+            return { provider: 'github', kind, issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Pull Requests。') }
+          }
           const { stdout } = await exec(
             ghExecutable,
             ['issue', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,body,url,labels,state,updatedAt,author'],
@@ -271,6 +365,7 @@ export class IssueInboxService {
           const issues: InboxIssue[] = parsed.map(item => ({
             id: `gh-${project.id}-${item.number}`,
             provider: 'github',
+            kind: 'issue',
             number: `#${item.number}`,
             title: item.title,
             body: (item.body ?? '').slice(0, 8000),
@@ -281,12 +376,12 @@ export class IssueInboxService {
             updatedAt: item.updatedAt,
             projectId: project.id,
           }))
-          return { provider: 'github', issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
+          return { provider: 'github', kind, issues, note: issues.length ? '' : t('当前仓库没有未关闭的 GitHub Issues。') }
         } catch {
           // Fall back to direct GitHub REST API using git credential helper / saved token / public access.
         }
       }
-      return this.fetchGitHubIssuesViaApi(project)
+      return this.fetchGitHubViaApi(project, kind)
     }
 
     const apiKey = this.store.setting(LINEAR_KEY_SETTING)?.trim()
@@ -355,10 +450,11 @@ export class IssueInboxService {
     }
   }
 
-  async commentGitHub(projectId: string, issueNumber: string, body: string): Promise<{ ok: boolean; message: string }> {
+  async commentGitHub(projectId: string, issueNumber: string, body: string, kind: InboxItemKind = 'issue'): Promise<{ ok: boolean; message: string }> {
     const project = this.store.project(projectId)
+    const isPull = kind === 'pull_request'
     const num = issueNumber.replace(/^#/, '').trim()
-    if (!/^\d+$/.test(num)) throw new Error(t('无效的 Issue 编号。'))
+    if (!/^\d+$/.test(num)) throw new Error(isPull ? t('无效的 Pull Request 编号。') : t('无效的 Issue 编号。'))
     const trimmed = body.trim().slice(0, 12000)
     if (!trimmed) throw new Error(t('评论内容不能为空。'))
     const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
@@ -370,17 +466,20 @@ export class IssueInboxService {
         projectId: project.id,
         agentId: null,
         kind: 'tool',
-        action: t('回写 GitHub Issue #{0}', { 0: num }),
+        action: isPull ? t('回写 GitHub Pull Request #{0}', { 0: num }) : t('回写 GitHub Issue #{0}', { 0: num }),
         target: `${project.name} #${num}`,
         outcome: 'passed',
         detail: trimmed.slice(0, 200),
       })
     }
+    const successMessage = () => isPull
+      ? t('已评论到 GitHub Pull Request #{0}。', { 0: num })
+      : t('已评论到 GitHub Issue #{0}。', { 0: num })
     if (ghExecutable) {
       try {
-        await exec(ghExecutable, ['issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
+        await exec(ghExecutable, [isPull ? 'pr' : 'issue', 'comment', num, '--body', trimmed], { cwd: project.path, timeout: 15000, windowsHide: true })
         recordAudit()
-        return { ok: true, message: t('已评论到 GitHub Issue #{0}。', { 0: num }) }
+        return { ok: true, message: successMessage() }
       } catch {
         // Fall back to direct GitHub REST API.
       }
@@ -403,23 +502,24 @@ export class IssueInboxService {
         throw new Error(`GitHub API HTTP ${response.status}`)
       }
       recordAudit()
-      return { ok: true, message: t('已评论到 GitHub Issue #{0}。', { 0: num }) }
+      return { ok: true, message: successMessage() }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : t('评论写入失败。') }
     }
   }
 
-  async listGitHubComments(projectId: string, issueNumber: string): Promise<{ comments: InboxComment[]; note: string }> {
+  async listGitHubComments(projectId: string, issueNumber: string, kind: InboxItemKind = 'issue'): Promise<{ comments: InboxComment[]; note: string }> {
     const project = this.store.project(projectId)
+    const isPull = kind === 'pull_request'
     const num = issueNumber.replace(/^#/, '').trim()
-    if (!/^\d+$/.test(num)) throw new Error(t('无效的 Issue 编号。'))
+    if (!/^\d+$/.test(num)) throw new Error(isPull ? t('无效的 Pull Request 编号。') : t('无效的 Issue 编号。'))
     const ghCmd = this.store.setting('github.command')?.trim() || 'gh'
     const ghExecutable = await findExecutable(ghCmd)
     if (ghExecutable) {
       try {
         const { stdout } = await exec(
           ghExecutable,
-          ['issue', 'view', num, '--json', 'comments'],
+          [isPull ? 'pr' : 'issue', 'view', num, '--json', 'comments'],
           { cwd: project.path, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
         )
         const parsed = JSON.parse(stdout) as {

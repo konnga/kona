@@ -66,10 +66,52 @@ function selectOption(id: string) {
 </template>
 
 <style scoped>
-.navigation-projects-heading { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 4px; margin: 16px 0 6px; }
-.navigation-projects-heading h2 { margin: 0; color: var(--au-text-secondary); font-size: 12px; font-weight: 550; }
-.projects-actions { display: flex; gap: 2px; }
-.projects-disclosure.au-button { gap: 4px; padding-inline: 5px; font-size: inherit; font-weight: inherit; }
+.navigation-projects-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 4px;
+  min-height: 36px;
+  margin: 16px 0 6px;
+  padding: 5px 5px 5px 0;
+  border-radius: calc(var(--au-radius) - 4px);
+  transition: background-color 120ms ease;
+}
+.navigation-projects-heading:hover {
+  background: var(--au-item-hover);
+}
+.navigation-projects-heading h2 { display: flex; flex: 1 1 auto; min-width: 0; margin: 0; color: var(--au-text-secondary); font-size: 12px; font-weight: 550; }
+.projects-actions { display: flex; align-items: center; flex: none; gap: 2px; }
+.projects-actions :deep(.au-button) {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+.projects-actions :deep(.au-button .lucide) {
+  width: 15px;
+  height: 15px;
+}
+.projects-disclosure.au-button {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  min-height: 26px;
+  justify-content: flex-start;
+  gap: 5px;
+  padding-inline: 6px;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.projects-disclosure.au-button:is(:hover, :active):not(:disabled) {
+  background: transparent;
+}
+.navigation-projects-heading:hover .projects-disclosure.au-button:not(:disabled) {
+  color: var(--au-text);
+}
 .projects-disclosure .lucide { width: 12px; height: 12px; }
 .navigation-projects-heading :deep(.au-button) { color: var(--au-text-secondary); }
 .navigation-projects-heading :deep(.au-button[data-active]) { color: var(--au-text); background: var(--au-selection-surface); }
