@@ -62,10 +62,14 @@ await mkdir(stage, { recursive: true })
 await cp(join(root, 'out'), join(stage, 'out'), { recursive: true })
 // The shared parser is bundled into the scanner. Carry the upstream notice.
 const serviceRequire = createRequire(new URL('../packages/service/package.json', import.meta.url))
+let fzstdDir = dirname(serviceRequire.resolve('fzstd'))
+while (!existsSync(join(fzstdDir, 'package.json')) && fzstdDir !== dirname(fzstdDir)) {
+  fzstdDir = dirname(fzstdDir)
+}
 await mkdir(join(stage, 'licenses'), { recursive: true })
 await cp(join(root, 'resources/licenses/juejin-usage.txt'), join(stage, 'licenses/juejin-usage.txt'))
 await cp(join(root, 'packages/service/src/usage-adapters/NOTICE.md'), join(stage, 'licenses/usage-adapters-NOTICE.md'))
-await cp(join(dirname(serviceRequire.resolve('fzstd/package.json')), 'LICENSE'), join(stage, 'licenses/fzstd.txt'))
+await cp(join(fzstdDir, 'LICENSE'), join(stage, 'licenses/fzstd.txt'))
 await cp(join(root, 'LICENSE'), join(stage, 'licenses/AGPL-3.0.txt'))
 await writeFile(join(stage, 'package.json'), JSON.stringify({
   name: manifest.name,
