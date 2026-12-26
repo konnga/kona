@@ -327,6 +327,16 @@ const floatingSummary = computed<FloatingWorkspaceSummary>(() => ({
   open: floatingVisible.value,
   activeTitle: floatingActive.value?.title ?? '',
   activeKind: floatingActive.value?.kind ?? null,
+  items: floatingTabs.value.map(tab => {
+    const tip = tabTooltip(tab)
+    return {
+      id: tab.id,
+      title: tab.title,
+      kind: tab.kind,
+      active: tab.id === floatingActive.value?.id,
+      ...(tip && tip !== tab.title ? { tooltip: tip } : {}),
+    }
+  }),
 }))
 watch(floatingSummary, value => emit('floatingChange', value), { immediate: true, deep: true })
 function icon(kind: WorkspaceTabKind) { return kind === 'files' ? FolderOpen : kind === 'image' ? ImageIcon : kind === 'browser' ? Globe : kind === 'terminal' ? Terminal : kind === 'skills' ? Sparkles : kind === 'mcp' ? PlugZap : kind === 'changes' ? GitCompare : kind === 'new' ? Plus : File }
@@ -435,6 +445,12 @@ function setFloatingOpen(open: boolean) {
 }
 function toggleFloating() {
   setFloatingOpen(!floatingOpen.value)
+}
+function openFloatingTab(tabId: string) {
+  const tab = floatingTabs.value.find(item => item.id === tabId)
+  if (!tab) return
+  floatingOpen.value = true
+  selectFloating(tab, true)
 }
 function searchFiles() {
   const launcher = active.value?.kind === 'new' ? active.value : visibleTabs.value.find(tab => tab.kind === 'new')
@@ -968,7 +984,7 @@ onUnmounted(() => {
   tabObserver?.disconnect()
   cancelAnimationFrame(tabFrame)
 })
-defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapabilityTab, newTab, searchFiles, searchText, cycleTab, closeActiveTab, activeBrowserId, toggleFloating, setFloatingOpen, floatingVisible })
+defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapabilityTab, newTab, searchFiles, searchText, cycleTab, closeActiveTab, activeBrowserId, toggleFloating, setFloatingOpen, openFloatingTab, floatingVisible })
 </script>
 <template>
   <aside class="session-workspace workspace-tabs-host" :aria-label="t('会话工作区')" @keydown="escape">

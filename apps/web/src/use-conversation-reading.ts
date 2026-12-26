@@ -196,25 +196,50 @@ export function useConversationReading(options: ReadingOptions) {
     await nextTick()
     const viewport = scroll.value?.viewport
     if (!current(context) || revision !== scrollRevision || !viewport || !options.visible()) return
-    if (follow) scroll.value?.scrollTo({ top: viewport.scrollHeight })
+    if (follow) scrollToBottomNow(viewport)
     else if (saved || previous) restoreConversationScroll(viewport, (saved ?? previous)!.position, timeline.value)
     followOutput.value = follow
   })
   let contentObserver: ResizeObserver | undefined, previousHeight = 0, previousTop = 0
+  function scrollToBottomNow(viewport: HTMLElement) {
+    scroll.value?.scrollTo({ top: viewport.scrollHeight })
+    previousHeight = viewport.scrollHeight
+    previousTop = viewport.scrollTop
+    updateTrailPosition()
+  }
+  function followToBottom() {
+    clearSearch()
+    if (activeId.value) {
+      sourceScroll.delete(`${activeId.value}:native`)
+      sourceScroll.delete(`${activeId.value}:runtime`)
+    }
+    followOutput.value = true
+    const revision = ++scrollRevision, context = generation
+    const viewport = scroll.value?.viewport
+    if (viewport && options.visible()) scrollToBottomNow(viewport)
+    void nextTick(() => {
+      const nextViewport = scroll.value?.viewport
+      if (!current(context) || revision !== scrollRevision || !followOutput.value || !nextViewport || !options.visible()) return
+      scrollToBottomNow(nextViewport)
+    })
+  }
   function contentResized() {
     updateTrailPosition()
     const viewport = scroll.value?.viewport
     if (!viewport || !options.visible() || !followOutput.value || messageSearchOpen.value || restoring) return
-    scroll.value?.scrollTo({ top: viewport.scrollHeight })
-    previousHeight = viewport.scrollHeight
-    previousTop = viewport.scrollTop
+    scrollToBottomNow(viewport)
   }
-  watch(content, element => {
+  watch([content, () => scroll.value?.viewport], ([element, viewport]) => {
     contentObserver?.disconnect()
-    if (!element || typeof ResizeObserver === 'undefined') return
+    if (typeof ResizeObserver === 'undefined') return
+    const scrollContent = typeof viewport?.querySelector === 'function'
+      ? viewport.querySelector<HTMLElement>(':scope > .au-scroll-area-content')
+      : null
+    if (!element && !scrollContent) return
     contentObserver = new ResizeObserver(contentResized)
-    contentObserver.observe(element)
-    if (scroll.value?.viewport) contentObserver.observe(scroll.value.viewport)
+    if (element) contentObserver.observe(element)
+    if (scrollContent && scrollContent !== element) contentObserver.observe(scrollContent)
+    if (viewport) contentObserver.observe(viewport)
   }, { flush: 'post' })
   let loadingEarlierToken = -1, scrollMovement = 0
   function maybeLoadEarlier(viewport: HTMLElement, movedUp: boolean) {
@@ -317,6 +342,6 @@ export function useConversationReading(options: ReadingOptions) {
     }
   }
   onScopeDispose(() => { disposed = true; invalidate(); if (trailFrame) cancelAnimationFrame(trailFrame); sourceScroll.clear(); contentObserver?.disconnect() })
-  return { scroll, content, timeline, followOutput, contentResized, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt,
+  return { scroll, content, timeline, followOutput, contentResized, followToBottom, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt,
     moveSearch, onScroll, toggleSource, earlierNative, focusRequest, selectSession, clearSearch, capture, restore }
 }

@@ -30,9 +30,9 @@ function confirmForceRestart() {
 </script>
 
 <template>
-  <div v-if="runtime.detail && runtime.state !== 'connected'" class="runtime-banner" :data-inset="inset || undefined" role="status">
+  <div v-if="runtime.detail && runtime.state !== 'connected' && runtime.state !== 'updating'" class="runtime-banner" :data-inset="inset || undefined" role="status">
     <span>{{ confirming ? t('立即切换将关闭旧后台中打开的终端和进行中的操作，历史会话均已保留，确认切换吗？') : runtime.detail }}</span>
-    <div v-if="runtime.state !== 'updating'" class="runtime-banner-actions">
+    <div class="runtime-banner-actions">
       <template v-if="confirming">
         <BButton variant="ghost" size="sm" @click="confirming = false">{{ t('取消') }}</BButton>
         <BButton variant="primary" size="sm" @click="confirmForceRestart">{{ t('确认切换') }}</BButton>

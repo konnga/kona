@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { BarChart3, RefreshCw, Trophy } from '@lucide/vue'
-import { BButton, BScrollArea } from '@buddy-ui/vue'
+import { BButton, BScrollArea, BSkeleton } from '@buddy-ui/vue'
 import type { Snapshot } from '@kona/shared/protocol'
 import type { AgentBenchmarkRow } from '@kona/shared/platform-governance'
 
@@ -46,7 +46,21 @@ onMounted(() => { void refresh() })
     <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
 
     <BScrollArea :label="t('Agent 效能基准')" class="benchmark-scroll">
-      <div v-if="!loading && !rows.length" class="benchmark-empty settings-card">
+      <div v-if="loading && !rows.length" class="benchmark-grid" role="status" aria-busy="true" :aria-label="t('Agent 效能基准')">
+        <article v-for="n in 2" :key="n" class="benchmark-card settings-card" aria-hidden="true">
+          <header class="benchmark-card-head">
+            <BSkeleton shape="rectangle" class="benchmark-sk-title" />
+            <BSkeleton shape="rectangle" class="benchmark-sk-meta" />
+          </header>
+          <div class="benchmark-metrics">
+            <div v-for="m in 5" :key="m">
+              <BSkeleton shape="rectangle" class="benchmark-sk-label" />
+              <BSkeleton shape="rectangle" class="benchmark-sk-val" />
+            </div>
+          </div>
+        </article>
+      </div>
+      <div v-else-if="!loading && !rows.length" class="benchmark-empty settings-card">
         <BarChart3 aria-hidden="true" />
         <strong>{{ t('暂无效能基准数据') }}</strong>
         <p class="muted">{{ t('完成会话任务、门禁校验或并行对比后将自动累计各 Agent 指标。') }}</p>
@@ -92,4 +106,12 @@ onMounted(() => { void refresh() })
 .benchmark-metrics dt { color: var(--au-text-secondary); display: inline-flex; align-items: center; gap: 4px; }
 .benchmark-metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .bench-icon { width: 12px; height: 12px; }
+.benchmark-sk-title { width: 108px; }
+.benchmark-sk-title :deep(.au-skeleton-block) { min-height: 0; height: 16px; border-radius: 5px; }
+.benchmark-sk-meta { width: 64px; }
+.benchmark-sk-meta :deep(.au-skeleton-block) { min-height: 0; height: 14px; border-radius: 5px; }
+.benchmark-sk-label { width: 96px; }
+.benchmark-sk-label :deep(.au-skeleton-block) { min-height: 0; height: 13px; border-radius: 5px; }
+.benchmark-sk-val { width: 56px; }
+.benchmark-sk-val :deep(.au-skeleton-block) { min-height: 0; height: 13px; border-radius: 5px; }
 </style>

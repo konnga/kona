@@ -615,7 +615,7 @@ onMounted(() => { void refresh() })
     </div>
 
     <template v-if="source === 'local'">
-      <div class="idea-composer settings-card">
+      <div class="idea-composer">
         <div class="idea-composer-main">
           <BTextField
             v-model="draftTitle"
@@ -1016,7 +1016,7 @@ onMounted(() => { void refresh() })
 .inbox-subbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inbox-linear-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
 .inbox-linear-bar > :first-child { flex: 1; min-width: 0; }
-.idea-composer { display: grid; gap: 10px; padding: 12px 14px; }
+.idea-composer { display: grid; gap: 10px; }
 .idea-composer-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .idea-composer-main > :first-child { flex: 1 1 220px; min-width: 0; }
 .idea-composer-actions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; flex: none; }

@@ -136,6 +136,7 @@ async function send(): Promise<void> {
   await action(() => api().sendDoubao(session.id, text), result => {
     if (draft.value === text) draft.value = ''
     selected.value = { ...session, status: 'in_progress' }; follow.value = true; mergeMessages(result)
+    void nextTick(() => { const view = scroll.value?.viewport; if (view) scroll.value?.scrollTo({ top: view.scrollHeight }) })
   })
   await refreshMessages()
 }

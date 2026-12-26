@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { t, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
-import { computed, onUnmounted, reactive, watch } from 'vue'
-import { Blocks, GitBranch, PictureInPicture2, RefreshCw, Settings, Terminal, X } from '@lucide/vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { Blocks, Check, File, FolderOpen, GitBranch, GitCompare, Globe, Image as ImageIcon, PictureInPicture2, PlugZap, Plus, RefreshCw, Settings, Sparkles, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import SortableList from './SortableList.vue'
 import type { AgentId, AgentInfo, Session } from '@kona/shared/protocol'
 import type { RuntimeStatus } from '@kona/shared/runtime'
+import type { FloatingWorkspaceTabSummary } from '../floating-workspace'
+import type { WorkspaceTabKind } from '../workspace-tabs'
 import { usageRemaining, type AgentCreditBucket, type AgentUsage, type AgentUsageWindow } from '@kona/shared/agent-usage'
 import { agentUsageContext, formatCredits, primaryCreditBucket, usageHeadline, usageStateLabel, usageRequestFailure } from '../agent-usage'
 import { nativeMoney } from '@kona/shared/currency'
@@ -15,8 +17,37 @@ import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
 import { platformSettingsState } from '../platform-governance'
 
-const props = defineProps<{ activeView: string; settingsOpen?: boolean; updateAvailable?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ settings: []; floating: []; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const props = defineProps<{ activeView: string; settingsOpen?: boolean; updateAvailable?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; floatingItems?: readonly FloatingWorkspaceTabSummary[]; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ settings: []; floating: []; selectFloating: [id: string]; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const floatingPopoverOpen = ref(false)
+let floatingOpenOnPress = false
+watch(() => props.floatingCount, count => {
+  if ((count ?? 0) <= 1) floatingPopoverOpen.value = false
+})
+function floatingTabIcon(kind: WorkspaceTabKind) {
+  return kind === 'files' ? FolderOpen
+    : kind === 'image' ? ImageIcon
+    : kind === 'browser' ? Globe
+    : kind === 'terminal' ? Terminal
+    : kind === 'skills' ? Sparkles
+    : kind === 'mcp' ? PlugZap
+    : kind === 'changes' ? GitCompare
+    : kind === 'new' ? Plus
+    : File
+}
+function onFloatingTriggerPointerDown() {
+  floatingOpenOnPress = floatingPopoverOpen.value
+}
+function onFloatingTriggerClick() {
+  if (!floatingOpenOnPress) return
+  floatingOpenOnPress = false
+  floatingPopoverOpen.value = false
+  emit('floating')
+}
+function selectFloatingItem(id: string) {
+  floatingPopoverOpen.value = false
+  emit('selectFloating', id)
+}
 const entries = computed(() => {
   const disabled = new Set(platformSettingsState.value.disabledAgents)
   const agents = props.agents.filter(agent =>
@@ -222,8 +253,53 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
     </BScrollArea>
     <div class="agent-status-actions" role="group" :aria-label="t('终端与扩展管理')">
       <span v-if="dirtyCount" class="agent-status-dirty">{{ dirtyCount }} {{ t('个文件未保存') }}</span>
+      <BPopover
+        v-if="(floatingCount ?? 0) > 1 && floatingItems?.length"
+        v-model:open="floatingPopoverOpen"
+        trigger-mode="hover"
+        side="top"
+        align="end"
+        :show-close="false"
+        :width="216"
+        :label="t('悬浮窗')"
+        class="agent-floating-popover"
+        @open-auto-focus="$event.preventDefault()"
+      >
+        <template #trigger>
+          <BButton
+            variant="ghost"
+            size="sm"
+            class="agent-status-action agent-status-floating"
+            :aria-pressed="floatingOpen || undefined"
+            :aria-label="floatingTitle || t('悬浮窗')"
+            @pointerdown="onFloatingTriggerPointerDown"
+            @click="onFloatingTriggerClick"
+          >
+            <PictureInPicture2 aria-hidden="true" />
+            <span class="agent-status-floating-title">{{ floatingTitle || t('悬浮窗') }}</span>
+            <span class="agent-status-count">{{ floatingCount }}</span>
+          </BButton>
+        </template>
+        <div class="agent-floating-list" role="listbox" :aria-label="t('悬浮窗')">
+          <button
+            v-for="item in floatingItems"
+            :key="item.id"
+            type="button"
+            role="option"
+            class="agent-floating-option"
+            :aria-selected="item.active && floatingOpen"
+            :data-active="(item.active && floatingOpen) || undefined"
+            :title="item.tooltip || item.title"
+            @click="selectFloatingItem(item.id)"
+          >
+            <component :is="floatingTabIcon(item.kind)" class="agent-floating-option-icon" aria-hidden="true" />
+            <span class="agent-floating-option-title">{{ item.title }}</span>
+            <Check v-if="item.active && floatingOpen" class="agent-floating-option-check" aria-hidden="true" />
+          </button>
+        </div>
+      </BPopover>
       <ActionButton
-        v-if="floatingCount"
+        v-else-if="floatingCount"
         variant="ghost"
         size="sm"
         class="agent-status-action agent-status-floating"
@@ -234,7 +310,6 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
       >
         <PictureInPicture2 aria-hidden="true" />
         <span class="agent-status-floating-title">{{ floatingTitle || t('悬浮窗') }}</span>
-        <span v-if="floatingCount > 1" class="agent-status-count">{{ floatingCount }}</span>
       </ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'history' ? 'page' : undefined" label="Git" :hint="t('提交历史')" @click="emit('git')"><GitBranch aria-hidden="true" /><span>Git</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" :label="t('终端')" :hint="terminalOpen ? t('隐藏终端') : t('打开终端')" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>{{ t('终端') }}</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
@@ -269,6 +344,18 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-floating-title { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-status-count { padding: 0 5px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .agent-usage-popover.au-popover { animation: none; max-height: min(460px, 65dvh, var(--reka-popper-available-height, 100dvh)); }
+.agent-floating-popover.au-popover { animation: none; border-radius: var(--au-radius-menu); background: var(--au-menu-surface); max-height: min(280px, 50dvh, var(--reka-popper-available-height, 100dvh)); }
+.agent-floating-popover.au-popover > .au-popover-scroll > .au-scroll-area-viewport { padding: var(--au-menu-padding, 5px); }
+.agent-floating-popover.au-popover .au-popover-body { margin-top: 0; padding: 0; }
+.agent-floating-list { display: flex; flex-direction: column; gap: var(--au-item-gap, 2px); }
+.agent-floating-option { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 30px; padding: 0 9px; border: 0; border-radius: var(--au-radius-menu-item); background: transparent; color: var(--au-text); font: inherit; font-size: 12.5px; line-height: 1; text-align: left; cursor: pointer; transition: background-color var(--au-duration) var(--au-ease); }
+.agent-floating-option:hover { background: var(--au-menu-hover); }
+.agent-floating-option:focus-visible { outline: 3px solid var(--au-focus); outline-offset: -1px; }
+.agent-floating-option[data-active] { background: var(--au-selection-surface); font-weight: 550; }
+.agent-floating-option-icon { width: 14px; height: 14px; flex: none; color: var(--au-text-secondary); }
+.agent-floating-option[data-active] .agent-floating-option-icon { color: var(--au-accent); }
+.agent-floating-option-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-floating-option-check { width: 13px; height: 13px; flex: none; color: var(--au-accent); }
 .agent-usage-content { display: grid; gap: 16px; }
 .agent-usage-header { display: flex; align-items: center; justify-content: space-between; }
 .agent-usage-header h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--au-text); font-size: 18px; font-weight: 600; --au-icon-size: 20px; }

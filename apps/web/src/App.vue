@@ -104,7 +104,7 @@ import type { AttachedProject, AttachedProjectMode } from '@kona/shared/phase3'
 import { dirtyFiles } from './file-drafts'
 import { codexResumeMessages } from '@kona/shared/codex-resume'
 import { pendingWork, TASK_LABELS, taskPrompt } from '@kona/shared/tasks'
-import type { PendingWork, Task } from '@kona/shared/tasks'
+import type { PendingRequest, PendingWork, Task } from '@kona/shared/tasks'
 const WorkBuddyPanel = defineAsyncComponent(() => import('./components/WorkBuddyPanel.vue'))
 const DoubaoPanel = defineAsyncComponent(() => import('./components/DoubaoPanel.vue'))
 const NativeSessionsPanel = defineAsyncComponent(() => import('./components/NativeSessionsPanel.vue'))
@@ -206,6 +206,10 @@ const setupOpen = ref(false), setupAgentId = ref<AgentId>('codex')
 const setupAgent = computed(() => snapshot.value.agents.find(agent => agent.id === setupAgentId.value))
 function openAgentSetup(id: AgentId) { setupAgentId.value = id; setupOpen.value = true }
 const busyWorktreeOpen = ref(false), busyWorktreePendingText = ref('')
+function followConversationBottom() {
+  selectedSubagentId.value = null
+  reading.followToBottom()
+}
 async function sendWithSetup(text: string) {
   if (!currentAgentCanStart.value) { openAgentSetup(activeAgent.value?.id ?? agentId.value); return }
   if (!activeId.value && projectId.value && !isolated.value) {
@@ -218,6 +222,9 @@ async function sendWithSetup(text: string) {
       return
     }
   }
+  if ((text.trim() || attachments.value.length) && !sending.value && !attaching.value && !running.value && !work.externalRunning.value) {
+    followConversationBottom()
+  }
   await work.send(text)
 }
 async function sendInParallelWorktree() {
@@ -226,6 +233,9 @@ async function sendInParallelWorktree() {
   busyWorktreePendingText.value = ''
   isolated.value = true
   await nextTick()
+  if ((text.trim() || attachments.value.length) && !sending.value && !attaching.value && !running.value && !work.externalRunning.value) {
+    followConversationBottom()
+  }
   await work.send(text)
 }
 async function setupReady() { await work.refresh(); await nextTick(); if (!tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value) composer.value?.focus() }
@@ -420,7 +430,7 @@ onUnmounted(() => { registerSessionDropHandler(null); cancelSessionDrag() })
 
 const workspaceView = ref('new')
 const workspace = ref<InstanceType<typeof SessionWorkspace>>()
-const floatingSummary = ref<FloatingWorkspaceSummary>({ count: 0, open: false, activeTitle: '', activeKind: null })
+const floatingSummary = ref<FloatingWorkspaceSummary>({ count: 0, open: false, activeTitle: '', activeKind: null, items: [] })
 const canExpandWorkspace = computed(() => workspaceView.value !== 'skills' && workspaceView.value !== 'mcp')
 const expandedConversationWorkspace = ref(false)
 const workspaceExpanded = computed({
@@ -1233,6 +1243,11 @@ function toggleFloatingWorkspace() {
   }
   workspace.value?.toggleFloating()
 }
+function selectFloatingWorkspace(tabId: string) {
+  if (!floatingSummary.value.count) return
+  if (preferencesOpen.value) preferencesOpen.value = false
+  workspace.value?.openFloatingTab(tabId)
+}
 function floatingOwnsTabShortcut() {
   if (!floatingSummary.value.open || preferencesOpen.value) return false
   return !!document.activeElement?.closest('.floating-workspace') || !tabsVisible.value
@@ -1509,14 +1524,217 @@ function clearCompletedUnread(id: string) {
 const visibleSessionId = computed(() => inWorkbench() && !sidebarOpen.value && !workspaceExpanded.value
   && !(compact.value && workspaceOpen.value) && !(terminalOpen.value && terminalMaximized.value)
   ? focusedSessionId.value : '')
+function isSessionVisible(sessionId: string): boolean {
+  if (!document.hasFocus() || !inWorkbench() || sidebarOpen.value || workspaceExpanded.value
+    || (compact.value && workspaceOpen.value) || (terminalOpen.value && terminalMaximized.value)) {
+    return false
+  }
+  if (!isMultiPane.value) return sessionId === activeId.value
+  if (zoomedPaneId.value) return sessionId === focusedSessionId.value
+  return openSessionIds.value.includes(sessionId)
+}
+const activeApprovalMessages = new Map<string, { messageId: string; sessionId: string; requestId: string }>()
+const dismissedApprovalKeys = new Set<string>()
+const busyApprovalKeys = new Set<string>()
+const seenApprovalKeys = new Set<string>()
+let approvalsBootstrapped = false
+
+function dismissApprovalMessage(key: string) {
+  const active = activeApprovalMessages.get(key)
+  if (!active) return
+  activeApprovalMessages.delete(key)
+  appMessage.dismiss(active.messageId)
+}
+function dismissVisibleApprovalMessages() {
+  for (const [key, entry] of [...activeApprovalMessages]) {
+    if (isSessionVisible(entry.sessionId)) dismissApprovalMessage(key)
+  }
+}
+function openApprovalFromMessage(sessionId: string, request?: PendingRequest | null) {
+  preferencesOpen.value = false
+  overviewOpen.value = false
+  tasksOpen.value = false
+  usageOpen.value = false
+  revealConversation()
+  void select(sessionId, false, true).then(() => focusRequest(request ?? undefined))
+}
+async function answerApprovalMessage(key: string, sessionId: string, sessionTitle: string, request: PendingRequest, allowed: boolean) {
+  if (!window.desktop || busyApprovalKeys.has(key)) return
+  const messageId = activeApprovalMessages.get(key)?.messageId ?? `approval:${key}`
+  busyApprovalKeys.add(key)
+  const headline = [sessionTitle, request.title || t('等待确认')].filter(Boolean).join(' · ')
+  appMessage.open({
+    id: messageId,
+    content: headline,
+    ...(request.target?.trim() ? { description: request.target.trim() } : {}),
+    tone: 'loading',
+    duration: 0,
+    closable: false,
+    actions: [
+      { id: 'pending', label: t('正在处理'), tone: allowed ? 'primary' : 'danger', disabled: true, keepOpen: true },
+    ],
+  })
+  try {
+    await window.desktop.answer({ sessionId, requestId: request.requestId, allowed })
+    dismissApprovalMessage(key)
+    appMessage.open({
+      content: allowed ? t('已允许审批请求') : t('已拒绝审批请求'),
+      tone: allowed ? 'success' : 'info',
+      duration: 2400,
+    })
+    await work.refresh()
+  } catch (cause) {
+    dismissApprovalMessage(key)
+    appMessage.error(
+      cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('审批操作失败，请进入会话处理。'),
+      {
+        duration: 5000,
+        closable: true,
+        action: { label: t('查看'), altText: t('跳转到等待确认的会话') },
+        onAction: () => openApprovalFromMessage(sessionId, request),
+      },
+    )
+  } finally {
+    busyApprovalKeys.delete(key)
+  }
+}
+function showApprovalMessage(key: string, sessionId: string, sessionTitle: string, request: PendingRequest | null) {
+  if (!workbenchPreferences.desktopNotifications || dismissedApprovalKeys.has(key) || busyApprovalKeys.has(key)) return
+  const messageId = `approval:${key}`
+  activeApprovalMessages.set(key, { messageId, sessionId, requestId: request?.requestId ?? '' })
+  if (request && request.kind === 'approval' && request.requestId) {
+    const headline = [sessionTitle, request.title || t('等待确认')].filter(Boolean).join(' · ')
+    appMessage.open({
+      id: messageId,
+      content: headline,
+      ...(request.target?.trim() ? { description: request.target.trim() } : {}),
+      tone: 'warning',
+      duration: 0,
+      closable: true,
+      onDismiss: () => {
+        activeApprovalMessages.delete(key)
+        dismissedApprovalKeys.add(key)
+      },
+      actions: [
+        {
+          id: 'allow',
+          label: t('允许'),
+          altText: `${t('允许')}：${headline}`,
+          tone: 'primary',
+          keepOpen: true,
+          onClick: () => void answerApprovalMessage(key, sessionId, sessionTitle, request, true),
+        },
+        {
+          id: 'deny',
+          label: t('拒绝'),
+          altText: `${t('拒绝')}：${headline}`,
+          tone: 'danger',
+          keepOpen: true,
+          onClick: () => void answerApprovalMessage(key, sessionId, sessionTitle, request, false),
+        },
+        {
+          id: 'view',
+          label: t('查看'),
+          altText: t('跳转到等待确认的会话'),
+          tone: 'default',
+          onClick: () => {
+            activeApprovalMessages.delete(key)
+            openApprovalFromMessage(sessionId, request)
+          },
+        },
+      ],
+    })
+    return
+  }
+  const headline = request
+    ? [sessionTitle, request.title || t('需要你补充')].filter(Boolean).join(' · ')
+    : `${t('会话等待确认')}：${sessionTitle}`
+  appMessage.open({
+    id: messageId,
+    content: headline,
+    ...(request?.target?.trim() ? { description: request.target.trim() } : {}),
+    tone: 'warning',
+    duration: 0,
+    closable: true,
+    onDismiss: () => {
+      activeApprovalMessages.delete(key)
+      dismissedApprovalKeys.add(key)
+    },
+    actions: [
+      {
+        id: 'view',
+        label: request?.kind === 'question' ? t('回答问题') : t('前往确认'),
+        altText: t('跳转到等待确认的会话'),
+        tone: 'primary',
+        onClick: () => {
+          activeApprovalMessages.delete(key)
+          openApprovalFromMessage(sessionId, request)
+        },
+      },
+    ],
+  })
+}
 function clearVisibleCompletedUnread() {
   if (visibleSessionId.value && document.hasFocus()) clearCompletedUnread(visibleSessionId.value)
+  dismissVisibleApprovalMessages()
 }
-watch(visibleSessionId, clearVisibleCompletedUnread)
+watch([visibleSessionId, openSessionIds, zoomedPaneId], clearVisibleCompletedUnread)
+watch(() => workbenchPreferences.desktopNotifications, enabled => {
+  if (!enabled) {
+    for (const key of [...activeApprovalMessages.keys()]) dismissApprovalMessage(key)
+  }
+})
 onMounted(() => { window.addEventListener('focus', clearVisibleCompletedUnread) })
 onUnmounted(() => { window.removeEventListener('focus', clearVisibleCompletedUnread) })
 
 watch(snapshot, (current, previous) => {
+  const playCue = (kind: 'complete' | 'awaiting' | 'error') => {
+    if (workbenchPreferences.soundEnabled && (!workbenchPreferences.soundOnlyUnfocused || !document.hasFocus())) {
+      playNotificationCue(kind)
+    }
+  }
+  const sessionsById = new Map(current.sessions.map(item => [item.id, item]))
+  const pendingApprovals = (current.pending ?? pendingWork(current.tasks ?? [], current.sessions))
+    .filter((entry): entry is Extract<PendingWork, { kind: 'approval' }> => entry.kind === 'approval')
+  const currentApprovalKeys = new Set<string>()
+  for (const entry of pendingApprovals) {
+    if (sessionsById.get(entry.sessionId)?.archived) continue
+    const key = entry.request?.requestId ? `${entry.sessionId}:${entry.request.requestId}` : `session:${entry.sessionId}`
+    currentApprovalKeys.add(key)
+  }
+  for (const key of [...activeApprovalMessages.keys()]) {
+    if (!currentApprovalKeys.has(key) && !busyApprovalKeys.has(key)) dismissApprovalMessage(key)
+  }
+  for (const key of [...dismissedApprovalKeys]) {
+    if (!currentApprovalKeys.has(key)) dismissedApprovalKeys.delete(key)
+  }
+  for (const key of [...seenApprovalKeys]) {
+    if (!currentApprovalKeys.has(key)) seenApprovalKeys.delete(key)
+  }
+  if (!approvalsBootstrapped) {
+    if (connected.value) {
+      approvalsBootstrapped = true
+      for (const key of currentApprovalKeys) seenApprovalKeys.add(key)
+    }
+  } else {
+    for (const entry of pendingApprovals) {
+      const sessionItem = sessionsById.get(entry.sessionId)
+      if (sessionItem?.archived) continue
+      const key = entry.request?.requestId ? `${entry.sessionId}:${entry.request.requestId}` : `session:${entry.sessionId}`
+      if (entry.request?.requestId) dismissApprovalMessage(`session:${entry.sessionId}`)
+      if (seenApprovalKeys.has(key)) continue
+      seenApprovalKeys.add(key)
+      if (isSessionVisible(entry.sessionId)) continue
+      const title = sessionItem?.title || entry.title
+      playCue('awaiting')
+      showApprovalMessage(key, entry.sessionId, title, entry.request)
+      if (workbenchPreferences.desktopNotifications && !document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const body = entry.request ? [title, entry.request.title, entry.request.target].filter(Boolean).join(' · ') : title
+        new Notification(t('Kona · 会话等待确认'), { body })
+      }
+    }
+  }
+
   const completed = completedSince(previous, current, trackingSince)
   const previousStates = new Map(previous.sessions.map(item => [item.id, item.state]))
   const idleIds = new Set(current.sessions.filter(item => !item.archived && item.state === 'idle').map(item => item.id))
@@ -1535,31 +1753,8 @@ watch(snapshot, (current, previous) => {
     const prev = previousStates.get(item.id)
     const justCompleted = item.state === 'idle' && completed.has(item.id)
     if (justCompleted || (prev === 'running' || prev === 'starting') && prev !== item.state) {
-      const away = item.id !== visibleSessionId.value || !document.hasFocus()
-      const playCue = (kind: 'complete' | 'awaiting' | 'error') => {
-        if (workbenchPreferences.soundEnabled && (!workbenchPreferences.soundOnlyUnfocused || !document.hasFocus())) {
-          playNotificationCue(kind)
-        }
-      }
-      if (item.state === 'awaiting' && away) {
-        playCue('awaiting')
-        if (workbenchPreferences.desktopNotifications) {
-          appToast.notify({
-            title: t('会话等待确认'),
-            description: item.title,
-            tone: 'info',
-            duration: 7000,
-            action: { label: t('前往确认'), altText: t('跳转到等待确认的会话') },
-            onAction: () => {
-              preferencesOpen.value = false
-              void select(item.id, false, true).then(() => focusRequest())
-            },
-          })
-          if (!document.hasFocus() && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification(t('Kona · 会话等待确认'), { body: item.title })
-          }
-        }
-      } else if (justCompleted && away) {
+      const away = !isSessionVisible(item.id)
+      if (justCompleted && away) {
         markCompletedUnread(item.id)
         playCue('complete')
         if (workbenchPreferences.desktopNotifications) {
@@ -1718,13 +1913,14 @@ const canQueueFollowUp = computed(() =>
   Boolean(session.value && running.value && !nativeTurnControl.value && !attaching.value && (draft.value.trim() || attachments.value.length)),
 )
 function enqueueFollowUpWithFeedback() {
-  work.enqueueFollowUp()
+  if (work.enqueueFollowUp()) followConversationBottom()
 }
 async function steerQueuedMessage(queueId: string) {
   if (!session.value || steering.value || !window.desktop?.steer) return
   const item = queuedMessages.value.find(entry => entry.id === queueId)
   if (!item?.text) return
   steering.value = true
+  followConversationBottom()
   try {
     await window.desktop.steer(session.value.id, item.text)
     work.takeQueuedFollowUp(queueId)
@@ -1739,6 +1935,7 @@ async function steerCurrentTurn() {
   if (!session.value || !canSteerCurrent.value || steering.value || !window.desktop?.steer) return
   const text = draft.value.trim()
   steering.value = true
+  followConversationBottom()
   try {
     await window.desktop.steer(session.value.id, text)
     draft.value = ''
@@ -2062,10 +2259,10 @@ useWorkbenchShortcuts({
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
     <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
-    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
-    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')"
+    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
+    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
-    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
+    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
     <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
       <BSplitView v-model="splitWidth" :label="t('对话与工作区分屏')" :primary-label="t('对话工作区')" :secondary-label="t('任务与文件工作区')" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
       <template #primary>
@@ -2477,7 +2674,7 @@ useWorkbenchShortcuts({
     <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :hidden="preferencesOpen" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
     <div id="floating-workspace-host" class="floating-workspace-host" />
     <AppUpdateBanner :update="appUpdate.state.value" :visible="appUpdate.bannerVisible.value && !preferencesOpen" @details="openUpdateDetails" @download="appUpdate.downloadUpdate()" @install="appUpdate.installUpdate()" @dismiss="appUpdate.dismissBanner()" />
-    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
+    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :floating-items="floatingSummary.items" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @select-floating="selectFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
     <BSheet v-model:open="sidebarOpen" class="navigation-sheet" :title="t('会话')" description="" side="left" @close-auto-focus="restoreDrawerFocus">
       <ActionButton variant="ghost" class="new-conversation" :label="t('新会话')" shortcut="newConversation" @click="newConversation"><SquarePen aria-hidden="true" /> {{ t('新会话') }}</ActionButton>
       <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />{{ t('总览') }} {{ pendingCount || '' }}</BButton>
@@ -2591,6 +2788,6 @@ useWorkbenchShortcuts({
       @confirm="confirmDeleteSession"
       @cancel="deleteSessionTarget = null"
     />
-    <BMessage :items="appMessage.items.value" @dismiss="appMessage.dismiss" @action="appMessage.triggerAction" />
+    <BMessage :items="appMessage.items.value" @dismiss="appMessage.handleDismiss" @action="appMessage.triggerAction" />
   </BProvider>
 </template>

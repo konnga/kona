@@ -869,8 +869,7 @@ function chooseContextWindow(value: string) {
   <div class="composer-agent composer-model-control">
     <BPopover v-model:open="open" :label="pickerLabel" side="top" align="end" :width="popoverWidth">
       <template #trigger>
-        <BButton variant="ghost" size="sm" class="composer-model-trigger" :disabled="disabled" :aria-label="pickerLabel"
-          :title="[sessionId ? agentName : '', selectedProfileName, modelName, effort && levels.length > 1 && effortLabel(effort), contextWindowLabel].filter(Boolean).join(' · ')">
+        <BButton variant="ghost" size="sm" class="composer-model-trigger" :disabled="disabled" :aria-label="pickerLabel">
           <AgentIcon v-if="sessionId" :agent="agentId" />
           <span v-if="!sessionId && activeProviderId && selectedProfileName && modelName !== selectedProfileName" class="composer-provider-tag">{{ selectedProfileName }}</span>
           <span class="composer-model">{{ modelName }}</span><span v-if="effort && (agentId === 'codex' || levels.length > 1)" class="composer-effort">{{ effortLabel(effort) }}</span><span v-if="contextWindowLabel && contextWindowOptions.length > 1" class="composer-effort">{{ contextWindowLabel }}</span>
@@ -908,16 +907,15 @@ function chooseContextWindow(value: string) {
                   :key="item.key"
                   type="button"
                   class="composer-model-option"
-                  :disabled="switchingProvider"
+                  :disabled="switchingProvider || item.option.disabled"
                   :aria-pressed="isItemSelected(item)"
-                  :title="item.option.id !== item.option.name ? `${item.option.name} (${item.option.id})` : item.option.name"
                   @click="chooseModel(item)"
                 >
                   <span class="composer-model-option-label">{{ item.displayLabel }}</span>
-                  <span v-if="item.option.credits" class="composer-model-credit">{{ item.option.credits }}</span>
+                  <span v-if="item.option.credits" class="composer-model-credit">{{ item.option.credits.replace(/\s+credits?$/i, '') }}</span>
                   <span v-if="item.option.external" class="composer-model-tag">{{ t('当前') }}</span>
                   <span v-else-if="item.profileId === activeProfileId && item.isDefault && item.option.name !== '默认模型'" class="composer-model-tag">{{ t('默认') }}</span>
-                  <Check v-if="isItemSelected(item)" class="composer-model-check" aria-hidden="true" />
+                  <span class="composer-model-check-slot" aria-hidden="true"><Check v-if="isItemSelected(item)" class="composer-model-check" /></span>
                 </button>
               </div>
               <div v-if="loading || nativeLoading" class="composer-model-loading-row" role="status">
@@ -1177,11 +1175,11 @@ function chooseContextWindow(value: string) {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease;
 }
-.composer-model-option:hover {
+.composer-model-option:hover:not(:disabled) {
   background: var(--au-item-hover);
 }
+.composer-model-option:disabled { cursor: default; opacity: 0.48; }
 .composer-model-option[aria-pressed='true'] {
   background: var(--au-selection-surface);
   font-weight: 550;
@@ -1205,6 +1203,14 @@ function chooseContextWindow(value: string) {
   color: var(--au-text-secondary);
   font-size: 12px;
   font-weight: 400;
+}
+.composer-model-check-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 .composer-model-check {
   width: 14px;

@@ -49,6 +49,9 @@ export function useConversationViewport(
     const height = viewport?.clientHeight || 800
     updateRange(following() ? layout.value.total - height : top())
   })
+  watch(following, follow => {
+    if (follow && viewport?.clientHeight) updateRange(layout.value.total - viewport.clientHeight)
+  })
 
   let observer: ResizeObserver | undefined
   const mounted = new Set<HTMLElement>()

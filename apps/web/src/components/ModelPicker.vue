@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{ agent: AgentInfo | undefined; projectId
 const model = defineModel<string>({ required: true })
 const catalog = defineModel<{ context: string; models: AgentModel[] } | null>('catalog', { required: true })
 const context = computed(() => [props.agent?.id, props.agent?.command, props.agent?.version, props.agent?.accountRevision, props.agent?.accountConnected, props.projectId].join('\0'))
-const choices = computed(() => catalog.value?.context === context.value ? catalog.value.models : [])
+const choices = computed(() => catalog.value?.context === context.value ? catalog.value.models.filter(model => !model.disabled) : [])
 const loaded = computed(() => catalog.value?.context === context.value)
 const busy = ref(false), error = ref(''), manual = ref(false)
 const supported = computed(() => !!props.agent && MODEL_CATALOG_AGENTS.includes(props.agent.id))
@@ -53,7 +53,6 @@ async function load(): Promise<void> {
         </div>
       </div>
       <BSelectButton v-model="selection" :label="t('模型')" :options="options" :side="side" :disabled="disabled || busy" />
-      <p v-if="loaded && !choices.length" class="session-option-hint">{{ t('Agent 尚未返回可选模型，可沿用默认模型或手动填写。') }}</p>
       <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
     </template>
     <BTextField v-if="!supported || selection === 'custom'" v-model="model" :label="t('模型名称')" :placeholder="t('沿用 Agent 默认模型')" :disabled="disabled" :maxlength="4096" />

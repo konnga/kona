@@ -195,18 +195,49 @@ let disposed = false
 let revision = 0
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
 let unsubscribe: (() => void) | undefined
+let contentObserver: ResizeObserver | undefined
+let previousHeight = 0
+let previousTop = 0
 
 function scrollToBottom() {
   const viewport = scroll.value?.viewport
   if (!viewport) return
-  viewport.scrollTop = viewport.scrollHeight
+  scroll.value?.scrollTo({ top: viewport.scrollHeight })
+  previousHeight = viewport.scrollHeight
+  previousTop = viewport.scrollTop
 }
+
+function followToBottom() {
+  followOutput.value = true
+  scrollToBottom()
+  void nextTick(() => {
+    if (followOutput.value) scrollToBottom()
+  })
+}
+
+watch(() => scroll.value?.viewport, viewport => {
+  contentObserver?.disconnect()
+  if (!viewport || typeof ResizeObserver === 'undefined') return
+  const scrollContent = viewport.querySelector<HTMLElement>(':scope > .au-scroll-area-content')
+  if (!scrollContent) return
+  contentObserver = new ResizeObserver(() => {
+    if (followOutput.value) scrollToBottom()
+  })
+  contentObserver.observe(scrollContent)
+  contentObserver.observe(viewport)
+}, { flush: 'post' })
 
 function onScroll() {
   const viewport = scroll.value?.viewport
   if (!viewport) return
-  const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
-  followOutput.value = gap < 72
+  const grew = viewport.scrollHeight > previousHeight
+  const movedUp = viewport.scrollTop < previousTop
+  if (!previousHeight || !grew || movedUp || !followOutput.value) {
+    const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+    followOutput.value = gap < 120
+  }
+  previousHeight = viewport.scrollHeight
+  previousTop = viewport.scrollTop
 }
 
 async function loadSession(id: string, selectFresh = false): Promise<void> {
@@ -273,6 +304,7 @@ onMounted(() => {
 onUnmounted(() => {
   disposed = true
   clearTimeout(refreshTimer)
+  contentObserver?.disconnect()
   unsubscribe?.()
   native.dispose()
 })
@@ -281,6 +313,7 @@ async function send(text: string): Promise<void> {
   if ((!text.trim() && !attachments.value.length) || !window.desktop || sending.value || attaching.value || running.value || externalRunning.value) return
   sending.value = true
   error.value = ''
+  followToBottom()
   const message = text.trim()
   const files = [...attachments.value]
   try {
@@ -301,7 +334,7 @@ async function send(text: string): Promise<void> {
     native.runAccepted(id)
     if (draft.value.trim() === message) draft.value = ''
     attachments.value = []
-    followOutput.value = true
+    followToBottom()
     emit('changed')
     await loadSession(id, false)
   } catch (cause) {

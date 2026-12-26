@@ -202,3 +202,33 @@ test('scrolling near the top automatically reveals local hidden entries first, t
   await flush()
   assert.equal(nativeLoads, 1)
 })
+
+test('followToBottom scrolls immediately, clears open search, and stays at bottom across new items and source switch', async t => {
+  const { reading, detail, transcript, viewport } = fixture(t)
+  // Leave a stale scrolled-up runtime anchor before switching to native.
+  viewport.scrollTop = 300
+  reading.followOutput.value = false
+  transcript.items = [item('native-1')]
+  transcript.source = 'native'
+  await flush()
+
+  // Open search and scroll away from the bottom.
+  reading.messageSearchOpen.value = true
+  reading.messageQuery.value = 'native'
+  viewport.scrollTop = 120
+  reading.onScroll()
+
+  // Submitting clears search and jumps to the bottom immediately.
+  reading.followToBottom()
+  assert.equal(reading.messageSearchOpen.value, false)
+  assert.equal(reading.followOutput.value, true)
+  assert.equal(viewport.scrollTop, 2000)
+
+  // Switching native -> runtime on runAccepted must not restore the stale runtime anchor.
+  viewport.scrollHeight = 2600
+  transcript.source = 'runtime'
+  detail.value = { items: [...detail.value!.items, { ...item('user-new'), kind: 'user' }] } as SessionDetail
+  await flush()
+  assert.equal(reading.followOutput.value, true)
+  assert.equal(viewport.scrollTop, 2600)
+})

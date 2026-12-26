@@ -3,7 +3,7 @@ import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings, Sparkles } from '@lucide/vue'
-import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSpinner, useBContext } from '@buddy-ui/vue'
+import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSkeleton, BSpinner, useBContext } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
 import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
 const UsageDetailsSheet = defineAsyncComponent(() => import('./UsageDetailsSheet.vue'))
@@ -216,7 +216,59 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
     <div v-if="selectedDate" class="usage-date-filter"><span>{{ selectedDate }}</span><BButton size="sm" variant="ghost" :aria-label="t('清除日期筛选')" @click="selectedDate = ''"><X aria-hidden="true" />{{ t('清除') }}</BButton></div>
     <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }}</p>
     <BScrollArea :label="t('用量统计')" class="usage-scroll">
-      <div v-if="!data" class="usage-empty" role="status">{{ loading || refreshing ? t('正在读取本地用量…') : available ? t('尚未读取用量') : t('连接后台后查看用量') }}</div>
+      <div v-if="!data && (loading || refreshing)" class="usage-content usage-skeleton" role="status" aria-busy="true" :aria-label="t('正在读取本地用量…')">
+        <section class="usage-metrics" aria-hidden="true">
+          <article v-for="n in 4" :key="n" class="usage-card usage-metric usage-skeleton-metric">
+            <div class="usage-metric-label">
+              <BSkeleton shape="rectangle" class="usage-sk-metric-label" />
+              <BSkeleton shape="rectangle" class="usage-sk-metric-change" />
+            </div>
+            <div class="usage-metric-body">
+              <div class="usage-sk-metric-values">
+                <BSkeleton shape="rectangle" class="usage-sk-metric-value" />
+                <BSkeleton shape="rectangle" class="usage-sk-metric-caption" />
+              </div>
+              <BSkeleton shape="rectangle" class="usage-sk-sparkline" />
+            </div>
+          </article>
+        </section>
+
+        <section class="usage-card usage-skeleton-section" aria-hidden="true">
+          <div class="usage-card-heading">
+            <BSkeleton shape="rectangle" class="usage-sk-heading" />
+            <BSkeleton shape="rectangle" class="usage-sk-heading-meta" />
+          </div>
+          <BSkeleton shape="rectangle" class="usage-sk-heatmap" />
+        </section>
+
+        <section class="usage-charts" aria-hidden="true">
+          <section v-for="n in 2" :key="n" class="usage-card usage-trend">
+            <div class="usage-card-heading">
+              <BSkeleton shape="rectangle" class="usage-sk-heading-sm" />
+              <BSkeleton shape="rectangle" class="usage-sk-segment" />
+            </div>
+            <BSkeleton shape="rectangle" class="usage-sk-chart" />
+          </section>
+        </section>
+
+        <section class="usage-card usage-projects" aria-hidden="true">
+          <div class="usage-card-heading">
+            <BSkeleton shape="rectangle" class="usage-sk-heading-sm" />
+            <BSkeleton shape="rectangle" class="usage-sk-action" />
+          </div>
+          <div class="usage-project-grid">
+            <div v-for="n in 3" :key="n" class="usage-sk-project">
+              <BSkeleton shape="rectangle" class="usage-sk-project-icon" />
+              <div class="usage-sk-project-copy">
+                <BSkeleton shape="rectangle" class="usage-sk-project-title" />
+                <BSkeleton shape="rectangle" class="usage-sk-project-meta" />
+                <BSkeleton shape="rectangle" class="usage-sk-project-bar" />
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="!data" class="usage-empty" role="status">{{ available ? t('尚未读取用量') : t('连接后台后查看用量') }}</div>
       <div v-else class="usage-content">
         <section class="usage-metrics" :aria-label="t('用量概览')">
           <article v-for="metric in metrics" :key="metric.id" class="usage-card usage-metric">
@@ -366,6 +418,39 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-project-track { display: flex; height: 3px; border-radius: 3px; background: var(--au-line); overflow: hidden; }
 .usage-project-track i { display: block; height: 100%; border-radius: inherit; }
 .usage-empty { padding: 32px 0; text-align: center; font-size: 12px; color: var(--au-text-secondary); }
+.usage-skeleton .au-skeleton-block { min-height: 0; }
+.usage-sk-metric-label { width: 54%; }
+.usage-sk-metric-label .au-skeleton-block { height: 12px; border-radius: 5px; }
+.usage-sk-metric-change { width: 34px; flex: none; }
+.usage-sk-metric-change .au-skeleton-block { height: 12px; border-radius: 5px; }
+.usage-sk-metric-values { display: grid; gap: 8px; align-content: end; }
+.usage-sk-metric-value { width: 72%; }
+.usage-sk-metric-value .au-skeleton-block { height: 26px; border-radius: 7px; }
+.usage-sk-metric-caption { width: 52%; }
+.usage-sk-metric-caption .au-skeleton-block { height: 12px; border-radius: 5px; }
+.usage-sk-sparkline { width: 56px; flex: none; }
+.usage-sk-sparkline .au-skeleton-block { height: 28px; border-radius: 6px; }
+.usage-sk-heading { width: 120px; }
+.usage-sk-heading .au-skeleton-block { height: 16px; border-radius: 6px; }
+.usage-sk-heading-sm { width: 92px; }
+.usage-sk-heading-sm .au-skeleton-block { height: 16px; border-radius: 6px; }
+.usage-sk-heading-meta { width: 136px; }
+.usage-sk-heading-meta .au-skeleton-block { height: 14px; border-radius: 5px; }
+.usage-sk-segment { width: 96px; }
+.usage-sk-segment .au-skeleton-block { height: 26px; border-radius: 8px; }
+.usage-sk-action { width: 48px; }
+.usage-sk-action .au-skeleton-block { height: 22px; border-radius: 6px; }
+.usage-sk-heatmap .au-skeleton-block { height: 108px; border-radius: 10px; }
+.usage-sk-chart .au-skeleton-block { height: 196px; border-radius: 10px; }
+.usage-sk-project { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px; background: var(--au-surface-muted); min-width: 0; }
+.usage-sk-project-icon { width: 30px; flex: none; }
+.usage-sk-project-icon .au-skeleton-block { height: 30px; border-radius: 7px; }
+.usage-sk-project-copy { display: grid; gap: 7px; flex: 1; min-width: 0; }
+.usage-sk-project-title { width: 68%; }
+.usage-sk-project-title .au-skeleton-block { height: 13px; border-radius: 5px; }
+.usage-sk-project-meta { width: 82%; }
+.usage-sk-project-meta .au-skeleton-block { height: 11px; border-radius: 5px; }
+.usage-sk-project-bar .au-skeleton-block { height: 4px; border-radius: 4px; }
 .usage-savings { display: grid; gap: 12px; border-color: color-mix(in srgb, var(--au-success, var(--au-accent)) 28%, var(--au-line)); }
 .usage-savings-heading { display: inline-flex; align-items: center; gap: 6px; }
 .usage-savings-heading svg { width: 15px; height: 15px; color: var(--au-success, var(--au-accent)); }

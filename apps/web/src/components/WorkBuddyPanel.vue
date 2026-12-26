@@ -82,6 +82,7 @@ async function send(): Promise<void> {
     followMessages.value = true
     if (draft.value === text) draft.value = ''
     notice.value = t('消息已提交，收到回复后会自动更新。')
+    void nextTick(() => { const view = messageView.value?.viewport; if (view) messageView.value?.scrollTo({ top: view.scrollHeight }) })
   })
 }
 async function forget(): Promise<void> {

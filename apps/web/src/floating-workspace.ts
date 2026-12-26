@@ -7,11 +7,20 @@ export interface FloatingWorkspaceBounds {
   height: number
 }
 
+export interface FloatingWorkspaceTabSummary {
+  id: string
+  title: string
+  kind: WorkspaceTabKind
+  active: boolean
+  tooltip?: string
+}
+
 export interface FloatingWorkspaceSummary {
   count: number
   open: boolean
   activeTitle: string
   activeKind: WorkspaceTabKind | null
+  items: FloatingWorkspaceTabSummary[]
 }
 
 export const FLOATING_MIN_WIDTH = 440
