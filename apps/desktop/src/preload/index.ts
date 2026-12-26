@@ -32,6 +32,7 @@ const desktop: DesktopBridge = {
   setWorkspaceTabsVisible: visible => ipcRenderer.send('window:workspace-tabs-visible', visible),
   setKeepAwake: enabled => ipcRenderer.send('window:keep-awake', enabled),
   setZoomFactor: factor => ipcRenderer.send('window:zoom', factor),
+  setWindowAppearance: (themeSource, backgroundColor) => ipcRenderer.send('window:appearance', { themeSource, backgroundColor }),
   openDataDirectory: () => ipcRenderer.invoke('app:open-data-dir'),
   gitEnvironment: () => ipcRenderer.invoke('app:git-environment'),
   installGitClt: () => ipcRenderer.invoke('app:install-git-clt'),

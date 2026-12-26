@@ -20,7 +20,7 @@ import { registerImageIPC } from './image-ipc'
 import { registerFileIPC } from './file-ipc'
 import { writeFileCopy } from './file-copy'
 import { randomUUID } from 'node:crypto'
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell } from 'electron'
 import { attachBrowser, registerBrowserIPC } from './browser'
 import { fileURLToPath } from 'node:url'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -137,6 +137,7 @@ function createWindow(): void {
   const devIcon = resolveDevIcon()
   const window = new BrowserWindow({
     title: 'Kona',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1917' : '#ffffff',
     ...(process.platform !== 'darwin' && devIcon ? { icon: devIcon } : {}),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 16, y: 20 } } : {}),
     width: 1180,
@@ -161,6 +162,16 @@ function createWindow(): void {
     if (event.senderFrame !== window.webContents.mainFrame) return
     if (typeof factor === 'number' && Number.isFinite(factor)) {
       window.webContents.setZoomFactor(Math.min(1.5, Math.max(0.8, factor)))
+    }
+  })
+  window.webContents.ipc.on('window:appearance', (event, payload: unknown) => {
+    if (event.senderFrame !== window.webContents.mainFrame || !payload || typeof payload !== 'object') return
+    const { themeSource, backgroundColor } = payload as { themeSource?: unknown; backgroundColor?: unknown }
+    if (themeSource === 'system' || themeSource === 'light' || themeSource === 'dark') {
+      if (nativeTheme.themeSource !== themeSource) nativeTheme.themeSource = themeSource
+    }
+    if (typeof backgroundColor === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(backgroundColor)) {
+      if (!window.isDestroyed()) window.setBackgroundColor(backgroundColor)
     }
   })
   attachWindowShortcuts(window)

@@ -31,6 +31,7 @@ export interface DesktopBridge extends AppUpdateBridge, CurrencyBridge, LocaleBr
   setWorkspaceTabsVisible(visible: boolean): void
   setKeepAwake?(enabled: boolean): void
   setZoomFactor?(factor: number): void
+  setWindowAppearance?(themeSource: 'system' | 'light' | 'dark', backgroundColor?: string): void
   openDataDirectory?(): Promise<void>
   gitEnvironment?(): Promise<GitEnvironment>
   installGitClt?(): Promise<GitInstallResult>

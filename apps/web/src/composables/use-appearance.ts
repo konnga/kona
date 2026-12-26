@@ -39,6 +39,11 @@ export function useAppearance(host: AppearanceHost) {
   watch(() => workbenchPreferences.uiZoom, zoom => {
     window.desktop?.setZoomFactor?.(zoom)
   }, { immediate: true })
+  watch([theme, effectiveAppearanceMode, () => appearance.value[effectiveAppearanceMode.value].background], ([source, , background]) => {
+    document.documentElement.style.backgroundColor = background
+    document.body.style.backgroundColor = background
+    window.desktop?.setWindowAppearance?.(source, background)
+  }, { immediate: true })
   const anySessionRunning = computed(() =>
     host.snapshot.value.sessions.some(s => ['starting', 'running', 'awaiting'].includes(s.state)),
   )

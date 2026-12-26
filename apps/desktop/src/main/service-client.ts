@@ -76,7 +76,7 @@ export class ServiceClient {
     return this.awaitRetired(descriptor)
   }
   private async awaitRetired(descriptor: ServiceDescriptor): Promise<boolean> {
-    this.setStatus({ state: 'updating', detail: t('正在切换后台，历史会话已保留。'), canRestart: false })
+    this.setStatus({ state: 'updating', detail: '', canRestart: false })
     this.detachSocket()
     this.descriptor = null
     for (let i = 0; i < 150; i++) {
@@ -124,8 +124,8 @@ export class ServiceClient {
     if (old) {
       const health = await this.health(old)
       if (health) {
-        this.versionStatus(health)
         if (health.buildId !== this.buildId && health.activeRuns === 0 && health.activeOperations === 0 && health.shutdownIfIdle && await this.retire(old, health)) return this.connect()
+        this.versionStatus(health)
         this.attach(old)
         if (health.buildId !== this.buildId) this.schedule()
         return old
@@ -211,10 +211,13 @@ export class ServiceClient {
     if (!this.descriptor) { await this.connectOnce(); return }
     const old = this.descriptor, health = await this.health(old)
     if (!health) { this.descriptor = null; this.detachSocket(); await this.connectOnce(); return }
+    if (health.buildId === this.buildId) { this.versionStatus(health); return }
+    if (health.activeRuns === 0 && health.activeOperations === 0 && health.shutdownIfIdle && await this.retire(old, health)) {
+      await this.connectOnce()
+      return
+    }
     this.versionStatus(health)
-    if (health.buildId === this.buildId) return
-    if (health.activeRuns === 0 && health.activeOperations === 0 && health.shutdownIfIdle && await this.retire(old, health)) await this.connectOnce()
-    else this.schedule()
+    this.schedule()
   }
   private async ensure(): Promise<ServiceDescriptor> {
     if (this.checking) await this.checking
