@@ -15,6 +15,7 @@ const modelsSchema = z.array(z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(400).optional(),
   credits: z.string().max(64).optional(),
+  disabled: z.boolean().optional(),
   isDefault: z.literal(true).optional(),
   reasoning: z.object({ levels: z.array(reasoningEffort).min(1).max(32), defaultLevel: reasoningEffort }).optional(),
   contextWindow: z.object({
@@ -178,10 +179,11 @@ export function acpModels(opened: Frame): AgentModel[] {
     const config = configs[0]!
     if (configs.length !== 1 || config.type !== 'select' || !Array.isArray(config.options)) throw new Error(t('Agent 返回了不明确的模型配置。'))
     const currentValue = typeof config.currentValue === 'string' ? config.currentValue : ''
+    const disabled = (option: Frame) => option.disabled === true || option.enabled === false || (typeof option.disabledReason === 'string' && Boolean(option.disabledReason.trim()))
     return modelCatalog(config.options.flatMap((option: Frame) =>
       Array.isArray(option.options)
-        ? option.options.map((v: Frame) => enrich(v.value, `${option.name ?? option.group} · ${v.name}`, Boolean(currentValue && v.value === currentValue), v.description))
-        : [enrich(option.value, option.name, Boolean(currentValue && option.value === currentValue), option.description)],
+        ? option.options.map((v: Frame) => ({ ...enrich(v.value, `${option.name ?? option.group} · ${v.name}`, Boolean(currentValue && v.value === currentValue), v.description), disabled: disabled(option) || disabled(v) }))
+        : [{ ...enrich(option.value, option.name, Boolean(currentValue && option.value === currentValue), option.description), disabled: disabled(option) }],
     ))
   }
   if (!Array.isArray(opened.models?.availableModels)) throw new Error(t('Agent 未提供模型列表，可手动填写或沿用默认模型。'))

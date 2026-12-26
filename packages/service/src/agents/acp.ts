@@ -23,16 +23,16 @@ export function acpModelChoice(opened: Frame, requested: string): { method: stri
   const models = configs.filter(option => option.category === 'model' || (!option.category && option.id === 'model'))
   if (models.length) {
     if (models.length !== 1 || models[0]!.type !== 'select' || typeof models[0]!.id !== 'string') throw new Error(t('Agent 返回的模型配置不明确，已停止选择模型。'))
-    const config = models[0]!, options: Frame[] = (Array.isArray(config.options) ? config.options : []).flatMap((option: Frame) => Array.isArray(option.options) ? option.options : [option])
+    const config = models[0]!, options: Frame[] = (Array.isArray(config.options) ? config.options : []).flatMap((option: Frame) => Array.isArray(option.options) ? option.options.map((nested: Frame) => ({ ...nested, disabled: option.disabled === true || option.enabled === false || (typeof option.disabledReason === 'string' && Boolean(option.disabledReason.trim())) || nested.disabled === true })) : [option])
     const exact = options.filter(option => option.value === requested), named = options.filter(option => option.name === requested)
     const matches = exact.length ? exact : named
-    if (matches.length !== 1 || typeof matches[0]!.value !== 'string') throw new Error(t('模型未出现在 Agent 的可选列表中，或名称不唯一。请使用准确的模型标识或留空沿用默认模型。'))
+    if (matches.length !== 1 || typeof matches[0]!.value !== 'string' || matches[0]!.disabled === true || matches[0]!.enabled === false || (typeof matches[0]!.disabledReason === 'string' && Boolean(matches[0]!.disabledReason.trim()))) throw new Error(t('模型未出现在 Agent 的可选列表中、当前不可用或名称不唯一。'))
     return { method: 'session/set_config_option', params: { configId: config.id, value: matches[0]!.value } }
   }
   const options: Frame[] = Array.isArray(opened.models?.availableModels) ? opened.models.availableModels : []
   const exact = options.filter(option => option.modelId === requested), named = options.filter(option => option.name === requested)
   const matches = exact.length ? exact : named
-  if (matches.length !== 1 || typeof matches[0]!.modelId !== 'string') throw new Error(t('Agent 未提供可匹配的模型选项，请留空沿用默认模型。'))
+  if (matches.length !== 1 || typeof matches[0]!.modelId !== 'string' || matches[0]!.disabled === true || matches[0]!.enabled === false || (typeof matches[0]!.disabledReason === 'string' && Boolean(matches[0]!.disabledReason.trim()))) throw new Error(t('Agent 未提供可匹配的可用模型选项。'))
   return { method: 'session/set_model', params: { modelId: matches[0]!.modelId } }
 }
 

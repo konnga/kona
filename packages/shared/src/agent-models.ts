@@ -10,6 +10,7 @@ export interface AgentModel {
   name: string
   description?: string | undefined
   credits?: string | undefined
+  disabled?: boolean | undefined
   isDefault?: boolean | undefined
   reasoning?: { levels: string[]; defaultLevel: string } | undefined
   contextWindow?: { options: AgentModelOption[]; defaultValue: string } | undefined
