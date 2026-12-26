@@ -59,7 +59,14 @@ let revision = 0, alive = true, timer: ReturnType<typeof setInterval> | undefine
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const query = computed<UsageQuery>(() => ({ days: Number(days.value) as UsageQuery['days'], timeZone, agent: agent.value === 'all' ? '' : agent.value, project: project.value === 'all' ? '' : project.value, scope: scope.value as 'all' | 'kona', date: selectedDate.value || undefined, agents: [...selectedAgents.value] }))
 const projectOptions = computed(() => [{ value: 'all', label: t('所有项目') }, ...props.snapshot.projects.map(p => ({ value: p.id, label: p.name })), ...externalProjects.value])
-const agentOptions = computed(() => [{ value: 'all', label: t('所有 Agent') }, ...[...new Map([...Object.entries(USAGE_AGENT_LABELS).map(([value, label]) => [value, { value, label }]), ...props.snapshot.agents.map(a => [a.id, { value: a.id, label: a.name }]) ] as [string, { value: string; label: string }][]).values()]])
+const agentOptions = computed(() => [
+  { value: 'all', label: t('所有 Agent') },
+  ...[...new Map([
+    ...Object.entries(USAGE_AGENT_LABELS).map(([value, label]) => [value, { value, label }]),
+    ...props.snapshot.agents.map(a => [a.id, { value: a.id, label: a.name }]),
+  ] as [string, { value: string; label: string }][]).values()]
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || a.label.localeCompare(b.label)),
+])
 const filteredAgents = computed(() => agentOptions.value.slice(1).filter(option => option.label.toLowerCase().includes(agentSearch.value.trim().toLowerCase())))
 const trendRows = computed(() => selectedDate.value || days.value === '1' ? data.value?.hourly ?? [] : data.value?.daily ?? [])
 const hoveredTokenId = ref(''), hoveredTrendId = ref('')

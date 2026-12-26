@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { AgentId, Attachment, ChatItem, HistoryMode, Project, Session, SessionState } from '@kona/shared/protocol'
+import type { AgentId, Attachment, ChatItem, ExecutionMode, HistoryMode, Project, Session, SessionState } from '@kona/shared/protocol'
 import { compatibleAgentsForProtocol, parseProviderProfileId, providerProfileId, type ModelProvider } from '@kona/shared/model-providers'
 import type { CodexModelSelection } from '@kona/shared/agent-models'
 import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject, projectWorkspace, workspaceProjectId, type WorkspaceContext } from '@kona/shared/workspace'
@@ -20,17 +20,25 @@ import type { CodeReview } from '@kona/shared/code-reviews'
 import { RUN_RESULT_SCHEMA, RunResultStore } from './run-result-store'
 import { UsageStore } from './usage-store'
 
-type SessionRow = Omit<Session, 'archived' | 'worktree' | 'nativeLinked' | 'profileId' | 'profileName'> & {
+const EXECUTION_MODES: ReadonlySet<string> = new Set<ExecutionMode>(['default', 'plan', 'auto', 'full-access'])
+function parseExecutionMode(value: unknown): ExecutionMode {
+  return typeof value === 'string' && EXECUTION_MODES.has(value) ? (value as ExecutionMode) : 'default'
+}
+
+type SessionRow = Omit<Session, 'archived' | 'worktree' | 'nativeLinked' | 'profileId' | 'profileName' | 'executionMode'> & {
   archived: number
   worktree: number
   nativeLinked: number
   profileId: string
+  executionMode: string
 }
 const sessionSelect = `SELECT s.id,s.project_id AS projectId,s.agent_id AS agentId,s.title,s.model,s.state,
   s.native_id AS nativeId,s.archived,s.created_at AS createdAt,s.updated_at AS updatedAt,s.cwd,
   s.base_commit AS baseCommit,s.worktree,s.handoff_from AS handoffFrom,
-  s.native_linked AS nativeLinked,s.history_mode AS historyMode,COALESCE(profile.value,'') AS profileId
-  FROM sessions s LEFT JOIN settings profile ON profile.key='session.' || s.id || '.profile'`
+  s.native_linked AS nativeLinked,s.history_mode AS historyMode,COALESCE(profile.value,'') AS profileId,
+  COALESCE(exec_mode.value,'default') AS executionMode
+  FROM sessions s LEFT JOIN settings profile ON profile.key='session.' || s.id || '.profile'
+  LEFT JOIN settings exec_mode ON exec_mode.key='session.' || s.id || '.execution-mode'`
 
 function sessionFromRow(row: SessionRow, profileNames: ReadonlyMap<string, string>): Session {
   return {
@@ -39,6 +47,7 @@ function sessionFromRow(row: SessionRow, profileNames: ReadonlyMap<string, strin
     worktree: Boolean(row.worktree),
     nativeLinked: Boolean(row.nativeLinked),
     profileName: profileNames.get(row.profileId) ?? '',
+    executionMode: parseExecutionMode(row.executionMode),
   }
 }
 
@@ -368,7 +377,10 @@ export class Store {
     const value = this.setting(`session.${sessionId}.codex-model`)
     return value ? JSON.parse(value) as CodexModelSelection : undefined
   }
-  startRun(sessionId: string, text: string, attachments: Attachment[] = [], queue?: { inputs: DependencyInput[]; entryId?: string }, reviews: Omit<CodeReview, 'resolved'>[] = [], codexSelection?: CodexModelSelection): string {
+  executionMode(sessionId: string): ExecutionMode {
+    return parseExecutionMode(this.setting(`session.${sessionId}.execution-mode`))
+  }
+  startRun(sessionId: string, text: string, attachments: Attachment[] = [], queue?: { inputs: DependencyInput[]; entryId?: string }, reviews: Omit<CodeReview, 'resolved'>[] = [], codexSelection?: CodexModelSelection, executionMode?: ExecutionMode): string {
     const id = randomUUID(), now = Date.now()
     const session = this.session(sessionId)
     this.tasks.assertCanRun(sessionId)
@@ -396,6 +408,10 @@ export class Store {
             this.db.prepare('DELETE FROM settings WHERE key=?').run(`session.${sessionId}.codex-model`)
           }
         }
+      }
+      if (executionMode !== undefined) {
+        if (executionMode === 'default') this.db.prepare('DELETE FROM settings WHERE key=?').run(`session.${sessionId}.execution-mode`)
+        else this.setSetting(`session.${sessionId}.execution-mode`, executionMode)
       }
       this.state(sessionId, 'starting')
       if (session.title === '新会话') this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString(intlLocale())}` : text.replace(/\s+/g, ' ').slice(0, 48))

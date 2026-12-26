@@ -24,6 +24,7 @@ import type { ConversationWorkspace } from '../conversation-workspace'
 import { emptyNativeTranscript, NativeTranscript } from '../native-transcript'
 import { sessionStatusReadable } from '../session-status-read'
 import { forgetAttachmentPreview, importComposerAttachments, useComposerMediaDrop } from '../composer-attachments'
+import { getSessionExecutionMode } from '../session-execution-mode'
 
 const props = defineProps<{
   paneId: string
@@ -330,7 +331,8 @@ async function send(text: string): Promise<void> {
       detail.value = { session: created, items: [] }
       emit('sessionCreated', id)
     }
-    await window.desktop.send(id, message, files.map(file => file.id))
+    const mode = getSessionExecutionMode(id, detail.value?.session.executionMode)
+    await window.desktop.send(id, message, files.map(file => file.id), undefined, undefined, mode)
     native.runAccepted(id)
     if (draft.value.trim() === message) draft.value = ''
     attachments.value = []

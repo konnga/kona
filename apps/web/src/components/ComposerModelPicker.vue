@@ -30,7 +30,9 @@ import {
 } from '@kona/shared/model-providers'
 import { isWorkbuddyAgent } from '@kona/shared/workbuddy-runtime'
 import AgentIcon from './AgentIcon.vue'
+import BrandIcon from './BrandIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
+import { modelBrand } from '../brand-identity'
 
 const DEFAULT_CODEX_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
@@ -226,6 +228,22 @@ const allModelSections = computed<ModelGroupSection[]>(() => {
 
 const totalModelCount = computed(() => allModelSections.value.reduce((sum, section) => sum + section.items.length, 0))
 
+function unwrapModelId(rawId: string): string {
+  if (rawId.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(rawId)
+      if (Array.isArray(parsed) && typeof parsed[1] === 'string') return parsed[1]
+    } catch { /* ignore */ }
+  }
+  return rawId.replace(/^custom-local:/, '')
+}
+
+function modelBrandForItem(item: PickerModelItem) {
+  return modelBrand(unwrapModelId(item.option.id))
+    ?? modelBrand(item.displayLabel)
+    ?? modelBrand(item.option.name)
+}
+
 const popoverWidth = computed(() => {
   let maxUnits = 24
   for (const section of allModelSections.value) {
@@ -236,7 +254,7 @@ const popoverWidth = computed(() => {
       if (units > maxUnits) maxUnits = units
     }
   }
-  return Math.min(480, Math.max(320, Math.ceil(maxUnits * 7.8 + 76)))
+  return Math.min(480, Math.max(320, Math.ceil(maxUnits * 7.8 + 100)))
 })
 
 const levels = computed(() => {
@@ -911,6 +929,7 @@ function chooseContextWindow(value: string) {
                   :aria-pressed="isItemSelected(item)"
                   @click="chooseModel(item)"
                 >
+                  <BrandIcon :brand="modelBrandForItem(item)" class="composer-model-icon" />
                   <span class="composer-model-option-label">{{ item.displayLabel }}</span>
                   <span v-if="item.option.credits" class="composer-model-credit">{{ item.option.credits.replace(/\s+credits?$/i, '') }}</span>
                   <span v-if="item.option.external" class="composer-model-tag">{{ t('当前') }}</span>
@@ -1163,7 +1182,7 @@ function chooseContextWindow(value: string) {
 .composer-model-option {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   min-height: 32px;
@@ -1175,6 +1194,13 @@ function chooseContextWindow(value: string) {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+.composer-model-icon {
+  --au-icon-size: 16px;
+  flex: none;
+}
+.composer-model-icon.agent-icon-fallback {
+  color: var(--au-text-secondary);
 }
 .composer-model-option:hover:not(:disabled) {
   background: var(--au-item-hover);

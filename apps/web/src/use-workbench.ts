@@ -12,6 +12,7 @@ import type { ReviewDraftReference, ReviewFeedback } from './diff-review'
 import { REVIEW_COMMENT_PREFIX, submittedReviewComment, type CodeReviewInput } from '@kona/shared/code-reviews'
 import { SCRATCH_PROJECT_ID, isScratchProject } from '@kona/shared/workspace'
 import { forgetAttachmentPreview, importComposerAttachments } from './composer-attachments'
+import { clearSessionExecutionMode, getSessionExecutionMode, setSessionExecutionMode } from './session-execution-mode'
 
 type DraftReference = ({ kind: 'plan' } & PlanDraftReference) | ({ kind: 'review' } & ReviewDraftReference)
 type SubmittedDraft = { runId: string; text: string; files: Attachment[]; references: DraftReference[] }
@@ -92,10 +93,12 @@ export function useWorkbench() {
   const detectingAgents = ref(false)
   const detectedAgentCount = ref<number | null>(null)
   const attachmentsBySession = reactive<Record<string, Attachment[]>>({})
-  const executionModesBySession = reactive<Record<string, ExecutionMode>>({})
   const queuedBySession = reactive<Record<string, QueuedFollowUp[]>>({})
   const userStoppedSessions = new Set<string>()
-  const drainingSessions = new Set<string>()
+  const drainingSessions = reactive(new Set<string>())
+  const immediateSendSessions = reactive(new Set<string>())
+  const stoppingForImmediateSend = new Set<string>()
+  const immediateSending = computed(() => Boolean(activeId.value && (immediateSendSessions.has(activeId.value) || drainingSessions.has(activeId.value))))
   const previousSessionStates = new Map<string, string>()
   let queueSeq = 1
   const pendingCodex = new Map<string, SubmittedDraft>()
@@ -127,10 +130,15 @@ export function useWorkbench() {
       referencesBySession[id] = sent.references
     } else unsent.set(id, sent)
   }
+  function persistedExecutionMode(id: string): ExecutionMode | undefined {
+    if (!id) return undefined
+    if (detail.value?.session.id === id) return detail.value.session.executionMode
+    return snapshot.value.sessions.find(item => item.id === id)?.executionMode
+  }
   const attachments = computed(() => attachmentsBySession[activeId.value || 'new'] ?? [])
   const executionMode = computed<ExecutionMode>({
-    get: () => executionModesBySession[activeId.value || 'new'] ?? 'default',
-    set: (mode: ExecutionMode) => { executionModesBySession[activeId.value || 'new'] = mode },
+    get: () => getSessionExecutionMode(activeId.value || 'new', persistedExecutionMode(activeId.value)),
+    set: (mode: ExecutionMode) => { setSessionExecutionMode(activeId.value || 'new', mode) },
   })
   const queuedMessages = computed<QueuedFollowUp[]>(() => activeId.value ? (queuedBySession[activeId.value] ?? []) : [])
   const draft = computed({ get: () => drafts[activeId.value || 'new'] ?? '', set: (text: string) => setDraft(activeId.value || 'new', text) })
@@ -269,11 +277,13 @@ export function useWorkbench() {
       for (const sid of removedSessions) {
         delete drafts[sid]
         delete attachmentsBySession[sid]
-        delete executionModesBySession[sid]
+        clearSessionExecutionMode(sid)
         codexDrafts.delete(sid)
         pendingCodex.delete(sid)
         unsent.delete(sid)
         userStoppedSessions.delete(sid)
+        immediateSendSessions.delete(sid)
+        stoppingForImmediateSend.delete(sid)
       }
       await refresh()
       return true
@@ -290,7 +300,7 @@ export function useWorkbench() {
     const resumingCodex = session.value?.agentId === 'codex' && !!session.value.nativeId
     const originalSelection = activeId.value
     const selectedModel = codexDrafts.get(originalSelection)
-    const selectedMode = executionModesBySession[originalSelection || 'new'] ?? 'default'
+    const selectedMode = getSessionExecutionMode(originalSelection || 'new', persistedExecutionMode(originalSelection))
     const message = text.trim()
     const reviews: CodeReviewInput[] = []
     for (const reference of reviewReferences.value) {
@@ -318,8 +328,8 @@ export function useWorkbench() {
           codexDrafts.set(id, selectedModel)
         }
         setDraft(id, text); attachmentsBySession[id] = selectedAttachments
-        if (selectedMode !== 'default') executionModesBySession[id] = selectedMode
-        delete executionModesBySession.new
+        if (selectedMode !== 'default') setSessionExecutionMode(id, selectedMode)
+        clearSessionExecutionMode('new')
         submittedDraft = text
         setDraft('new', ''); attachmentsBySession.new = []; draftKey = id
         if (activeId.value === originalSelection) { activeId.value = id; detail.value = { session, items: [] } }
@@ -400,7 +410,7 @@ export function useWorkbench() {
       id: `q-${Date.now()}-${queueSeq++}`,
       text,
       attachments: files,
-      executionMode: executionModesBySession[id] ?? 'default',
+      executionMode: getSessionExecutionMode(id, persistedExecutionMode(id)),
       createdAt: Date.now(),
     }
     queuedBySession[id] = [...(queuedBySession[id] ?? []), item]
@@ -412,7 +422,9 @@ export function useWorkbench() {
     if (!sessionId) return
     const list = queuedBySession[sessionId] ?? []
     const removed = list.find(item => item.id === queueId)
-    queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
+    const remaining = list.filter(item => item.id !== queueId)
+    queuedBySession[sessionId] = remaining
+    if (!remaining.length) immediateSendSessions.delete(sessionId)
     for (const file of removed?.attachments ?? []) forgetAttachmentPreview(file.id)
   }
   function editQueuedFollowUp(queueId: string, sessionId = activeId.value): void {
@@ -434,14 +446,8 @@ export function useWorkbench() {
     if (target) queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
     return target
   }
-  async function drainQueuedFollowUp(sessionId: string): Promise<void> {
-    if (drainingSessions.has(sessionId) || userStoppedSessions.has(sessionId)) return
-    const list = queuedBySession[sessionId]
-    if (!list?.length) return
-    const [next, ...rest] = list
-    if (!next) return
+  async function sendQueuedItem(sessionId: string, next: QueuedFollowUp): Promise<boolean> {
     drainingSessions.add(sessionId)
-    queuedBySession[sessionId] = rest
     try {
       const selectedModel = codexDrafts.get(sessionId)
       await api().send(
@@ -455,27 +461,80 @@ export function useWorkbench() {
       native.runAccepted(sessionId)
       await refresh()
       if (selectedModel && codexDrafts.get(sessionId) === selectedModel) codexDrafts.delete(sessionId)
+      return true
     } catch (cause) {
       queuedBySession[sessionId] = [next, ...(queuedBySession[sessionId] ?? [])]
       error.value = cause instanceof Error ? cause.message : t('排队消息发送失败。')
+      return false
     } finally {
       drainingSessions.delete(sessionId)
     }
+  }
+  async function drainQueuedFollowUp(sessionId: string): Promise<void> {
+    if (drainingSessions.has(sessionId) || userStoppedSessions.has(sessionId) || stoppingForImmediateSend.has(sessionId)) return
+    const list = queuedBySession[sessionId]
+    if (!list?.length) { immediateSendSessions.delete(sessionId); return }
+    const [next, ...rest] = list
+    if (!next) return
+    queuedBySession[sessionId] = rest
+    immediateSendSessions.delete(sessionId)
+    await sendQueuedItem(sessionId, next)
+  }
+  async function sendQueuedNow(queueId: string, sessionId = activeId.value): Promise<boolean> {
+    if (!sessionId || drainingSessions.has(sessionId) || stoppingForImmediateSend.has(sessionId) || sending.value || externalRunning.value) return false
+    const list = queuedBySession[sessionId]
+    const target = list?.find(item => item.id === queueId)
+    if (!list || !target) return false
+    const currentSession = snapshot.value.sessions.find(item => item.id === sessionId)
+      ?? (detail.value?.session.id === sessionId ? detail.value.session : null)
+    if (!currentSession || currentSession.archived) return false
+    const isRunning = ['starting', 'running', 'awaiting', 'stopping'].includes(currentSession.state)
+    if (!isRunning) {
+      queuedBySession[sessionId] = list.filter(item => item.id !== queueId)
+      userStoppedSessions.delete(sessionId)
+      immediateSendSessions.delete(sessionId)
+      return sendQueuedItem(sessionId, target)
+    }
+    queuedBySession[sessionId] = [target, ...list.filter(item => item.id !== queueId)]
+    userStoppedSessions.delete(sessionId)
+    immediateSendSessions.add(sessionId)
+    stoppingForImmediateSend.add(sessionId)
+    try {
+      await api().stop(sessionId)
+    } catch (cause) {
+      immediateSendSessions.delete(sessionId)
+      error.value = cause instanceof Error ? cause.message : t('暂时无法停止任务。')
+      return false
+    } finally {
+      stoppingForImmediateSend.delete(sessionId)
+    }
+    await refresh()
+    const latest = snapshot.value.sessions.find(item => item.id === sessionId)
+    if (!userStoppedSessions.has(sessionId) && immediateSendSessions.has(sessionId) && latest && !latest.archived && (latest.state === 'idle' || latest.state === 'error')) {
+      void drainQueuedFollowUp(sessionId)
+    }
+    return true
   }
   watch(() => snapshot.value.sessions.map(item => `${item.id}:${item.state}:${item.archived ? 1 : 0}`).join('|'), () => {
     for (const item of snapshot.value.sessions) {
       const previous = previousSessionStates.get(item.id)
       previousSessionStates.set(item.id, item.state)
+      if (stoppingForImmediateSend.has(item.id)) continue
       const wasRunning = previous !== undefined && ['starting', 'running', 'awaiting', 'stopping'].includes(previous)
-      if (wasRunning && item.state === 'idle' && !item.archived) {
-        if (userStoppedSessions.delete(item.id)) continue
+      if (wasRunning && (item.state === 'idle' || (item.state === 'error' && immediateSendSessions.has(item.id))) && !item.archived) {
+        if (userStoppedSessions.delete(item.id)) { immediateSendSessions.delete(item.id); continue }
         if (queuedBySession[item.id]?.length) void drainQueuedFollowUp(item.id)
+        else immediateSendSessions.delete(item.id)
       }
-      if (item.state === 'error' || item.archived) userStoppedSessions.delete(item.id)
+      if (item.state === 'error' || item.archived) {
+        userStoppedSessions.delete(item.id)
+        immediateSendSessions.delete(item.id)
+      }
     }
   })
   async function stop(): Promise<void> {
     if (!activeId.value) return
+    immediateSendSessions.delete(activeId.value)
     userStoppedSessions.add(activeId.value)
     await attempt(() => api().stop(activeId.value))
   }
@@ -504,13 +563,15 @@ export function useWorkbench() {
       }
       delete drafts[id]
       delete attachmentsBySession[id]
-      delete executionModesBySession[id]
+      clearSessionExecutionMode(id)
       delete queuedBySession[id]
       delete referencesBySession[id]
       codexDrafts.delete(id)
       pendingCodex.delete(id)
       unsent.delete(id)
       userStoppedSessions.delete(id)
+      immediateSendSessions.delete(id)
+      stoppingForImmediateSend.delete(id)
       await refresh()
       return true
     })
@@ -580,5 +641,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, enqueueFollowUp, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, deleteSession, hideNativeThread, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, immediateSending, enqueueFollowUp, sendQueuedNow, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, deleteSession, hideNativeThread, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

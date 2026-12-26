@@ -15,9 +15,11 @@ const emit = defineEmits<{ reference: [text: string]; capture: [image: BrowserCa
 const state = ref<BrowserState>({ tabs: [], activeId: null, revision: -1 })
 const tab = computed(() => state.value.tabs.find(tab => tab.id === props.tabId))
 const address = ref(''), error = ref(''), working = ref(false)
+const frozenSrc = ref('')
 const addressPlaceholder = computed(() => t('输入网址、localhost:端口 或 file:// 本地文件'))
 const field = ref<InstanceType<typeof BTextField>>(), host = ref<HTMLElement>()
 let stop: (() => void) | undefined, stopDesign: (() => void) | undefined, animation = 0, disposed = false, lastSent = '', sentAt = 0
+let viewVisible = false, obscureGeneration = 0, freezing = false
 let heartbeat: ReturnType<typeof setInterval> | undefined
 let resizeObserver: ResizeObserver | undefined
 let overlayObserver: MutationObserver | undefined
@@ -86,45 +88,126 @@ function handleDesignPick(tabId: string, el: BrowserDesignElement) {
   emit('reference', parts.join('\n') + '\n')
 }
 async function external() { try { if (tab.value?.url) await api().openExternal(tab.value.url) } catch { error.value = t('无法打开系统浏览器。') } }
-function hasOpenOverlay() {
-  const nodes = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-state="open"][data-reka-popper-content-wrapper]')
+const OVERLAY_SELECTOR = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-state="open"][data-reka-popper-content-wrapper]',
+  '.au-overlay',
+  '.au-tour-overlay',
+  '.au-sidebar-overlay',
+  '.floating-workspace',
+].join(', ')
+
+function rectsOverlap(a: DOMRect, b: DOMRect): boolean {
+  return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0
+    && !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
+}
+
+function hasObscuringOverlay(rect: DOMRect): boolean {
+  const nodes = document.querySelectorAll(OVERLAY_SELECTOR)
   for (let i = 0; i < nodes.length; i++) {
-    if (nodes[i]?.getClientRects().length) return true
+    const node = nodes[i] as HTMLElement | undefined
+    if (!node || !node.getClientRects().length) continue
+    if (host.value?.contains(node)) continue
+    const style = getComputedStyle(node)
+    if (style.display === 'none' || style.visibility === 'hidden') continue
+    if (rectsOverlap(node.getBoundingClientRect(), rect)) return true
   }
   return false
-}
-function overlapsFloatingWorkspace(rect: DOMRect) {
-  const floating = document.querySelector('.floating-workspace')
-  if (!floating || !floating.getClientRects().length) return false
-  const box = floating.getBoundingClientRect()
-  return !(box.right <= rect.left || box.left >= rect.right || box.bottom <= rect.top || box.top >= rect.bottom)
 }
 function shouldPoll() {
   return !disposed && props.active && !document.hidden && Boolean(tab.value?.url) && !tab.value?.error
 }
-function frame(forceHide = false) {
-  if (!window.desktop) return
-  const canShow = !forceHide && props.active && !document.hidden && !!tab.value?.url && !tab.value.error
-  let bounds: { x: number; y: number; width: number; height: number } | null = null
-  if (canShow) {
-    const element = host.value
-    if (element && element.getClientRects().length > 0 && !hasOpenOverlay()) {
-      const rect = element.getBoundingClientRect()
-      if (!overlapsFloatingWorkspace(rect)) {
-        const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
-        const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
-        if (right > left && bottom > top) bounds = { x: left, y: top, width: right - left, height: bottom - top }
-      }
-    }
-  }
+function sendViewport(bounds: { x: number; y: number; width: number; height: number } | null): Promise<void> {
+  if (!window.desktop) return Promise.resolve()
+  viewVisible = bounds !== null
   const value = { tabId: props.tabId, bounds }
   const key = bounds
     ? `${props.tabId ?? ''}:${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.width)},${Math.round(bounds.height)}`
     : `${props.tabId ?? ''}:null`
   const now = performance.now()
-  if (key === lastSent && (bounds === null || now - sentAt < 500)) return
+  if (key === lastSent && (bounds === null || now - sentAt < 500)) return Promise.resolve()
   lastSent = key; sentAt = now
-  void window.desktop.browserViewport({ ...value, sequence: ++viewportSequence }).catch(() => {})
+  return window.desktop.browserViewport({ ...value, sequence: ++viewportSequence }).catch(() => {})
+}
+async function freezeAndHide(tabId: string) {
+  const gen = ++obscureGeneration
+  freezing = true
+  try {
+    const capture = window.desktop?.browserCapture
+    const shot = capture
+      ? await Promise.race([
+          capture(tabId).catch(() => null),
+          new Promise<null>(resolve => setTimeout(() => resolve(null), 150)),
+        ])
+      : null
+    if (disposed || gen !== obscureGeneration) return
+    if (shot?.data) {
+      const src = `data:image/png;base64,${shot.data}`
+      const img = new Image()
+      img.src = src
+      await Promise.race([
+        img.decode().catch(() => {}),
+        new Promise<void>(resolve => setTimeout(resolve, 60)),
+      ])
+      if (disposed || gen !== obscureGeneration) return
+      frozenSrc.value = src
+      await nextTick()
+      if (disposed || gen !== obscureGeneration) return
+    }
+  } finally {
+    if (gen === obscureGeneration) {
+      freezing = false
+      if (!disposed) void sendViewport(null)
+    }
+  }
+}
+function frame(forceHide = false) {
+  if (!window.desktop) return
+  const canShow = !forceHide && props.active && !document.hidden && !!tab.value?.url && !tab.value.error
+  if (!canShow) {
+    obscureGeneration++
+    freezing = false
+    frozenSrc.value = ''
+    void sendViewport(null)
+    return
+  }
+  const element = host.value
+  if (!element || element.getClientRects().length === 0) {
+    obscureGeneration++
+    freezing = false
+    frozenSrc.value = ''
+    void sendViewport(null)
+    return
+  }
+  const rect = element.getBoundingClientRect()
+  if (hasObscuringOverlay(rect)) {
+    if (viewVisible && !freezing && tab.value) {
+      void freezeAndHide(tab.value.id)
+    } else if (!freezing) {
+      void sendViewport(null)
+    }
+    return
+  }
+  obscureGeneration++
+  freezing = false
+  const left = Math.max(0, rect.left), top = Math.max(0, rect.top)
+  const right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom)
+  const bounds = right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null
+  if (!bounds) {
+    frozenSrc.value = ''
+    void sendViewport(null)
+    return
+  }
+  const gen = obscureGeneration
+  const pending = sendViewport(bounds)
+  if (frozenSrc.value) {
+    void pending.finally(() => {
+      if (!disposed && gen === obscureGeneration && viewVisible) frozenSrc.value = ''
+    })
+  }
 }
 function scheduleFrame() {
   if (!shouldPoll() || animation) return
@@ -175,7 +258,7 @@ function syncTick() {
 }
 watch(() => [props.active, props.tabId] as const, async ([active]) => {
   if (!active) { stopTick(); frame(true) }
-  else { if (props.tabId) await run(() => api().browserSelect(props.tabId!)); await nextTick(); frame(); syncTick(); if (!tab.value?.url) field.value?.focus() }
+  else { obscureGeneration++; freezing = false; frozenSrc.value = ''; if (props.tabId) await run(() => api().browserSelect(props.tabId!)); await nextTick(); frame(); syncTick(); if (!tab.value?.url) field.value?.focus() }
 })
 watch(() => [tab.value?.url ?? '', tab.value?.error ?? ''] as const, () => syncTick())
 function visibility() { if (document.hidden) { stopTick(); frame(true) } else syncTick() }
@@ -209,6 +292,7 @@ onUnmounted(() => { stopTick(); frame(true); disposed = true; stop?.(); stopDesi
     </form>
     <p v-if="error" role="alert" class="browser-error">{{ error }}</p>
     <div ref="host" class="browser-surface" :data-browser-tab="tab?.id" :aria-label="tab?.title || t('网页内容')">
+      <img v-if="frozenSrc && tab?.url && !tab?.error" class="browser-snapshot" :src="frozenSrc" alt="" aria-hidden="true" draggable="false" />
       <div v-if="tab?.error" class="browser-empty" role="alert"><Globe aria-hidden="true" /><p>{{ tab.error }}</p><BButton size="sm" @click="action('reload')">{{ t('重新加载') }}</BButton></div>
       <div v-else-if="!tab?.url" class="browser-empty"><Globe aria-hidden="true" /><p>{{ t('打开网页或预览本地项目') }}</p></div>
     </div>
@@ -221,6 +305,7 @@ onUnmounted(() => { stopTick(); frame(true); disposed = true; stop?.(); stopDesi
 .browser-toolbar .au-field-input { font-size: 12px; }
 .browser-toolbar > button { padding: 5px; min-width: 28px; }
 .browser-surface { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.browser-snapshot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; user-select: none; }
 .browser-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; color: var(--au-text-secondary); text-align: center; }
 .browser-empty > .lucide { width: 32px; height: 32px; stroke-width: 1.25; }
 .browser-empty p { margin: 0; font-size: 13px; line-height: 1.6; }

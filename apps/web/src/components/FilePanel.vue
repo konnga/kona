@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
-import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen, GitCompare } from '@lucide/vue'
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
+import { X, PanelRight, RefreshCw, Search, Link, Eye, Code2, Globe, Ellipsis, CircleX, ArrowRightToLine, Trash2, Copy, ClipboardCopy, FolderTree, FolderOpen, GitCompare } from '@lucide/vue'
+import { computed, defineAsyncComponent, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { BAlertDialog, BBreadcrumb, BButton, BContextMenu, BMenu, BScrollArea, BSheet, BSpinner, BSplitView, type MenuEntry } from '@buddy-ui/vue'
 import FileExplorer from './FileExplorer.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
@@ -17,10 +17,13 @@ import type CodeEditorComponent from '@kona/editor/CodeEditor.vue'
 import { fileDrafts, fileDraftsFull, draftLimitMessage, draftKey, openDraft, discardDraft, workspaceFileVersions } from '../file-drafts'
 import { useAppMessage } from '../message'
 import { workbenchPreferences } from '../workbench-preferences'
+import { openBrowserKey } from '../browser-context'
+import { isHtmlFile, workspaceFileUrl } from '../conversation-workspace'
 const CodeEditor = defineAsyncComponent(() => import('@kona/editor/CodeEditor.vue'))
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; embedded?: boolean; hideHeading?: boolean; returnLabel?: string; fileTarget?: { path: string; line?: number } | null; storageKey?: string }>()
 const emit = defineEmits<{ 'update:open': [value: boolean]; reference: [value: { sessionId: string; text: string }]; dock: []; returnToReview: []; openChanges: [] }>()
 const message = useAppMessage()
+const openBrowser = inject(openBrowserKey, undefined)
 const hidden = ref(false), wrap = ref(workbenchPreferences.codeWrap)
 const fileOptionsMenu = computed<MenuEntry[]>(() => [
   { id: 'hidden', label: t('显示隐藏文件'), checked: hidden.value },
@@ -203,7 +206,18 @@ const markdownPreview = ref(false)
 const svgSourceMode = ref(false)
 const isMarkdown = computed(() => active.value?.kind === 'text' && /\.(md|markdown)$/i.test(active.value.path))
 const isSvg = computed(() => active.value?.kind === 'text' && /\.svg$/i.test(active.value.path) && isSvgText(fileDraft.value?.text ?? active.value.text))
+const isHtml = computed(() => active.value?.kind === 'text' && isHtmlFile(active.value.path))
 const svgPreview = computed(() => isSvg.value && !svgSourceMode.value)
+async function openHtmlInBrowser() {
+  const current = active.value
+  const currentSession = props.session
+  if (!currentSession?.cwd || !current || !openBrowser) return
+  flushCurrentAutoSave()
+  const pendingSave = activeSaves.get(draftKey(currentSession.id, current.path))
+  if (pendingSave) await pendingSave
+  const url = workspaceFileUrl(currentSession.cwd, current.path)
+  if (url) void openBrowser(url).catch(() => message.error(t('无法打开链接。'), { id: 'file-panel:error', duration: 3500 }))
+}
 function toViewerImage(tab: FilePreview): ViewerImage | null {
   const location = props.session?.id ? { kind: 'workspace' as const, sessionId: props.session.id, path: tab.path, revision: tab.revision } : undefined
   if (tab.kind === 'image') {
@@ -655,6 +669,7 @@ onUnmounted(() => { window.removeEventListener('blur', onWindowBlur); flushCurre
             </BScrollArea>
             <ActionButton v-if="isMarkdown" variant="ghost" size="sm" icon-only :label="markdownPreview ? t('查看源码') : t('预览 Markdown')" @click="markdownPreview = !markdownPreview; anchor = null; focus = null"><Eye aria-hidden="true" /></ActionButton>
             <ActionButton v-if="isSvg" variant="ghost" size="sm" icon-only :label="svgSourceMode ? t('预览 SVG') : t('查看源码')" @click="svgSourceMode = !svgSourceMode; anchor = null; focus = null"><Eye v-if="svgSourceMode" aria-hidden="true" /><Code2 v-else aria-hidden="true" /></ActionButton>
+            <ActionButton v-if="isHtml && openBrowser" variant="ghost" size="sm" icon-only :label="t('在浏览器中预览')" @click="openHtmlInBrowser"><Globe aria-hidden="true" /></ActionButton>
             <ActionButton variant="ghost" size="sm" icon-only :label="dirty ? t('读取磁盘版本') : t('刷新文件')" :disabled="loading || busy || !!fileDraft?.saving" @click="read(active!.path)"><RefreshCw aria-hidden="true" /></ActionButton>
           </div>
           <p v-if="fileDraft?.error" role="alert" class="inspection-error">{{ fileDraft.error }}</p>

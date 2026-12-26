@@ -1243,7 +1243,7 @@ export class Manager {
     })
     this.changed({}); return result
   }
-  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection, executionMode: ExecutionMode = 'default'): string {
+  send(id: string, text: string, attachmentIds: string[] = [], reviews: CodeReviewInput[] = [], codexSelection?: CodexModelSelection, executionMode?: ExecutionMode): string {
     this.taskQueue.guardManual(id)
     const seen = new Set<number>()
     const accepted = reviews.map(({ offset, ...review }) => {
@@ -1267,7 +1267,7 @@ export class Manager {
     this.store.codeReviews.resolve(id, reviewId, resolved)
     this.changed({ sessionId: id, reason: 'code-review' })
   }
-  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection, executionMode: ExecutionMode = 'default'): string {
+  private sendCore(id: string, text: string, attachmentIds: string[], entry?: QueueEntry, expectedInputs?: DependencyInput[], reviews: Omit<CodeReview, 'resolved'>[] = [], updatedSelection?: CodexModelSelection, executionMode?: ExecutionMode): string {
     if (this.runtimeInspections.has(id)) throw new Error(t('请等待此会话能力核验完成。'))
     if (this.closing) throw new Error(t('后台正在退出'))
     if (this.git.writeCount) throw new Error(t('Git 操作正在进行，请完成后再发送任务。'))
@@ -1309,8 +1309,9 @@ export class Manager {
     if (expectedInputs && JSON.stringify(inputs) !== JSON.stringify(expectedInputs)) throw new Error(t('依赖结果已变化。'))
     if (entry && (!task || task.revision !== entry.target.taskRevision || session.id !== entry.target.sessionId || this.store.taskQueue.entry(entry.id).state !== 'running')) throw new Error(t('排队任务已变化。'))
     const prompt = task ? rolePrompt(task.presets?.role, this.taskQueue.prompt(task.id, text || t('查看附件'), inputs)) : text || t('查看附件')
-    const runId = this.store.startRun(id, prompt, attachment.attachments, { inputs, ...(entry ? { entryId: entry.id } : {}) }, reviews, updatedSelection)
-    const run: Running = { id: runId, startedAt: Date.now(), cancelled: false, items: new Map(), activity: new RunActivity(id, runId, session.cwd), driver: null, taskId: task?.id ?? null, inputs, queueTarget: entry?.target ?? null, queueBatchId: entry?.batchId ?? null, executionMode }
+    const resolvedMode = executionMode ?? this.store.executionMode(id)
+    const runId = this.store.startRun(id, prompt, attachment.attachments, { inputs, ...(entry ? { entryId: entry.id } : {}) }, reviews, updatedSelection, executionMode)
+    const run: Running = { id: runId, startedAt: Date.now(), cancelled: false, items: new Map(), activity: new RunActivity(id, runId, session.cwd), driver: null, taskId: task?.id ?? null, inputs, queueTarget: entry?.target ?? null, queueBatchId: entry?.batchId ?? null, executionMode: resolvedMode }
     this.activityFailures.delete(id)
     this.runs.set(id, run); this.changed({ sessionId: id })
     const job = this.execute(id, run, agent.command, prompt, attachment.attachments, codexSelection, previousModel)

@@ -43,6 +43,7 @@ export interface Session {
   cwd: string; baseCommit: string | null; worktree: boolean; handoffFrom: string | null
   nativeLinked: boolean
   historyMode: HistoryMode
+  executionMode?: ExecutionMode
 }
 export interface Question { id: string; text: string; options: string[]; secret?: boolean }
 export interface ChatImage { index: number; name: string }

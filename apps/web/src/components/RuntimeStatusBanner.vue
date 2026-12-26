@@ -16,7 +16,7 @@ const emit = defineEmits<{
 
 const confirming = ref(false)
 watch(() => props.runtime.state, state => {
-  if (state === 'connected' || state === 'updating') confirming.value = false
+  if (state === 'connected' || state === 'updating' || state === 'update-pending') confirming.value = false
 })
 
 function requestForceRestart() {
@@ -30,7 +30,7 @@ function confirmForceRestart() {
 </script>
 
 <template>
-  <div v-if="runtime.detail && runtime.state !== 'connected' && runtime.state !== 'updating'" class="runtime-banner" :data-inset="inset || undefined" role="status">
+  <div v-if="runtime.detail && runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending'" class="runtime-banner" :data-inset="inset || undefined" role="status">
     <span>{{ confirming ? t('立即切换将关闭旧后台中打开的终端和进行中的操作，历史会话均已保留，确认切换吗？') : runtime.detail }}</span>
     <div class="runtime-banner-actions">
       <template v-if="confirming">

@@ -1931,6 +1931,23 @@ async function steerQueuedMessage(queueId: string) {
     steering.value = false
   }
 }
+async function sendQueuedMessageNow(queueId: string) {
+  const item = queuedMessages.value.find(entry => entry.id === queueId)
+  if (!item || !session.value) return
+  if (
+    running.value
+    && !nativeTurnControl.value
+    && ['codex', 'claude'].includes(session.value.agentId)
+    && item.text
+    && !item.attachments.length
+    && window.desktop?.steer
+  ) {
+    await steerQueuedMessage(queueId)
+    return
+  }
+  followConversationBottom()
+  await work.sendQueuedNow(queueId)
+}
 async function steerCurrentTurn() {
   if (!session.value || !canSteerCurrent.value || steering.value || !window.desktop?.steer) return
   const text = draft.value.trim()
@@ -2259,10 +2276,10 @@ useWorkbenchShortcuts({
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
     <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
-    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
-    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')"
+    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
+    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
-    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
+    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
     <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
       <BSplitView v-model="splitWidth" :label="t('对话与工作区分屏')" :primary-label="t('对话工作区')" :secondary-label="t('任务与文件工作区')" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
       <template #primary>
@@ -2439,11 +2456,13 @@ useWorkbenchShortcuts({
         <ComposerQueueBar
           v-if="session && !session.archived && queuedMessages.length"
           :items="queuedMessages"
+          :can-send-now="!nativeTurnControl"
           :can-steer="Boolean(running && !nativeTurnControl && ['codex', 'claude'].includes(session.agentId))"
-          :steering="steering"
+          :running="running"
+          :busy="steering || sending || work.immediateSending.value"
           @edit="work.editQueuedFollowUp"
           @remove="work.removeQueuedFollowUp"
-          @steer="steerQueuedMessage"
+          @send-now="sendQueuedMessageNow"
         />
         <ComposerSlashPopup
           v-if="!session?.archived"

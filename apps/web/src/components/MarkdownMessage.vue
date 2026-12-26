@@ -6,7 +6,7 @@ import { BButton, BScrollArea } from '@buddy-ui/vue'
 import MarkdownCode from './MarkdownCode.vue'
 import MarkdownInlineImage from './MarkdownInlineImage.vue'
 import ConversationResource from './ConversationResource.vue'
-import { conversationWorkspaceKey, resolveMarkdownFile, type ConversationFile } from '../conversation-workspace'
+import { conversationWorkspaceKey, isHtmlFile, resolveMarkdownFile, workspaceFileUrl, type ConversationFile } from '../conversation-workspace'
 import { openBrowserKey } from '../browser-context'
 
 const MarkdownBlockView = defineComponent({
@@ -86,6 +86,14 @@ export default defineComponent({
     })
     const hasOpenFileListener = computed(() => typeof instance?.vnode.props?.onOpenFile === 'function')
     const handleOpenFile = (file: ConversationFile) => {
+      if (!file.line && isHtmlFile(file.path) && openBrowser) {
+        const cwd = props.cwd || workspace?.value?.cwd || ''
+        const fileUrl = workspaceFileUrl(cwd, file.path)
+        if (fileUrl) {
+          void openBrowser(fileUrl).catch(() => { notice.value = t('无法打开链接。') })
+          return
+        }
+      }
       if (hasOpenFileListener.value) emit('openFile', file)
       else workspace?.value?.openFile(file)
     }

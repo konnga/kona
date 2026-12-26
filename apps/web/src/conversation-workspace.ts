@@ -73,3 +73,22 @@ export function resolveMarkdownFile(value: string, cwd: string, basePath?: strin
   const target = conversationWorkspacePath(joined, cwd)
   return target ? { path: target, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
 }
+
+export function isHtmlFile(path: string): boolean {
+  return /\.html?$/i.test(path.trim())
+}
+
+/** Build a local file:// URL for a workspace-relative path. */
+export function workspaceFileUrl(cwd: string, relativePath: string): string | null {
+  const cleanRel = conversationWorkspacePath(relativePath, cwd)
+  if (!cleanRel) return null
+  const normalizedCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  const posixRoot = /^[a-z]:\//i.test(normalizedCwd) ? `/${normalizedCwd}` : normalizedCwd
+  if (!posixRoot.startsWith('/')) return null
+  const segments = [...posixRoot.slice(1).split('/'), ...cleanRel.split('/')].filter(Boolean)
+  if (!segments.length) return null
+  const encoded = segments
+    .map((seg, index) => (index === 0 && /^[a-z]:$/i.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/')
+  return `file:///${encoded}`
+}

@@ -14,10 +14,14 @@ const props = withDefaults(defineProps<{
 const modelValue = defineModel<AgentId>({ required: true })
 
 const byId = computed(() => new Map(props.agents.map(agent => [agent.id, agent])))
-const options = computed(() => props.agents.map(agent => ({
-  value: agent.id,
-  label: agent.name,
-})))
+const options = computed(() =>
+  props.agents
+    .map(agent => ({
+      value: agent.id,
+      label: agent.name,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || a.label.localeCompare(b.label)),
+)
 
 function update(value: string) {
   if (byId.value.has(value as AgentId)) modelValue.value = value as AgentId
