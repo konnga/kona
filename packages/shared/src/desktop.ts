@@ -41,6 +41,7 @@ export interface DesktopBridge extends AppUpdateBridge, CurrencyBridge, LocaleBr
   chooseProject(): Promise<string | null>
   saveRunArtifact(sessionId: string, runId: string, path: string): Promise<boolean>
   saveTaskArtifact(taskId: string, receiptId: string, path: string): Promise<boolean>
+  openImage?(input: ImageLocation): Promise<void>
   revealImage(input: ImageLocation): Promise<void>
   saveImageCopy(input: ImageCopyInput): Promise<boolean>
   revealWorkspacePath?(sessionId: string, path: string): Promise<void>

@@ -37,6 +37,8 @@ export interface FileBridge {
   searchText(sessionId: string, query: string, options?: TextSearchOptions): Promise<TextSearchResult>
   listFiles(sessionId: string, path: string, hidden: boolean): Promise<DirectoryListing>
   readWorkspaceFile(sessionId: string, path: string): Promise<FilePreview>
+  /** Image explicitly linked by a conversation message; the backend re-checks the record, so the renderer never names an arbitrary file. */
+  readLinkedImage(sessionId: string, itemId: string, href: string): Promise<FilePreview>
   saveWorkspaceFile(sessionId: string, path: string, revision: string, text: string): Promise<FilePreview>
   createWorkspaceEntry(sessionId: string, parentPath: string, name: string, kind: 'file' | 'directory'): Promise<FileEntry>
   renameWorkspaceEntry(sessionId: string, path: string, newName: string): Promise<FileEntry>

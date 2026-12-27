@@ -2,6 +2,25 @@ import type { AgentId, ChatItem } from './protocol'
 import type { ConversationAgent } from './conversation-details'
 export const NATIVE_HISTORY_AGENTS: readonly AgentId[] = ['codex', 'claude', 'antigravity', 'pi', 'zcode', 'dsh', 'workbuddy', 'workbuddy-ai', 'qwen-code']
 
+const AUTO_SESSION_TITLES = new Set(['新会话', 'New session', '新しいセッション', '새 세션'])
+const GENERIC_NATIVE_TITLES = new Set(['未命名会话', 'Untitled session', '無題のセッション', '제목 없는 세션', ...AUTO_SESSION_TITLES])
+const AUTO_TIMESTAMP_PATTERN = /^\d[\d/\-:.,\s]*(?:[AaPp][Mm]|上午|下午|午前|午後|오전|오후)?[\d/\-:.,\s]*$/
+
+export function isAutoNativeSessionTitle(title: string, agentId: string): boolean {
+  const trimmed = title.trim()
+  if (!trimmed || AUTO_SESSION_TITLES.has(trimmed)) return true
+  const prefix = `${agentId} · `
+  if (!trimmed.startsWith(prefix)) return false
+  const rest = trimmed.slice(prefix.length).trim()
+  return Boolean(rest) && AUTO_TIMESTAMP_PATTERN.test(rest)
+}
+
+export function normalizeNativeTitle(title: unknown): string {
+  if (typeof title !== 'string') return ''
+  const cleaned = title.trim().replace(/\s+/g, ' ').slice(0, 120)
+  return !cleaned || GENERIC_NATIVE_TITLES.has(cleaned) ? '' : cleaned
+}
+
 export interface NativeThread {
   id: string; agentId: AgentId; title: string; cwd: string; createdAt: number; updatedAt: number
   active: boolean; linkedSessionId: string | null

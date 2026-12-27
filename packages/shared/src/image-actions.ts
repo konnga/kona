@@ -6,6 +6,7 @@ export type ImageLocation = { revision: string } & (
   | ({ kind: 'native' } & NativeImageInput)
   | { kind: 'attachment'; sessionId: string; attachmentId: string }
   | { kind: 'workspace'; sessionId: string; path: string }
+  | { kind: 'linked'; sessionId: string; itemId: string; href: string }
 )
 export interface ImageCopyInput { name: string; mime: string; data: string }
 

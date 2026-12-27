@@ -5,6 +5,7 @@ export const KONA_REPOSITORY_URL = `https://github.com/${KONA_REPOSITORY}`
 export const STAR_PROMPT_FILE = 'star-prompt.json'
 // Ask after completed work rather than at launch; every declined ask doubles the distance and starts a cooldown.
 export const STAR_PROMPT_INITIAL_STEP = 3
+export const STAR_PROMPT_MAX_STEP = 1024
 export const STAR_PROMPT_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000
 
 export type StarPromptMode = 'gh' | 'web'
@@ -23,11 +24,13 @@ export type StarPromptDecision = { prompt: false } | { prompt: true; mode: StarP
 
 export interface StarPromptBridge {
   /** Reports runs that finished cleanly; resolves once the main process has decided whether to ask. */
-  starPromptRunCompleted(count?: number): Promise<StarPromptDecision>
+  starPromptRunCompleted(count?: number, runIds?: readonly string[]): Promise<StarPromptDecision>
   /** Later: double the distance to the next ask and start the cooldown. */
   starPromptDismiss(): Promise<void>
   /** Stars through the signed-in gh account; resolves false when the browser has to take over. */
   starPromptStar(): Promise<boolean>
+  /** Notifies other windows when the prompt was dismissed or completed elsewhere. */
+  onStarPromptResolved?: (listener: () => void) => () => void
 }
 
 export function emptyStarPromptState(): StarPromptState {
@@ -44,7 +47,7 @@ export function parseStarPromptState(input: unknown): StarPromptState {
   }
   state.completedRuns = count('completedRuns') ?? 0
   state.baselineRuns = Math.min(state.completedRuns, count('baselineRuns') ?? 0)
-  state.step = Math.max(STAR_PROMPT_INITIAL_STEP, count('step') ?? STAR_PROMPT_INITIAL_STEP)
+  state.step = Math.min(STAR_PROMPT_MAX_STEP, Math.max(STAR_PROMPT_INITIAL_STEP, count('step') ?? STAR_PROMPT_INITIAL_STEP))
   state.deferredUntil = count('deferredUntil') ?? null
   state.completed = record.completed === true
   return state
@@ -57,5 +60,5 @@ export function starPromptDue(state: StarPromptState, now: number): boolean {
 }
 
 export function deferStarPrompt(state: StarPromptState, now: number): StarPromptState {
-  return { ...state, baselineRuns: state.completedRuns, step: state.step * 2, deferredUntil: now + STAR_PROMPT_COOLDOWN_MS }
+  return { ...state, baselineRuns: state.completedRuns, step: Math.min(state.step * 2, STAR_PROMPT_MAX_STEP), deferredUntil: now + STAR_PROMPT_COOLDOWN_MS }
 }

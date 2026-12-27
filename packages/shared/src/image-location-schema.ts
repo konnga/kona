@@ -17,4 +17,5 @@ export const imageLocationSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('attachment'), sessionId: id, attachmentId: id, revision }),
   z.strictObject({ kind: z.literal('workspace'), sessionId: id, path: z.string().min(1).max(4096), revision }),
+  z.strictObject({ kind: z.literal('linked'), sessionId: id, itemId: id, href: z.string().min(1).max(4096), revision }),
 ])
