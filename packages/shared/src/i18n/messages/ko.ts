@@ -5952,5 +5952,10 @@ export const messages: Record<string, string> = {
   "已回写评论到 GitHub Pull Request": "GitHub Pull Request에 댓글을 남겼습니다",
   "输入要写回 GitHub Pull Request 的评审意见或说明…": "GitHub Pull Request에 남길 리뷰 의견이나 설명을 입력하세요…",
   "分支：{0} → {1}": "브랜치: {0} → {1}",
-  "活动终端": "활성 터미널"
+  "活动终端": "활성 터미널",
+  "Kona 是开源项目，如果它帮到了你，欢迎在 GitHub 点个 Star，让更多开发者发现它。": "Kona는 오픈 소스입니다. 도움이 되었다면 GitHub에서 Star를 눌러 주세요. 더 많은 개발자가 Kona를 찾는 데 도움이 됩니다.",
+  "在 GitHub 上点 Star": "GitHub에서 Star 하기",
+  "打开 GitHub": "GitHub 열기",
+  "正在 Star…": "Star 하는 중…",
+  "已 Star，感谢支持！": "Star 했습니다. 감사합니다!"
 }

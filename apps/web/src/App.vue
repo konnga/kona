@@ -64,6 +64,7 @@ import { discoveryKey } from './native-discovery'
 import { nativeNavigationKey, navigationGroups, replaceNavigationOrder, type SessionNode, type SessionRowAction } from './session-navigation'
 import { useSessionNavigation, type SessionSort } from './use-session-navigation'
 import { completedSince, nativeTurns } from './session-completions'
+import { useStarPrompt } from './star-prompt'
 import type { NativeThread } from '@kona/shared/native-history'
 import SessionNavigation from './components/SessionNavigation.vue'
 import SessionTitleEditor from './components/SessionTitleEditor.vue'
@@ -159,6 +160,7 @@ async function splitDiscovered(projectId: string, thread: NativeThread) {
   if (linked) openInSplitPane(linked.id)
 }
 const { snapshot, detail, transcript, historyMode, nativeHistoryAvailable, activeId, projectId, agentId, model, isolated, executionMode, queuedMessages, attachments, attaching, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, runtime } = work
+useStarPrompt(snapshot, appMessage)
 const agentOrder = computed(() => sessionNavigation.preferences.agentOrder)
 const orderedAgents = computed(() => {
   const ranks = new Map(agentOrder.value.map((id, index) => [id, index]))

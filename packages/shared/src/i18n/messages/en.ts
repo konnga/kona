@@ -5952,5 +5952,10 @@ export const messages: Record<string, string> = {
   "已回写评论到 GitHub Pull Request": "Posted comment to GitHub Pull Request",
   "输入要写回 GitHub Pull Request 的评审意见或说明…": "Enter review feedback or notes to post to this GitHub Pull Request…",
   "分支：{0} → {1}": "Branch: {0} → {1}",
-  "活动终端": "Active terminal"
+  "活动终端": "Active terminal",
+  "Kona 是开源项目，如果它帮到了你，欢迎在 GitHub 点个 Star，让更多开发者发现它。": "Kona is open source. If it helped you out, a GitHub star helps other developers find it.",
+  "在 GitHub 上点 Star": "Star on GitHub",
+  "打开 GitHub": "Open GitHub",
+  "正在 Star…": "Starring…",
+  "已 Star，感谢支持！": "Starred — thank you for the support!"
 }
