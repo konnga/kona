@@ -4,8 +4,11 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { ChatItem } from '@kona/shared/protocol'
 import { nativeImageContextKey } from '../native-image-context'
-import { imageSource, type ViewerImage } from '../image-viewer'
+import { getCachedViewerImage, imageSource, loadCachedViewerImage, nativeImageCacheKey, type ViewerImage } from '../image-viewer'
 import ImageViewer from './ImageViewer.vue'
+import ImageContextMenu from './ImageContextMenu.vue'
+import ImageThumbnailSkeleton from './ImageThumbnailSkeleton.vue'
+
 const props = defineProps<{ item: ChatItem }>()
 const context = inject(nativeImageContextKey, undefined)
 const host = ref<HTMLElement>()
@@ -16,35 +19,65 @@ const viewerImages = computed(() => (props.item.images ?? []).flatMap(({ index }
 }))
 const pending = new Set<number>()
 let generation = 0, observer: IntersectionObserver | undefined, visible = false
-async function load(index: number) {
+
+function cacheKey(index: number): string | null {
   const input = context?.value
-  if (!input || !props.item.turnId || !props.item.nativeItemId || pending.has(index)) return
+  if (!input || !props.item.turnId || !props.item.nativeItemId) return null
+  return nativeImageCacheKey(input.projectId, input.agentId, input.nativeId, props.item.turnId, props.item.nativeItemId, index)
+}
+
+function hydrateCached() {
+  const next: Record<number, { image?: ViewerImage; error?: string }> = {}
+  for (const image of props.item.images ?? []) {
+    const key = cacheKey(image.index)
+    const cached = key ? getCachedViewerImage(key) : undefined
+    if (cached) next[image.index] = { image: { ...cached, id: image.index, alt: image.name } }
+  }
+  images.value = next
+}
+
+async function load(index: number, force = false) {
+  const input = context?.value
+  const key = cacheKey(index)
+  if (!input || !key || !props.item.turnId || !props.item.nativeItemId || pending.has(index)) return
   if (!window.desktop?.nativeImage) { images.value[index] = { error: t('需重启桌面应用以查看原生图片。') }; return }
   const seq = generation
   pending.add(index)
+  if (force) delete images.value[index]
   try {
     const request = { ...input, turnId: props.item.turnId, itemId: props.item.nativeItemId, index }
-    const file = await window.desktop.nativeImage(request)
+    const alt = props.item.images?.find(image => image.index === index)?.name ?? ''
+    const loaded = await loadCachedViewerImage(key, async () => {
+      const file = await window.desktop!.nativeImage!(request)
+      if (file.kind !== 'image') throw new Error(t('图片暂时无法预览。'))
+      return {
+        id: index,
+        alt: alt || file.path,
+        file,
+        ...(file.fileBacked ? { location: { kind: 'native', ...request, revision: file.revision } } : {}),
+      }
+    }, force)
     if (seq !== generation) return
-    if (file.kind !== 'image') throw new Error(t('图片暂时无法预览。'))
-    const alt = props.item.images?.find(image => image.index === index)?.name ?? file.path
-    images.value[index] = { image: { id: index, alt, file,
-      ...(file.fileBacked ? { location: { kind: 'native', ...request, revision: file.revision } } : {}),
-    } }
+    if (loaded) images.value[index] = { image: { ...loaded, id: index, alt: alt || loaded.alt } }
   } catch (cause) {
     if (seq === generation) images.value[index] = { error: cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('图片暂时无法读取。') }
   } finally { if (seq === generation) pending.delete(index) }
 }
+
 async function loadAll() {
   for (const image of props.item.images ?? []) {
     if (!visible) break
-    if (!images.value[image.index]) await load(image.index)
+    if (!images.value[image.index]?.image && !images.value[image.index]?.error) await load(image.index)
   }
 }
+
+hydrateCached()
+
 watch([() => props.item.id, () => context?.value?.sessionId, () => context?.value?.nativeId, () => context?.value?.projectId, () => context?.value?.agentId], () => {
-  generation++; pending.clear(); images.value = {}
+  generation++; pending.clear(); hydrateCached()
   if (visible) void loadAll()
 })
+
 onMounted(() => {
   observer = new IntersectionObserver(entries => {
     visible = !!entries[0]?.isIntersecting
@@ -58,14 +91,17 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
   <ImageViewer :images="viewerImages" v-slot="{ open }">
     <div ref="host" class="conversation-images" :data-align="item.kind === 'user' ? 'end' : 'start'">
       <figure v-for="image in item.images" :key="image.index" class="conversation-image" :aria-label="image.name">
-        <button v-if="images[image.index]?.image" type="button" class="image-viewer-trigger" aria-haspopup="dialog"
-          :aria-label="t('查看图片 {0}', { 0: image.name })" @click.stop="open(image.index, $event)">
-          <img :src="imageSource(images[image.index]!.image!.file)" :alt="image.name" draggable="false" />
-        </button>
+        <ImageContextMenu v-if="images[image.index]?.image" :image="images[image.index]!.image!" @open="open(image.index)">
+          <button type="button" class="image-viewer-trigger" aria-haspopup="dialog"
+            :aria-label="t('查看图片 {0}', { 0: image.name })" @click.stop="open(image.index, $event)">
+            <img :src="imageSource(images[image.index]!.image!.file)" :alt="image.name" draggable="false" />
+          </button>
+        </ImageContextMenu>
         <div v-else-if="images[image.index]?.error" class="conversation-image-error" role="status">
-          <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index)">{{ t('重试') }}</BButton>
+          <span>{{ images[image.index]!.error }}</span><BButton size="sm" variant="ghost" @click="load(image.index, true)">{{ t('重试') }}</BButton>
         </div>
-        <span v-else class="conversation-image-placeholder">{{ context ? t('正在读取图片…') : t('请在关联会话中查看图片') }}</span>
+        <ImageThumbnailSkeleton v-else-if="context" :title="image.name" />
+        <span v-else class="conversation-image-placeholder">{{ t('请在关联会话中查看图片') }}</span>
       </figure>
     </div>
   </ImageViewer>

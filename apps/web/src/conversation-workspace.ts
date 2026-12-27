@@ -38,6 +38,20 @@ export function conversationFile(value: string, cwd: string): ConversationFile |
   return target ? { path: target, ...(line && Number.isSafeInteger(line) && line <= 10000000 ? { line } : {}) } : null
 }
 
+/** Local path behind a Markdown file/image reference for display only; workspace containment is checked separately. */
+export function conversationLinkPath(value: string): string | null {
+  let path: string
+  try { path = decodeURIComponent(value.trim()) } catch { return null }
+  if (!path || path.length > 4096 || /[\x00-\x1f\x7f]/.test(path) || path.startsWith('//')) return null
+  if (path.startsWith('file:///')) path = path.slice(7)
+  const location = path.match(/(?:#L([1-9]\d*)(?:-L?\d+)?|:([1-9]\d*)(?::\d+)?)$/)
+  if (location) path = path.slice(0, location.index)
+  const hashIndex = path.indexOf('#')
+  if (hashIndex >= 0) path = path.slice(0, hashIndex)
+  if (!path || /^[a-z][a-z\d+.-]*:/i.test(path)) return null
+  return path
+}
+
 /** Resolve a Markdown relative file/image reference against the current document's directory within the workspace. */
 export function resolveMarkdownFile(value: string, cwd: string, basePath?: string): ConversationFile | null {
   const direct = conversationFile(value, cwd)

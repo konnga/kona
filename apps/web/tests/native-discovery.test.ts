@@ -179,3 +179,45 @@ test('scan errors do not materialize empty agent groups and auto-retry on reconn
   assert.match(groups[0]!.scan!.error, /service restarting/)
   controller.dispose()
 })
+
+test('linked native sessions adopt thread.title only when their local title is an automatic placeholder', () => {
+  const mkSession = (id: string, agentId: AgentId, nativeId: string, title: string): Session => ({
+    id, projectId: 'one', agentId, title, model: '', state: 'idle', nativeId,
+    archived: false, createdAt: 1, updatedAt: 2, cwd: '/one', baseCommit: null, worktree: false, historyMode: 'native',
+  })
+  const source: Snapshot = {
+    projects: [{ id: 'one', name: 'one', path: '/one', createdAt: 1 }],
+    agents: [agent('antigravity'), agent('codex')],
+    sessions: [
+      mkSession('s1', 'antigravity', 'n1', 'antigravity · 2026/12/26 21:45:15'),
+      mkSession('s2', 'codex', 'n2', 'codex · 12/26/2026, 9:45:15 PM'),
+      mkSession('s3', 'antigravity', 'n3', 'antigravity · 架构讨论'),
+      mkSession('s4', 'antigravity', 'n4', '自定义标题'),
+      mkSession('s5', 'antigravity', 'n5', 'antigravity · 2026/12/26 22:00:00'),
+    ],
+  }
+  const discovery: NativeDiscoveryState = {
+    [discoveryKey('one', 'antigravity')]: {
+      projectId: 'one', agentId: 'antigravity', profileId: '',
+      threads: [
+        { ...thread('n1', 'antigravity'), title: 'Fix Auth Flow' },
+        { ...thread('n3', 'antigravity'), title: 'Other Title 3' },
+        { ...thread('n4', 'antigravity'), title: 'Other Title 4' },
+        { ...thread('n5', 'antigravity'), title: '未命名会话' },
+      ],
+      cursor: null, visited: [], loading: false, error: '', updatedAt: 1,
+    },
+    [discoveryKey('one', 'codex')]: {
+      projectId: 'one', agentId: 'codex', profileId: '',
+      threads: [{ ...thread('n2', 'codex'), title: 'Refactor Sidebar' }],
+      cursor: null, visited: [], loading: false, error: '', updatedAt: 1,
+    },
+  }
+  const project = navigationGroups(source, discovery, false, '')[0]!
+  const byId = new Map(project.rows.map(row => [row.key, row.title]))
+  assert.equal(byId.get('s1'), 'Fix Auth Flow')
+  assert.equal(byId.get('s2'), 'Refactor Sidebar')
+  assert.equal(byId.get('s3'), 'antigravity · 架构讨论')
+  assert.equal(byId.get('s4'), '自定义标题')
+  assert.equal(byId.get('s5'), 'antigravity · 2026/12/26 22:00:00')
+})

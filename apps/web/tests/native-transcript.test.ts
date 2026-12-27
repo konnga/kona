@@ -299,3 +299,23 @@ test('rollout changes coalesce, follow an in-flight read and only wake the selec
   assert.equal(reads, 4)
   native.dispose()
 })
+
+test('ZCode history follows a vendor at work: slower idle poll, and change-triggered reads keep their spacing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const zcode = detail(); zcode.session = { ...zcode.session, agentId: 'zcode' }
+  let reads = 0
+  const history = (): NativeHistoryPage => ({ ...page('local', [item('reply', String(reads))]), thread: { ...page('local', []).thread, agentId: 'zcode' } })
+  const state = emptyNativeTranscript(), native = new NativeTranscript(state, { nativeHistory: async () => { reads++; return history() } })
+  await native.select(zcode); native.setWatching(true)
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+  await settle(); assert.equal(reads, 2)
+  t.mock.timers.tick(9000); await settle()
+  assert.equal(reads, 2, 'an idle ZCode chat waits ten seconds: every read starts an app-server')
+  t.mock.timers.tick(1000); await settle()
+  assert.equal(reads, 3)
+  native.rolloutChanged('local'); t.mock.timers.tick(1999); await settle()
+  assert.equal(reads, 3, 'a change right after a read waits for the spacing window instead of starting another process')
+  t.mock.timers.tick(1); await settle()
+  assert.equal(reads, 4)
+  native.dispose()
+})

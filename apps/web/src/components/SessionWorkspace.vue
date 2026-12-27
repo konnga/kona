@@ -1040,7 +1040,15 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
       </BScrollArea>
       <ActionButton variant="ghost" size="sm" icon-only :label="t('新建标签页')" shortcut="newTab" :disabled="visibleTabs.length >= 24" @click="newTab(true)"><Plus aria-hidden="true" /></ActionButton>
       <div class="workspace-tab-actions">
-        <BMenu :items="viewMenu" @select="$event === 'changes' ? showChanges() : openView($event)"><ActionButton variant="ghost" size="sm" icon-only :label="t('工作区视图菜单')"><Ellipsis aria-hidden="true" /></ActionButton></BMenu>
+        <BMenu :items="viewMenu" @select="$event === 'changes' ? showChanges() : openView($event)">
+          <ActionButton variant="ghost" size="sm" icon-only :label="t('工作区视图菜单')"><Ellipsis aria-hidden="true" /></ActionButton>
+          <template #item="{ item }">
+            <span class="file-tab-menu-item">
+              <component :is="icon(item.id as WorkspaceTabKind)" class="file-tab-menu-icon" aria-hidden="true" />
+              <span>{{ item.label }}</span>
+            </span>
+          </template>
+        </BMenu>
         <ActionButton v-if="active && canFloatTab(active)" variant="ghost" size="sm" icon-only :label="t('弹出为悬浮窗')" :disabled="floatingTabs.length >= 24" @click="floatTab(active)">
           <PictureInPicture2 aria-hidden="true" />
         </ActionButton>

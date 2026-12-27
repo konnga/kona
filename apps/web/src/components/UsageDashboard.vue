@@ -2,8 +2,9 @@
 import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings, Sparkles } from '@lucide/vue'
-import { BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSkeleton, BSpinner, useBContext } from '@buddy-ui/vue'
+import { Menu, RefreshCw, FolderOpen, X, ChevronDown, Check, List, Settings, Sparkles, Unplug, BarChart3, Calendar } from '@lucide/vue'
+import { BAlert, BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSkeleton, BSpinner, useBContext } from '@buddy-ui/vue'
+import { runtimeErrorMessage, runtimeUpdateRequired } from '@kona/shared/runtime'
 import AgentIcon from './AgentIcon.vue'
 import AgentBenchmarkPanel from './AgentBenchmarkPanel.vue'
 const UsageDetailsSheet = defineAsyncComponent(() => import('./UsageDetailsSheet.vue'))
@@ -28,7 +29,7 @@ const currency = useCurrency()
 const provider = useBContext()
 const surfaceAttributes = computed(() => ({ 'data-layout': provider.layout.value, 'data-theme': provider.theme.value, 'data-material': provider.material.value }))
 const days = ref('1'), agent = ref('all'), project = ref('all'), scope = ref('all'), tokenView = ref('total'), trendMetric = ref<'tokens' | 'cost'>('tokens')
-const data = ref<UsageDashboard | null>(null), loading = ref(false), refreshing = ref(false), error = ref('')
+const data = ref<UsageDashboard | null>(null), loading = ref(false), refreshing = ref(false), error = ref(''), errorTone = ref<'warning' | 'danger'>('danger')
 const tokenSavings = ref<TokenSavingsSummary | null>(null)
 const hasTokenSavings = computed(() =>
   Boolean(tokenSavings.value && (tokenSavings.value.totalTokensSaved > 0 || tokenSavings.value.totalCostSavedUsd > 0)),
@@ -143,7 +144,7 @@ async function load(refresh = false) {
   const cached = usageDashboardLoader.peek(requested), calendar = usageDashboardLoader.peek(calendarQuery)
   if (cached && (cached.collectedAt !== null || cached.totals.records || cached.runs)) data.value = cached
   if (calendar) heatmapDays.value = calendar.daily
-  loading.value = true; error.value = ''
+  loading.value = true; error.value = ''; errorTone.value = 'danger'
   heatmapLoading.value = true; heatmapError.value = ''
   if (!window.desktop.usageDashboard) { error.value = t('请重启 Kona 以加载用量看板。'); loading.value = false; heatmapLoading.value = false; return }
   const reading = usageDashboardLoader.read(requested)
@@ -162,7 +163,12 @@ async function load(refresh = false) {
     if (!alive || current !== revision) return
     if (result.collectedAt !== null || result.totals.records || result.runs) data.value = result
     if (alive && current === revision && project.value === 'all') externalProjects.value = result.projects.filter(p => p.id.startsWith('external:')).map(p => ({ value: p.id, label: p.label }))
-  } catch (cause) { if (alive && current === revision) error.value = cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('无法读取用量。') }
+  } catch (cause) {
+    if (alive && current === revision) {
+      errorTone.value = runtimeUpdateRequired(cause) ? 'warning' : 'danger'
+      error.value = runtimeErrorMessage(cause, t('无法读取用量。')).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+    }
+  }
   finally { if (alive && current === revision) { loading.value = false; if (refresh) void collect() } }
 }
 async function collect(force = false) {
@@ -205,12 +211,21 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
       </div>
     </header>
     <div v-if="section === 'benchmarks'" class="usage-benchmarks-shell">
-      <p v-if="connectionError" role="alert" class="inspection-error">{{ connectionError }}</p>
+      <BAlert v-if="connectionError" tone="danger" :title="connectionError" />
       <AgentBenchmarkPanel :snapshot="snapshot" />
     </div>
     <template v-else>
     <div class="usage-filters">
-      <BSegmentedControl v-model="days" :label="t('统计时间')" :options="[{ value: '1', label: t('今天') }, { value: '7', label: t('7 天') }, { value: '30', label: t('30 天') }, { value: '90', label: t('90 天') }]" />
+      <div class="usage-time-filters">
+        <BSegmentedControl v-model="days" :label="t('统计时间')" :options="[{ value: '1', label: t('今天') }, { value: '7', label: t('7 天') }, { value: '30', label: t('30 天') }, { value: '90', label: t('90 天') }]" />
+        <div v-if="selectedDate" class="usage-date-filter">
+          <Calendar class="usage-date-icon" aria-hidden="true" />
+          <span class="usage-date-label">{{ selectedDate }}</span>
+          <BButton size="sm" variant="ghost" icon-only class="usage-date-clear" :title="t('清除日期筛选')" :aria-label="t('清除日期筛选')" @click="selectedDate = ''">
+            <X aria-hidden="true" />
+          </BButton>
+        </div>
+      </div>
       <div class="usage-selects">
         <BSelectButton v-model="scope" :label="t('统计范围')" :options="[{ value: 'all', label: t('本机用量') }, { value: 'kona', label: t('Kona 会话') }]" />
         <BPopover v-model:open="agentsOpen" :label="t('筛选 Agent')" :width="240">
@@ -220,8 +235,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
         <BSelectButton v-model="project" :label="t('用量项目')" :options="projectOptions" />
       </div>
     </div>
-    <div v-if="selectedDate" class="usage-date-filter"><span>{{ selectedDate }}</span><BButton size="sm" variant="ghost" :aria-label="t('清除日期筛选')" @click="selectedDate = ''"><X aria-hidden="true" />{{ t('清除') }}</BButton></div>
-    <p v-if="error || connectionError" role="alert" class="inspection-error">{{ error || connectionError }}</p>
+    <BAlert v-if="error || connectionError" class="usage-alert" :tone="error ? errorTone : 'danger'" :title="error || connectionError" />
     <BScrollArea :label="t('用量统计')" class="usage-scroll">
       <div v-if="!data && (loading || refreshing)" class="usage-content usage-skeleton" role="status" aria-busy="true" :aria-label="t('正在读取本地用量…')">
         <section class="usage-metrics" aria-hidden="true">
@@ -275,7 +289,15 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
           </div>
         </section>
       </div>
-      <div v-else-if="!data" class="usage-empty" role="status">{{ available ? t('尚未读取用量') : t('连接后台后查看用量') }}</div>
+      <div v-else-if="!data" class="usage-content">
+        <section class="usage-card usage-placeholder" role="status">
+          <div class="usage-placeholder-icon" aria-hidden="true">
+            <BarChart3 v-if="available" />
+            <Unplug v-else />
+          </div>
+          <strong>{{ available ? t('尚未读取用量') : t('连接后台后查看用量') }}</strong>
+        </section>
+      </div>
       <div v-else class="usage-content">
         <section class="usage-metrics" :aria-label="t('用量概览')">
           <article v-for="metric in metrics" :key="metric.id" class="usage-card usage-metric">
@@ -367,7 +389,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-dashboard { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 0; gap: 16px; background: var(--au-bg); }
 /* Centered desktop content shell with 48px horizontal padding. */
 .usage-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.usage-heading, .usage-filters, .usage-date-filter, .usage-dashboard > .inspection-error, .usage-content, .usage-benchmarks-shell { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
+.usage-heading, .usage-filters, .usage-dashboard > .inspection-error, .usage-alert, .usage-content, .usage-benchmarks-shell { width: 100%; max-width: 864px; margin-inline: auto; box-sizing: border-box; }
 .usage-benchmarks-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
 .usage-dashboard .usage-heading h1 { margin: 0; font-size: 22px; flex: none; }
 .usage-heading-actions { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
@@ -398,7 +420,13 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-agent-option > .agent-icon, .usage-agent-option > .agent-icon-fallback { width: 20px; height: 20px; }
 .usage-agent-option > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-agent-check { width: 16px; height: 16px; flex: none; color: var(--au-accent); stroke-width: 2.5; }
-.usage-date-filter { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.usage-time-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.usage-date-filter { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 5px 0 10px; border: 1px solid color-mix(in srgb, var(--au-accent) 28%, var(--au-line)); border-radius: 999px; background: var(--au-selection-surface); color: var(--au-text); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; box-sizing: border-box; }
+.usage-date-icon { width: 13px; height: 13px; flex: none; color: var(--au-accent); }
+.usage-date-label { white-space: nowrap; }
+.usage-date-clear.au-button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 999px; color: var(--au-text-secondary); }
+.usage-date-clear.au-button:hover { background: color-mix(in srgb, var(--au-accent) 14%, transparent); color: var(--au-text); }
+.usage-date-clear svg { width: 13px; height: 13px; }
 .usage-change { margin-left: auto; color: var(--au-text-secondary); font-variant-numeric: tabular-nums; font-size: 12px; }
 .usage-metric-label { display: flex; justify-content: space-between; gap: 5px; font-size: 12px; font-weight: 500; color: var(--au-text-secondary); }
 .usage-metric-body { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
@@ -425,7 +453,12 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
 .usage-project-track { display: flex; height: 3px; border-radius: 3px; background: var(--au-line); overflow: hidden; }
 .usage-project-track i { display: block; height: 100%; border-radius: inherit; }
 .usage-empty { padding: 32px 0; text-align: center; font-size: 12px; color: var(--au-text-secondary); }
-.usage-skeleton .au-skeleton-block { min-height: 0; }
+.usage-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: clamp(220px, 34dvh, 320px); padding: 48px 24px; text-align: center; }
+.usage-placeholder-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--au-surface-muted); border: 1px solid var(--au-line); color: var(--au-text-secondary); }
+.usage-placeholder-icon svg { width: 20px; height: 20px; stroke-width: 1.75; }
+.usage-placeholder strong { font-size: 14px; font-weight: 550; color: var(--au-text); }
+.usage-skeleton .au-skeleton[data-shape='rectangle'] .au-skeleton-block { min-height: 0; }
+.usage-skeleton .usage-metric-body > .usage-sk-sparkline { flex: 0 0 56px; min-height: 0; }
 .usage-sk-metric-label { width: 54%; }
 .usage-sk-metric-label .au-skeleton-block { height: 12px; border-radius: 5px; }
 .usage-sk-metric-change { width: 34px; flex: none; }
@@ -487,6 +520,7 @@ onUnmounted(() => { alive = false; revision++; clearInterval(timer); document.re
   .usage-selects .au-select-button { min-height: 36px; }
   .usage-dashboard .au-segment { min-height: 32px; }
   .usage-card { padding: 14px; border-radius: 14px; }
+  .usage-placeholder { min-height: 200px; padding: 36px 18px; }
   .usage-metric { padding: 13px 12px; }
   .usage-metric strong { font-size: 24px; }
   .usage-metric small { font-size: 12px; }

@@ -28,6 +28,7 @@ export function useStarPrompt(snapshot: Ref<Snapshot>, message: ReturnType<typeo
   let pending: StarPromptMode | null = null
   let lastActivityAt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
+  let unsubscribeResolved: (() => void) | undefined
 
   const visible = () => message.items.value.some(item => item.id === MESSAGE_ID)
   const defer = () => { void bridge.starPromptDismiss().catch(() => {}) }
@@ -80,16 +81,21 @@ export function useStarPrompt(snapshot: Ref<Snapshot>, message: ReturnType<typeo
     timer = setTimeout(() => { timer = undefined; attempt() }, Math.max(CHECK_INTERVAL_MS, QUIET_WINDOW_MS - (Date.now() - lastActivityAt)))
   }
 
-  const report = async (count: number) => {
+  const report = async (count: number, runIds?: string[]) => {
     let decision: StarPromptDecision
-    try { decision = await bridge.starPromptRunCompleted(count) } catch { return }
+    try { decision = await bridge.starPromptRunCompleted(count, runIds?.length ? runIds : undefined) } catch { return }
     // The gh probe is slow and the window may have turned busy meanwhile; attempt() rechecks before showing.
     if (decision.prompt && !visible()) { pending = decision.mode; schedule() }
   }
 
   watch(snapshot, (current, previous) => {
     const completed = completedSince(previous, current, trackingSince)
-    if (completed.size) void report(completed.size)
+    if (completed.size) {
+      const runIds = (current.latestRuns ?? [])
+        .filter(run => completed.has(run.sessionId) && run.status === 'completed' && run.id)
+        .map(run => run.id)
+      void report(completed.size, runIds)
+    }
     if (pending !== null) schedule()
   })
 
@@ -100,10 +106,16 @@ export function useStarPrompt(snapshot: Ref<Snapshot>, message: ReturnType<typeo
   onMounted(() => {
     window.addEventListener('keydown', markTyping, true)
     window.addEventListener('input', markTyping, true)
+    unsubscribeResolved = bridge.onStarPromptResolved?.(() => {
+      pending = null
+      if (timer) { clearTimeout(timer); timer = undefined }
+      if (visible()) message.dismiss(MESSAGE_ID)
+    })
   })
   onUnmounted(() => {
     window.removeEventListener('keydown', markTyping, true)
     window.removeEventListener('input', markTyping, true)
+    unsubscribeResolved?.()
     if (timer) clearTimeout(timer)
   })
 }

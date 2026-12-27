@@ -4,7 +4,7 @@ import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import SortableList from './SortableList.vue'
-import { ArrowDown, ArrowUp, Columns2, Ellipsis, FolderOpen, History, Info, MessageSquarePlus, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ChevronDown, Columns2, Ellipsis, FolderOpen, History, Info, MessageSquarePlus, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BMenu, BPopover, BTreeView, type MenuEntry, type TreeNode } from '@buddy-ui/vue'
 import SessionNavigationLabel from './SessionNavigationLabel.vue'
@@ -19,6 +19,7 @@ import {
   type NavigationAgent, type NavigationProject, type NavigationSession, type NavigationTreeNode, type SessionNode, type SessionRowAction,
 } from '../session-navigation'
 import { sessionScope, type SessionNavigationState } from '../use-session-navigation'
+import { computeNavigationSticky, flattenNavigationTree } from '../session-navigation-sticky'
 import { startSessionDrag } from '../session-drag'
 
 const props = defineProps<{
@@ -55,6 +56,7 @@ const viewport = ref<HTMLElement>()
 const treeView = ref<InstanceType<typeof BTreeView>>()
 const rowHeight = computed(() => props.compact ? 48 : 40)
 const height = ref(320)
+const scrollTop = ref(0)
 let resize: ResizeObserver | undefined
 onMounted(() => {
   resize = new ResizeObserver(([entry]) => {
@@ -194,8 +196,32 @@ async function focusRow(id: string) {
 }
 watch([() => props.activeId, treeView], ([id]) => revealRow(id), { flush: 'post' })
 watch([() => props.query, () => props.archived, grouped], () => {
+  scrollTop.value = 0
   treeView.value?.scrollToIndex(0, 'start')
 }, { flush: 'post' })
+
+const flatRows = computed(() => flattenNavigationTree(
+  tree.value.items,
+  new Set(tree.value.expanded),
+  id => {
+    const node = tree.value.nodes.get(id)
+    return !!node && isBranch(node)
+  },
+))
+const sticky = computed(() => computeNavigationSticky(flatRows.value, scrollTop.value, rowHeight.value, height.value, 2))
+function onTreeScroll(event: Event) {
+  overlays?.value?.closePreview()
+  const target = event.target
+  if (target instanceof HTMLElement && target.classList.contains('au-scroll-area-viewport')) {
+    scrollTop.value = target.scrollTop
+  }
+}
+function onStickyClick(index: number) {
+  treeView.value?.scrollToIndex(index, 'start')
+}
+function onStickyToggle(id: string) {
+  if (!searching.value) props.navigation.setExpanded(id, !expanded(id))
+}
 
 function isBranch(node: NavigationTreeNode) {
   return node.kind === 'project' || node.kind === 'agent' || node.kind === 'pinned'
@@ -414,6 +440,67 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
     <SessionRowOverlays ref="overlays" :nodes="tree.nodes" :project-name="projectName" :unread="completedSet"
       :available="available" :compact="!!compact" @rename="editingId = $event"
       @action="(node, action) => emit('sessionAction', node, action)" />
+    <div v-if="sticky.entries.length" class="session-tree-sticky" aria-hidden="true">
+      <div class="session-tree-sticky-inner" :style="{ height: `${sticky.height}px` }">
+        <div
+          v-for="(entry, idx) in sticky.entries"
+          :key="entry.id"
+          class="au-tree-item session-tree-sticky-item"
+          :data-sticky-last="idx === sticky.entries.length - 1 || undefined"
+          :style="{
+            '--au-tree-depth': entry.level,
+            height: `${rowHeight}px`,
+            minHeight: `${rowHeight}px`,
+            zIndex: sticky.entries.length - idx,
+            ...(idx === sticky.entries.length - 1 && sticky.lastShift ? { transform: `translate3d(0, ${sticky.lastShift}px, 0)` } : {}),
+          }"
+          @click="onStickyClick(entry.index)"
+        >
+          <button
+            type="button"
+            class="session-tree-sticky-toggle"
+            tabindex="-1"
+            @click.stop="onStickyToggle(entry.id)"
+          ><ChevronDown aria-hidden="true" /></button>
+          <span class="au-tree-label">
+            <SessionNavigationLabel
+              :node="tree.nodes.get(entry.id)!"
+              :opening="opening"
+              :selected="selectedIds.includes(entry.id)"
+              :expanded="true"
+              :grouped="grouped"
+              :observed-activity="observedActivity"
+              :completed-unread="false"
+            />
+          </span>
+          <span class="au-tree-actions">
+            <template v-for="node in [tree.nodes.get(entry.id)!]" :key="node.id">
+              <BMenu v-if="nodeActions.get(entry.id)?.length" :items="nodeActions.get(entry.id)!" @select="selectAction(node, $event)">
+                <ActionButton class="project-tree-action navigation-row-menu" variant="ghost" size="sm" icon-only :label="node.label + t(' 选项')" @click.stop>
+                  <Ellipsis aria-hidden="true" />
+                </ActionButton>
+                <template #item="{ item: entryItem }">
+                  <span v-if="entryItem.id.startsWith('create:')" class="navigation-menu-agent">
+                    <AgentIcon :agent="entryItem.id.slice(7)" />
+                    <span>{{ entryItem.label }}</span>
+                  </span>
+                  <span v-else class="navigation-menu-item">
+                    <component :is="projectActionIcons[entryItem.id]" v-if="projectActionIcons[entryItem.id]" aria-hidden="true" />
+                    <span>{{ entryItem.label }}</span>
+                  </span>
+                </template>
+              </BMenu>
+              <ActionButton
+                v-if="!archived && (node.kind === 'project' || node.kind === 'agent')"
+                variant="ghost" size="sm" icon-only class="project-tree-action"
+                :label="t('在 ') + projectName(node.projectId) + t(' 新建') + (node.kind === 'agent' ? ' ' + node.label + ' ' : '') + t('会话')" :hint="t('新会话')"
+                :data-action-node="node.id" @click.stop="activateRowAction"
+              ><Plus aria-hidden="true" /></ActionButton>
+            </template>
+          </span>
+        </div>
+      </div>
+    </div>
     <BTreeView
       ref="treeView"
       class="session-tree"
@@ -425,7 +512,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
       :model-value="selectedIds"
       :expanded="tree.expanded"
       :label="t('项目与会话')"
-      @scroll.capture.passive="overlays?.closePreview()"
+      @scroll.capture.passive="onTreeScroll"
       @pointermove="overlays?.hover($event)"
       @pointerleave="overlays?.closePreview()"
       @pointerdown.capture="overlays?.closePreview()"
@@ -522,7 +609,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
   </div>
 </template>
 <style>
-.sessions-scroll { max-height: 1200px; }
+.sessions-scroll { position: relative; max-height: 1200px; }
 .navigation-sheet .sessions-scroll { max-height: min(52dvh, 1200px); }
 .session-navigation-list, .session-tree.au-tree { height: 100%; }
 .session-tree.au-tree {
@@ -530,6 +617,81 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+.session-tree-sticky {
+  --session-sticky-bg: var(--au-bg);
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.navigation-sheet .session-tree-sticky {
+  --session-sticky-bg: var(--au-surface);
+}
+.session-tree-sticky-inner {
+  position: relative;
+  overflow: hidden;
+  padding-inline: 12px;
+  background: var(--session-sticky-bg);
+  border-bottom: 1px solid var(--au-line);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--au-text) 6%, transparent);
+  pointer-events: auto;
+}
+.navigation-sheet .session-tree-sticky-inner {
+  padding-inline: 0;
+}
+.session-tree-sticky-item {
+  --au-tree-toggle-size: 12px;
+  box-sizing: border-box;
+  height: var(--session-row-height);
+  gap: 6px;
+  padding-block: 3px;
+  padding-inline-end: 4px;
+  border-radius: 0;
+  font-size: 13px;
+  background: var(--session-sticky-bg);
+  cursor: pointer;
+}
+.session-tree-sticky-item:has(.navigation-project-label) {
+  gap: 6px;
+  padding-block: 5px;
+}
+.session-tree-sticky-item:has(.navigation-project-label) > .au-tree-actions {
+  gap: 2px;
+}
+.session-tree-sticky-item .navigation-project-label {
+  gap: 4px;
+}
+.session-tree-sticky-item:hover:before {
+  background: var(--au-tree-item-hover-bg, var(--au-item-hover));
+}
+.session-tree-sticky-toggle {
+  width: var(--au-tree-toggle-size);
+  height: var(--au-tree-toggle-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--au-text-secondary);
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+}
+.session-tree-sticky-toggle > svg {
+  width: 12px;
+  height: 12px;
+}
+.session-tree-sticky-item .project-tree-action.au-button {
+  width: 24px;
+  min-width: 24px;
+  height: 28px;
+  min-height: 28px;
+  padding: 4px;
+}
+.session-tree-sticky-item .project-tree-action .lucide {
+  width: 15px;
+  height: 15px;
 }
 .sidebar-empty-state {
   display: flex;

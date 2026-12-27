@@ -16,8 +16,82 @@ export const imageViewerActionsKey: InjectionKey<{
   addToChat(image: ViewerImage): Promise<() => void>
 }> = Symbol('image-viewer-actions')
 
-const MAX_OBJECT_URLS = 64
+const MAX_OBJECT_URLS = 128
 const objectUrlCache = new Map<string, string>()
+
+const MAX_CACHED_IMAGES = 120
+const viewerImageCache = new Map<string, ViewerImage>()
+const viewerImagePending = new Map<string, Promise<ViewerImage | null>>()
+
+export const nativeImageCacheKey = (projectId: string, agentId: string, nativeId: string, turnId: string, itemId: string, index: number) =>
+  `native\0${projectId}\0${agentId}\0${nativeId}\0${turnId}\0${itemId}\0${index}`
+export const attachmentImageCacheKey = (sessionId: string, attachmentId: string) =>
+  `attachment\0${sessionId}\0${attachmentId}`
+export const workspaceImageCacheKey = (sessionId: string, path: string) =>
+  `workspace\0${sessionId}\0${path}`
+export const linkedImageCacheKey = (sessionId: string, itemId: string, href: string) =>
+  `linked\0${sessionId}\0${itemId}\0${href}`
+
+export function getCachedViewerImage(key: string): ViewerImage | undefined {
+  const hit = viewerImageCache.get(key)
+  if (!hit) return undefined
+  viewerImageCache.delete(key)
+  viewerImageCache.set(key, hit)
+  return hit
+}
+
+export function setCachedViewerImage(key: string, image: ViewerImage): ViewerImage {
+  viewerImageCache.delete(key)
+  viewerImageCache.set(key, image)
+  while (viewerImageCache.size > MAX_CACHED_IMAGES) {
+    const oldest = viewerImageCache.keys().next().value
+    if (oldest === undefined) break
+    viewerImageCache.delete(oldest)
+  }
+  return image
+}
+
+export function invalidateCachedViewerImage(key: string): void {
+  viewerImageCache.delete(key)
+}
+
+export function clearViewerImageCache(): void {
+  viewerImageCache.clear()
+  viewerImagePending.clear()
+}
+
+export function loadCachedViewerImage(
+  key: string,
+  loader: () => Promise<ViewerImage | null>,
+  force = false,
+): Promise<ViewerImage | null> {
+  if (force) {
+    viewerImageCache.delete(key)
+  } else {
+    const cached = getCachedViewerImage(key)
+    if (cached) return Promise.resolve(cached)
+    const inflight = viewerImagePending.get(key)
+    if (inflight) return inflight
+  }
+  let raw: Promise<ViewerImage | null>
+  try {
+    raw = Promise.resolve(loader())
+  } catch (cause) {
+    return Promise.reject(cause)
+  }
+  const task = raw
+    .then(image => {
+      if (image && (!viewerImagePending.has(key) || viewerImagePending.get(key) === task)) {
+        setCachedViewerImage(key, image)
+      }
+      return image
+    })
+    .finally(() => {
+      if (viewerImagePending.get(key) === task) viewerImagePending.delete(key)
+    })
+  viewerImagePending.set(key, task)
+  return task
+}
 
 function base64ToBlob(base64: string, mime: string): Blob {
   const binary = atob(base64)
@@ -90,6 +164,68 @@ export function imageFile(file: ImageFilePreview): File {
 export async function copyImage(file: ImageFilePreview): Promise<void> {
   const png = file.mime === 'image/png' ? imageFile(file) : imageAsPng(file)
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+}
+
+function normalizeSegments(parts: string[]): string[] {
+  const stack: string[] = []
+  for (const part of parts) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (stack.length && stack.at(-1) !== '..') stack.pop()
+      else stack.push('..')
+    } else {
+      stack.push(part)
+    }
+  }
+  return stack
+}
+
+function splitLocalPath(value: string): { root: string; segments: string[]; sep: '/' | '\\' } {
+  const winDrive = /^([a-zA-Z]:)[\\/]/.exec(value)
+  if (winDrive) {
+    return { root: winDrive[1]!.toUpperCase(), segments: normalizeSegments(value.slice(2).split(/[\\/]+/)).filter(part => part !== '..'), sep: '\\' }
+  }
+  if (value.startsWith('/')) {
+    return { root: '/', segments: normalizeSegments(value.split('/')).filter(part => part !== '..'), sep: '/' }
+  }
+  return { root: '', segments: normalizeSegments(value.split(/[\\/]+/)), sep: '/' }
+}
+
+/** Resolve display/clipboard absolute and workspace-relative paths for a local image path or href. */
+export function imagePaths(cwd: string | undefined, rawPath: string | undefined): { absolute: string; relative: string } | null {
+  const value = rawPath?.trim()
+  if (!value) return null
+  const isWinAbs = /^[a-zA-Z]:[\\/]/.test(value)
+  const isPosixAbs = value.startsWith('/')
+  const base = cwd?.trim() ? splitLocalPath(cwd.trim()) : null
+  let absRoot = ''
+  let absSegments: string[] = []
+  let sep: '/' | '\\' = '/'
+  if (isWinAbs || isPosixAbs) {
+    const parsed = splitLocalPath(value)
+    absRoot = parsed.root
+    absSegments = parsed.segments
+    sep = parsed.sep
+  } else if (base && base.root) {
+    absRoot = base.root
+    absSegments = normalizeSegments([...base.segments, ...value.split(/[\\/]+/)]).filter(part => part !== '..')
+    sep = base.sep
+  } else {
+    return { absolute: value, relative: value }
+  }
+  const absolute = absRoot === '/' ? '/' + absSegments.join('/') : `${absRoot}${sep}${absSegments.join(sep)}`
+  if (!base || !base.root || base.root !== absRoot) {
+    return { absolute, relative: isWinAbs || isPosixAbs ? absolute : value }
+  }
+  let shared = 0
+  const compare = sep === '\\'
+    ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+    : (a: string, b: string) => a === b
+  while (shared < base.segments.length && shared < absSegments.length && compare(base.segments[shared]!, absSegments[shared]!)) shared++
+  const up = Array(base.segments.length - shared).fill('..')
+  const down = absSegments.slice(shared)
+  const relative = [...up, ...down].join('/') || '.'
+  return { absolute, relative }
 }
 
 async function imageAsPng(file: ImageFilePreview): Promise<Blob> {

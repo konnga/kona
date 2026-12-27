@@ -2,7 +2,8 @@
 import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { BarChart3, RefreshCw, Trophy } from '@lucide/vue'
-import { BButton, BScrollArea, BSkeleton } from '@buddy-ui/vue'
+import { BAlert, BButton, BScrollArea, BSkeleton } from '@buddy-ui/vue'
+import { runtimeErrorMessage, runtimeUpdateRequired } from '@kona/shared/runtime'
 import type { Snapshot } from '@kona/shared/protocol'
 import type { AgentBenchmarkRow } from '@kona/shared/platform-governance'
 
@@ -10,15 +11,18 @@ const props = defineProps<{ snapshot: Snapshot }>()
 const rows = ref<AgentBenchmarkRow[]>([])
 const loading = ref(false)
 const error = ref('')
+const errorTone = ref<'warning' | 'danger'>('danger')
 
 async function refresh() {
   if (!window.desktop?.platformBenchmarks) return
   loading.value = true
   error.value = ''
+  errorTone.value = 'danger'
   try {
     rows.value = await window.desktop.platformBenchmarks()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : t('无法加载 Agent 效能基准。')
+    errorTone.value = runtimeUpdateRequired(cause) ? 'warning' : 'danger'
+    error.value = runtimeErrorMessage(cause, t('无法加载 Agent 效能基准。'))
   } finally {
     loading.value = false
   }
@@ -43,7 +47,7 @@ onMounted(() => { void refresh() })
       <BButton size="sm" variant="ghost" :disabled="loading" @click="refresh"><RefreshCw aria-hidden="true" />{{ t('刷新') }}</BButton>
     </div>
 
-    <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
+    <BAlert v-if="error" :tone="errorTone" :title="error" />
 
     <BScrollArea :label="t('Agent 效能基准')" class="benchmark-scroll">
       <div v-if="loading && !rows.length" class="benchmark-grid" role="status" aria-busy="true" :aria-label="t('Agent 效能基准')">

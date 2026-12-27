@@ -24,36 +24,38 @@ const icon = computed(() => props.progress?.kind === 'thinking' ? Wrench : ({ co
     <div v-if="progress?.text" class="native-progress-activity">
       <BSpinner v-if="confirmed" :label="t('{0} 正在处理', { 0: agentLabel })" size="sm" />
       <component v-else :is="icon" class="native-progress-icon" aria-hidden="true" />
-      <span class="native-progress-label">{{ progress.active && confirmed ? t('正在执行') : progress.kind === 'thinking' ? t('思考过程') : t('最近执行') }}</span>
-      <span class="native-progress-text">{{ progress.text }}</span>
-      <time>{{ elapsed }}</time>
-      <span v-if="tokenText" class="native-progress-tokens">{{ tokenText }}</span>
+      <span class="native-progress-content" :class="{ 'turn-status-shimmer': confirmed }">
+        <span class="native-progress-label">{{ progress.kind === 'thinking' ? t('思考过程') : progress.active && confirmed ? t('正在执行') : t('最近执行') }}</span>
+        <span class="native-progress-text">{{ progress.text }}</span>
+        <time>{{ elapsed }}</time>
+        <span v-if="tokenText" class="native-progress-tokens">{{ tokenText }}</span>
+      </span>
     </div>
     <div v-if="!progress?.text" class="native-progress-status">
       <BSpinner v-if="confirmed" :label="t('{0} 正在处理', { 0: agentLabel })" size="sm" />
-      <span>{{ confirmed ? t('{0} 正在处理', { 0: agentLabel }) : t('{0} 本轮尚未确认结束', { 0: agentLabel }) }}</span>
-      <span aria-hidden="true">·</span><time>{{ elapsed }}</time>
-      <template v-if="tokenText"><span aria-hidden="true">·</span><span class="native-progress-tokens">{{ tokenText }}</span></template>
+      <span class="native-progress-content native-progress-status-content" :class="{ 'turn-status-shimmer': confirmed }">
+        <span class="native-progress-label">{{ confirmed ? t('{0} 正在处理', { 0: agentLabel }) : t('{0} 本轮尚未确认结束', { 0: agentLabel }) }}</span>
+        <span class="native-progress-sep" aria-hidden="true">·</span>
+        <time>{{ elapsed }}</time>
+        <template v-if="tokenText"><span class="native-progress-sep" aria-hidden="true">·</span><span class="native-progress-tokens">{{ tokenText }}</span></template>
+      </span>
     </div>
   </div>
 </template>
 <style scoped>
 .native-turn-status { display: grid; justify-items: start; gap: 4px; color: var(--au-text-secondary); font-size: 13px; min-height: 32px; padding-block: 8px; line-height: 20px; }
-.native-turn-status[data-state='running'] :deep(.au-spinner) { color: var(--au-accent); }
-.native-turn-status[data-state='running'] .native-progress-label,
-.native-turn-status[data-state='running'] .native-progress-status > span:first-of-type { font-weight: 500; color: var(--au-text); animation: native-turn-breathe 2.2s ease-in-out infinite; }
+.native-turn-status[data-state='running'] :deep(.au-spinner) { color: var(--au-accent); flex: none; }
+.native-progress-activity :deep(.au-spinner) { margin-top: 2px; }
 .native-progress-activity, .native-progress-status { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
 .native-progress-status { align-items: center; }
-.native-turn-status time, .native-progress-tokens { font-variant-numeric: tabular-nums; flex: none; }
+.native-progress-content { min-width: 0; overflow-wrap: anywhere; }
+.native-turn-status[data-state='running'] .native-progress-label { font-weight: 500; }
+.native-progress-label { margin-inline-end: 8px; }
+.native-progress-status-content .native-progress-label { margin-inline-end: 0; }
+.native-progress-text { margin-inline-end: 8px; }
+.native-progress-sep { margin-inline: 6px; opacity: 0.65; }
+.native-turn-status time, .native-progress-tokens { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.native-progress-tokens { margin-inline-start: 8px; }
+.native-progress-status-content .native-progress-tokens { margin-inline-start: 0; }
 .native-progress-icon { width: 16px; height: 16px; margin-top: 2px; flex: none; }
-.native-progress-label { flex: none; }
-.native-progress-text { overflow-wrap: anywhere; min-width: 0; }
-@keyframes native-turn-breathe {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.52; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .native-turn-status[data-state='running'] .native-progress-label,
-  .native-turn-status[data-state='running'] .native-progress-status > span:first-of-type { animation: none; }
-}
 </style>

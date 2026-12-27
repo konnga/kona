@@ -54,7 +54,7 @@ function findViewport(handle: HTMLElement) {
 
 function members(group: string) {
   return [...(root.value?.querySelectorAll<HTMLElement>(handles) ?? [])]
-    .filter(handle => handle.dataset.sortGroup === group)
+    .filter(handle => handle.dataset.sortGroup === group && !handle.closest('.au-tree-sticky, .session-tree-sticky'))
 }
 
 function* candidates(group: string, clip: DOMRect) {
@@ -164,6 +164,7 @@ function press(event: PointerEvent) {
   suppressClick = false
   if (event.pointerType === 'touch' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const handle = event.target instanceof Element ? event.target.closest<HTMLElement>(handles) : null
+  if (handle?.closest('.au-tree-sticky, .session-tree-sticky')) return
   const id = handle?.dataset.sortId, group = handle?.dataset.sortGroup
   if (!id || !group || !handle || (props.virtualGroups?.get(group) ?? members(group)).length < 2) return
   const listeners = new AbortController()

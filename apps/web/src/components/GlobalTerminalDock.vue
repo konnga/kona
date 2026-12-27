@@ -234,6 +234,17 @@ function openErrorOf(pane: GlobalTerminalPane): string {
   const state = stateOf(pane)
   return state.status === 'error' && state.operation === 'open' ? state.error : ''
 }
+async function reconnectPane(pane: GlobalTerminalPane) {
+  const previousId = stateOf(pane).terminalId
+  await terminals.reconnect(pane.id)
+  const next = stateOf(pane)
+  if (next.terminalId && next.terminalId !== previousId) {
+    pane.exited = false
+    pane.exitCode = null
+  } else if (next.status === 'ready' && next.terminalId && next.terminalId === previousId) {
+    panelRefs.get(pane.id)?.resume()
+  }
+}
 const closeError = computed(() => {
   const tab = activeTab.value
   if (!tab) return ''
@@ -975,7 +986,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
               :connection-error="openErrorOf(pane)"
               embedded
               hide-header
-              @retry="terminals.connect(pane.id)"
+              @retry="reconnectPane(pane)"
               @quote="emit('quote', $event)"
               @state="onTerminalState(pane, $event)"
               @open-file="emit('openFile', $event)"

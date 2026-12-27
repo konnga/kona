@@ -36,13 +36,14 @@ const scrollContent = ref<HTMLElement>()
 let terminal: Terminal | undefined, fit: FitAddon | undefined, observer: ResizeObserver | undefined, themeObserver: MutationObserver | undefined
 let linkDisposable: IDisposable | undefined, unsubscribeStream: (() => void) | undefined
 let generation = 0, after: number | undefined, timer: ReturnType<typeof setTimeout> | undefined
-let disposed = false, polling = false, input = '', writing = false, resizing = false
+let disposed = false, polling = false, missingTerminal = false, input = '', writing = false, resizing = false
 let pendingStream = '', streamFrame: number | undefined, lastBaseY = -1
 let scrollFrame: number | undefined, syncedScrollTop = 0
 const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
 const media = matchMedia('(prefers-color-scheme: dark)')
 function api() { if (!window.desktop) throw new Error(t('请在桌面应用中使用终端。')); return window.desktop }
 function failure(value: unknown) { return value instanceof Error ? value.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('终端操作失败。') }
+const isMissingTerminal = (message: string) => message === t('终端已不存在，请刷新列表后新建终端。')
 function theme() {
   if (!terminal || !mount.value) return
   const tokenSource = mount.value.closest('.workspace') ?? document.documentElement
@@ -294,10 +295,10 @@ async function poll() {
         await resize()
       }
     }
-  } catch (value) { if (seq === generation) { error.value = failure(value); inputFailed.value = true; if (terminal) terminal.options.disableStdin = true } }
+  } catch (value) { if (seq === generation) { const message = failure(value); error.value = message; inputFailed.value = true; missingTerminal = isMissingTerminal(message); if (terminal) terminal.options.disableStdin = true } }
   finally {
     polling = false
-    if (props.active && !document.hidden && !props.closing) {
+    if (props.active && !document.hidden && !props.closing && !missingTerminal) {
       const hasStream = typeof window.desktop?.onTerminalData === 'function'
       schedulePoll(error.value ? 1000 : hasStream ? 2000 : 125)
     } else if (timer) {
@@ -310,12 +311,23 @@ async function flush() {
   writing = true
   const data = input.slice(0, 16384), id = props.session.id, target = selected.value, seq = generation; input = input.slice(data.length)
   try { await api().writeTerminal(id, target, crypto.randomUUID(), data) }
-  catch (value) { if (seq === generation) { error.value = failure(value); inputFailed.value = true; input = ''; if (terminal) terminal.options.disableStdin = true } }
+  catch (value) { if (seq === generation) { const message = failure(value); error.value = message; inputFailed.value = true; missingTerminal = isMissingTerminal(message); input = ''; if (terminal) terminal.options.disableStdin = true; if (missingTerminal && timer) { clearTimeout(timer); timer = undefined } } }
   finally { writing = false; if (!disposed && input && !inputFailed.value) void flush() }
 }
-function reconnect() { input = ''; inputFailed.value = false; error.value = ''; after = undefined; if (!selected.value) emit('retry'); else { void poll(); if (props.active) terminal?.focus() } }
+function reconnect() {
+  input = ''; inputFailed.value = false; error.value = ''; missingTerminal = false; after = undefined
+  if (timer) { clearTimeout(timer); timer = undefined }
+  emit('retry')
+}
+function resume() {
+  input = ''; inputFailed.value = false; error.value = ''; missingTerminal = false; after = undefined
+  if (timer) { clearTimeout(timer); timer = undefined }
+  void poll()
+  if (props.active) terminal?.focus()
+}
 watch(selected, () => {
-  generation++; after = undefined; input = ''; pendingStream = ''; error.value = ''; inputFailed.value = false
+  generation++; after = undefined; input = ''; pendingStream = ''; error.value = ''; inputFailed.value = false; missingTerminal = false
+  if (timer) { clearTimeout(timer); timer = undefined }
   current.value = undefined; copiedPath.value = false; searchMatches.value = []; searchIndex.value = -1
   if (copiedTimer) { clearTimeout(copiedTimer); copiedTimer = undefined }
   if (streamFrame !== undefined) { cancelAnimationFrame(streamFrame); streamFrame = undefined }
@@ -326,7 +338,7 @@ watch(selected, () => {
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
 watch(() => props.active, async active => {
   if (active) {
-    await nextTick(); scheduleScrollSync(); void poll(); await resize(); terminal?.focus()
+    await nextTick(); scheduleScrollSync(); if (!missingTerminal) void poll(); await resize(); terminal?.focus()
   } else {
     if (timer) { clearTimeout(timer); timer = undefined }
     pendingStream = ''
@@ -426,7 +438,7 @@ onUnmounted(() => {
   linkDisposable?.dispose()
   observer?.disconnect(); themeObserver?.disconnect(); media.removeEventListener('change', theme); document.removeEventListener('visibilitychange', onDocumentVisibility); terminal?.dispose()
 })
-defineExpose({ openSearch, clearTerminal, focus: () => terminal?.focus() })
+defineExpose({ openSearch, clearTerminal, resume, focus: () => terminal?.focus() })
 </script>
 <template>
   <section class="terminal-panel" :class="{ 'terminal-panel-embedded': embedded }" :data-closing="closing || undefined" :style="terminalBackground ? { '--kona-terminal-bg': terminalBackground } : undefined" :data-terminal-id="terminalId || undefined" :aria-label="t('终端工作区')">

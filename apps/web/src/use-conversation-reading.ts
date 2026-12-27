@@ -45,7 +45,10 @@ export function useConversationReading(options: ReadingOptions) {
     hasHidden?(): boolean
     promptAt(viewport: HTMLElement): string | undefined
   }>()
-  const followOutput = ref(true), messageSearchOpen = ref(false), messageQuery = ref(''), searchIndex = ref(0)
+  const followOutput = ref(true), awayFromBottom = ref(false), messageSearchOpen = ref(false), messageQuery = ref(''), searchIndex = ref(0)
+  function syncAwayFromBottom(viewport?: HTMLElement | null) {
+    awayFromBottom.value = !!viewport && !followOutput.value && (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >= 120)
+  }
   const displayedItems = computed(() => {
     if (transcript.source !== 'native') return conversationQuestions([...transcript.runtimePrefix, ...(detail.value?.items ?? [])], null)
     const items = mergeCurrentOutput(transcript.items, transcript.currentWork)
@@ -96,7 +99,13 @@ export function useConversationReading(options: ReadingOptions) {
     const viewport = scroll.value?.viewport
     return { position: viewport ? timeline.value?.captureAnchor?.() ?? captureConversationScroll(viewport) : { top: 0 }, follow: followOutput.value }
   }
-  function invalidate() { generation++; scrollRevision++; restoring = false; locatingPrompt.value = '' }
+  let jumpingToBottom = false
+  let jumpTimer: ReturnType<typeof setTimeout> | undefined
+  function endJumpToBottom() {
+    jumpingToBottom = false
+    if (jumpTimer !== undefined) { clearTimeout(jumpTimer); jumpTimer = undefined }
+  }
+  function invalidate() { endJumpToBottom(); generation++; scrollRevision++; restoring = false; locatingPrompt.value = '' }
   function current(revision: number) { return !disposed && revision === generation }
   function clearSearch() {
     invalidate()
@@ -112,6 +121,7 @@ export function useConversationReading(options: ReadingOptions) {
     if (id !== activeId.value) clearSearch()
     else invalidate()
     followOutput.value = follow
+    if (follow) awayFromBottom.value = false
   }
   watch(activeId, () => { restoring = false; clearSearch() }, { flush: 'sync' })
   watch(messageSearchOpen, open => {
@@ -199,13 +209,37 @@ export function useConversationReading(options: ReadingOptions) {
     if (follow) scrollToBottomNow(viewport)
     else if (saved || previous) restoreConversationScroll(viewport, (saved ?? previous)!.position, timeline.value)
     followOutput.value = follow
+    syncAwayFromBottom(viewport)
   })
   let contentObserver: ResizeObserver | undefined, previousHeight = 0, previousTop = 0
   function scrollToBottomNow(viewport: HTMLElement) {
     scroll.value?.scrollTo({ top: viewport.scrollHeight })
     previousHeight = viewport.scrollHeight
     previousTop = viewport.scrollTop
+    awayFromBottom.value = false
     updateTrailPosition()
+  }
+  function jumpToBottom() {
+    if (activeId.value) {
+      sourceScroll.delete(`${activeId.value}:native`)
+      sourceScroll.delete(`${activeId.value}:runtime`)
+    }
+    endJumpToBottom()
+    followOutput.value = true
+    awayFromBottom.value = false
+    const viewport = scroll.value?.viewport
+    if (viewport && options.visible()) {
+      const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+      if (!reduced && gap >= 120) {
+        jumpingToBottom = true
+        jumpTimer = setTimeout(endJumpToBottom, 1200)
+      }
+      scroll.value?.scrollTo({ top: viewport.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
+      previousHeight = viewport.scrollHeight
+      previousTop = viewport.scrollTop
+      updateTrailPosition()
+    }
   }
   function followToBottom() {
     clearSearch()
@@ -226,7 +260,8 @@ export function useConversationReading(options: ReadingOptions) {
   function contentResized() {
     updateTrailPosition()
     const viewport = scroll.value?.viewport
-    if (!viewport || !options.visible() || !followOutput.value || messageSearchOpen.value || restoring) return
+    if (!viewport || !options.visible() || messageSearchOpen.value || restoring) return
+    if (!followOutput.value) { syncAwayFromBottom(viewport); return }
     scrollToBottomNow(viewport)
   }
   watch([content, () => scroll.value?.viewport], ([element, viewport]) => {
@@ -265,11 +300,25 @@ export function useConversationReading(options: ReadingOptions) {
     if (viewport.scrollTop !== previousTop) scrollMovement++
     // Image decoding can grow the document and trigger scroll anchoring without a user gesture.
     const grew = viewport.scrollHeight > previousHeight, movedUp = viewport.scrollTop < previousTop
+    const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+    if (jumpingToBottom) {
+      if (movedUp) {
+        endJumpToBottom()
+      } else {
+        if (gap < 120) endJumpToBottom()
+        previousHeight = viewport.scrollHeight
+        previousTop = viewport.scrollTop
+        followOutput.value = !messageSearchOpen.value
+        awayFromBottom.value = false
+        return
+      }
+    }
     if (!previousHeight || !grew || movedUp || !followOutput.value || messageSearchOpen.value) {
-      followOutput.value = !messageSearchOpen.value && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120
+      followOutput.value = !messageSearchOpen.value && gap < 120
     }
     previousHeight = viewport.scrollHeight
     previousTop = viewport.scrollTop
+    syncAwayFromBottom(viewport)
     maybeLoadEarlier(viewport, movedUp)
   }
   async function toggleSource() {
@@ -336,12 +385,13 @@ export function useConversationReading(options: ReadingOptions) {
       if (!valid()) return false
       if (scroll.value?.viewport) restoreConversationScroll(scroll.value.viewport, saved.position, timeline.value)
       followOutput.value = saved.follow
+      syncAwayFromBottom(scroll.value?.viewport)
       return true
     } finally {
       if (current(revision)) restoring = false
     }
   }
   onScopeDispose(() => { disposed = true; invalidate(); if (trailFrame) cancelAnimationFrame(trailFrame); sourceScroll.clear(); contentObserver?.disconnect() })
-  return { scroll, content, timeline, followOutput, contentResized, followToBottom, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt,
+  return { scroll, content, timeline, followOutput, awayFromBottom, contentResized, followToBottom, jumpToBottom, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt,
     moveSearch, onScroll, toggleSource, earlierNative, focusRequest, selectSession, clearSearch, capture, restore }
 }

@@ -24,6 +24,7 @@ const NativeSubagentView = defineAsyncComponent(() => import('./components/Nativ
 import ConversationTimeline from './components/ConversationTimeline.vue'
 import ConversationTrail from './components/ConversationTrail.vue'
 import ConversationItem from './components/ConversationItem.vue'
+import ScrollToBottomButton from './components/ScrollToBottomButton.vue'
 import EmptyStateIllustration from './components/EmptyStateIllustration.vue'
 import { useConversationReading } from './use-conversation-reading'
 import { useCollaborationNavigation } from './use-collaboration-navigation'
@@ -596,12 +597,12 @@ const reading = useConversationReading({
 watch(() => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && !preferencesOpen.value && !(compact.value && workspaceOpen.value),
   value => { work.nativeWatching.value = value }, { immediate: true })
 const { scroll, content: conversationContent, timeline, messageSearchOpen, messageQuery, searchIndex, searchCurrent, displayedItems, filteredItems,
-  moveSearch, onScroll, focusRequest, followOutput, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt } = reading
+  moveSearch, onScroll, focusRequest, followOutput, awayFromBottom, jumpToBottom, trail, showTrail, currentPrompt, locatingPrompt, jumpToPrompt } = reading
 const nativeTurnControl = computed(() => detail.value?.nativeTurnControl)
 const nativeTakeoverTurnId = computed(() => transcript.source === 'native' && runtime.value.state === 'connected' && connected.value && !nativeTurnControl.value
   ? transcript.thread?.controllableTurnId : undefined)
 const liveCodexTurn = computed(() => {
-  if (session.value?.agentId !== 'codex' && session.value?.agentId !== 'claude') return
+  if (session.value?.agentId !== 'codex' && session.value?.agentId !== 'claude' && session.value?.agentId !== 'zcode') return
   if (transcript.source === 'native') {
     if (nativeTurnControl.value) return nativeTurnControl.value.turnId
     const activity = transcript.activity
@@ -2403,6 +2404,7 @@ useWorkbenchShortcuts({
       </div>
       <ConversationTrail v-if="activeId && showTrail && !selectedSubagent" :key="`${activeId}:${transcript.source}`" :session-id="activeId"
         :stops="trail" :current="currentPrompt" :locating="locatingPrompt" @jump="jumpToPrompt" />
+      <ScrollToBottomButton :visible="awayFromBottom && displayedItems.length > 0 && !selectedSubagent && !messageSearchOpen" @click="jumpToBottom" />
       <button
         v-if="conversationSelection"
         type="button"
@@ -2501,8 +2503,8 @@ useWorkbenchShortcuts({
             <div v-if="composerMedia.dragging.value" class="composer-drop-overlay" aria-hidden="true">{{ t('松开以添加附件') }}</div>
           <AgentComposer ref="composer" v-model="draft" :attachments="attachments" editable-while-busy rich-text clearable
             :submit-on-enter="workbenchPreferences.sendShortcut !== 'mod-enter'"
-            :busy="running || sending || !!nativeTurnControl"
-            :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
+            :busy="running || !!nativeTurnControl"
+            :disabled="(nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose) || sending"
             v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? t('正在停止本轮') : t('停止本轮') } : {}"
             :placeholder="attaching ? t('正在添加附件…') : running ? t('输入后续指令按回车排队，或点击插话…') : t('描述你的任务…（/ 命令，@ 引用）')"
             @paste="composerMedia.onPaste"

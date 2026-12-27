@@ -231,3 +231,56 @@ test('unmount after creation dispatch preserves the shell unless an explicit clo
     assert.deepEqual(f.closed, explicitClose ? ['late'] : [])
   }
 })
+
+test('reconnect unbinds a confirmed-absent terminal and creates a fresh replacement with a new request ID', async () => {
+  const f = fixture()
+  f.register('one', true)
+  await f.controller.connect('one')
+  const staleId = f.states.get('one')!.terminalId!
+  const firstRequestId = f.opened[0]!.requestId
+  f.live.length = 0
+  await f.controller.reconnect('one')
+  assert.equal(f.opened.length, 2)
+  assert.notEqual(f.opened[1]!.requestId, firstRequestId)
+  assert.notEqual(f.states.get('one')?.terminalId, staleId)
+  assert.equal(f.states.get('one')?.status, 'ready')
+})
+
+test('reconnect keeps a still-present terminal without creating a duplicate shell', async () => {
+  const f = fixture()
+  f.register('one', true)
+  await f.controller.connect('one')
+  const id = f.states.get('one')!.terminalId!
+  f.states.set('one', { status: 'error', terminalId: id, operation: 'open', error: 'transient' })
+  await f.controller.reconnect('one')
+  assert.equal(f.opened.length, 1)
+  assert.deepEqual(f.states.get('one'), { status: 'ready', terminalId: id, error: '' })
+})
+
+test('reconnect preserves the bound terminal ID when listing fails offline', async () => {
+  const f = fixture()
+  f.register('one', true)
+  await f.controller.connect('one')
+  const id = f.states.get('one')!.terminalId!
+  f.bridge.terminals = async () => { throw new Error('offline') }
+  await f.controller.reconnect('one')
+  assert.equal(f.opened.length, 1)
+  assert.deepEqual(f.states.get('one'), { status: 'error', terminalId: id, operation: 'open', error: 'offline' })
+})
+
+test('closing during reconnect absence check cancels replacement creation cleanly', async () => {
+  const f = fixture(), listing = deferred<TerminalInfo[]>()
+  f.register('one', true)
+  await f.controller.connect('one')
+  const id = f.states.get('one')!.terminalId!
+  f.bridge.terminals = () => listing.promise
+  const reconnecting = f.controller.reconnect('one')
+  await tick()
+  const closing = f.controller.close('one')
+  listing.resolve([])
+  await reconnecting
+  assert.equal(await closing, true)
+  assert.equal(f.opened.length, 1)
+  assert.deepEqual(f.closed, [id])
+  assert(!f.states.has('one'))
+})

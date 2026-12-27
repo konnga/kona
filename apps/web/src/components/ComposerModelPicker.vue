@@ -244,6 +244,16 @@ function modelBrandForItem(item: PickerModelItem) {
     ?? modelBrand(item.option.name)
 }
 
+const triggerModelBrand = computed(() => {
+  if (modelId.value) {
+    return modelBrand(unwrapModelId(modelId.value))
+      ?? modelBrand(model.value?.name ?? '')
+  }
+  return modelBrand(effectiveModel.value?.id ? unwrapModelId(effectiveModel.value.id) : '')
+    ?? modelBrand(effectiveModel.value?.name ?? '')
+    ?? modelBrand(activeProviderDefaultName.value)
+})
+
 const popoverWidth = computed(() => {
   let maxUnits = 24
   for (const section of allModelSections.value) {
@@ -888,7 +898,8 @@ function chooseContextWindow(value: string) {
     <BPopover v-model:open="open" :label="pickerLabel" side="top" align="end" :width="popoverWidth">
       <template #trigger>
         <BButton variant="ghost" size="sm" class="composer-model-trigger" :disabled="disabled" :aria-label="pickerLabel">
-          <AgentIcon v-if="sessionId" :agent="agentId" />
+          <BrandIcon v-if="sessionId && triggerModelBrand" :brand="triggerModelBrand" />
+          <AgentIcon v-else-if="sessionId" :agent="agentId" />
           <span v-if="!sessionId && activeProviderId && selectedProfileName && modelName !== selectedProfileName" class="composer-provider-tag">{{ selectedProfileName }}</span>
           <span class="composer-model">{{ modelName }}</span><span v-if="effort && (agentId === 'codex' || levels.length > 1)" class="composer-effort">{{ effortLabel(effort) }}</span><span v-if="contextWindowLabel && contextWindowOptions.length > 1" class="composer-effort">{{ contextWindowLabel }}</span>
         </BButton>

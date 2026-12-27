@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { markdownNodes, markdownBlocks, markdownBlockNodes, externalLink, headingSlug } from '@kona/web/markdown'
-import { resolveMarkdownFile } from '@kona/web/conversation-workspace'
+import { conversationLinkPath, resolveMarkdownFile } from '@kona/web/conversation-workspace'
 import { formatCodeLanguage } from '@kona/editor/code-language'
 
 const render = (text: string) => renderToString(h('div', markdownNodes(text, () => {}, () => h('button', { 'aria-label': '复制代码' }, '复制'))))
@@ -121,4 +121,13 @@ test('Markdown renders safe GFM HTML containers, inline tags, anchors and strips
   assert.deepEqual(resolveMarkdownFile('git-workspace.md#section', '/repo', 'docs/guide.md'), { path: 'docs/git-workspace.md' })
   assert.equal(resolveMarkdownFile('../../etc/passwd', '/repo', 'docs/guide.md'), null)
   assert.equal(resolveMarkdownFile('https://example.invalid/a.png', '/repo', 'README.md'), null)
+  assert.equal(resolveMarkdownFile('/Users/a/promo/images/en/01-hero.png', '/repo', 'README.md'), null)
+  // References outside the workspace keep their file identity for display without becoming openable.
+  assert.equal(conversationLinkPath('/Users/a/promo/images/en/01-hero.png'), '/Users/a/promo/images/en/01-hero.png')
+  assert.equal(conversationLinkPath('file:///repo/docs/a%20b.md#L3'), '/repo/docs/a b.md')
+  assert.equal(conversationLinkPath('docs/%E6%96%87%E6%A1%88.md'), 'docs/文案.md')
+  assert.equal(conversationLinkPath('https://example.invalid/a.png'), null)
+  assert.equal(conversationLinkPath('mailto:a@b.invalid'), null)
+  assert.equal(conversationLinkPath('#section'), null)
+  assert.equal(conversationLinkPath('%'), null)
 })

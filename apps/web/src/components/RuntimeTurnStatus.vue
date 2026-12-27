@@ -44,10 +44,10 @@ const elapsed = computed(() => {
 <template>
   <div v-if="summary" class="runtime-turn-status" role="status" aria-live="polite" :data-phase="summary.phase">
     <BSpinner class="runtime-turn-spinner" :label="label" size="sm" />
-    <span class="runtime-turn-label">{{ label }}</span>
-    <span v-if="summary.detail" class="runtime-turn-detail">{{ summary.detail }}</span>
+    <span class="runtime-turn-label turn-status-shimmer">{{ label }}</span>
+    <span v-if="summary.detail" class="runtime-turn-detail turn-status-shimmer">{{ summary.detail }}</span>
     <span class="runtime-turn-sep" aria-hidden="true">·</span>
-    <time class="runtime-turn-elapsed">{{ elapsed }}</time>
+    <time class="runtime-turn-elapsed turn-status-shimmer">{{ elapsed }}</time>
   </div>
 </template>
 
@@ -72,7 +72,6 @@ const elapsed = computed(() => {
   flex: none;
   font-weight: 500;
   color: var(--au-text);
-  animation: runtime-turn-breathe 2.2s ease-in-out infinite;
 }
 .runtime-turn-detail {
   min-width: 0;
@@ -80,6 +79,7 @@ const elapsed = computed(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--au-text-secondary);
+  animation-delay: 0.14s;
 }
 .runtime-turn-sep {
   flex: none;
@@ -89,12 +89,6 @@ const elapsed = computed(() => {
   flex: none;
   font-variant-numeric: tabular-nums;
   color: var(--au-text-secondary);
-}
-@keyframes runtime-turn-breathe {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.52; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .runtime-turn-label { animation: none; }
+  animation-delay: 0.26s;
 }
 </style>

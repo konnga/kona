@@ -10,6 +10,7 @@ import ConversationTimeline from './ConversationTimeline.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import NativeCurrentWork from './NativeCurrentWork.vue'
 import RuntimeTurnStatus from './RuntimeTurnStatus.vue'
+import ScrollToBottomButton from './ScrollToBottomButton.vue'
 import SessionStatusBar from './SessionStatusBar.vue'
 import WorkspaceToggle from './WorkspaceToggle.vue'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue'
@@ -84,6 +85,10 @@ const attaching = ref(false)
 const takingOver = ref(false)
 const error = ref('')
 const followOutput = ref(true)
+const awayFromBottom = ref(false)
+function syncAwayFromBottom(viewport?: HTMLElement | null) {
+  awayFromBottom.value = !!viewport && !followOutput.value && (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >= 120)
+}
 
 const scroll = ref<InstanceType<typeof BScrollArea>>()
 const composer = ref<InstanceType<typeof AgentComposer>>()
@@ -122,7 +127,7 @@ const nativeTakeoverTurnId = computed(() => (
 ))
 const nativeHistoryAvailable = computed(() => NATIVE_HISTORY_AGENTS.includes((session.value?.agentId ?? localAgentId.value)))
 const liveCodexTurn = computed(() => {
-  if (session.value?.agentId !== 'codex') return undefined
+  if (session.value?.agentId !== 'codex' && session.value?.agentId !== 'claude' && session.value?.agentId !== 'zcode') return undefined
   if (detail.value?.nativeTurnControl?.turnId) return detail.value.nativeTurnControl.turnId
   if (transcript.source === 'native' && transcript.activity?.state === 'running') return transcript.activity.turnId ?? undefined
   return undefined
@@ -145,11 +150,13 @@ const runtimeRequests = computed(() => {
   return detail.value.items.filter(item => item.kind === 'approval' && item.state === 'running')
 })
 
-const showNativeCurrentWork = computed(() => Boolean(
-  transcript.source === 'native'
-  && session.value?.agentId === 'codex'
-  && (transcript.currentWork || transcript.activity?.state === 'running'),
-))
+const showNativeCurrentWork = computed(() => {
+  if (transcript.source !== 'native' || nativeTurnControl.value) return false
+  const active = !!transcript.activity && ['running', 'unconfirmed'].includes(transcript.activity.state)
+  const hasQuestions = !!transcript.currentWork?.questions.some(item => item.questionSet?.resolution === 'unconfirmed')
+  const hasSubagents = !!transcript.currentWork?.subagents?.length
+  return active || hasQuestions || hasSubagents
+})
 
 const conversationWorkspace = computed<ConversationWorkspace | undefined>(() => {
   const current = session.value
@@ -199,11 +206,36 @@ let unsubscribe: (() => void) | undefined
 let contentObserver: ResizeObserver | undefined
 let previousHeight = 0
 let previousTop = 0
+let jumpingToBottom = false
+let jumpTimer: ReturnType<typeof setTimeout> | undefined
+function endJumpToBottom() {
+  jumpingToBottom = false
+  if (jumpTimer !== undefined) { clearTimeout(jumpTimer); jumpTimer = undefined }
+}
 
 function scrollToBottom() {
+  endJumpToBottom()
   const viewport = scroll.value?.viewport
   if (!viewport) return
   scroll.value?.scrollTo({ top: viewport.scrollHeight })
+  previousHeight = viewport.scrollHeight
+  previousTop = viewport.scrollTop
+  awayFromBottom.value = false
+}
+
+function jumpToBottom() {
+  endJumpToBottom()
+  followOutput.value = true
+  awayFromBottom.value = false
+  const viewport = scroll.value?.viewport
+  if (!viewport) return
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+  if (!reduced && gap >= 120) {
+    jumpingToBottom = true
+    jumpTimer = setTimeout(endJumpToBottom, 1200)
+  }
+  scroll.value?.scrollTo({ top: viewport.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
   previousHeight = viewport.scrollHeight
   previousTop = viewport.scrollTop
 }
@@ -223,6 +255,7 @@ watch(() => scroll.value?.viewport, viewport => {
   if (!scrollContent) return
   contentObserver = new ResizeObserver(() => {
     if (followOutput.value) scrollToBottom()
+    else syncAwayFromBottom(viewport)
   })
   contentObserver.observe(scrollContent)
   contentObserver.observe(viewport)
@@ -233,12 +266,25 @@ function onScroll() {
   if (!viewport) return
   const grew = viewport.scrollHeight > previousHeight
   const movedUp = viewport.scrollTop < previousTop
+  const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+  if (jumpingToBottom) {
+    if (movedUp) {
+      endJumpToBottom()
+    } else {
+      if (gap < 120) endJumpToBottom()
+      previousHeight = viewport.scrollHeight
+      previousTop = viewport.scrollTop
+      followOutput.value = true
+      awayFromBottom.value = false
+      return
+    }
+  }
   if (!previousHeight || !grew || movedUp || !followOutput.value) {
-    const gap = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
     followOutput.value = gap < 120
   }
   previousHeight = viewport.scrollHeight
   previousTop = viewport.scrollTop
+  syncAwayFromBottom(viewport)
 }
 
 async function loadSession(id: string, selectFresh = false): Promise<void> {
@@ -254,6 +300,7 @@ async function loadSession(id: string, selectFresh = false): Promise<void> {
     detail.value = null
     void native.select(null)
     followOutput.value = true
+    awayFromBottom.value = false
   }
   try {
     const result = await window.desktop.session(id)
@@ -580,6 +627,7 @@ defineExpose({
           </section>
         </div>
       </BScrollArea>
+      <ScrollToBottomButton :visible="awayFromBottom && displayedItems.length > 0" @click="jumpToBottom" />
     </div>
 
     <footer class="composer-area">
@@ -608,8 +656,8 @@ defineExpose({
             editable-while-busy
             rich-text
             clearable
-            :busy="running || sending || !!nativeTurnControl"
-            :disabled="nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose"
+            :busy="running || !!nativeTurnControl"
+            :disabled="(nativeTurnControl ? !sessionStatusReadable(connected, runtime.state) || nativeTurnControl.stopping : !canCompose) || sending"
             v-bind="nativeTurnControl ? { stopLabel: nativeTurnControl.stopping ? t('正在停止本轮') : t('停止本轮') } : {}"
             :placeholder="attaching ? t('正在添加附件…') : t('描述你的任务…')"
             @paste="composerMedia.onPaste"

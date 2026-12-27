@@ -1,5 +1,5 @@
 import type { AgentId, Project, Session, Snapshot } from "@kona/shared/protocol";
-import type { NativeThread } from "@kona/shared/native-history";
+import { isAutoNativeSessionTitle, normalizeNativeTitle, type NativeThread } from "@kona/shared/native-history";
 import { SCRATCH_PROJECT_ID, SCRATCH_PROJECT_NAME, isScratchProject } from "@kona/shared/workspace";
 import type { TreeNode } from "@buddy-ui/vue";
 import { discoveryKey, type NativeDiscoveryState } from "./native-discovery";
@@ -149,6 +149,8 @@ export function navigationGroups(
                 const row = rows.find(row => row.session?.id === linked.id);
                 if (row) {
                   row.thread = thread;
+                  const nativeTitle = normalizeNativeTitle(thread.title);
+                  if (nativeTitle && isAutoNativeSessionTitle(row.title, id)) row.title = nativeTitle;
                   const nativeAt = nativeActivityAt(thread);
                   // An imported reference gets a new local timestamp even if the source chat is old.
                   if (linked.nativeLinked && linked.updatedAt === linked.createdAt) row.updatedAt = nativeAt;

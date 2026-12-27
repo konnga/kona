@@ -4,8 +4,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BButton } from '@buddy-ui/vue'
 import type { Attachment } from '@kona/shared/protocol'
 import { getAttachmentPreview } from '../composer-attachments'
-import { imageSource, type ViewerImage } from '../image-viewer'
+import { attachmentImageCacheKey, getCachedViewerImage, imageSource, loadCachedViewerImage, type ViewerImage } from '../image-viewer'
 import ImageViewer from './ImageViewer.vue'
+import ImageContextMenu from './ImageContextMenu.vue'
+import ImageThumbnailSkeleton from './ImageThumbnailSkeleton.vue'
 
 const props = withDefaults(defineProps<{
   sessionId: string
@@ -21,6 +23,15 @@ const pending = new Set<string>()
 let generation = 0
 let observer: IntersectionObserver | undefined
 let visible = false
+
+function hydrateCached() {
+  const next: Record<string, { image?: ViewerImage; error?: string }> = {}
+  for (const file of props.attachments) {
+    const cached = getCachedViewerImage(attachmentImageCacheKey(props.sessionId, file.id))
+    if (cached) next[file.id] = { image: { ...cached, id: file.id, alt: file.name } }
+  }
+  loaded.value = next
+}
 
 function resolvedEntry(file: Attachment): { previewUrl?: string; image?: ViewerImage; error?: string } {
   const remote = loaded.value[file.id]
@@ -46,33 +57,33 @@ const viewerImages = computed<ViewerImage[]>(() =>
   entries.value.flatMap(entry => (entry.image ? [entry.image] : [])),
 )
 
-async function load(file: Attachment) {
-  if (pending.has(file.id) || loaded.value[file.id]?.image) return
+async function load(file: Attachment, force = false) {
+  if (pending.has(file.id) || (!force && loaded.value[file.id]?.image)) return
   if (!window.desktop?.readAttachment) {
     if (!getAttachmentPreview(file.id)?.previewUrl) {
       loaded.value[file.id] = { error: t('请在桌面应用中查看图片。') }
     }
     return
   }
+  const key = attachmentImageCacheKey(props.sessionId, file.id)
   const seq = generation
   pending.add(file.id)
+  if (force) delete loaded.value[file.id]
   try {
-    const result = await window.desktop.readAttachment(props.sessionId, file.id)
-    if (seq !== generation) return
-    if (result.kind !== 'image') {
-      if (!getAttachmentPreview(file.id)?.previewUrl) {
-        loaded.value[file.id] = { error: result.kind === 'unsupported' ? result.reason : t('图片暂时无法预览。') }
+    const image = await loadCachedViewerImage(key, async () => {
+      const result = await window.desktop!.readAttachment(props.sessionId, file.id)
+      if (result.kind !== 'image') {
+        throw new Error(result.kind === 'unsupported' ? result.reason : t('图片暂时无法预览。'))
       }
-      return
-    }
-    loaded.value[file.id] = {
-      image: {
+      return {
         id: file.id,
         alt: file.name,
         file: result,
         location: { kind: 'attachment', sessionId: props.sessionId, attachmentId: file.id, revision: result.revision },
-      },
-    }
+      }
+    }, force)
+    if (seq !== generation) return
+    if (image) loaded.value[file.id] = { image: { ...image, id: file.id, alt: file.name } }
   } catch (cause) {
     if (seq === generation && !getAttachmentPreview(file.id)?.previewUrl) {
       loaded.value[file.id] = {
@@ -93,12 +104,14 @@ async function loadAll() {
   }
 }
 
+hydrateCached()
+
 watch(
   () => [props.sessionId, props.attachments.map(file => file.id).join(',')],
   () => {
     generation++
     pending.clear()
-    loaded.value = {}
+    hydrateCached()
     if (visible) void loadAll()
   },
 )
@@ -122,24 +135,25 @@ onBeforeUnmount(() => {
   <ImageViewer :images="viewerImages" v-slot="{ open }">
     <div ref="host" class="conversation-images" :data-align="align">
       <figure v-for="entry in entries" :key="entry.file.id" class="conversation-image" :aria-label="entry.file.name">
-        <button
-          v-if="entry.previewUrl && entry.image"
-          type="button"
-          class="image-viewer-trigger"
-          aria-haspopup="dialog"
-          :aria-label="t('查看图片 {0}', { 0: entry.file.name })"
-          @click.stop="open(entry.file.id, $event)"
-        >
-          <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
-        </button>
+        <ImageContextMenu v-if="entry.previewUrl && entry.image" :image="entry.image" @open="open(entry.file.id)">
+          <button
+            type="button"
+            class="image-viewer-trigger"
+            aria-haspopup="dialog"
+            :aria-label="t('查看图片 {0}', { 0: entry.file.name })"
+            @click.stop="open(entry.file.id, $event)"
+          >
+            <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
+          </button>
+        </ImageContextMenu>
         <div v-else-if="entry.previewUrl" class="conversation-image-static" :title="entry.file.name">
           <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
         </div>
         <div v-else-if="entry.error" class="conversation-image-error" role="status">
           <span>{{ entry.error }}</span>
-          <BButton size="sm" variant="ghost" @click="load(entry.file)">{{ t('重试') }}</BButton>
+          <BButton size="sm" variant="ghost" @click="load(entry.file, true)">{{ t('重试') }}</BButton>
         </div>
-        <span v-else class="conversation-image-placeholder">{{ t('正在读取图片…') }}</span>
+        <ImageThumbnailSkeleton v-else :title="entry.file.name" />
       </figure>
     </div>
   </ImageViewer>

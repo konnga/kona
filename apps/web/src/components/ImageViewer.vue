@@ -2,16 +2,18 @@
 import { t } from '../i18n'
 import { computed, inject, onUnmounted, ref, watch, type VNodeChild } from 'vue'
 import { BButton, BContextMenu, BMenu, BScrollArea, BSheet } from '@buddy-ui/vue'
-import { ChevronLeft, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderOpen, Maximize2, MessageSquarePlus, RotateCw, Scan, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FolderOpen, Maximize2, MessageSquarePlus, RotateCw, Scan, SquareArrowOutUpRight, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import ActionButton from './ActionButton.vue'
-import { copyImage, imageName, imageSource, imageViewerActionsKey, isChatAttachableImage, type ViewerImage } from '../image-viewer'
+import { copyImage, imageName, imagePaths, imageSource, imageViewerActionsKey, isChatAttachableImage, type ViewerImage } from '../image-viewer'
+import { conversationWorkspaceKey } from '../conversation-workspace'
 
 type ImageId = ViewerImage['id']
 type ImageSize = { width: number; height: number }
 
 const props = defineProps<{ images: readonly ViewerImage[] }>()
-defineSlots<{ default(props: { open: (id: ImageId, event: MouseEvent) => void }): VNodeChild }>()
+defineSlots<{ default(props: { open: (id: ImageId, event?: MouseEvent) => void }): VNodeChild }>()
 const actions = inject(imageViewerActionsKey, undefined)
+const workspace = inject(conversationWorkspaceKey, undefined)
 
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
@@ -31,23 +33,42 @@ const failed = ref(false)
 const acting = ref(false)
 const actionStatus = ref<{ text: string; error?: boolean }>()
 const canCopy = computed(() => typeof navigator !== 'undefined' && !!navigator.clipboard && typeof ClipboardItem !== 'undefined')
+const canOpenSystem = computed(() => !!current.value?.location && !!window.desktop?.openImage)
 const canReveal = computed(() => !!current.value?.location && !!window.desktop?.revealImage)
 const canSave = computed(() => !!window.desktop?.saveImageCopy)
 const canAttach = computed(() => !!actions?.canAddToChat.value && !!current.value && isChatAttachableImage(current.value.file.mime))
 const revealLabel = computed(() => window.desktop?.isMac ? t('在 Finder 中显示') : t('在文件管理器中显示'))
-const imageMenu = computed(() => [
-  { id: 'tab', label: t('在新标签页中打开图像'), disabled: !actions },
-  { id: 'attach', label: t('添加到聊天'), disabled: !canAttach.value },
-  { id: 'copy', label: t('复制图像'), disabled: !canCopy.value },
-  { id: 'reveal', label: revealLabel.value, disabled: !canReveal.value },
-  { id: 'save', label: t('下载副本'), disabled: !canSave.value },
-])
+const currentPaths = computed(() => {
+  const location = current.value?.location
+  const raw = location?.kind === 'workspace' ? location.path : location?.kind === 'linked' ? location.href : undefined
+  return imagePaths(workspace?.value?.cwd, raw)
+})
+const imageMenu = computed(() => {
+  const items = [
+    { id: 'tab', label: t('在新标签页中打开图像'), disabled: !actions },
+    ...(window.desktop?.openImage ? [{ id: 'open-system', label: t('用系统默认应用打开'), disabled: !canOpenSystem.value }] : []),
+    { id: 'attach', label: t('添加到聊天'), separatorBefore: true, disabled: !canAttach.value },
+    { id: 'copy', label: t('复制图像'), disabled: !canCopy.value },
+    { id: 'reveal', label: revealLabel.value, separatorBefore: true, disabled: !canReveal.value },
+    { id: 'save', label: t('另存为...'), disabled: !canSave.value },
+  ]
+  if (currentPaths.value) {
+    items.push(
+      { id: 'copy-abs-path', label: t('复制绝对路径'), separatorBefore: true, disabled: false },
+      { id: 'copy-rel-path', label: t('复制相对路径'), disabled: false },
+    )
+  }
+  return items
+})
 const imageMenuIcons: Record<string, unknown> = {
   tab: ExternalLink,
+  'open-system': SquareArrowOutUpRight,
   attach: MessageSquarePlus,
   copy: Copy,
   reveal: FolderOpen,
   save: Download,
+  'copy-abs-path': Copy,
+  'copy-rel-path': Copy,
 }
 let opener: HTMLElement | undefined
 let destinationFocus: (() => void) | undefined
@@ -121,10 +142,11 @@ watch(boxSize, () => {
 }, { flush: 'post' })
 onUnmounted(clearStatusTimer)
 
-function open(id: ImageId, event: MouseEvent) {
-  opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
+function open(id: ImageId, event?: MouseEvent) {
+  opener = event?.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
   selected.value = id
 }
+defineExpose({ open })
 function close() { clearStatusTimer(); selected.value = null }
 function restoreFocus(event: Event) {
   event.preventDefault()
@@ -145,6 +167,9 @@ async function runImageAction(id: string) {
     let message: string | undefined
     switch (id) {
       case 'tab': focus = actions?.openTab(image); break
+      case 'open-system':
+        if (image.location) await window.desktop?.openImage?.({ ...image.location })
+        break
       case 'attach': focus = await actions?.addToChat(image); break
       case 'copy':
         await copyImage(image.file)
@@ -156,6 +181,18 @@ async function runImageAction(id: string) {
       case 'save':
         if (await window.desktop?.saveImageCopy({ name: imageName(image.file), mime: image.file.mime, data: image.file.data })) {
           message = t('已保存图片副本')
+        }
+        break
+      case 'copy-abs-path':
+        if (currentPaths.value) {
+          await navigator.clipboard.writeText(currentPaths.value.absolute)
+          message = t('已复制绝对路径')
+        }
+        break
+      case 'copy-rel-path':
+        if (currentPaths.value) {
+          await navigator.clipboard.writeText(currentPaths.value.relative)
+          message = t('已复制相对路径')
         }
         break
     }

@@ -25,7 +25,9 @@ export interface NativeTranscriptView {
   sessionId: string; nativeId: string; agentId: string; updatedAt: number; items: ChatItem[]; cursor: string | null; cursors: string[]
 }
 const activeStates = new Set(['starting', 'running', 'awaiting', 'stopping'])
-const livePollAgents = new Set(['codex', 'claude'])
+const livePollAgents = new Set(['codex', 'claude', 'zcode'])
+// Every ZCode read starts an app-server process (about 0.6 s), so its reads are spaced out and its idle poll is slower.
+const readSpacing = new Map<string, { changed: number; idle: number }>([['zcode', { changed: 2000, idle: 10000 }]])
 function incompleteRun(detail: SessionDetail | null): boolean {
   const last = detail?.items.at(-1)
   if (last?.turn?.codexResumeBlock) return false
@@ -60,6 +62,7 @@ export class NativeTranscript {
   private watching = false
   private historyChanged = false
   private timer: ReturnType<typeof setTimeout> | undefined
+  private lastRead = 0
   private deferredRead: { more: boolean; switchSource: boolean; automatic: boolean } | null = null
   constructor(readonly state: NativeTranscriptState, private reader: Reader) {}
   available(): boolean { return !!this.detail?.session.nativeId && NATIVE_HISTORY_AGENTS.includes(this.detail.session.agentId) }
@@ -155,7 +158,8 @@ export class NativeTranscript {
     this.cancelPoll()
     if (!this.watching || this.disposed || this.request || this.running() || this.state.source !== 'native'
       || !this.detail || !livePollAgents.has(this.detail.session.agentId) || !this.available() || this.state.waitingForRuntime) return
-    const delay = this.state.error ? 10000 : this.historyChanged ? 120 : 2000
+    const spacing = readSpacing.get(this.detail.session.agentId) ?? { changed: 120, idle: 2000 }
+    const delay = this.state.error ? 10000 : this.historyChanged ? Math.max(120, spacing.changed - (Date.now() - this.lastRead)) : spacing.idle
     this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, delay)
   }
   poll(): Promise<void> {
@@ -246,7 +250,7 @@ export class NativeTranscript {
           else this.state.error = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : t('读取原生历史失败。')
         }
       } finally {
-        if (generation === this.generation) { this.state.loading = false; this.request = null; this.schedulePoll() }
+        if (generation === this.generation) { this.lastRead = Date.now(); this.state.loading = false; this.request = null; this.schedulePoll() }
       }
     })
     this.request = job

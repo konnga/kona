@@ -19,6 +19,7 @@ interface Entry {
   terminalId: string | null
   requestId: string | null
   opening: Promise<void> | null
+  reconnecting: Promise<void> | null
   closing: Promise<boolean> | null
 }
 
@@ -37,7 +38,7 @@ export class WorkspaceTerminals {
   register(target: WorkspaceTerminalTarget, terminalId: string | null = null): void {
     if (this.disposed) return
     if (this.entries.has(target.tabId)) throw new Error(t('终端标签已经存在。'))
-    const entry: Entry = { target: { ...target }, terminalId, requestId: null, opening: null, closing: null }
+    const entry: Entry = { target: { ...target }, terminalId, requestId: null, opening: null, reconnecting: null, closing: null }
     this.entries.set(target.tabId, entry)
     this.publish(entry, terminalId ? { status: 'ready', terminalId, error: '' } : { status: 'idle', terminalId: null, error: '' })
   }
@@ -102,12 +103,46 @@ export class WorkspaceTerminals {
     return job
   }
 
+  reconnect(tabId: string): Promise<void> {
+    const entry = this.entries.get(tabId)
+    if (!entry || !this.canConnect(entry)) return Promise.resolve()
+    if (entry.reconnecting) return entry.reconnecting
+    if (entry.opening) return entry.opening
+    if (!entry.terminalId) return this.connect(tabId)
+    const expectedId = entry.terminalId, { sessionId } = entry.target
+    const job = Promise.resolve().then(async () => {
+      const retained = await this.host.bridge().terminals(sessionId)
+      if (!this.canConnect(entry) || entry.terminalId !== expectedId) return
+      if (retained.some(terminal => terminal.id === expectedId)) {
+        const current = this.states.get(tabId)
+        if (current?.status === 'error' && current.operation === 'open') {
+          this.publish(entry, { status: 'ready', terminalId: expectedId, error: '' })
+        }
+        return
+      }
+      entry.terminalId = null
+      entry.requestId = null
+      entry.target.fresh = true
+      this.publish(entry, { status: 'idle', terminalId: null, error: '' })
+      await this.connect(tabId)
+    }).catch(cause => {
+      if (!entry.closing && entry.terminalId === expectedId) {
+        this.publish(entry, { status: 'error', terminalId: expectedId, error: terminalFailure(cause), operation: 'open' })
+      }
+    }).finally(() => {
+      if (entry.reconnecting === job) entry.reconnecting = null
+    })
+    entry.reconnecting = job
+    return job
+  }
+
   close(tabId: string): Promise<boolean> {
     const entry = this.entries.get(tabId)
     if (!entry) return Promise.resolve(!this.disposed)
     if (entry.closing) return entry.closing
     this.publish(entry, { status: 'closing', terminalId: entry.terminalId, error: '' })
     const job = Promise.resolve().then(async () => {
+      await entry.reconnecting
       await entry.opening
       if (entry.terminalId) {
         const bridge = this.host.bridge(), { sessionId } = entry.target
