@@ -38,6 +38,7 @@
     "verify:codex-mcp-form": "node --import tsx scripts/verify-codex-mcp-form.mjs",
     "verify:codex-private-input": "node --import tsx scripts/verify-codex-private-input.mjs",
     "verify:private-input-ui": "node scripts/verify-private-input-ui.mjs",
+    "verify:star-prompt": "node scripts/verify-star-prompt-ui.mjs",
     "verify:additional-history": "node --import tsx scripts/verify-additional-native.mjs",
     "verify:pi-history": "node --import tsx scripts/verify-pi-native.mjs",
     "verify:zcode-history": "node --import tsx scripts/verify-zcode-native.mjs",
