@@ -11,9 +11,10 @@ Kona uses a three-column desktop workbench by default: **Project & Session Navig
 - **Unified reading experience**:
   - Long conversations use dynamic-height virtual scrolling and on-demand paging; sessions with 4+ user messages display a clickable/draggable conversation timeline with local bookmarks on the left.
   - Completed tool calls and thinking steps fold into a **Turn steps** summary with explicit failure counts; toggle **View raw items** or search loaded messages (`⌘F` / `Ctrl+F`) at any time.
-  - Code blocks include syntax highlighting and collapse when long; file links support `:line` and `#Lline` jumps into the editor. Markdown renders strictly through whitelisted Vue nodes with no raw HTML execution or automatic remote image fetches.
-- **Codex live follow & mid-turn takeover**:
-  - External Codex sessions poll native updates every 2 s and lazy-load local screenshots; active turns support asynchronous questions without blocking output.
+  - Code blocks include syntax highlighting and collapse when long; file links support `:line` and `#Lline` jumps into the editor. Local file references outside the workspace keep a file-type icon and path tooltip, and images among them preview on demand only after the backend re-reads the conversation record that links them (raster formats, up to 5 MB). Markdown renders strictly through whitelisted Vue nodes with no raw HTML execution or automatic remote image fetches.
+- **External live follow & Codex mid-turn takeover**:
+  - External Codex and Claude Code sessions follow native updates every 2 s (plus file-watch wakes) and Codex lazy-loads local screenshots; active Codex turns support asynchronous questions without blocking output.
+  - External ZCode sessions watch their local session database (`cli/db/db.sqlite` and `-wal`) with 2 s change-triggered read spacing and a 10 s idle poll fallback, since each cold read starts an `app-server` process. Active state is derived from open assistant messages or running parts; work with no updates for 2 minutes is shown as unconfirmed.
   - Sessions running on a shared local Codex App Server (`codex app-server --listen unix://` or experimental `pnpm codex:shared`) offer **Take over active turn**, letting Kona handle live approvals, questions, stops, and follow-ups on the same native ID.
 
 ## Session Status Bar

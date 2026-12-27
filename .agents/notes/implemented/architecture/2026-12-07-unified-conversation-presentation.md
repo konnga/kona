@@ -20,7 +20,7 @@ Status: implemented
 
 [历史视图](../../../../apps/web/src/native-transcript.ts)读取成功后才提交来源切换。自动切换还要求工具／回复的原生标识和文本完整匹配；无法确认时保留实时输出，由用户显式查看原生历史。失败、空历史和迟到结果不清空当前输出。已有原生历史在当前窗口继续显示于新一轮输出之前，不复制入持久化；实时与历史不按内容相似度去重。[阅读状态](../../../../apps/web/src/use-conversation-reading.ts)集中管理搜索、来源位置、跟随输出、审批定位和分页恢复，通过[滚动定位](../../../../apps/web/src/conversation-scroll.ts)维护可见记录的偏移。来源分别保存阅读位置，跟随输出时继续停靠底部；原生内容加载及身份校验仍属于 NativeTranscript。切换会话、切换来源及卸载使旧的定位操作失效，时间线内部等待渲染的展开与定位也校验操作有效性。
 
-第三轮增加[工作区引用解析](../../../../apps/web/src/conversation-workspace.ts)：只处理明确的 Markdown 链接、Codex fileChange 和 ACP locations／diff 字段，不从命令或自由文本猜测路径。当前会话 cwd 内的相对／绝对路径可打开文件，并支持行号；「查看当前差异」读取现有会话比较范围，不把实时差异当作历史工具执行时的快照。原始工具输出仍可展开。原生会话预览缺少已关联的 Kona 工作区时保持文本。
+第三轮增加[工作区引用解析](../../../../apps/web/src/conversation-workspace.ts)：只处理明确的 Markdown 链接、Codex fileChange 和 ACP locations／diff 字段，不从命令或自由文本猜测路径。当前会话 cwd 内的相对／绝对路径可打开文件，并支持行号；「查看当前差异」读取现有会话比较范围，不把实时差异当作历史工具执行时的快照。原始工具输出仍可展开。cwd 外或缺少已关联 Kona 工作区的本地文件引用保留文件类型图标与路径提示；其中被用户／助手消息明确链接的图片可按需预览，见[链接图片修正](../bug-fix/2026-12-27-linked-images.md)，其他文件与其他协议的链接不读取内容。
 
 代码高亮复用[编辑器语言支持](../../../../packages/editor/src/code-language.ts)，渲染为文本与 span，不执行 HTML；长代码默认显示前 16 行／2400 字符，可展开和复制完整内容。超过 30000 字符的代码跳过语法解析，Markdown 原有全文／深度上限保留。Markdown 中的图片仅在用户点击后通过工作区文件服务读取支持的本地栅格格式，不自动请求远程 URL。Codex 原生用户图片与 imageView 按明确的原生条目引用在可见区域加载，通过后台核对来源后返回受限栅格数据，见[原生图片修正](../bug-fix/2026-12-08-codex-native-images-and-updates.md)。已导入的附件通过[后台会话归属校验](../../../../packages/service/src/attachments.ts)和既有文件身份／软链接／大小检查读取，不能以消息里的路径绕过访问边界。
 

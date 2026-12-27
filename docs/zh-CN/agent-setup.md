@@ -6,7 +6,7 @@ Kona 在「设置 → Agent」统一管理本地 Agent CLI 的发现、安装、
 
 ## 安装与可执行路径
 
-- **自动发现**：点击「检测本机 Agent」扫描已支持的本地可执行程序并读取版本。
+- **自动发现**：点击「检测本机 Agent」扫描已支持的本地可执行程序并读取版本。优先使用 `PATH` 中的独立 CLI，未找到时自动回退到桌面端内置 CLI（Codex / ChatGPT 桌面端、Claude 桌面端、DeepSeek Harness、ZCode、WorkBuddy、OpenCode、Goose）。
 - **独立安装器**：支持从 npm 官方源将 Codex（`@openai/codex`）、Claude Code（`@anthropic-ai/claude-code`）、Pi（`@earendil-works/pi-coding-agent`）与 WorkBuddy CLI（`@tencent-ai/codebuddy-code`）安装到 Kona 独立目录，先展示包名与版本号、校验可执行入口并运行 `--version` 通过后启用，不覆盖系统原有程序。
 - **自定义路径**：任意支持 CLI 模式的 Agent 均可直接指定已有可执行文件路径。
 - **状态核验**：「检查连接」仅验证协议握手；「验证默认模型」由用户主动触发一次真实模型请求，两者分离展示，不以“找到程序”等同于模型可用。

@@ -6,7 +6,7 @@ Kona manages local Agent CLI discovery, installation, authentication, model prov
 
 ## Installation & Executable Path
 
-- **Auto-discovery**: Click **Detect local Agents** to scan supported local binaries and read their versions.
+- **Auto-discovery**: Click **Detect local Agents** to scan supported local binaries and read their versions. Standalone CLIs on `PATH` take precedence; when absent, Kona automatically falls back to desktop-app-bundled CLIs (Codex / ChatGPT Desktop, Claude Desktop, DeepSeek Harness, ZCode, WorkBuddy, OpenCode, and Goose).
 - **Built-in installer**: Install Codex (`@openai/codex`), Claude Code (`@anthropic-ai/claude-code`), Pi (`@earendil-works/pi-coding-agent`), or WorkBuddy CLI (`@tencent-ai/codebuddy-code`) from the official npm registry into Kona's isolated directory. Kona displays the exact package name and version first, validates the binary with `--version` before enabling it, and never overwrites system installations.
 - **Custom path**: Point any CLI-based Agent directly to an existing executable on disk.
 - **Separated checks**: **Check connection** verifies the protocol handshake only; **Verify default model** sends an explicit user-triggered model request. Finding a binary is never reported as model availability.
