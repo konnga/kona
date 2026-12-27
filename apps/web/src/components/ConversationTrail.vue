@@ -177,7 +177,10 @@ function key(event: KeyboardEvent) {
         <BButton variant="ghost" size="sm" icon-only :aria-label="bookmarks.has(preview.id) ? t('移除轮次书签') : t('添加轮次书签')"
           :aria-pressed="bookmarks.has(preview.id)" @click.stop="toggleBookmark"><Bookmark aria-hidden="true" /></BButton>
       </div>
-      <time v-if="preview.time" class="trail-preview-time" :datetime="preview.time.iso">{{ preview.time.full }}</time>
+      <div class="trail-preview-meta">
+        <time v-if="preview.time" class="trail-preview-time" :datetime="preview.time.iso">{{ preview.time.full }}</time>
+        <span class="trail-preview-index">{{ previewIndex + 1 }}/{{ timedStops.length }}</span>
+      </div>
       <p v-if="reply">{{ reply }}</p>
     </div>
   </nav>
@@ -289,7 +292,10 @@ function key(event: KeyboardEvent) {
 .trail-preview-heading .au-button { flex: none; min-width: 20px; min-height: 20px; width: 20px; height: 20px; padding: 2px; }
 .trail-preview-heading svg { width: 14px; height: 14px; }
 .trail-preview-heading [aria-pressed='true'] svg { fill: currentColor; }
-.trail-preview-time { display: block; margin-block-start: 2px; color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.trail-preview-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-block-start: 2px; }
+.trail-preview-time, .trail-preview-index { color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.trail-preview-time { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.trail-preview-index { flex: none; }
 .trail-preview p {
   display: -webkit-box;
   -webkit-line-clamp: 3;
