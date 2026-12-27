@@ -5,6 +5,7 @@ import type { CurrencyPreferences } from './currency'
 import { registerLocaleIPC } from './locale-ipc'
 import { readStoredLocaleSync, type LocalePreferences } from './locale'
 import { registerAppUpdateIPC } from './app-update-ipc'
+import { registerStarPromptIPC } from './star-prompt-ipc'
 import type { AppUpdaterService } from './app-updater'
 import { ensureLocaleCatalog, setLocale as setSharedLocale, t } from '@kona/shared/i18n'
 import { AgentProfileCredentials } from './agent-profile-credentials'
@@ -211,6 +212,7 @@ void app.whenReady().then(() => {
   void localePreferences.get().then(state => syncServiceLocale(state.locale)).catch(() => {})
   currencyPreferences = registerCurrencyIPC()
   appUpdater = registerAppUpdateIPC()
+  registerStarPromptIPC()
   registerAgentUsageIPC(usageMonitor!)
   registerImageIPC(service)
   registerFileIPC(service)

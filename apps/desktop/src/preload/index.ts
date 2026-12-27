@@ -66,6 +66,9 @@ const desktop: DesktopBridge = {
     ipcRenderer.on('app-update:changed', handler)
     return () => ipcRenderer.removeListener('app-update:changed', handler)
   },
+  starPromptRunCompleted: count => ipcRenderer.invoke('star-prompt:run-completed', count),
+  starPromptDismiss: () => ipcRenderer.invoke('star-prompt:dismiss'),
+  starPromptStar: () => ipcRenderer.invoke('star-prompt:star'),
   windowVisible: () => ipcRenderer.invoke('window:visible'),
   onWindowVisibility: listener => {
     const handler = (_event: Electron.IpcRendererEvent, visible: boolean) => listener(visible)
