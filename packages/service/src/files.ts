@@ -2,7 +2,7 @@ import { t } from '@kona/shared/i18n'
 import { constants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, opendir, realpath, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import type { DirectoryListing, FileEntry, FilePreview, FileSearch, TextSearchFileResult, TextSearchMatch, TextSearchOptions, TextSearchResult } from '@kona/shared/files'
 import { isSvgText, MAX_PREVIEW_IMAGE_BYTES, previewImageMime } from '@kona/shared/image-actions'
 
@@ -99,6 +99,20 @@ export async function verifiedImagePath(cwd: string, path: string, revision: str
   const { full, bytes } = await readSnapshot(cwd, path, MAX_PREVIEW_IMAGE_BYTES)
   const isImage = !!previewImageMime(bytes) || (/\.svg$/i.test(path) && !bytes.includes(0) && isSvgText(bytes.toString('utf8')))
   if (!isImage || digest(bytes) !== revision) throw new Error(t('图片文件已变化，请重新打开图片。'))
+  return full
+}
+
+/** One explicitly linked local image outside the workspace. Only a path already verified against its conversation record reaches here. */
+export async function readLinkedImage(path: string): Promise<FilePreview> {
+  if (!isAbsolute(path)) throw new Error(t('文件路径无效。'))
+  const value = preview(basename(path), await readSnapshot(dirname(path), basename(path)))
+  if (value.kind !== 'image') throw new Error(t('链接指向的文件不是可预览的图片。'))
+  return value
+}
+export async function linkedImagePath(path: string, revision: string): Promise<string> {
+  if (!isAbsolute(path)) throw new Error(t('文件路径无效。'))
+  const { full, bytes } = await readSnapshot(dirname(path), basename(path), MAX_PREVIEW_IMAGE_BYTES)
+  if (!previewImageMime(bytes) || digest(bytes) !== revision) throw new Error(t('图片文件已变化，请重新打开图片。'))
   return full
 }
 

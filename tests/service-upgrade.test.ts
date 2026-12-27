@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { WebSocketServer } from 'ws'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, copyFileSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -181,6 +184,77 @@ test('explicit forceRestart replaces a busy older service while automatic reconn
       if (!current) return true
       try { process.kill(current.pid, 0); return null } catch { return true }
     }, 10000)
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('ServiceClient surfaces activeBlockers and waits for retirement instead of looping on closing old service', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-service-closing-'))
+  const oldToken = randomBytes(32).toString('hex'), nextToken = randomBytes(32).toString('hex')
+  let oldClosing = false, shutdownIfIdleCalls = 0
+  const oldServer = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/health') {
+      res.end(JSON.stringify({
+        version: 1,
+        pid: process.pid,
+        buildId: 'old',
+        activeRuns: oldClosing ? 0 : 1,
+        activeOperations: 0,
+        activeTerminals: 0,
+        activeBlockers: oldClosing ? [] : ['usage'],
+        closing: oldClosing,
+        shutdownIfIdle: true,
+      }))
+      return
+    }
+    if (req.url === '/shutdown-if-idle') {
+      shutdownIfIdleCalls++
+      res.writeHead(409)
+      res.end(JSON.stringify({ error: 'busy' }))
+      return
+    }
+    if (req.url === '/rpc') {
+      res.end(JSON.stringify({ result: { projects: [], sessions: [], agents: [], tasks: [], approvals: [] } }))
+      return
+    }
+    res.writeHead(404); res.end('{}')
+  })
+  const nextServer = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/health') {
+      res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: 'next', activeRuns: 0, activeOperations: 0, activeTerminals: 0, activeBlockers: [], closing: false, shutdownIfIdle: true }))
+      return
+    }
+    res.end(JSON.stringify({ result: { projects: [], sessions: [], agents: [], tasks: [], approvals: [] } }))
+  })
+  const oldSockets = new WebSocketServer({ noServer: true }), nextSockets = new WebSocketServer({ noServer: true })
+  oldServer.on('upgrade', (req, socket, head) => oldSockets.handleUpgrade(req, socket, head, ws => ws.on('error', () => {})))
+  nextServer.on('upgrade', (req, socket, head) => nextSockets.handleUpgrade(req, socket, head, ws => ws.on('error', () => {})))
+  await new Promise<void>(resolve => oldServer.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>(resolve => nextServer.listen(0, '127.0.0.1', resolve))
+  const oldPort = (oldServer.address() as { port: number }).port
+  const nextPort = (nextServer.address() as { port: number }).port
+  writeFileSync(join(home, 'service.json'), JSON.stringify({ version: 1, port: oldPort, token: oldToken, pid: process.pid }))
+  const client = new ServiceClient(home, () => {}, { buildId: 'next' })
+  try {
+    await client.call({ method: 'snapshot' })
+    assert.equal(client.status().state, 'update-pending')
+    assert.match(client.status().detail, /用量统计/)
+
+    oldClosing = true
+    const reconnecting = client.reconnect()
+    await pause(150)
+    assert.equal(shutdownIfIdleCalls, 0, 'must wait for retirement rather than retrying /shutdown-if-idle on a closing service')
+    writeFileSync(join(home, 'service.json'), JSON.stringify({ version: 1, port: nextPort, token: nextToken, pid: process.pid }))
+    await reconnecting
+    assert.equal(client.status().state, 'connected')
+  } finally {
+    client.disconnect()
+    for (const ws of [...oldSockets.clients, ...nextSockets.clients]) ws.terminate()
+    oldSockets.close(); nextSockets.close()
+    await new Promise<void>(resolve => oldServer.close(() => resolve()))
+    await new Promise<void>(resolve => nextServer.close(() => resolve()))
     rmSync(home, { recursive: true, force: true })
   }
 })

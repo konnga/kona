@@ -7,7 +7,7 @@ import type { RunEvidence } from '@kona/shared/run-results'
 import type { SessionTokens, SessionUsageUpdate } from '@kona/shared/session-metrics'
 
 export type DriverItem = Omit<ChatItem, 'id' | 'sessionId' | 'runId' | 'createdAt'> & { key: string; approvalTarget?: string }
-export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string } | { type: 'model'; model: string }
+export type DriverEvent = { type: 'turn-usage'; tokens: SessionTokens | null; scope: 'all' | 'main' } | { type: 'usage'; usage: SessionUsageUpdate } | { type: 'item'; item: DriverItem } | { type: 'native'; id: string } | { type: 'model'; model: string } | { type: 'title'; title: string }
   | { type: 'turn'; id: string } | { type: 'evidence'; evidence: Omit<RunEvidence, 'itemId' | 'command' | 'output' | 'contentHash'> }
   | { type: 'codex-thread-updated' }
 export interface LaunchMcpServer { command: string; args: string[]; env: Record<string, string> }

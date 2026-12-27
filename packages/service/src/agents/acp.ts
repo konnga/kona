@@ -1,12 +1,13 @@
 import { t } from '@kona/shared/i18n'
-import { context } from '../session-usage'
+import { acpTokens, context } from '../session-usage'
 import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
 import { record, textOf, type Frame } from './json-process'
 import { acpModels } from './model-catalog'
 import { approvalPath, fileToolTarget } from './approval-target'
 import type { AgentModel } from '@kona/shared/agent-models'
+import { normalizeNativeTitle } from '@kona/shared/native-history'
 import type { ExecutionMode } from '@kona/shared/protocol'
-import { acpToolDetails, toolItemState } from './tool-presentation'
+import { acpToolDetails, printed, toolItemState } from './tool-presentation'
 
 export function acpModeForExecution(availableModes: unknown, executionMode: ExecutionMode = 'default'): string | null {
   if (!Array.isArray(availableModes)) return null
@@ -178,6 +179,8 @@ export class AcpDriver extends Driver {
     this.message = 0; this.messageKind = ''; this.content = ''
     return this.begin(() => {
       void this.process.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }, 'rpc', 3600000).then(result => {
+        const turnTokens = acpTokens(result.usage)
+        if (turnTokens) this.emit({ type: 'turn-usage', tokens: turnTokens, scope: 'all' })
         const reasons: Record<string, string> = { refusal: t('Agent 拒绝了请求'), max_tokens: t('达到模型输出上限，本次任务未完整结束。'), max_turn_requests: t('达到 Agent 的轮次请求上限，本次任务未完整结束。'), cancelled: t('Agent 已取消本次任务。') }
         const success = result.stopReason === 'end_turn' || result.stopReason === 'cancelled' && this.stopping
         this.finish(success ? undefined : new Error(reasons[result.stopReason] ?? t('Agent 返回了未知的结束状态，无法确认本次任务完成。')))
@@ -246,6 +249,11 @@ export class AcpDriver extends Driver {
       this.mergeConfigOptions(update.configOptions)
       return
     }
+    if (update.sessionUpdate === 'session_info_update') {
+      const title = normalizeNativeTitle(update.title)
+      if (title) this.emit({ type: 'title', title })
+      return
+    }
     if (update.sessionUpdate === 'usage_update') {
       const value = context(update.used, update.size, 'agent')
       if (value && (value.used > 0 || value.limit !== null)) this.emit({ type: 'usage', usage: { context: value } })
@@ -264,7 +272,7 @@ export class AcpDriver extends Driver {
       if (typeof update.toolCallId !== 'string' || !update.toolCallId) throw new Error(t('ACP 工具更新缺少标识。'))
       const key = `tool:${update.toolCallId}`, old = this.tools.get(key)
       const state = update.status === undefined ? old?.state ?? 'running' : ['failed', 'cancelled'].includes(update.status) ? 'error' : update.status === 'completed' ? 'done' : 'running'
-      const text = update.rawOutput !== undefined ? JSON.stringify(update.rawOutput, null, 2) : update.rawInput !== undefined ? JSON.stringify(update.rawInput, null, 2) : Array.isArray(update.content) ? textOf(update.content.map((c: Frame) => c.content ?? c)) : old?.text ?? ''
+      const text = update.rawOutput !== undefined ? printed(update.rawOutput) : update.rawInput !== undefined ? printed(update.rawInput) : Array.isArray(update.content) ? textOf(update.content.map((c: Frame) => c.content ?? c)) : old?.text ?? ''
       const tool = acpToolDetails(update, old?.tool)
       const item: DriverItem = { key, kind: 'tool', title: String(update.title ?? old?.title ?? t('工具调用')), text, state: toolItemState(tool, state), tool }
       this.tools.set(key, item); this.item(item)

@@ -180,6 +180,11 @@ export class CodexHistory {
     if (!entry) throw new Error(t('原生条目已不存在，请刷新会话。'))
     return codexHistoryItem(id, turnId, record(entry).item, record(entry).startedAtMs ?? thread.updatedAt)
   }
+  /** Text of one history item, re-read so the renderer never supplies message content. */
+  async text(id: string, itemId: string): Promise<string | null> {
+    const match = /^native:([^:]+):(.+)$/.exec(itemId)
+    return match ? (await this.item(id, match[1]!, match[2]!)).text : null
+  }
   private async imageItem(id: string, turnId: string, itemId: string) {
     await this.thread(id)
     const response = await this.process.request('thread/items/read', { threadId: id, turnId, itemIds: [itemId] })

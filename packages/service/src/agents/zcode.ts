@@ -11,14 +11,18 @@ import { zcodeModels, zcodeModelSelection } from './model-catalog'
 import { context, count, tokens } from '../session-usage'
 import type { AgentModel } from '@kona/shared/agent-models'
 import type { SessionUsageUpdate } from '@kona/shared/session-metrics'
+import type { DesktopDiscoveryEnv } from './desktop-cli'
 
-export function zcodeDesktopCliCandidates(): string[] {
-  if (process.platform === 'darwin') {
+export function zcodeDesktopCliCandidates(options: DesktopDiscoveryEnv = {}): string[] {
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? homedir()
+  const env = options.env ?? process.env
+  if (platform === 'darwin') {
     const suffix = 'Contents/Resources/glm/zcode.cjs'
-    return [`/Applications/ZCode.app/${suffix}`, join(homedir(), 'Applications', 'ZCode.app', suffix)]
+    return [`/Applications/ZCode.app/${suffix}`, join(home, 'Applications', 'ZCode.app', suffix)]
   }
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    return [join(process.env.LOCALAPPDATA, 'Programs', 'ZCode', 'resources', 'glm', 'zcode.cjs')]
+  if (platform === 'win32' && env.LOCALAPPDATA) {
+    return [join(env.LOCALAPPDATA, 'Programs', 'ZCode', 'resources', 'glm', 'zcode.cjs')]
   }
   return []
 }

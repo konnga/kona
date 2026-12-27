@@ -84,9 +84,9 @@ test('ACP replay merges chunks and tool updates, never revives approval, enforce
   const replay = new AcpReplay('session')
   for (const text of ['你', '好']) replay.accept({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text } })
   replay.accept({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'read', rawInput: { path: 'x' } })
-  replay.accept({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'failed', rawOutput: 'missing' })
+  replay.accept({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'failed', rawOutput: 'line 1\nline 2' })
   replay.accept({ sessionUpdate: 'tool_call_update', toolCallId: 't', title: 'read failed' })
-  const items = replay.items(0); assert.equal(items[0]?.text, '你好'); assert.equal(items[1]?.text, '"missing"'); assert.equal(items[1]?.state, 'error')
+  const items = replay.items(0); assert.equal(items[0]?.text, '你好'); assert.equal(items[1]?.text, 'line 1\nline 2'); assert.equal(items[1]?.tool?.output, 'line 1\nline 2'); assert.equal(items[1]?.tool?.input, '{\n  "path": "x"\n}'); assert.equal(items[1]?.state, 'error')
   assert.throws(() => replay.accept({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(9 * 1024 * 1024) } }), /读取上限/)
 })
 

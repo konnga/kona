@@ -7,7 +7,9 @@ import { CompanionServer } from './companion-server'
 import type { UsageQuery } from '@kona/shared/usage-dashboard'
 import type { SessionTokens } from '@kona/shared/session-metrics'
 import { runFileChangeSummary } from '@kona/shared/run-results'
+import { isAutoNativeSessionTitle, normalizeNativeTitle } from '@kona/shared/native-history'
 import { SessionMetricsService } from './session-metrics'
+import { sumTokens } from './session-usage'
 import { NativeHistoryService } from './native-history-service'
 import { AgentInstaller } from './agent-installer'
 import { AgentUsageReader } from './agent-usage'
@@ -45,6 +47,7 @@ import { CodexHistory } from './agents/codex-history'
 import { ClaudeHistory } from './agents/claude-history'
 import { CodexRolloutWatch } from './agents/codex-rollout-watch'
 import { DshHistory } from './agents/dsh-history'
+import { ITEM_TEXT_AGENTS } from './agents/native-history'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 import type { NativeListInput, NativeReadInput, NativeImageInput, NativeItemInput, NativeSubagentInput } from '@kona/shared/native-history'
 import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '@kona/shared/agent-models'
@@ -74,7 +77,8 @@ import type { GitOperationAction, GitOperationPlan } from '@kona/shared/git-oper
 import type { GitSide } from '@kona/shared/git'
 import { pendingWork, type CreateTask, type PendingRequest, type TaskAction, type TaskContent } from '@kona/shared/tasks'
 import { taskContent } from './task-store'
-import { artifactPreview, copyWorkspaceEntry, createWorkspaceEntry, listFiles, moveWorkspaceEntry, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, saveWorkspaceFile, searchFiles, searchWorkspaceText, verifiedImagePath, workspaceFileSnapshot } from './files'
+import { artifactPreview, copyWorkspaceEntry, createWorkspaceEntry, linkedImagePath, listFiles, moveWorkspaceEntry, readLinkedImage, readWorkspaceFile, renameWorkspaceEntry, resolveWorkspaceDeletePath, resolveWorkspaceRevealPath, saveWorkspaceFile, searchFiles, searchWorkspaceText, verifiedImagePath, workspaceFileSnapshot } from './files'
+import { linkedImageTarget, linksToImage } from './linked-images'
 import { resultArtifacts, sampleWorkspace, validResultPath } from './run-results'
 import type { ArtifactFilePreview, RunArtifact, RunEvidence, RunResults, TaskResultReceipt } from '@kona/shared/run-results'
 import { Terminals } from './terminals'
@@ -145,6 +149,7 @@ export class Manager {
   private probes = new Map<string, Promise<AgentProbe>>()
   private probeDrivers = new Set<Driver>()
   private history: NativeHistoryService
+  private linkedItemText = new Map<string, { at: number; promise: Promise<string | null> }>()
   private rolloutWatch = new CodexRolloutWatch(sessionId => this.changed({ sessionId, reason: 'native-rollout' }))
   private modelLoads = new Map<string, Promise<AgentModel[]>>()
   private modelDrivers = new Set<Driver>()
@@ -345,9 +350,10 @@ export class Manager {
     this.profiles.select(id, profileId)
     this.accounts.clearStatus(id)
     this.accounts.invalidate(id)
+    this.history.invalidate(id)
     this.changed({})
   }
-  removeAgentProfile(id: import('@kona/shared/protocol').AgentId, profileId: string) { this.assertProfileIdle(id); this.profiles.remove(id, profileId); this.accounts.invalidate(agentId(id)); this.changed({}) }
+  removeAgentProfile(id: import('@kona/shared/protocol').AgentId, profileId: string) { this.assertProfileIdle(id); this.profiles.remove(id, profileId); const key = agentId(id); this.accounts.invalidate(key); this.history.invalidate(key); this.changed({}) }
   listModelProviders() { return this.providers.list() }
   async saveModelProvider(input: unknown) {
     const saved = await this.providers.save(input)
@@ -366,6 +372,7 @@ export class Manager {
     for (const id of affectedAgents) {
       await this.releaseAccountDrivers(id, true)
       this.accounts.invalidate(id)
+      this.history.invalidate(id)
     }
     this.changed({})
     return saved
@@ -378,6 +385,7 @@ export class Manager {
         if (!enabled) this.profiles.select(agent, '')
         await this.releaseAccountDrivers(agent, true)
         this.accounts.invalidate(agent)
+        this.history.invalidate(agent)
       }
     }
     this.changed({})
@@ -393,7 +401,7 @@ export class Manager {
       }
     }
     this.providers.remove(id)
-    for (const agent of affected) this.accounts.invalidate(agent)
+    for (const agent of affected) { this.accounts.invalidate(agent); this.history.invalidate(agent) }
     this.changed({})
   }
   testModelProvider(id: string) { return this.providers.testConnection(id) }
@@ -437,7 +445,7 @@ export class Manager {
       const previous = this.agents.find(value => value.id === agent.id)
       if (previous && (previous.command !== agent.command || previous.version !== agent.version)) {
         this.accounts.clearStatus(agent.id)
-        this.accounts.invalidate(agent.id); agent.modelCheck = null; agent.probe = null
+        this.accounts.invalidate(agent.id); this.history.invalidate(agent.id); agent.modelCheck = null; agent.probe = null
       }
     }
     this.agents = discovered; this.changed({}); return this.snapshot().agents
@@ -626,6 +634,20 @@ export class Manager {
   }
   activeTerminalCount(): number {
     return this.terminalManager.activeCount()
+  }
+  activeBlockers(): string[] {
+    const blockers: string[] = []
+    if (this.runs.size + this.codexTurns.ids().length + this.jobs.size > 0) blockers.push('sessions')
+    if (this.terminalManager.activeCount() + this.terminalStarting > 0) blockers.push('terminals')
+    if (Number(this.usageDashboardService.active) + this.usage.activeCount() > 0) blockers.push('usage')
+    if (this.history.activeCount() > 0) blockers.push('history')
+    if (this.accounts.activeCount() + this.profileJobs.size > 0) blockers.push('accounts')
+    if (this.probes.size + this.modelLoads.size + this.modelChecks.size + this.runtimeInspections.size > 0) blockers.push('models')
+    if (this.git.writeCount + this.fileWrites.size + this.resultJobs.size > 0) blockers.push('workspace')
+    if (this.capabilities.activeCount() + this.instructions.activeCount() + this.mcpConfiguration.activeCount() + this.capabilityManagement.activeCount() > 0) blockers.push('capabilities')
+    if (this.installer.activeCount() > 0) blockers.push('installer')
+    if (this.taskQueue.activeCount() > 0) blockers.push('tasks')
+    return blockers
   }
 
   private capabilitySession(id: string) { return id.startsWith('capability:') ? this.resolveCapabilityContext(id) : this.store.session(id) }
@@ -918,18 +940,48 @@ export class Manager {
       case 'native': return this.withNativeImage(input, reader => reader.imagePath(input.nativeId, input.turnId, input.itemId, input.index, input.revision))
       case 'attachment': return attachmentImagePath(this.store, input.sessionId, input.attachmentId, input.revision)
       case 'workspace': return verifiedImagePath(this.store.workspace(input.sessionId).cwd, input.path, input.revision)
+      case 'linked': return this.withLinkedImage(input.sessionId, input.itemId, input.href, path => linkedImagePath(path, input.revision))
     }
+  }
+  /** An image a conversation message links explicitly. The record is re-read from Kona or the native reader; the renderer only names the item and the link. */
+  private readNativeItemText(session: ReturnType<Store['session']>, nativeId: string, itemId: string): Promise<string | null> {
+    const key = `${session.id}\0${nativeId}\0${itemId}`, now = Date.now(), cached = this.linkedItemText.get(key)
+    if (cached && now - cached.at < 5000) return cached.promise
+    const promise = this.history.use(
+      { projectId: session.projectId, agentId: session.agentId, cwd: session.cwd, profileId: this.profiles.bound(session.id) },
+      async reader => await reader.text?.(nativeId, itemId) ?? null,
+    )
+    promise.catch(() => { if (this.linkedItemText.get(key)?.promise === promise) this.linkedItemText.delete(key) })
+    if (this.linkedItemText.size >= 32) {
+      for (const [entryKey, entry] of this.linkedItemText) {
+        if (now - entry.at >= 5000 || this.linkedItemText.size >= 32) this.linkedItemText.delete(entryKey)
+        if (this.linkedItemText.size < 32) break
+      }
+    }
+    this.linkedItemText.set(key, { at: now, promise })
+    return promise
+  }
+  private async withLinkedImage<T>(sessionId: string, itemId: string, href: string, read: (path: string) => Promise<T>): Promise<T> {
+    const session = this.store.session(sessionId), nativeId = session.nativeId
+    const local = this.store.items(sessionId).find(item => item.id === itemId && (item.kind === 'assistant' || item.kind === 'user'))?.text
+    const text = typeof local === 'string' ? local : nativeId && ITEM_TEXT_AGENTS.includes(session.agentId)
+      ? await this.readNativeItemText(session, nativeId, itemId)
+      : null
+    const path = linkedImageTarget(session.cwd, href)
+    if (!path || typeof text !== 'string' || !linksToImage(text, href)) throw new Error(t('会话记录中没有这条图片链接。'))
+    return read(path)
+  }
+  readLinkedImage(sessionId: string, itemId: string, href: string): Promise<import('@kona/shared/files').FilePreview> {
+    return this.withLinkedImage(sessionId, itemId, href, readLinkedImage)
   }
   nativeHistory(input: NativeReadInput) {
     const existing = this.nativeContext(input)
     return this.history.use({ projectId: input.projectId, agentId: input.agentId, cwd: existing?.cwd,
       profileId: existing ? this.profiles.bound(existing.id) : this.profiles.selected(input.agentId),
     }, async reader => {
-      const page = existing && input.sessionId && !input.cursor && reader instanceof CodexHistory
-        ? await reader.read(input.nativeId, undefined, path => { if (!this.closing) this.rolloutWatch.observe(existing.id, path) })
-        : existing && input.sessionId && !input.cursor && reader instanceof ClaudeHistory
-          ? await reader.read(input.nativeId, undefined, paths => { if (!this.closing) this.rolloutWatch.observe(existing.id, paths) })
-          : await reader.read(input.nativeId, input.cursor)
+      // The latest page of a linked session also names the files the vendor appends to, so the selected transcript can watch them.
+      const observe = existing && input.sessionId && !input.cursor ? (paths: string | readonly string[]) => { if (!this.closing) this.rolloutWatch.observe(existing.id, paths) } : undefined
+      const page = await reader.read(input.nativeId, input.cursor, observe)
       if (existing && input.sessionId && !input.cursor && reader instanceof CodexHistory && !existing.archived && !this.runs.has(existing.id)) {
         const env = await this.profiles.environment(this.profiles.bound(existing.id))
         const controllableTurnId = await this.codexTurns.available(existing, env)
@@ -1022,7 +1074,9 @@ export class Manager {
     if (id === 'codex') this.codexPool.retireAll(true)
     for (const [key, driver] of this.drivers) if (this.store.session(key).agentId === id) { driver.dispose(); this.drivers.delete(key); this.driverModes.delete(key); this.driverLastActive.delete(key) }
     this.accounts.clearStatus(id)
-    this.accounts.invalidate(agentId(id))
+    const key = agentId(id)
+    this.accounts.invalidate(key)
+    this.history.invalidate(key)
     this.store.setSetting(`agent.${id}.command`, command.trim())
     return this.refreshAgents()
   }
@@ -1082,7 +1136,7 @@ export class Manager {
     const historyMode = scratch ? 'local' : input.historyMode
     if (historyMode === 'native' && !NATIVE_HISTORY_AGENTS.includes(input.agentId)) throw new Error(t('此 Agent 尚不能读取原生历史，请选择保留 Kona 运行记录。'))
     const project = this.store.project(input.projectId)
-    if (historyMode === 'native') await this.history.use({ projectId: project.id, agentId: agent.id, profileId: selection.profileId }, reader => reader.list())
+    if (historyMode === 'native') await this.history.verify({ projectId: project.id, agentId: agent.id, profileId: selection.profileId })
     this.accounts.assertCurrent(selection)
     if (this.git.writeCount) throw new Error(t('Git 操作正在进行，请完成后再创建会话。'))
     const workspace = scratch
@@ -1279,8 +1333,9 @@ export class Manager {
       const liveDriver = this.drivers.get(id)
       const acpSupports = (key: 'thought_level' | 'context_window') => {
         if (agent?.transport !== 'acp') return false
-        if (liveDriver instanceof AcpDriver && liveDriver.process.alive) return liveDriver.hasConfigOption(key)
+        if (liveDriver instanceof AcpDriver && liveDriver.process.alive && liveDriver.hasConfigOption(key)) return true
         return isWorkbuddyAgent(session.agentId) || session.agentId === 'codebuddy'
+          || (key === 'thought_level' && session.agentId === 'antigravity')
       }
       if (session.agentId !== 'codex' && session.agentId !== 'zcode' && updatedSelection.effort !== null && !acpSupports('thought_level')) {
         throw new Error(t('此 Agent 暂不支持思考强度设置。'))
@@ -1539,6 +1594,15 @@ export class Manager {
       }
       return
     }
+    if (event.type === 'title') {
+      const session = this.store.session(id)
+      const next = normalizeNativeTitle(event.title)
+      if (next && session.title !== next && isAutoNativeSessionTitle(session.title, session.agentId)) {
+        this.store.rename(id, next)
+        this.changed({ sessionId: id })
+      }
+      return
+    }
     if (event.type === 'usage') {
       const activeRun = this.runs.get(id)
       if (!activeRun?.cancelled) this.metrics.record(id, event.usage)
@@ -1546,7 +1610,17 @@ export class Manager {
     }
     const run = this.runs.get(id)
     if (!run) return
-    if (event.type === 'turn-usage') { if (event.tokens) { run.turnTokens = event.tokens; run.tokenScope = event.scope } else { delete run.turnTokens; delete run.tokenScope }; return }
+    if (event.type === 'turn-usage') {
+      if (event.tokens) {
+        run.turnTokens = event.tokens; run.tokenScope = event.scope
+        if (!run.cancelled && run.driver instanceof AcpDriver) {
+          const previous = this.metrics.usage(id).tokens
+          const next = previous ? sumTokens([previous, event.tokens]) : event.tokens
+          if (next) this.metrics.record(id, { tokens: next, scope: 'observed' })
+        }
+      } else { delete run.turnTokens; delete run.tokenScope }
+      return
+    }
     if (event.type === 'turn') { this.store.runResults.nativeTurn(run.id, event.id); return }
     if (event.type === 'evidence') {
       if (!run.cancelled) run.activity.evidence(event.evidence.key, event.evidence)
@@ -2000,6 +2074,7 @@ export class Manager {
     const controlsStopped = this.codexTurns.close()
     // Stop admitting work before the first asynchronous drain.
     this.history.stop()
+    this.linkedItemText.clear()
     this.rolloutWatch.close()
     this.metrics.stop()
     const accountsStopped = this.accounts.stop()

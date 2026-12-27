@@ -144,6 +144,39 @@ function extractAcpModelExtras(meta: Frame): Pick<AgentModel, 'credits' | 'reaso
   return { ...(credits ? { credits } : {}), ...(reasoning ? { reasoning } : {}) }
 }
 
+const EFFORT_LEVEL_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+const KNOWN_EFFORT_LEVELS = new Set<string>(EFFORT_LEVEL_ORDER)
+
+function inferAcpVariantReasoning(
+  id: string,
+  availableIds: readonly string[],
+  currentReasoning?: { levels: string[]; defaultLevel: string },
+): { levels: string[]; defaultLevel: string } | undefined {
+  const allowed = new Set<string>(KNOWN_EFFORT_LEVELS)
+  for (const level of currentReasoning?.levels ?? []) allowed.add(level)
+  const prefix = `${id}-`
+  const discovered: string[] = []
+  const seen = new Set<string>()
+  for (const candidate of availableIds) {
+    if (!candidate.startsWith(prefix)) continue
+    const suffix = candidate.slice(prefix.length)
+    if (!suffix || !allowed.has(suffix) || !REASONING_EFFORT_PATTERN.test(suffix) || seen.has(suffix)) continue
+    seen.add(suffix)
+    discovered.push(suffix)
+  }
+  if (!discovered.length) return undefined
+  const rank = (level: string) => {
+    const currentIdx = currentReasoning?.levels.indexOf(level) ?? -1
+    if (currentIdx >= 0) return currentIdx
+    const knownIdx = EFFORT_LEVEL_ORDER.indexOf(level as (typeof EFFORT_LEVEL_ORDER)[number])
+    if (knownIdx >= 0) return 100 + knownIdx
+    return 1000 + discovered.indexOf(level)
+  }
+  const levels = [...discovered].sort((a, b) => rank(a) - rank(b)).slice(0, 32)
+  const defaultLevel = levels.includes('high') ? 'high' : levels[0]!
+  return { levels, defaultLevel }
+}
+
 export function acpModels(opened: Frame): AgentModel[] {
   const availableById = new Map<string, Frame>()
   if (Array.isArray(opened.models?.availableModels)) {
@@ -152,16 +185,19 @@ export function acpModels(opened: Frame): AgentModel[] {
       if (typeof entry.modelId === 'string' && entry.modelId) availableById.set(entry.modelId, entry)
     }
   }
+  const availableIds = [...availableById.keys()]
   const currentReasoning = acpConfigReasoning(opened)
   const currentContextWindow = acpConfigContextWindow(opened)
 
-  const enrich = (id: string, name: string, isCurrent: boolean, rawDesc?: unknown): AgentModel => {
+  const enrich = (id: string, name: string, isCurrent: boolean, rawDesc?: unknown, inferVariants = false): AgentModel => {
     const metaEntry = availableById.get(id)
     const meta = record(metaEntry?._meta)
     const extras = extractAcpModelExtras(meta)
     const descSource = typeof rawDesc === 'string' ? rawDesc.trim() : typeof metaEntry?.description === 'string' ? metaEntry.description.trim() : ''
     const description = descSource ? descSource.slice(0, 400) : undefined
-    const reasoning = isCurrent && currentReasoning ? currentReasoning : extras.reasoning
+    const reasoning = isCurrent && currentReasoning
+      ? currentReasoning
+      : (extras.reasoning ?? (inferVariants ? inferAcpVariantReasoning(id, availableIds, currentReasoning) : undefined))
     const contextWindow = isCurrent && currentContextWindow ? currentContextWindow : undefined
     return {
       id,
@@ -182,14 +218,14 @@ export function acpModels(opened: Frame): AgentModel[] {
     const disabled = (option: Frame) => option.disabled === true || option.enabled === false || (typeof option.disabledReason === 'string' && Boolean(option.disabledReason.trim()))
     return modelCatalog(config.options.flatMap((option: Frame) =>
       Array.isArray(option.options)
-        ? option.options.map((v: Frame) => ({ ...enrich(v.value, `${option.name ?? option.group} · ${v.name}`, Boolean(currentValue && v.value === currentValue), v.description), disabled: disabled(option) || disabled(v) }))
-        : [{ ...enrich(option.value, option.name, Boolean(currentValue && option.value === currentValue), option.description), disabled: disabled(option) }],
+        ? option.options.map((v: Frame) => ({ ...enrich(v.value, `${option.name ?? option.group} · ${v.name}`, Boolean(currentValue && v.value === currentValue), v.description, true), ...(disabled(option) || disabled(v) ? { disabled: true } : {}) }))
+        : [{ ...enrich(option.value, option.name, Boolean(currentValue && option.value === currentValue), option.description, true), ...(disabled(option) ? { disabled: true } : {}) }],
     ))
   }
   if (!Array.isArray(opened.models?.availableModels)) throw new Error(t('Agent 未提供模型列表，可手动填写或沿用默认模型。'))
   const currentId = typeof opened.models?.currentModelId === 'string' ? opened.models.currentModelId : ''
   return modelCatalog(opened.models.availableModels.map((option: Frame) =>
-    enrich(option.modelId, option.name, Boolean(currentId && option.modelId === currentId), option.description),
+    enrich(option.modelId, option.name, Boolean(currentId && option.modelId === currentId), option.description, false),
   ))
 }
 export function zcodeModels(settings: unknown): AgentModel[] {

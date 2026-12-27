@@ -9,7 +9,7 @@ import { Decompress } from 'fzstd'
 import type { AgentProfile } from '@kona/shared/agent-profiles'
 import { parseProviderProfileId } from '@kona/shared/model-providers'
 import { USAGE_AGENT_LABELS, type UsageFile } from '@kona/shared/usage-dashboard'
-import { usageHash, UsageParser, USAGE_PARSER_VERSION, type UsageAgent } from './usage-parsers'
+import { normalizeAntigravityModel, usageHash, UsageParser, USAGE_PARSER_VERSION, type UsageAgent } from './usage-parsers'
 import { UsageStore, type UsageRoot } from './usage-store'
 
 const MAX_BYTES = 512 * 1024 * 1024, MAX_LINE = 8 * 1024 * 1024, SCAN_BYTES = 32 * 1024 * 1024
@@ -113,7 +113,7 @@ export async function readUsageFile(path: string, root: UsageRoot, signal: Abort
       && old.boundary === await hashAt(Math.max(0, old.offset - 4096), Math.min(old.offset, 4096))
     const start = resume ? old.offset : 0
     let defaultModel = ''
-    if (root.agent === 'antigravity') { try { const settings = JSON.parse(await readFile(join(dirname(root.path), 'settings.json'), 'utf8')); defaultModel = typeof settings.model === 'string' ? settings.model.trim().toLowerCase().replace(/\([^)]*\)/g, '').trim().replace(/[^a-z0-9.]+/g, '-') : '' } catch {} }
+    if (root.agent === 'antigravity') { try { const settings = JSON.parse(await readFile(join(dirname(root.path), 'settings.json'), 'utf8')); defaultModel = typeof settings.model === 'string' ? normalizeAntigravityModel(settings.model) : '' } catch {} }
     const seed = root.agent.startsWith('workbuddy') ? { nativeId: basename(path, '.jsonl'), cwd: cwd ?? '' }
       : root.agent === 'antigravity' ? { nativeId: basename(dirname(dirname(dirname(path)))), cwd: '', model: defaultModel } : undefined
     const parser = new UsageParser(root.agent as UsageAgent, seed, resume ? previous : undefined, resume ? old.state : undefined)

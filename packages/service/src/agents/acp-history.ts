@@ -5,7 +5,7 @@ import { JsonProcess, record, textOf } from './json-process'
 import { historyPage, type NativeHistoryReader } from './native-history'
 import type { AgentId, ChatItem } from '@kona/shared/protocol'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '@kona/shared/native-history'
-import { acpToolDetails } from './tool-presentation'
+import { acpToolDetails, printed } from './tool-presentation'
 
 const sessionSchema = z.object({ sessionId: z.string().min(1), cwd: z.string(), title: z.string().nullable().optional(), updatedAt: z.string().nullable().optional() })
 const listSchema = z.object({ sessions: z.array(sessionSchema).max(10000), nextCursor: z.string().max(10000).nullable().optional() })
@@ -36,17 +36,21 @@ export class AcpHistory implements NativeHistoryReader {
   }
   async list(cursor?: string, search?: string): Promise<NativeThreadPage> {
     await this.ready()
-    const raw = await this.process.request('session/list', { cwd: await realpath(this.cwd), ...(cursor ? { cursor } : {}) })
+    const root = await realpath(this.cwd)
+    const raw = await this.process.request('session/list', { cwd: root, ...(cursor ? { cursor } : {}) })
     const result = listSchema.parse(raw), threads: NativeThread[] = []
     for (const session of result.sessions) {
-      if (!await this.matches(session.cwd)) continue
+      if (!await this.matches(session.cwd, root)) continue
       const updatedAt = session.updatedAt ? Date.parse(session.updatedAt) : 0
       const thread: NativeThread = { id: session.sessionId, agentId: this.options.agentId ?? 'antigravity', title: (session.title || t('未命名会话')).slice(0, 200), cwd: session.cwd, createdAt: Number.isFinite(updatedAt) ? updatedAt : 0, updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0, active: false, linkedSessionId: null }
       if (!search || thread.title.toLowerCase().includes(search.trim().toLowerCase())) threads.push(thread)
     }
     return { threads, nextCursor: result.nextCursor ?? null }
   }
-  private async matches(path: string): Promise<boolean> { try { return await realpath(path) === await realpath(this.cwd) } catch { return false } }
+  private async matches(path: string, root: string): Promise<boolean> {
+    if (path === this.cwd || path === root) return true
+    try { return await realpath(path) === root } catch { return false }
+  }
   async thread(id: string): Promise<NativeThread> {
     let cursor: string | undefined
     const seen = new Set<string>()
@@ -101,7 +105,7 @@ export class AcpReplay {
       if (typeof update.toolCallId !== 'string') throw new Error(t('ACP 工具历史缺少标识。'))
       const key = `tool:${update.toolCallId}`, previous = this.values.get(key)
       const contents = Array.isArray(update.content) ? update.content.map((value: unknown) => record(value).content ?? value) : []
-      const text = update.rawOutput !== undefined ? JSON.stringify(update.rawOutput, null, 2) : update.rawInput !== undefined ? JSON.stringify(update.rawInput, null, 2) : textOf(contents) || previous?.text || ''
+      const text = update.rawOutput !== undefined ? printed(update.rawOutput) : update.rawInput !== undefined ? printed(update.rawInput) : textOf(contents) || previous?.text || ''
       const tool = acpToolDetails(update, previous?.tool)
       this.values.set(key, { ...base, id: `native:${key}`, kind: 'tool', title: String(update.title ?? previous?.title ?? t('工具调用')), text, tool, state: update.status === undefined ? previous?.state ?? 'pending' : ['failed', 'cancelled'].includes(update.status) ? 'error' : update.status === 'completed' ? 'done' : 'pending' })
     }

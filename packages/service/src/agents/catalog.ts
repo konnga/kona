@@ -1,5 +1,5 @@
 import { t } from '@kona/shared/i18n'
-import { access, realpath } from 'node:fs/promises'
+import { access, realpath, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { homedir } from 'node:os'
@@ -7,8 +7,9 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { AgentId, AgentInfo, AgentProbe, AgentModelCheck } from '@kona/shared/protocol'
 import type { Store } from '../store'
-import { isWorkbuddyDesktopCli, workbuddyDesktopCliCandidates, workbuddyLaunchSpec } from './workbuddy'
-import { isZcodeDesktopCli, zcodeDesktopCliCandidates, zcodeLaunchSpec } from './zcode'
+import { desktopCliCandidates, desktopCliDetail, type DesktopDiscoveryEnv } from './desktop-cli'
+import { isWorkbuddyDesktopCli, workbuddyLaunchSpec } from './workbuddy'
+import { zcodeLaunchSpec } from './zcode'
 import { runtimePath } from './runtime-path'
 
 const exec = promisify(execFile)
@@ -18,14 +19,14 @@ export interface CatalogEntry extends Pick<AgentInfo, 'id' | 'name' | 'transport
   installHint?: string
 }
 export const catalog: CatalogEntry[] = [
-  { id: 'claude', name: 'Claude Code', transport: 'claude', supported: true, commands: ['claude'] },
-  { id: 'codex', name: 'Codex', transport: 'codex', supported: true, commands: ['codex'] },
+  { id: 'claude', name: 'Claude Code', transport: 'claude', supported: true, commands: ['claude'], installHint: t('需要安装 Claude Code CLI（claude）或 Claude 桌面端，或配置可执行路径') },
+  { id: 'codex', name: 'Codex', transport: 'codex', supported: true, commands: ['codex'], installHint: t('需要安装 Codex 桌面端或 CLI（codex），或配置可执行路径') },
   { id: 'pi', name: 'Pi', transport: 'pi', supported: true, commands: ['pi'] },
-  { id: 'dsh', name: 'DeepSeek Harness', transport: 'acp', supported: true, commands: ['dsh', ...(process.platform === 'darwin' ? ['/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh', join(homedir(), 'Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')] : [])], acpArgs: ['acp'] },
-  { id: 'zcode', name: 'ZCode', transport: 'zcode', supported: true, commands: ['zcode', 'zcode-app-cli', ...zcodeDesktopCliCandidates()], installHint: t('需要安装 ZCode 桌面端或 CLI（zcode），或配置可执行路径') },
+  { id: 'dsh', name: 'DeepSeek Harness', transport: 'acp', supported: true, commands: ['dsh'], acpArgs: ['acp'], installHint: t('需要安装 DeepSeek Harness 桌面端或 CLI（dsh），或配置可执行路径') },
+  { id: 'zcode', name: 'ZCode', transport: 'zcode', supported: true, commands: ['zcode', 'zcode-app-cli'], installHint: t('需要安装 ZCode 桌面端或 CLI（zcode），或配置可执行路径') },
   { id: 'antigravity', name: 'Antigravity', transport: 'acp', supported: true, commands: ['agy'], acpArgs: ['acp'] },
   { id: 'cursor', name: 'Cursor', transport: 'acp', supported: true, commands: ['cursor-agent', 'agent'], acpArgs: ['acp'], installHint: t('需要安装 Cursor CLI（cursor-agent / agent），或配置可执行路径') },
-  { id: 'opencode', name: 'OpenCode', transport: 'acp', supported: true, commands: ['opencode', join(homedir(), '.opencode/bin/opencode')], acpArgs: ['acp'], installHint: t('需要安装 OpenCode CLI（opencode），或配置可执行路径') },
+  { id: 'opencode', name: 'OpenCode', transport: 'acp', supported: true, commands: ['opencode', join(homedir(), '.opencode/bin/opencode')], acpArgs: ['acp'], installHint: t('需要安装 OpenCode 桌面端或 CLI（opencode），或配置可执行路径') },
   { id: 'gemini', name: 'Gemini CLI', transport: 'acp', supported: true, commands: ['gemini'], acpArgs: ['--acp'], installHint: t('需要安装 @google/gemini-cli，或配置可执行路径') },
   { id: 'kimi', name: 'Kimi Code', transport: 'acp', supported: true, commands: ['kimi'], acpArgs: ['acp'], installHint: t('需要安装 @moonshot-ai/kimi-code，或配置可执行路径') },
   { id: 'codebuddy', name: 'CodeBuddy', transport: 'acp', supported: true, commands: ['codebuddy', 'cbc'], acpArgs: ['--acp'], installHint: t('需要安装 @tencent-ai/codebuddy-code，或配置可执行路径') },
@@ -38,31 +39,44 @@ export const catalog: CatalogEntry[] = [
   { id: 'mcode', name: 'MiniMax Code', transport: 'acp', supported: true, commands: ['mcode'], acpArgs: ['acp'], installHint: t('需要安装 @minimax-ai/code（mcode），或配置可执行路径') },
   { id: 'qwen-code', name: 'Qwen Code', transport: 'acp', supported: true, commands: ['qwen'], acpArgs: ['--acp'], installHint: t('需要安装 @qwen-code/qwen-code，或配置可执行路径') },
   { id: 'copilot', name: 'GitHub Copilot', transport: 'acp', supported: true, commands: ['copilot'], acpArgs: ['--acp'], installHint: t('需要安装 @github/copilot，或配置可执行路径') },
-  { id: 'goose', name: 'Goose', transport: 'acp', supported: true, commands: ['goose'], acpArgs: ['acp'], installHint: t('需要安装 Goose CLI（goose），或配置可执行路径') },
+  { id: 'goose', name: 'Goose', transport: 'acp', supported: true, commands: ['goose'], acpArgs: ['acp'], installHint: t('需要安装 Goose 桌面端或 CLI（goose），或配置可执行路径') },
   { id: 'kilo', name: 'Kilo CLI', transport: 'acp', supported: true, commands: ['kilo', 'kilocode'], acpArgs: ['acp'], installHint: t('需要安装 @kilocode/cli（kilo），或配置可执行路径') },
   { id: 'cline', name: 'Cline', transport: 'acp', supported: true, commands: ['cline'], acpArgs: ['--acp'], installHint: t('需要安装 Cline CLI（cline），或配置可执行路径') },
   { id: 'auggie', name: 'Auggie', transport: 'acp', supported: true, commands: ['auggie'], acpArgs: ['--acp'], installHint: t('需要安装 @augmentcode/auggie，或配置可执行路径') },
   { id: 'chatgpt', name: 'ChatGPT', transport: 'application', supported: false, commands: [] },
-  { id: 'workbuddy', name: 'WorkBuddy', transport: 'acp', supported: true, commands: ['codebuddy', 'cbc', ...workbuddyDesktopCliCandidates('workbuddy')] },
-  { id: 'workbuddy-ai', name: 'WorkBuddy AI', transport: 'acp', supported: true, commands: ['codebuddy', 'cbc', ...workbuddyDesktopCliCandidates('workbuddy-ai')] },
+  { id: 'workbuddy', name: 'WorkBuddy', transport: 'acp', supported: true, commands: ['codebuddy', 'cbc'] },
+  { id: 'workbuddy-ai', name: 'WorkBuddy AI', transport: 'acp', supported: true, commands: ['codebuddy', 'cbc'] },
   { id: 'doubao', name: t('豆包'), transport: 'application', supported: false, commands: [] },
 ]
 export function acpArgs(id: AgentId): string[] {
   const entry = catalog.find(agent => agent.id === id)
   return [...(entry?.acpArgs ?? ['acp'])]
 }
-export async function findExecutable(command: string): Promise<string | null> {
-  const candidates = isAbsolute(command) ? [command] : runtimePath().split(delimiter).filter(Boolean).map(dir => join(dir, command))
+export function agentCommandCandidates(
+  entry: Pick<CatalogEntry, 'id' | 'commands'>,
+  configured?: string | null,
+  options?: DesktopDiscoveryEnv,
+): string[] {
+  if (configured) return [configured]
+  return [...entry.commands, ...desktopCliCandidates(entry.id, options)]
+}
+export async function findExecutable(command: string, pathEnv?: string): Promise<string | null> {
+  const searchPath = pathEnv ?? runtimePath()
+  const candidates = isAbsolute(command) ? [command] : searchPath.split(delimiter).filter(Boolean).map(dir => join(dir, command))
   for (const file of candidates) {
-    try { await access(file, constants.X_OK); return await realpath(file) } catch { /* Try the next installed path. */ }
+    try {
+      if (!(await stat(file)).isFile()) continue
+      await access(file, constants.X_OK)
+      return await realpath(file)
+    } catch { /* Try the next installed path. */ }
   }
   return null
 }
-export async function discoverAgents(store: Store): Promise<AgentInfo[]> {
+export async function discoverAgents(store: Store, options?: { pathEnv?: string; desktopEnv?: DesktopDiscoveryEnv }): Promise<AgentInfo[]> {
   return Promise.all(catalog.map(async agent => {
     const configured = store.setting(`agent.${agent.id}.command`)
     let command: string | null = null
-    for (const name of configured ? [configured] : agent.commands) { command = await findExecutable(name); if (command) break }
+    for (const name of agentCommandCandidates(agent, configured, options?.desktopEnv)) { command = await findExecutable(name, options?.pathEnv); if (command) break }
     let version: string | null = null
     let detail = agent.supported ? (agent.installHint ?? t('未找到可执行程序')) : t('接入方式待验证')
     if (command && agent.supported) {
@@ -88,8 +102,11 @@ export async function discoverAgents(store: Store): Promise<AgentInfo[]> {
       const saved = JSON.parse(store.setting(`agent.${agent.id}.model-check`) ?? 'null')
       if (saved?.command === command && saved?.version === version && ['passed', 'failed', 'cancelled'].includes(saved.status) && typeof saved.detail === 'string' && saved.detail.length <= 500 && Number.isFinite(saved.checkedAt)) modelCheck = { status: saved.status, checkedAt: saved.checkedAt, detail: saved.detail }
     } catch {}
+    if (command) {
+      const desktopDetail = desktopCliDetail(agent.id, command)
+      if (desktopDetail) detail = desktopDetail
+    }
     if (agent.id === 'pi' && command) detail = t('Pi 1.7+；写文件和命令在 Kona 中确认，使用 Pi 自身的模型配置')
-    if (agent.id === 'zcode' && command && isZcodeDesktopCli(command)) detail = t('ZCode 桌面端内置 CLI；使用本机 ZCode 登录与配置')
     if (agent.id === 'workbuddy' || agent.id === 'workbuddy-ai') detail = command
       ? isWorkbuddyDesktopCli(command) ? t('WorkBuddy 桌面端内置 CLI＋独立 WorkBuddy 账号；兼容客户端接口') : t('公开 CodeBuddy CLI＋独立 WorkBuddy 账号；兼容客户端接口')
       : t('需要安装 @tencent-ai/codebuddy-code 或 WorkBuddy 桌面端，或配置可执行路径')

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, chmodSync, copyFileSync, readFileSync, rmSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '@kona/service/session-usage'
+import { acpTokens, claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '@kona/service/session-usage'
 import { SessionMetricsService } from '@kona/service/session-metrics'
 import { parseSessionGit, SessionGitReader } from '@kona/service/session-git'
 import { gitInit } from '@kona/service/git/workspace'
@@ -114,6 +114,17 @@ test('inferClaudeContextLimit recognizes [1m] and Claude models without fabricat
   assert.equal(inferClaudeContextLimit('us.anthropic.claude-sonnet-4-6'), 200_000)
   assert.equal(inferClaudeContextLimit('gateway-model'), null)
   assert.equal(inferClaudeContextLimit(undefined, undefined), null)
+})
+
+test('acpTokens validates disjoint and inclusive ACP PromptResponse usage payloads', () => {
+  const turn1 = acpTokens({ inputTokens: 10783, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 18, totalTokens: 10803 })
+  assert.deepEqual(turn1, { input: 10783, output: 20, total: 10803, cacheRead: 0, cacheWrite: 0 })
+  const turn2 = acpTokens({ inputTokens: 2292, outputTokens: 20, cachedReadTokens: 8588, cachedWriteTokens: 0, thoughtTokens: 18, totalTokens: 10900 })
+  assert.deepEqual(turn2, { input: 10880, output: 20, total: 10900, cacheRead: 8588, cacheWrite: 0 })
+  assert.deepEqual(sumTokens([turn1!, turn2!]), { input: 21663, output: 40, total: 21703, cacheRead: 8588, cacheWrite: 0 })
+  assert.deepEqual(acpTokens({ inputTokens: 1000, outputTokens: 50, cachedReadTokens: 400, totalTokens: 1050 }), { input: 1000, output: 50, total: 1050, cacheRead: 400, cacheWrite: null })
+  assert.equal(acpTokens({ inputTokens: 100, outputTokens: 10, totalTokens: 999 }), null)
+  assert.equal(acpTokens(undefined), null)
 })
 
 test('SessionMetricsService backfills missing context limit and preserves known limit when idle snapshot lacks one', async () => {

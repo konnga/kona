@@ -151,6 +151,16 @@ test('Antigravity transcript estimates are explicit and raw text never persists'
  parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now).toISOString(),content:'你好',thinking:'abcd'}))
  const result=parser.finish();assert.equal(result.facts[0]!.tokens!.total,5);assert(result.facts[0]!.estimated);assert(!JSON.stringify(result).includes('你好'))
 })
+test('Antigravity model selection keeps Orchestrator variants distinct while stripping effort tags',()=>{
+ const parser=new UsageParser('antigravity',{nativeId:'b',cwd:'',model:'gemini-4-hydrogen'})
+ parser.line(JSON.stringify({type:'USER_SETTINGS_CHANGE',created_at:new Date(now-4).toISOString(),content:'The user changed setting `Model Selection` from None to Gemini Helium (High).'}))
+ parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now-3).toISOString(),content:'abcd'}))
+ parser.line(JSON.stringify({type:'USER_SETTINGS_CHANGE',created_at:new Date(now-2).toISOString(),content:'The user changed setting `Model Selection` from Gemini Helium (High) to Orchestrator (Neon).'}))
+ parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now-1).toISOString(),content:'efgh'}))
+ parser.line(JSON.stringify({type:'USER_SETTINGS_CHANGE',created_at:new Date(now).toISOString(),content:'The user changed setting `Model Selection` from Orchestrator (Neon) to Orchestrator (Carbon).'}))
+ parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now+1).toISOString(),content:'ijkl'}))
+ assert.deepEqual(parser.finish().facts.map(f=>f.model),['gemini-helium','orchestrator-neon','orchestrator-carbon'])
+})
 test('Antigravity collection selects canonical transcripts and removes indexed full/chunk mirrors', async () => {
  const home = mkdtempSync(join(tmpdir(), 'kona-antigravity-mirrors-'))
  const root = { ...base, agent: 'antigravity', path: join(home, 'brain') }

@@ -20,6 +20,7 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
       }).optional(),
     }), (p, { manager }) => manager.searchText(p.id, p.query, p.options))
     .add('files.read', z.object({ method: z.literal('files.read'), id: short, path: z.string().min(1).max(4096) }), (p, { manager }) => manager.readWorkspaceFile(p.id, p.path))
+    .add('files.linked-image', z.object({ method: z.literal('files.linked-image'), id: short, itemId: short, href: z.string().min(1).max(4096) }).strict(), (p, { manager }) => manager.readLinkedImage(p.id, p.itemId, p.href))
     .add('files.save', z.object({ method: z.literal('files.save'), id: short, path: z.string().min(1).max(4096), revision: hash64, text: z.string().max(1048576) }), (p, { manager }) => manager.saveWorkspaceFile(p.id, p.path, p.revision, p.text))
     .add('files.create', z.object({ method: z.literal('files.create'), id: short, parentPath: z.string().max(4096), name: z.string().min(1).max(255), kind: z.enum(['file', 'directory']) }), (p, { manager }) => manager.createWorkspaceEntry(p.id, p.parentPath, p.name, p.kind))
     .add('files.rename', z.object({ method: z.literal('files.rename'), id: short, path: z.string().min(1).max(4096), newName: z.string().min(1).max(255) }), (p, { manager }) => manager.renameWorkspaceEntry(p.id, p.path, p.newName))

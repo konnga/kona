@@ -6,7 +6,22 @@ import type { SessionTokens } from '@kona/shared/session-metrics'
 import { count, tokens, tokenDifference } from './session-usage'
 
 export type UsageAgent = 'codex' | 'claude' | 'pi' | 'dsh' | 'workbuddy' | 'workbuddy-ai' | 'zcode' | 'antigravity'
-export const USAGE_PARSER_VERSION = 6
+export const USAGE_PARSER_VERSION = 7
+
+/**
+ * Normalize Antigravity model labels without discarding non-effort variant names
+ * such as Orchestrator (Neon) or Orchestrator (Carbon).
+ */
+export function normalizeAntigravityModel(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\(\s*(?:thinking|xhigh|high|medium|low|fast)(?:\s*,\s*(?:thinking|xhigh|high|medium|low|fast))*\s*\)/g, '')
+    .replace(/\b(?:thinking|xhigh|high|medium|low|fast)\b/g, '')
+    .trim()
+    .replace(/[^a-z0-9.]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
 export const usageHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const object = (value: any): Record<string, any> => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 const name = (value: unknown): string | null => typeof value === 'string' && value.length > 0 && value.length <= 500 && !/[\p{Cc}\p{Cf}]/u.test(value) ? value : null
@@ -70,8 +85,8 @@ export class UsageParser {
         return cjk + Math.ceil(other / 4)
       }
       if (v.type === 'USER_SETTINGS_CHANGE' || v.type === 'USER_INPUT') {
-        const selected = typeof v.content === 'string' ? /changed setting `Model Selection` from .*? to ([^`\n]+?)(?:\s*\([^)]*\))?\.(?:\s+|$)/i.exec(v.content)?.[1] ?? /(?:model|模型)\s*[:=]\s*([^\n]+)/i.exec(v.content)?.[1] : null
-        if (selected) this.model = selected.trim().toLowerCase().replace(/\([^)]*\)/g, '').replace(/\b(thinking|xhigh|high|medium|low|fast)\b/g, '').trim().replace(/[^a-z0-9.]+/g, '-').replace(/-+$/, '')
+        const selected = typeof v.content === 'string' ? /changed setting `Model Selection` from .*? to ([^`\n]+?)\.(?:\s+|$)/i.exec(v.content)?.[1] ?? /(?:model|模型)\s*[:=]\s*([^\n]+)/i.exec(v.content)?.[1] : null
+        if (selected) this.model = normalizeAntigravityModel(selected)
       }
       const amount = estimate(v.content) + (v.type === 'PLANNER_RESPONSE' ? estimate(v.tool_calls) : 0)
       if (v.type === 'PLANNER_RESPONSE') {

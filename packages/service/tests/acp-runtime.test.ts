@@ -30,7 +30,7 @@ test('ACP chooses advertised config options or legacy model ids and requires an 
 
 test('ACP preserves partial tool updates and refuses to mark token limits or unexpected endings as completion', async () => {
   let fixture = await setup({ scenario: 'tool' })
-  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); const tools = fixture.events.flatMap(e => e.type === 'item' && e.item.kind === 'tool' ? [e.item] : []); assert.equal(tools.at(-1)?.text, '"file contents"'); assert.equal(tools.at(-1)?.state, 'done'); assert.equal(tools.at(-1)?.title, 'Read completed'); assert.equal(tools.at(-1)?.tool?.input, JSON.stringify({ path: 'a.txt' }, null, 2)); assert.equal(tools.at(-1)?.tool?.output, '"file contents"'); assert.equal(tools[0]?.tool?.output, undefined) } finally { await fixture.close() }
+  try { await fixture.driver.ready(); await fixture.driver.prompt('test'); const tools = fixture.events.flatMap(e => e.type === 'item' && e.item.kind === 'tool' ? [e.item] : []); assert.equal(tools.at(-1)?.text, 'file contents'); assert.equal(tools.at(-1)?.state, 'done'); assert.equal(tools.at(-1)?.title, 'Read completed'); assert.equal(tools.at(-1)?.tool?.input, JSON.stringify({ path: 'a.txt' }, null, 2)); assert.equal(tools.at(-1)?.tool?.output, 'file contents'); assert.equal(tools[0]?.tool?.output, undefined) } finally { await fixture.close() }
   for (const stopReason of ['max_tokens', 'max_turn_requests', 'refusal', 'cancelled', 'new-status']) {
     fixture = await setup({ stopReason })
     try { await fixture.driver.ready(); await assert.rejects(() => fixture.driver.prompt('test')) } finally { await fixture.close() }
@@ -197,6 +197,24 @@ test('ACP exposes thought_level and context_window config options and updates th
       ['thought_level', 'max'],
       ['context_window', '600000'],
     ])
+  } finally { await fixture.close() }
+})
+
+test('ACP emits normalized titles from session_info_update and ignores empty or generic placeholders', async () => {
+  const fixture = await setup({})
+  try {
+    await fixture.driver.ready()
+    const sendUpdate = (title: unknown) => (fixture.driver as unknown as { sessionId: string; frame: (f: unknown) => void }).frame({
+      method: 'session/update',
+      params: { sessionId: (fixture.driver as unknown as { sessionId: string }).sessionId, update: { sessionUpdate: 'session_info_update', title } },
+    })
+    sendUpdate('')
+    sendUpdate('   ')
+    sendUpdate('未命名会话')
+    sendUpdate('Untitled session')
+    sendUpdate('  Acknowledge   Request\nOnly  ')
+    const titles = fixture.events.flatMap(e => e.type === 'title' ? [e.title] : [])
+    assert.deepEqual(titles, ['Acknowledge Request Only'])
   } finally { await fixture.close() }
 })
 

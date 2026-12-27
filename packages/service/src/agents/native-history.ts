@@ -1,17 +1,23 @@
 import { t } from '@kona/shared/i18n'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { ChatItem } from '@kona/shared/protocol'
+import type { AgentId, ChatItem } from '@kona/shared/protocol'
 import { conversationTrail } from '@kona/shared/conversation-trail'
 import type { NativeHistoryPage, NativeThread, NativeThreadPage } from '@kona/shared/native-history'
 
 export interface NativeHistoryReader {
   list(cursor?: string, search?: string): Promise<NativeThreadPage>
   thread(id: string): Promise<NativeThread>
-  read(id: string, cursor?: string): Promise<NativeHistoryPage>
+  /** Latest page of a thread. `observe` receives files the vendor appends to while a turn runs, so the caller can watch them for changes. */
+  read(id: string, cursor?: string, observe?: (paths: string | readonly string[]) => void): Promise<NativeHistoryPage>
+  /** Text of one item this reader produced, re-read from the native record. Absent when the reader cannot revisit single items. */
+  text?(id: string, itemId: string): Promise<string | null>
   close(): Promise<void>
   error(error: unknown): Error
 }
+
+/** Readers that implement text(); gating here avoids starting a reader process that could only answer "unknown". */
+export const ITEM_TEXT_AGENTS: readonly AgentId[] = ['zcode', 'codex']
 
 /** Stable display boundaries before paging; these are view IDs, not native resume/run IDs. */
 export function historyTurns(items: ChatItem[]): ChatItem[] {

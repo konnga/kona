@@ -3,7 +3,7 @@ import type { ChatItem } from '@kona/shared/protocol'
 import { record, textOf } from './json-process'
 
 type Tool = NonNullable<ChatItem['tool']>
-const printed = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)
+export const printed = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)
 function contentText(value: unknown): string {
   if (!Array.isArray(value)) return ''
   return value.map(raw => {
@@ -36,8 +36,8 @@ function commandPreview(command: string, actions: Record<string, any>[]): string
 export function acpToolDetails(raw: unknown, previous?: Tool): Tool {
   const value = record(raw), tool: Tool = { ...previous, phase: 'complete' }
   if (typeof value.toolCallId === 'string') tool.id = value.toolCallId
-  if (value.rawInput !== undefined) tool.input = JSON.stringify(value.rawInput, null, 2)
-  if (value.rawOutput !== undefined) tool.output = JSON.stringify(value.rawOutput, null, 2)
+  if (value.rawInput !== undefined) tool.input = printed(value.rawInput)
+  if (value.rawOutput !== undefined) tool.output = printed(value.rawOutput)
   else if (Array.isArray(value.content) && value.content.length) tool.output = textOf(value.content.map((part: unknown) => record(part).content ?? part))
   if (Array.isArray(value.locations)) tool.files = value.locations.flatMap((location: unknown) => typeof record(location).path === 'string' ? [{ path: record(location).path as string }] : []).slice(0, 100)
   if (Array.isArray(value.content)) {

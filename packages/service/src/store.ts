@@ -414,7 +414,7 @@ export class Store {
         else this.setSetting(`session.${sessionId}.execution-mode`, executionMode)
       }
       this.state(sessionId, 'starting')
-      if (session.title === '新会话') this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString(intlLocale())}` : text.replace(/\s+/g, ' ').slice(0, 48))
+      if (session.title === '新会话' || session.title === t('新会话')) this.rename(sessionId, session.historyMode === 'native' ? `${session.agentId} · ${new Date(now).toLocaleString(intlLocale())}` : text.replace(/\s+/g, ' ').slice(0, 48))
       this.tasks.runStarted(sessionId)
       if (queue) {
         const task = this.tasks.forSession(sessionId)

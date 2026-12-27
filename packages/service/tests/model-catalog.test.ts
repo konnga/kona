@@ -245,3 +245,60 @@ test('DSH probe driver redirects session persistence to a temporary patch direct
   }
 })
 
+test('acpModels infers per-model reasoning levels from availableModels effort variants without matching non-effort suffixes', () => {
+  const availableModels = [
+    { modelId: 'gemini-4-neon-high', name: 'Gemini Neon (High)' },
+    { modelId: 'gemini-4-neon-xhigh', name: 'Gemini Neon (XHigh)' },
+    { modelId: 'gemini-4-neon-medium', name: 'Gemini Neon (Medium)' },
+    { modelId: 'gemini-4-neon-low', name: 'Gemini Neon (Low)' },
+    { modelId: 'gemini-4-carbon-medium', name: 'Gemini Carbon (Medium)' },
+    { modelId: 'gemini-4-carbon-high', name: 'Gemini Carbon (High)' },
+    { modelId: 'gemini-4-carbon-low', name: 'Gemini Carbon (Low)' },
+    { modelId: 'gemini-4-hydrogen-high', name: 'Gemini Hydrogen (High)' },
+    { modelId: 'gemini-4-hydrogen-low', name: 'Gemini Hydrogen (Low)' },
+    { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+    { modelId: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)' },
+  ]
+  const options = [
+    { value: 'gemini-4-neon', name: 'Gemini Neon' },
+    { value: 'gemini-4-carbon', name: 'Gemini Carbon' },
+    { value: 'gemini-4-hydrogen', name: 'Gemini Hydrogen' },
+    { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+    { value: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)' },
+  ]
+
+  const fromHydrogen = acpModels({
+    models: { availableModels, currentModelId: 'gemini-4-hydrogen-high' },
+    configOptions: [
+      { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-4-hydrogen', options },
+      {
+        id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'medium', name: 'Medium' },
+          { value: 'high', name: 'High' },
+          { value: 'xhigh', name: 'Extra' },
+        ],
+      },
+    ],
+  })
+  const byId = new Map(fromHydrogen.map(model => [model.id, model]))
+  assert.deepEqual(byId.get('gemini-4-neon')?.reasoning, { levels: ['low', 'medium', 'high', 'xhigh'], defaultLevel: 'high' })
+  assert.deepEqual(byId.get('gemini-4-carbon')?.reasoning, { levels: ['low', 'medium', 'high'], defaultLevel: 'high' })
+  assert.deepEqual(byId.get('gemini-4-hydrogen')?.reasoning, { levels: ['low', 'medium', 'high', 'xhigh'], defaultLevel: 'high' })
+  assert.equal(byId.get('gemini-pro-orchestrator')?.reasoning, undefined)
+  assert.equal(byId.get('gemini-pro-orchestrator-neon')?.reasoning, undefined)
+
+  const fromOrchestrator = acpModels({
+    models: { availableModels, currentModelId: 'gemini-pro-orchestrator-neon' },
+    configOptions: [
+      { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-pro-orchestrator-neon', options },
+    ],
+  })
+  const orchestratorById = new Map(fromOrchestrator.map(model => [model.id, model]))
+  assert.deepEqual(orchestratorById.get('gemini-4-neon')?.reasoning, { levels: ['low', 'medium', 'high', 'xhigh'], defaultLevel: 'high' })
+  assert.deepEqual(orchestratorById.get('gemini-4-carbon')?.reasoning, { levels: ['low', 'medium', 'high'], defaultLevel: 'high' })
+  assert.equal(orchestratorById.get('gemini-pro-orchestrator')?.reasoning, undefined)
+  assert.equal(orchestratorById.get('gemini-pro-orchestrator-neon')?.reasoning, undefined)
+})
+

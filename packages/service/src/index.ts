@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   if (req.headers.origin || !authorized(req.headers.authorization)) { res.writeHead(401); res.end(JSON.stringify({ error: 'Unauthorized' })); return }
-  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), activeTerminals: manager.activeTerminalCount(), shutdownIfIdle: true })); return }
+  if (req.method === 'GET' && req.url === '/health') { res.end(JSON.stringify({ version: 1, pid: process.pid, buildId: RUNTIME_BUILD, ...lifecycle.status(), activeTerminals: manager.activeTerminalCount(), activeBlockers: manager.activeBlockers(), shutdownIfIdle: true })); return }
   if (req.method === 'POST' && req.url === '/shutdown-if-idle') {
     if (req.headers['x-kona-build'] !== RUNTIME_BUILD) { res.writeHead(409); res.end(JSON.stringify({ error: t('后台版本已变化，请重新连接') })); return }
     if (!lifecycle.requestIdleShutdown()) { res.writeHead(409); res.end(JSON.stringify({ error: t('任务或操作尚未结束，后台继续运行') })); return }

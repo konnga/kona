@@ -47,6 +47,16 @@ export function piTokens(raw: unknown): SessionTokens | null {
   const value = record(raw)
   return tokens(value.input, value.output, value.cacheRead, value.cacheWrite, true, value.totalTokens)
 }
+export function acpTokens(raw: unknown): SessionTokens | null {
+  const value = record(raw)
+  const input = value.inputTokens ?? value.input_tokens
+  const output = value.outputTokens ?? value.output_tokens
+  const cacheRead = value.cachedReadTokens ?? value.cacheReadTokens ?? value.cache_read_input_tokens
+  const cacheWrite = value.cachedWriteTokens ?? value.cacheWriteTokens ?? value.cache_creation_input_tokens
+  const total = value.totalTokens ?? value.total_tokens
+  return tokens(input, output, cacheRead, cacheWrite, true, total)
+    ?? tokens(input, output, cacheRead, cacheWrite, false, total)
+}
 export function mergeUsage(previous: SessionUsage, update: SessionUsageUpdate, now = Date.now()): SessionUsage {
   // Independently validate native fields; a malformed optional metric never fails an Agent turn.
   const t = update.tokens && tokens(update.tokens.input, update.tokens.output, update.tokens.cacheRead, update.tokens.cacheWrite, false, update.tokens.total)

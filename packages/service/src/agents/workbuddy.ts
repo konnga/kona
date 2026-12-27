@@ -10,6 +10,7 @@ import type { WorkbuddyRuntimeCredential } from '@kona/shared/workbuddy-runtime'
 import type { DriverEvent, Launch } from './driver'
 import { AcpDriver } from './acp'
 import { record } from './json-process'
+import type { DesktopDiscoveryEnv } from './desktop-cli'
 
 const header = z.string().max(512).refine(value => !/[\r\n\0]/.test(value))
 export const workbuddyCredentialSchema = z.object({ access: z.string().min(1).max(32768).refine(value => !/[\r\n\0]/.test(value)), expiresAt: z.number().finite().positive(), uid: header.min(1), domain: header, enterpriseId: header }).strict()
@@ -42,11 +43,20 @@ export function workbuddyEnvironment(id: WorkbuddyAgent, config: string, raw: Wo
   const headers = { 'X-Product': 'SaaS', 'X-IDE-Type': 'WorkBuddy', 'X-IDE-Name': 'WorkBuddy', 'X-IDE-Version': '5.9.3', 'X-Requested-With': 'XMLHttpRequest', 'X-Domain': auth.domain || (id === 'workbuddy' ? 'copilot.tencent.com' : 'www.workbuddy.ai'), 'X-User-Id': encodeURIComponent(auth.uid), ...(auth.enterpriseId ? { 'X-Enterprise-Id': auth.enterpriseId, 'X-Tenant-Id': auth.enterpriseId } : {}) }
   return { ...env, CODEBUDDY_CONFIG_DIR: config, CODEBUDDY_AUTH_TOKEN: auth.access, CODEBUDDY_API_KEY: '', CODEBUDDY_API_KEY_HELPER_DISABLED: '1', CODEBUDDY_BASE_URL: '', CODEBUDDY_INTERNET_ENVIRONMENT: id === 'workbuddy' ? 'internal' : '', CODEBUDDY_CUSTOM_HEADERS: Object.entries(headers).map(([key, value]) => `${key}: ${value}`).join('\n') }
 }
-export function workbuddyDesktopCliCandidates(id: WorkbuddyAgent): string[] {
-  if (process.platform !== 'darwin') return []
-  const suffix = 'Contents/Resources/app.asar.unpacked/cli/bin/codebuddy'
-  const app = id === 'workbuddy-ai' ? 'WorkBuddy AI.app' : 'WorkBuddy.app'
-  return [`/Applications/${app}/${suffix}`, join(homedir(), 'Applications', app, suffix)]
+export function workbuddyDesktopCliCandidates(id: WorkbuddyAgent, options: DesktopDiscoveryEnv = {}): string[] {
+  const platform = options.platform ?? process.platform
+  const home = options.home ?? homedir()
+  const env = options.env ?? process.env
+  const app = id === 'workbuddy-ai' ? 'WorkBuddy AI' : 'WorkBuddy'
+  if (platform === 'darwin') {
+    const suffix = 'Contents/Resources/app.asar.unpacked/cli/bin/codebuddy'
+    return [`/Applications/${app}.app/${suffix}`, join(home, 'Applications', `${app}.app`, suffix)]
+  }
+  if (platform === 'win32' && env.LOCALAPPDATA) {
+    const binDir = join(env.LOCALAPPDATA, 'Programs', app, 'resources', 'app.asar.unpacked', 'cli', 'bin')
+    return [join(binDir, 'codebuddy'), join(binDir, 'codebuddy.cmd'), join(binDir, 'codebuddy.exe')]
+  }
+  return []
 }
 export function isWorkbuddyDesktopCli(command: string): boolean {
   try {
