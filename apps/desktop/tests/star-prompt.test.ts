@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   STAR_PROMPT_COOLDOWN_MS,
   STAR_PROMPT_FILE,
+  STAR_PROMPT_MAX_STEP,
   deferStarPrompt,
   emptyStarPromptState,
   parseStarPromptState,
@@ -171,3 +172,51 @@ test('ghStarRunner talks to github.com through the user gh login', { skip: proce
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('deferStarPrompt and parseStarPromptState cap step at STAR_PROMPT_MAX_STEP', () => {
+  const capped = deferStarPrompt({ ...emptyStarPromptState(), step: STAR_PROMPT_MAX_STEP }, 1000)
+  assert.equal(capped.step, STAR_PROMPT_MAX_STEP)
+  const nearCap = deferStarPrompt({ ...emptyStarPromptState(), step: STAR_PROMPT_MAX_STEP - 10 }, 1000)
+  assert.equal(nearCap.step, STAR_PROMPT_MAX_STEP)
+  assert.equal(parseStarPromptState({ completedRuns: 0, baselineRuns: 0, step: STAR_PROMPT_MAX_STEP * 10 }).step, STAR_PROMPT_MAX_STEP)
+})
+
+test('dismiss during an in-flight probe cancels the prompt and dismiss after completion is a no-op', () => withHome(async home => {
+  let resolveProbe!: (value: StarredCheck) => void
+  let markStarted!: () => void
+  const probeStarted = new Promise<void>(resolve => { markStarted = resolve })
+  const runner: StarRunner = {
+    starred: () => { markStarted(); return new Promise<StarredCheck>(resolve => { resolveProbe = resolve }) },
+    star: async () => true,
+  }
+  const prompt = new StarPrompt(home, runner, () => 10_000)
+  const pending = prompt.runCompleted(3)
+  await probeStarted
+  await prompt.dismiss()
+  resolveProbe(false)
+  assert.deepEqual(await pending, { prompt: false })
+  const afterDismiss = await saved(home)
+  assert.equal(afterDismiss.step, 6)
+  assert.equal(afterDismiss.deferredUntil, 10_000 + STAR_PROMPT_COOLDOWN_MS)
+
+  assert.equal(await prompt.star(), true)
+  const afterStar = await saved(home)
+  assert.equal(afterStar.completed, true)
+  await prompt.dismiss()
+  assert.deepEqual(await saved(home), afterStar)
+}))
+
+test('duplicate runIds across windows are counted only once', () => withHome(async home => {
+  const { seen, runner } = fakeRunner(false)
+  const prompt = new StarPrompt(home, runner)
+  assert.deepEqual(await prompt.runCompleted(1, ['r1']), { prompt: false })
+  assert.deepEqual(await prompt.runCompleted(1, ['r1']), { prompt: false })
+  assert.deepEqual(await prompt.runCompleted(1, ['r2']), { prompt: false })
+  assert.deepEqual(await prompt.runCompleted(1, ['r2']), { prompt: false })
+  assert.equal((await saved(home)).completedRuns, 2)
+  assert.equal(seen.probes, 0)
+  assert.deepEqual(await prompt.runCompleted(1, ['r3']), { prompt: true, mode: 'gh' })
+  assert.deepEqual(await prompt.runCompleted(1, ['r3']), { prompt: false })
+  assert.equal((await saved(home)).completedRuns, 3)
+  assert.equal(seen.probes, 1)
+}))

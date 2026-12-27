@@ -66,9 +66,14 @@ const desktop: DesktopBridge = {
     ipcRenderer.on('app-update:changed', handler)
     return () => ipcRenderer.removeListener('app-update:changed', handler)
   },
-  starPromptRunCompleted: count => ipcRenderer.invoke('star-prompt:run-completed', count),
+  starPromptRunCompleted: (count, runIds) => ipcRenderer.invoke('star-prompt:run-completed', count, runIds),
   starPromptDismiss: () => ipcRenderer.invoke('star-prompt:dismiss'),
   starPromptStar: () => ipcRenderer.invoke('star-prompt:star'),
+  onStarPromptResolved: listener => {
+    const handler = () => listener()
+    ipcRenderer.on('star-prompt:resolved', handler)
+    return () => ipcRenderer.removeListener('star-prompt:resolved', handler)
+  },
   windowVisible: () => ipcRenderer.invoke('window:visible'),
   onWindowVisibility: listener => {
     const handler = (_event: Electron.IpcRendererEvent, visible: boolean) => listener(visible)
@@ -247,6 +252,7 @@ const desktop: DesktopBridge = {
   searchFiles: (id, query) => runtimeCall({ method: 'files.search', id, query }),
   searchText: (id, query, options) => runtimeCall({ method: 'files.search-text', id, query, options }),
   readWorkspaceFile: (id, path) => runtimeCall({ method: 'files.read', id, path }),
+  readLinkedImage: (id, itemId, href) => runtimeCall({ method: 'files.linked-image', id, itemId, href }),
   saveWorkspaceFile: (id, path, revision, text) => runtimeCall({ method: 'files.save', id, path, revision, text }),
   createWorkspaceEntry: (id, parentPath, name, kind) => runtimeCall({ method: 'files.create', id, parentPath, name, kind }),
   renameWorkspaceEntry: (id, path, newName) => runtimeCall({ method: 'files.rename', id, path, newName }),
@@ -357,6 +363,7 @@ const desktop: DesktopBridge = {
   },
   chooseProject: () => ipcRenderer.invoke('project:choose') as Promise<string | null>,
   saveRunArtifact: (id, runId, path) => ipcRenderer.invoke('artifact:save', { kind: 'run', id, runId, path }),
+  openImage: input => ipcRenderer.invoke('image:open', input),
   revealImage: input => ipcRenderer.invoke('image:reveal', input),
   saveImageCopy: input => ipcRenderer.invoke('image:save-copy', input),
   saveTaskArtifact: (id, receiptId, path) => ipcRenderer.invoke('artifact:save', { kind: 'task', id, receiptId, path }),

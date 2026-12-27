@@ -21,6 +21,14 @@ function callerWindow(event: IpcMainInvokeEvent): BrowserWindow {
 }
 
 export function registerImageIPC(service: Pick<ServiceClient, 'call'>) {
+  ipcMain.handle('image:open', async (event, value: unknown) => {
+    callerWindow(event)
+    const input = imageLocationSchema.parse(value)
+    const path = await service.call({ method: 'internal.image-path', input })
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(t('无法打开图片文件。'))
+    const failure = await shell.openPath(path)
+    if (failure) throw new Error(failure)
+  })
   ipcMain.handle('image:reveal', async (event, value: unknown) => {
     callerWindow(event)
     const input = imageLocationSchema.parse(value)

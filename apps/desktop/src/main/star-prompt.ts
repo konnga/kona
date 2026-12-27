@@ -17,6 +17,7 @@ import {
 const GH_TIMEOUT_MS = 15_000
 const STAR_CHECK_TTL_MS = 10 * 60_000
 const STAR_CHECK_FAILURE_TTL_MS = 60_000
+const MAX_SEEN_RUNS = 2000
 const NOT_DUE: StarPromptDecision = { prompt: false }
 
 export interface StarRunner {
@@ -61,6 +62,7 @@ export class StarPrompt {
   private queue: Promise<unknown> = Promise.resolve()
   private check: { value: StarredCheck; expiresAt: number } | null = null
   private inFlight: Promise<StarredCheck> | null = null
+  private seenRuns = new Set<string>()
 
   constructor(private home: string, private runner: StarRunner, private now: () => number = () => Date.now()) {}
 
@@ -100,29 +102,46 @@ export class StarPrompt {
   private async ask(): Promise<StarPromptDecision> {
     let starred: StarredCheck
     try { starred = await this.starred() } catch { starred = null }
-    if (this.state.completed) return NOT_DUE
+    if (!starPromptDue(this.state, this.now())) return NOT_DUE
     if (starred === null) return { prompt: true, mode: 'web' }
     if (starred) { await this.complete(); return NOT_DUE }
     return { prompt: true, mode: 'gh' }
   }
 
-  private async record(count: number): Promise<StarPromptDecision> {
+  private async record(count: number, runIds?: readonly string[]): Promise<StarPromptDecision> {
     await this.load()
     if (this.state.completed) return NOT_DUE
-    this.state.completedRuns += count
+    let increment = count
+    if (runIds?.length) {
+      const unseen: string[] = []
+      for (const id of runIds) {
+        if (!id || this.seenRuns.has(id)) continue
+        this.seenRuns.add(id)
+        unseen.push(id)
+        while (this.seenRuns.size > MAX_SEEN_RUNS) {
+          const oldest = this.seenRuns.values().next().value
+          if (oldest === undefined) break
+          this.seenRuns.delete(oldest)
+        }
+      }
+      if (!unseen.length) return NOT_DUE
+      increment = unseen.length
+    }
+    this.state.completedRuns += increment
     await this.save()
     return starPromptDue(this.state, this.now()) ? this.ask() : NOT_DUE
   }
 
   /** Reports are queued so a burst of completions counts every run without racing the probe. */
-  runCompleted(count = 1): Promise<StarPromptDecision> {
-    const job = this.queue.then(() => this.record(count))
+  runCompleted(count = 1, runIds?: readonly string[]): Promise<StarPromptDecision> {
+    const job = this.queue.then(() => this.record(count, runIds))
     this.queue = job.then(() => {}, () => {})
     return job
   }
 
   async dismiss(): Promise<void> {
     await this.load()
+    if (this.state.completed) return
     this.state = deferStarPrompt(this.state, this.now())
     await this.save()
   }

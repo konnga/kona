@@ -46,18 +46,39 @@ export class ServiceClient {
       return response.ok ? readServiceHealth(await response.json(), descriptor.pid) : null
     } catch { return null }
   }
+  private blockerSummary(health: ServiceHealth): string {
+    const labels: Record<string, string> = {
+      sessions: t('运行中会话'),
+      terminals: t('终端'),
+      usage: t('用量统计'),
+      history: t('原生历史读取'),
+      accounts: t('账号检测'),
+      models: t('模型检查'),
+      workspace: t('工作区读写'),
+      capabilities: t('能力管理'),
+      installer: t('安装程序'),
+      tasks: t('任务队列'),
+      operations: t('进行中请求'),
+    }
+    const keys = [...(health.activeBlockers ?? [])]
+    if ((health.activeOperations ?? 0) > 0 && !keys.includes('operations')) keys.push('operations')
+    const names = [...new Set(keys.map(key => labels[key] ?? key).filter(Boolean))]
+    return names.length ? t('（当前占用：{0}）', { 0: names.join('、') }) : ''
+  }
   private versionStatus(health: ServiceHealth): void {
     this.healthInfo = health
     if (health.buildId === this.buildId) this.setStatus({ state: 'connected', detail: '', canRestart: false })
+    else if (health.closing === true) this.setStatus({ state: 'updating', detail: '', canRestart: false })
     else if (!health.buildId || !health.shutdownIfIdle) this.setStatus({ state: 'legacy', detail: t('旧版后台不支持安全版本切换。请先结束旧版后台，再重新连接；现有任务仍可停止和审批。'), canRestart: false, canForceRestart: true })
     else {
       const activeRuns = health.activeRuns ?? 0
       const activeOperations = health.activeOperations ?? 0
       const activeTerminals = health.activeTerminals ?? 0
       const onlyTerminals = activeRuns > 0 && activeTerminals > 0 && activeRuns === activeTerminals && activeOperations === 0
+      const blockerSuffix = onlyTerminals ? '' : this.blockerSummary(health)
       const detail = onlyTerminals
         ? t('正在使用上一版本的后台，当前有 {0} 个终端保持旧后台运行。关闭终端后将自动更新，或立即切换新版后台。', { 0: activeTerminals })
-        : t('正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。')
+        : `${t('正在使用上一版本的后台。已有任务和终端可继续使用，结束后自动更新；新任务暂不可启动。')}${blockerSuffix}`
       this.setStatus({
         state: 'update-pending',
         detail,
@@ -124,6 +145,7 @@ export class ServiceClient {
     if (old) {
       const health = await this.health(old)
       if (health) {
+        if (health.buildId !== this.buildId && health.closing === true && await this.awaitRetired(old)) return this.connect()
         if (health.buildId !== this.buildId && health.activeRuns === 0 && health.activeOperations === 0 && health.shutdownIfIdle && await this.retire(old, health)) return this.connect()
         this.versionStatus(health)
         this.attach(old)
@@ -212,6 +234,10 @@ export class ServiceClient {
     const old = this.descriptor, health = await this.health(old)
     if (!health) { this.descriptor = null; this.detachSocket(); await this.connectOnce(); return }
     if (health.buildId === this.buildId) { this.versionStatus(health); return }
+    if (health.closing === true && await this.awaitRetired(old)) {
+      await this.connectOnce()
+      return
+    }
     if (health.activeRuns === 0 && health.activeOperations === 0 && health.shutdownIfIdle && await this.retire(old, health)) {
       await this.connectOnce()
       return
