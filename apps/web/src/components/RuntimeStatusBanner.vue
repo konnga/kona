@@ -39,7 +39,7 @@ function confirmForceRestart() {
       </template>
       <template v-else>
         <BButton v-if="runtime.canForceRestart && !runtime.canRestart" size="sm" @click="requestForceRestart">{{ t('立即切换后台') }}</BButton>
-        <BButton v-if="runtime.canRestart || runtime.state === 'disconnected' || !runtime.canForceRestart" size="sm" :disabled="runtime.state === 'update-pending' && !runtime.canRestart" @click="emit('reconnect')">{{ t('重新连接') }}</BButton>
+        <BButton v-if="runtime.canRestart || runtime.state === 'disconnected' || !runtime.canForceRestart" size="sm" @click="emit('reconnect')">{{ t('重新连接') }}</BButton>
       </template>
     </div>
   </div>
