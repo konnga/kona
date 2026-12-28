@@ -77,7 +77,7 @@ function parseBilingualSections(text) {
 export function validateTagReleaseNotes({ objectType, tagNotes, tag }) {
   const errors = []
   if (objectType !== 'tag') {
-    errors.push(`Tag ${tag} is not an annotated tag (objecttype=${objectType || 'missing'}). Use: git tag -a ${tag} -F <notes.md>`)
+    errors.push(`Tag ${tag} is not an annotated tag (objecttype=${objectType || 'missing'}). Use: git tag -a ${tag} --cleanup=verbatim -F <notes.md>`)
     return { ok: false, errors }
   }
   const trimmed = String(tagNotes ?? '').replace(/\r\n/g, '\n').trim()
@@ -122,7 +122,7 @@ async function main() {
     const result = validateTagReleaseNotes({ objectType, tagNotes, tag })
     if (!result.ok) {
       for (const error of result.errors) console.error(error)
-      console.error(`Create an annotated bilingual tag with: git tag -a ${tag} -F <notes.md>`)
+      console.error(`Create an annotated bilingual tag with: git tag -a ${tag} --cleanup=verbatim -F <notes.md>`)
       console.error(`Expected format: [中文](#cn-${tag}) | [English](#en-${tag}), <h3 id="cn-${tag}">新增功能</h3>, <h3 id="en-${tag}">New Features</h3>`)
       process.exitCode = 1
       return
