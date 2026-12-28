@@ -541,8 +541,27 @@ const layoutAtDefault = computed(() =>
 
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
 let highlightedNode: HTMLElement | null = null
+let contentScrollTimer: number | undefined
+
+function clearContentScrolling() {
+  window.clearTimeout(contentScrollTimer)
+  contentScrollTimer = undefined
+  detailRoot.value?.removeAttribute('data-scrolling')
+}
+
+function handleContentScroll() {
+  const detail = detailRoot.value
+  if (!detail) return
+  if (!detail.hasAttribute('data-scrolling')) detail.setAttribute('data-scrolling', '')
+  window.clearTimeout(contentScrollTimer)
+  contentScrollTimer = window.setTimeout(() => {
+    contentScrollTimer = undefined
+    detailRoot.value?.removeAttribute('data-scrolling')
+  }, 140)
+}
 
 async function select(id: string) {
+  clearContentScrolling()
   section.value = id
   search.value = ''
   await nextTick()
@@ -658,6 +677,8 @@ const runtimeLabel = computed(() => ({
 
 onMounted(() => { heading.value?.focus() })
 onBeforeUnmount(() => {
+  clearContentScrolling()
+  clearTimeout(highlightTimer)
   window.clearTimeout(languageTripTimer)
   window.clearTimeout(localeTransitionTimer)
 })
@@ -685,8 +706,10 @@ defineExpose({ select })
         </div>
       </BScrollArea>
     </aside>
-    <BScrollArea ref="scroll" :label="t('设置内容')" class="settings-page-scroll">
-      <div ref="detailRoot" class="settings-page-detail">
+    <div class="settings-page-main">
+      <div class="settings-page-drag-region" aria-hidden="true" />
+      <BScrollArea ref="scroll" :label="t('设置内容')" class="settings-page-scroll" @scroll="handleContentScroll">
+        <div ref="detailRoot" class="settings-page-detail">
         <section v-if="isSearching && matchedSettings.length" class="settings-search-results" :aria-label="t('匹配的设置项')">
           <h2 class="settings-group-title">{{ t('直达设置项') }}</h2>
           <div class="settings-card">
@@ -1029,6 +1052,7 @@ defineExpose({ select })
           </section>
         </template>
       </div>
-    </BScrollArea>
+      </BScrollArea>
+    </div>
   </section>
 </template>

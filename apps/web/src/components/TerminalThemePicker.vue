@@ -64,12 +64,24 @@ const items = computed<ThemeCardItem[]>(() =>
 
 const activePreview = computed(() => resolveOption(displayId.value))
 
+let lastPointerX = -1
+let lastPointerY = -1
+
 function startPreview(id: TerminalThemeId) {
   hoveredId.value = id
   terminalThemePreview.value = id
 }
 
+function previewOnPointerMove(id: TerminalThemeId, event: PointerEvent) {
+  if (event.clientX === lastPointerX && event.clientY === lastPointerY) return
+  lastPointerX = event.clientX
+  lastPointerY = event.clientY
+  if (hoveredId.value !== id) startPreview(id)
+}
+
 function clearPreview() {
+  lastPointerX = -1
+  lastPointerY = -1
   if (hoveredId.value !== null) {
     if (terminalThemePreview.value === hoveredId.value) {
       terminalThemePreview.value = null
@@ -191,7 +203,7 @@ onUnmounted(clearPreview)
         class="terminal-theme-card"
         :aria-checked="selectedId === item.preset.id"
         :data-active="selectedId === item.preset.id || undefined"
-        @mouseenter="startPreview(item.preset.id)"
+        @pointermove="previewOnPointerMove(item.preset.id, $event)"
         @focus="startPreview(item.preset.id)"
         @click="choose(item.preset.id)"
       >

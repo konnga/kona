@@ -327,12 +327,25 @@ watch(() => props.sessionId, (next, previous) => {
   }
 }, { immediate: true })
 
-watch([() => props.active, () => props.connected, () => props.runtime.state], ([active, connected, state]) => {
-  native.setWatching(active && sessionStatusReadable(connected, state))
+const windowVisible = ref(true)
+let stopWindowVisibility: (() => void) | undefined, visibilityRevision = 0
+watch([() => props.active, () => props.connected, () => props.runtime.state, windowVisible], ([active, connected, state, visible]) => {
+  native.setWatching(active && sessionStatusReadable(connected, state) && visible)
   if (state === 'connected' && transcript.waitingForRuntime) native.runtimeReady()
 }, { immediate: true })
 
 onMounted(() => {
+  if (window.desktop?.onWindowVisibility) {
+    stopWindowVisibility = window.desktop.onWindowVisibility(value => {
+      visibilityRevision++
+      windowVisible.value = value
+      if (value && props.active && sessionStatusReadable(props.connected, props.runtime.state)) native.catchUp()
+    })
+    const revision = visibilityRevision
+    void window.desktop.windowVisible().then(value => {
+      if (!disposed && revision === visibilityRevision) windowVisible.value = value
+    }).catch(() => {})
+  }
   unsubscribe = window.desktop?.onChange(notice => {
     if (!props.sessionId) return
     if (notice.reason === 'native-rollout') {
@@ -353,6 +366,7 @@ onUnmounted(() => {
   disposed = true
   clearTimeout(refreshTimer)
   contentObserver?.disconnect()
+  stopWindowVisibility?.()
   unsubscribe?.()
   native.dispose()
 })

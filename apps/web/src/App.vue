@@ -136,7 +136,7 @@ async function detectAgentsWithMessage() {
 }
 const { planReferences, reviewReferences, codexSelection } = work
 const discoveryAvailable = computed(() => work.connected.value && work.runtime.value.state === 'connected')
-const discovery = useNativeDiscovery(work.snapshot, discoveryAvailable)
+const discovery = useNativeDiscovery(work.snapshot, discoveryAvailable, work.projectId)
 const sessionNavigation = useSessionNavigation()
 const openingNative = ref(''), nativeOpenError = ref<{ projectId: string; agentId: AgentId; message: string } | null>(null)
 let navigationRevision = 0
