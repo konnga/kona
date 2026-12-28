@@ -115,3 +115,54 @@ test('native resume refuses a different returned thread ID before sending user i
     assert.equal(readFileSync(join(home, '.native-history-calls.jsonl'), 'utf8').includes('turn/start'), false)
   } finally { driver.dispose(); await driver.process.closed; rmSync(home, { recursive: true, force: true }) }
 })
+
+test('CodexHistoryPool reuses one app-server process across repeated reads, evicts on invalidation, and replaces exited processes', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'kona-codex-history-pool-')), projectPath = join(home, 'project'), command = join(home, 'codex-fixture')
+  mkdirSync(projectPath)
+  copyFileSync(new URL('../../../tests/fixtures/codex-history-agent.mjs', import.meta.url), command)
+  chmodSync(command, 0o755)
+  writeFileSync(join(projectPath, '.native-history-fixture.json'), JSON.stringify({
+    threads: [{ id: 'source', cwd: projectPath, name: 'Pooled thread', preview: '', createdAt: 100, updatedAt: 200, status: { type: 'notLoaded' } }],
+    items: { source: [{ turnId: 't1', startedAtMs: 100, item: { id: 'a1', type: 'agentMessage', text: 'Pooled answer' } }] },
+  }))
+  const calls = () => readFileSync(join(projectPath, '.native-history-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const initCount = () => calls().filter(call => call.method === 'initialize').length
+  const manager = new Manager(new Store(join(home, 'kona')), () => {})
+  let closed = false
+  try {
+    await manager.configureAgent('codex', command)
+    const project = await manager.addProject(projectPath)
+    const input = { projectId: project.id, agentId: 'codex' as const }
+
+    // Repeated sequential and concurrent reads share one warm app-server process.
+    await manager.nativeSessions(input)
+    await manager.nativeSessions(input)
+    await Promise.all([
+      manager.nativeSessions(input),
+      manager.nativeHistory({ ...input, nativeId: 'source' }),
+    ])
+    assert.equal(initCount(), 1, 'repeated and concurrent reads must reuse one pooled codex app-server')
+
+    // Invalidating codex evicts and closes the warm process so the next read spawns a fresh one.
+    manager.history.invalidate('codex')
+    await manager.nativeSessions(input)
+    assert.equal(initCount(), 2, 'invalidation must evict the cached codex app-server')
+
+    // A process that exits externally is evicted and replaced cleanly on the next read.
+    const poolEntries = [...manager.history['codexPool']['entries'].values()]
+    assert.equal(poolEntries.length, 1)
+    const reader = poolEntries[0]!.reader
+    reader.process.kill()
+    await reader.process.closed
+    const afterCrash = await manager.nativeHistory({ ...input, nativeId: 'source' })
+    assert.equal(afterCrash.items[0]?.text, 'Pooled answer')
+    assert.equal(initCount(), 3, 'exited pooled process must be evicted and replaced')
+
+    await manager.close()
+    closed = true
+    assert.equal(manager.history['codexPool'].stats().total, 0)
+  } finally {
+    if (!closed) await manager.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

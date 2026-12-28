@@ -4,6 +4,7 @@ import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 import { acpArgs, agentId, catalog } from './agents/catalog'
 import type { NativeHistoryReader } from './agents/native-history'
 import { CodexHistory } from './agents/codex-history'
+import { CodexHistoryPool } from './agents/codex-history-pool'
 import { ClaudeHistory } from './agents/claude-history'
 import { AcpHistory } from './agents/acp-history'
 import { PiHistory } from './agents/pi-history'
@@ -58,6 +59,7 @@ export class NativeHistoryService {
   private queue = new HistoryReadQueue()
   private jobs = new Map<Promise<unknown>, AgentId>()
   private readers = new Map<NativeHistoryReader, () => Promise<void>>()
+  private codexPool = new CodexHistoryPool()
   private verified = new Map<string, number>()
   private stopped = false
   constructor(private host: HistoryHost) {}
@@ -65,6 +67,7 @@ export class NativeHistoryService {
   hasAgent(id: string) { return [...this.jobs.values()].includes(id as AgentId) }
   private verifyKey(id: AgentId, profileId: string, command: string): string { return `${id}\0${profileId}\0${command}` }
   invalidate(id?: AgentId): void {
+    if (!id || id === 'codex') this.codexPool.invalidate()
     if (!id) { this.verified.clear(); return }
     const prefix = `${id}\0`
     for (const key of this.verified.keys()) if (key.startsWith(prefix)) this.verified.delete(key)
@@ -110,12 +113,16 @@ export class NativeHistoryService {
       this.assertActive()
       this.host.guard(id)
       if (this.host.agent(id)?.command !== command) throw new Error(t('Agent 执行路径已变化，请重新读取历史。'))
-      const reader = (this.host.createReader ?? createReader)({ agentId: id, command, cwd: context.cwd ?? project.path, env,
+      const useCodexPool = !this.host.createReader && id === 'codex'
+      const lease = useCodexPool ? this.codexPool.acquire(command, context.cwd ?? project.path, env) : undefined
+      const reader = lease ? lease.reader : (this.host.createReader ?? createReader)({ agentId: id, command, cwd: context.cwd ?? project.path, env,
         nativeHome: context.profileId ? this.host.profiles.home(this.host.profiles.get(context.profileId)) : undefined })
       let closing: Promise<void> | undefined
-      const close = () => closing ??= Promise.resolve().then(() => reader.close())
+      let timedOut = false
+      let failed = false
+      const close = () => closing ??= Promise.resolve().then(() => lease ? lease.forceClose() : reader.close())
       this.readers.set(reader, close)
-      const timer = setTimeout(() => { void close().catch(() => {}) }, 45000)
+      const timer = setTimeout(() => { timedOut = true; void close().catch(() => {}) }, 45000)
       timer.unref()
       const key = this.verifyKey(id, context.profileId, command)
       try {
@@ -124,12 +131,16 @@ export class NativeHistoryService {
         return result
       }
       catch (error) {
+        failed = true
         this.verified.delete(key)
         throw reader.error(error)
       }
       finally {
         clearTimeout(timer)
-        try { await close() }
+        try {
+          if (lease && !timedOut && !this.stopped) await lease.release(failed)
+          else await close()
+        }
         finally { this.readers.delete(reader) }
       }
     } finally { release() }
@@ -142,5 +153,6 @@ export class NativeHistoryService {
     this.stop()
     await Promise.allSettled([...this.readers.values()].map(close => close()))
     await Promise.allSettled(this.jobs.keys())
+    await this.codexPool.close()
   }
 }

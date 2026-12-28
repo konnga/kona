@@ -28,7 +28,6 @@ export class CodexHistory {
   readonly process: JsonProcess
   private readyPromise: Promise<void> | null = null
   private fault: Error | undefined
-  private rolloutPath: unknown
   constructor(private command: string, private cwd: string, private env?: NodeJS.ProcessEnv) {
     this.process = new JsonProcess(command, ['app-server'], cwd, env)
     this.process.on('fault', error => { this.fault = error; this.process.kill() })
@@ -61,14 +60,17 @@ export class CodexHistory {
     }
     return { threads, nextCursor: parsed.nextCursor }
   }
-  async thread(id: string): Promise<NativeThread> {
+  private async readThread(id: string): Promise<{ thread: NativeThread; rolloutPath: unknown }> {
     await this.ready()
     const raw = await this.process.request('thread/read', { threadId: id, includeTurns: false })
     const thread = threadOf(raw.thread)
     if (thread.id !== id || !await this.matchesCwd(thread.cwd)) throw new Error(t('原生会话不属于所选项目，无法关联。'))
-    this.rolloutPath = record(raw.thread).path
-    const activity = await readCodexRolloutActivity(this.rolloutPath, id, this.cwd, undefined, this.env, true).catch(() => null)
-    return activity ? { ...thread, activity, active: activity.state === 'running' } : thread
+    const rolloutPath = record(raw.thread).path
+    const activity = await readCodexRolloutActivity(rolloutPath, id, this.cwd, undefined, this.env, true).catch(() => null)
+    return { thread: activity ? { ...thread, activity, active: activity.state === 'running' } : thread, rolloutPath }
+  }
+  async thread(id: string): Promise<NativeThread> {
+    return (await this.readThread(id)).thread
   }
   async metrics(id: string) {
     await this.ready()
@@ -78,10 +80,10 @@ export class CodexHistory {
     return readCodexRolloutUsage(record(raw.thread).path, id, this.cwd, this.env)
   }
   async read(id: string, cursor?: string, observeRollout?: (path: string) => void): Promise<NativeHistoryPage> {
-    const thread = await this.thread(id)
+    const { thread, rolloutPath } = await this.readThread(id)
     // thread.activity exists only after the rollout path, project and native ID
     // have been verified by readCodexRolloutActivity.
-    if (!cursor && thread.activity && typeof this.rolloutPath === 'string') observeRollout?.(this.rolloutPath)
+    if (!cursor && thread.activity && typeof rolloutPath === 'string') observeRollout?.(rolloutPath)
     const goalRead = cursor ? undefined : readCodexGoal(this.process, id)
     const { items, nextCursor, pageTurns } = await this.readItems(thread, cursor)
     const pageTurnIds = new Set(items.map(item => item.turnId!))
@@ -96,7 +98,7 @@ export class CodexHistory {
     const observedAt = Date.now()
     const turnActivity = codexTurnActivity(latestTurn, observedAt)
     const activity = turnActivity?.endedAt !== undefined ? turnActivity : newest
-      ? await readCodexRolloutActivity(this.rolloutPath, id, this.cwd, newest, this.env).catch(() => null) ?? turnActivity : undefined
+      ? await readCodexRolloutActivity(rolloutPath, id, this.cwd, newest, this.env).catch(() => null) ?? turnActivity : undefined
     const currentThread = activity ? { ...thread, activity, active: activity.state === 'running' } : thread
     if (!cursor && nextCursor && summaries.length) {
       // Reuse turns/list summaries, including earlier turns outside the current item page.
