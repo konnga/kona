@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, liveI18n } from '../i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BButton, BPopover, BScrollArea, BSpinner } from '@buddy-ui/vue'
+import { BPopover, BScrollArea, BSpinner } from '@buddy-ui/vue'
 import type { UsageDay } from '@kona/shared/usage-dashboard'
 import { usageActivityColor, usageAmount, usageCacheRate, usageColors, usageChartColors, usageDollars, usageMoney, usageNumber, usageRequests, usageUnknown } from '../usage-presentation'
 import UsageModelIcon from './UsageModelIcon.vue'
@@ -69,6 +69,7 @@ function revealRecentDays() { if (window.innerWidth < 768 && scroll.value?.viewp
 function close() { openDay.value = '' }
 function resized() { compact.value = window.innerWidth < 768; close(); revealRecentDays() }
 function onScroll(event: Event) {
+  if (!openDay.value) return
   const element = event.target
   if (element === document || element instanceof Element && (element.contains(root.value ?? null) || root.value?.contains(element))) close()
 }
@@ -77,10 +78,10 @@ watch(() => props.days, async () => { close(); focused.value = props.days.at(-1)
 onMounted(() => {
   focused.value = props.days.at(-1)?.id ?? ''
   observer = new ResizeObserver(() => { close(); revealRecentDays() }); if (root.value) observer.observe(root.value)
-  window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', resized)
+  window.addEventListener('scroll', onScroll, { capture: true, passive: true }); window.addEventListener('resize', resized)
   revealRecentDays()
 })
-onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', resized) })
+onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll', onScroll, { capture: true }); window.removeEventListener('resize', resized) })
 </script>
 
 <template>
@@ -109,7 +110,6 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
                 <p v-else class="usage-day-note">{{ t('当日暂无用量记录') }}</p>
                 <p v-if="active.unpricedTokens" class="usage-day-note">{{ usageNumber(active.unpricedTokens) }} {{ t('Token 尚未计价') }}</p>
                 <p v-if="active.unknownRecords" class="usage-day-note">{{ active.unknownRecords }} {{ t('条记录用量缺失') }}</p>
-                <BButton size="sm" variant="ghost" @click="select(active.id)">{{ t('查看当天') }}</BButton>
               </template>
             </BPopover>
             <span v-else class="usage-calendar-padding" aria-hidden="true" />

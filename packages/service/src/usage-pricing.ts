@@ -82,6 +82,21 @@ export function modelsDevPricing(raw: unknown): PricingData {
 const modelAliases: Record<string, string> = {
   'hy4flash-free': 'tencent/hy4-flash',
   'workbuddy/hy4flash-free': 'tencent/hy4-flash',
+  'hy4.1-flash-free': 'tencent/hy4.1-flash',
+  'workbuddy/hy4.1-flash-free': 'tencent/hy4.1-flash',
+  'tencent/hy4.1-flash-free': 'tencent/hy4.1-flash',
+  'orchestrator-neon': 'google/gemini-4-neon',
+  'orchestrator-carbon': 'google/gemini-4-carbon',
+  'gemini-pro-orchestrator-neon': 'google/gemini-4-neon',
+  'gemini-pro-orchestrator': 'google/gemini-4-carbon',
+  'gemini-neon': 'google/gemini-4-neon',
+  'gemini-carbon': 'google/gemini-4-carbon',
+  'gemini-hydrogen': 'google/gemini-4-hydrogen',
+}
+const sourceModelAliases: Record<string, Record<string, string>> = {
+  antigravity: {
+    orchestrator: 'google/gemini-4-neon',
+  },
 }
 export interface PriceMatch { rate: Rate; model: string; origin: 'builtin' | 'remote' | 'custom' }
 export function matchPrice(model: string, source = '', overlay?: PricingData | null): PriceMatch | null {
@@ -90,7 +105,8 @@ export function matchPrice(model: string, source = '', overlay?: PricingData | n
   const lookup = (table: PricingData, origin: 'builtin' | 'remote'): PriceMatch | null => {
     const get = (key: string): PriceMatch | null => Object.hasOwn(table.exact, key) ? { rate: table.exact[key]!, model: key, origin } : Object.hasOwn(normalizedBuiltin.exact, key) ? { rate: normalizedBuiltin.exact[key]!, model: key, origin: 'builtin' } : null
     if (Object.hasOwn(table.exact, name)) return get(name)
-    const sourceAlias = table.sourceAlias?.[source], alias = sourceAlias && Object.hasOwn(sourceAlias, name) ? sourceAlias[name] : table.alias && Object.hasOwn(table.alias, name) ? table.alias[name] : Object.hasOwn(modelAliases, name) ? modelAliases[name] : null
+    const sourceAlias = table.sourceAlias?.[source], builtinSourceAlias = Object.hasOwn(sourceModelAliases, source) ? sourceModelAliases[source] : undefined
+    const alias = sourceAlias && Object.hasOwn(sourceAlias, name) ? sourceAlias[name] : builtinSourceAlias && Object.hasOwn(builtinSourceAlias, name) ? builtinSourceAlias[name] : table.alias && Object.hasOwn(table.alias, name) ? table.alias[name] : Object.hasOwn(modelAliases, name) ? modelAliases[name] : null
     if (alias && get(alias)) return get(alias)
     const bare = name.split('/').at(-1)!, normalized = bare.replace(/-(?:xhigh|high|medium|low)(?:-fast)?$/, '')
     for (const candidate of [bare, normalized]) {

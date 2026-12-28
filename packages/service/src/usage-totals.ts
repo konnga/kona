@@ -5,12 +5,14 @@ export function addUsage(total: UsageTotals, fact: UsageFact, cost: number | nul
   total.records++
   if (fact.requests === null) total.unknownRequests++; else { total.requests += fact.requests; if (fact.requestsComplete === false) total.unknownRequests++ }
   if (!fact.tokens) {
-    total.unknownRecords++; total.cacheRead = null; total.cacheWrite = null
+    total.cacheRead = null; total.cacheWrite = null
     if (fact.totalOnly) {
       total.tokens += fact.totalOnly; total.unsplitTokens += fact.totalOnly
       total.breakdown.unclassified += fact.totalOnly
       if (cost === null) total.unpricedTokens += fact.totalOnly
       else { total.costUsd += cost; total.pricedTokens += fact.totalOnly }
+    } else {
+      total.unknownRecords++
     }
     return
   }

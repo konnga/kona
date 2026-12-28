@@ -13,4 +13,4 @@ export const usagePriceRuleSchema = z.object({
   source: z.string().trim().max(100), model: z.string().trim().min(1).max(500), target: z.string().trim().min(1).max(500).nullable(),
   rate: z.object({ input: price, output: price, cache_read: price.optional(), cache_write: price.optional() }).strict().nullable(),
 }).strict().refine(rule => (rule.target === null) !== (rule.rate === null), t('请选择模型映射或自定义价格'))
-export const usageDetailSchema = z.object({ query: usageQuerySchema, view: z.enum(['models', 'sessions', 'records']), cursor: z.string().max(300).optional(), limit: z.number().int().min(1).max(100).optional() }).strict()
+export const usageDetailSchema = z.object({ query: usageQuerySchema, view: z.enum(['models', 'sessions', 'records']), filter: z.enum(['all', 'unpriced', 'missing']).optional(), cursor: z.string().max(300).optional(), limit: z.number().int().min(1).max(100).optional() }).strict()

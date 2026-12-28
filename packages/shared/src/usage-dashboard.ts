@@ -38,8 +38,10 @@ export interface UsageRecordDetail {
   project: string; sessionKey: string; sessionId: string | null; sessionLabel: string
   granularity: 'request' | 'aggregate' | 'ledger' | 'estimate'; nativeId: string; reference: string
   tokens: number; breakdown: UsageTokenBreakdown; requests: number | null; pricing: UsagePriceExplanation
+  missingUsage?: boolean
 }
-export interface UsageDetailInput { query: UsageQuery; view: 'models' | 'sessions' | 'records'; cursor?: string | undefined; limit?: number | undefined }
+export type UsageDetailFilter = 'all' | 'unpriced' | 'missing'
+export interface UsageDetailInput { query: UsageQuery; view: 'models' | 'sessions' | 'records'; filter?: UsageDetailFilter | undefined; cursor?: string | undefined; limit?: number | undefined }
 export interface UsageDetailGroup extends UsageGroup { sessionId?: string | null; granularity?: UsageRecordDetail['granularity'] }
 export interface UsageDetailPage {
   query: UsageQuery; totals: UsageTotals; rows: UsageDetailGroup[]; records: UsageRecordDetail[]

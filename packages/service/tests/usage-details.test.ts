@@ -140,3 +140,22 @@ test('price refresh invalidates a previously reviewed change', async () => withS
   internals.pricing.overlay = { exact: { 'tencent/hy4-flash': { input: 4, output: 8, cache_read: 1 } } }
   await assert.rejects(service.savePrice(rule, false, preview.revision), /价格表或计价设置已变化/)
 }))
+
+test('missing filter excludes totalOnly ledger records and only returns records without any tokens', async () => withService(async (store, service) => {
+  const now = Date.now() - 60000
+  seed(store, [fact('known', now), { id: 'missing', nativeId: 'native', at: now - 1000, model: null, tokens: null, requests: null }], 1000)
+  store.usage.save(root, 'database:native', 'v1', { nativeId: 'native', cwd: '/project', parentId: null, facts: [{ id: 'ledger', nativeId: 'native', at: now - 2000, model: null, tokens: null, totalOnly: 1050, fallback: true, requests: null }], issues: [] })
+  const all = await service.details({ query, view: 'records' })
+  assert.equal(all.count, 3)
+  assert.equal(all.totals.unknownRecords, 1)
+  const ledger = all.records.find(record => record.granularity === 'ledger')!
+  assert.equal(ledger.tokens, 50)
+  assert.equal(ledger.missingUsage, undefined)
+  const missing = await service.details({ query, view: 'records', filter: 'missing' })
+  assert.equal(missing.count, 1)
+  assert.equal(missing.records[0]!.tokens, 0)
+  assert.equal(missing.records[0]!.missingUsage, true)
+  const missingModels = await service.details({ query, view: 'models', filter: 'missing' })
+  assert.equal(missingModels.count, 1)
+  assert.equal(missingModels.rows[0]!.unknownRecords, 1)
+}))

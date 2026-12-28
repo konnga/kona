@@ -31,13 +31,16 @@ test('WorkBuddy mirrored homes dedupe, independent profiles remain separate and 
  result=aggregateDashboard({days:7,timeZone:'UTC'},[native,{...mirror,source:{...mirror.source,profileId:'another'}}],[],[],[])
  assert.equal(result.totals.tokens,240)
  result=aggregateDashboard({days:7,timeZone:'UTC'},[fallback],[],[],[])
- assert.equal(result.totals.tokens,500);assert.equal(result.totals.input,0);assert.equal(result.totals.unsplitTokens,500);assert.equal(result.totals.costUsd,0)
+ assert.equal(result.totals.tokens,500);assert.equal(result.totals.input,0);assert.equal(result.totals.unsplitTokens,500);assert.equal(result.totals.unknownRecords,0);assert.equal(result.totals.costUsd,0)
+ const missing={...native,path:'database:missing',facts:[{id:'missing',nativeId:'native',at:now,model:null,tokens:null,requests:null}]}
+ result=aggregateDashboard({days:7,timeZone:'UTC'},[missing],[],[],[])
+ assert.equal(result.totals.unknownRecords,1)
 })
 test('Codex ledger adds only missing lifetime total without inventing input or requests',()=>{
  const native=file([entry()]);native.source.agent='codex';native.nativeTotal=500
  const ledger={...native,nativeTotal:undefined,path:'database:native',facts:[{id:'ledger',nativeId:'native',at:now,model:null,tokens:null,totalOnly:550,requests:null,fallback:true}]}
  const result=aggregateDashboard({days:7,timeZone:'UTC'},[native,ledger],[],[],[])
- assert.equal(result.totals.tokens,170);assert.equal(result.totals.unsplitTokens,50);assert.equal(result.totals.input,100);assert.equal(result.totals.requests,1)
+ assert.equal(result.totals.tokens,170);assert.equal(result.totals.unsplitTokens,50);assert.equal(result.totals.unknownRecords,0);assert.equal(result.totals.input,100);assert.equal(result.totals.requests,1)
 })
 test('WorkBuddy readonly DB metadata and ZCode request rows expose numeric facts only',async()=>{
  const home=mkdtempSync(join(tmpdir(),'kona-usage-db-'))
@@ -91,7 +94,7 @@ test('partial trailing JSON never advances a persisted cursor',async()=>{
  try{const first=JSON.stringify(entry())+'\n';writeFileSync(path,first+'{"id":');const a=await readUsageFile(path,root,new AbortController().signal);assert.equal(a.file.cursor!.offset,Buffer.byteLength(first));appendFileSync(path,'"skip"}\n'+JSON.stringify(entry('two'))+'\n');const b=await readUsageFile(path,root,new AbortController().signal,a.file);assert.equal(b.file.facts.length,2);assert(b.file.cursor!.complete)}finally{rmSync(home,{recursive:true,force:true})}
 })
 test('curated Models.dev pricing refresh, scoped rates, offline cache and legacy cache rejection',async()=>{
- assert.equal(Object.keys(builtinPricing.exact).length,506)
+ assert.equal(Object.keys(builtinPricing.exact).length,507)
  assert(lookupRate('workbuddy/glm-5.3-flash'));assert(lookupRate('claude-sonnet-4.5','claude'));assert.equal(lookupRate('__proto__'),null)
  assert.throws(()=>validatePricing({exact:{model:{input:-1}}}))
  const home=mkdtempSync(join(tmpdir(),'kona-pricing-')),legacyHome=mkdtempSync(join(tmpdir(),'kona-pricing-legacy-'))
@@ -127,6 +130,35 @@ test('WorkBuddy HY4 Flash compact IDs use the model rate and track explicit remo
  assert.deepEqual(lookupRate('workbuddy/hy4flash-free', 'dsh', { exact: { ...overlay.exact, 'workbuddy/hy4flash-free': direct } }), direct)
  assert.equal(lookupRate('workbuddy/hy4free', 'dsh'), null)
  assert.equal(lookupRate('other/hy4flash-free', 'dsh'), null)
+ const v41 = lookupRate('tencent/hy4.1-flash')
+ assert.deepEqual(v41, { input: 0.07, output: 0.281, cache_read: 0.003 })
+ for (const model of ['hy4.1-flash-free', 'workbuddy/hy4.1-flash-free', ' WORKBUDDY/HY4.1-FLASH-FREE ', 'tencent/hy4.1-flash-free']) {
+  assert.deepEqual(lookupRate(model, 'dsh'), v41)
+  const native = file([entry()]); native.source.agent = 'dsh'; native.facts[0]!.model = model
+  const result = aggregateDashboard({ days: 7, timeZone: 'UTC' }, [native], [], [], [])
+  assert.equal(result.totals.unpricedTokens, 0)
+  assert.equal(result.totals.pricedTokens, 120)
+  assert.equal(result.totals.costUsd, (60 * v41!.input! + 20 * v41!.output! + 40 * v41!.cache_read!) / 1e6)
+ }
+ const v41Rates = { input: 0.1, output: 0.4, cache_read: 0.01 }
+ const v41Overlay = { exact: { 'tencent/hy4.1-flash': v41Rates }, fuzzy: [{ match: 'hy4', ref: 'tencent/hy4' }] }
+ assert.deepEqual(lookupRate('workbuddy/hy4.1-flash-free', 'dsh', v41Overlay), v41Rates)
+})
+test('Antigravity Orchestrator and Gemini 4 aliases resolve to canonical rates and track remote overrides', () => {
+ const neon = lookupRate('google/gemini-4-neon')
+ const carbon = lookupRate('google/gemini-4-carbon')
+ const hydrogen = lookupRate('google/gemini-4-hydrogen')
+ for (const model of ['orchestrator-neon', 'gemini-pro-orchestrator-neon', 'gemini-neon']) {
+  assert.deepEqual(lookupRate(model, 'antigravity'), neon)
+ }
+ for (const model of ['orchestrator-carbon', 'gemini-pro-orchestrator', 'gemini-carbon']) {
+  assert.deepEqual(lookupRate(model, 'antigravity'), carbon)
+ }
+ assert.deepEqual(lookupRate('gemini-hydrogen', 'antigravity'), hydrogen)
+ assert.deepEqual(lookupRate('orchestrator', 'antigravity'), neon)
+ assert.equal(lookupRate('orchestrator', 'codex'), null)
+ const neonRates = { input: 5, output: 20, cache_read: 0.25 }
+ assert.deepEqual(lookupRate('orchestrator-neon', 'antigravity', { exact: { 'google/gemini-4-neon': neonRates } }), neonRates)
 })
 test('CodeBuddy cache fields preserve evidence instead of turning missing values into zero',async()=>{
  const home=mkdtempSync(join(tmpdir(),'kona-codebuddy-cache-evidence-')),path=join(home,'session.jsonl')

@@ -14,6 +14,7 @@ function granularity(record: ResolvedUsageRecord): UsageRecordDetail['granularit
   if (record.fact.granularity === 'aggregate' || record.fact.nativeId.startsWith('adapter:')) return 'aggregate'
   return record.fact.singleRequest ? 'request' : 'aggregate'
 }
+const isMissingUsage = (fact: UsageFact) => !fact.tokens && !fact.totalOnly
 interface DetailSnapshot {
   key: string; queryKey: string; priceKey: string; at: number; bytes: number; totals: UsageDashboard['totals']; entries: ResolvedUsageRecord[]
   groups: Map<string, UsageDetailGroup[]>; prices: ReturnType<typeof createUsagePricer>; priceVersion: string
@@ -30,13 +31,17 @@ export class UsageDetailCache {
     const queryKey = usageHash([input.query, day]), priceKey = usageHash([prices, rules])
     let key = usageHash([revision, input.query, day])
     for (const [id, entry] of this.entries) if (now - entry.at > TTL) { this.entries.delete(id); this.bytes -= entry.bytes }
+    const filter = input.filter ?? 'all'
     let offset = 0
     if (input.cursor) {
-      const [snapshot, view, position] = input.cursor.split(':')
+      const parts = input.cursor.split(':')
+      const [snapshot, view, third, fourth] = parts
+      const cursorFilter = parts.length === 4 ? third : 'all'
+      const position = parts.length === 4 ? fourth : third
       const held = this.entries.get(snapshot ?? '')
       // A short-lived immutable snapshot keeps pages consistent while collection continues.
       if (held && held.queryKey === queryKey && held.priceKey === priceKey) key = held.key
-      if (snapshot !== key || view !== input.view || !/^\d+$/.test(position ?? '')) throw new Error(t('用量或价格已更新，请重新打开明细。'))
+      if (snapshot !== key || view !== input.view || cursorFilter !== filter || !/^\d+$/.test(position ?? '')) throw new Error(t('用量或价格已更新，请重新打开明细。'))
       offset = Number(position)
       if (!Number.isSafeInteger(offset)) throw new Error(t('明细分页无效'))
     }
@@ -54,12 +59,17 @@ export class UsageDetailCache {
     const limit = Math.min(100, Math.max(1, input.limit ?? 50))
     let rows: UsageDetailGroup[] = [], records: UsageRecordDetail[] = [], count = 0
     if (input.view === 'records') {
-      count = snapshot.entries.length
-      records = snapshot.entries.slice(offset, offset + limit).map(record => {
+      const filtered = filter === 'missing'
+        ? snapshot.entries.filter(record => isMissingUsage(record.fact))
+        : filter === 'unpriced'
+          ? snapshot.entries.filter(record => record.cost === null)
+          : snapshot.entries
+      count = filtered.length
+      records = filtered.slice(offset, offset + limit).map(record => {
         const totals = emptyUsageTotals(); addUsage(totals, record.fact, record.cost)
         return { id: usageHash([record.agent, record.profile, record.fact.id]), at: record.fact.at, source: record.agent, sourceLabel: USAGE_AGENT_LABELS[record.agent] ?? record.agent, profile: record.profile, model: record.fact.model,
           project: record.project, sessionKey: record.sessionKey, sessionId: record.sessionId, sessionLabel: record.sessionLabel, granularity: granularity(record), nativeId: record.fact.nativeId, reference: record.path,
-          tokens: totals.tokens, breakdown: totals.breakdown, requests: record.fact.requests, pricing: snapshot!.prices.explain(record.fact, record.agent) }
+          tokens: totals.tokens, breakdown: totals.breakdown, requests: record.fact.requests, pricing: snapshot!.prices.explain(record.fact, record.agent), ...(isMissingUsage(record.fact) ? { missingUsage: true } : {}) }
       })
     } else {
       let groups = snapshot.groups.get(input.view)
@@ -76,8 +86,13 @@ export class UsageDetailCache {
         }
         groups = [...grouped.values()].sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id)); snapshot.groups.set(input.view, groups)
       }
-      count = groups.length; rows = groups.slice(offset, offset + limit)
+      const filtered = filter === 'missing'
+        ? groups.filter(row => row.unknownRecords > 0)
+        : filter === 'unpriced'
+          ? groups.filter(row => row.unpricedTokens > 0)
+          : groups
+      count = filtered.length; rows = filtered.slice(offset, offset + limit)
     }
-    return { query: input.query, totals: snapshot.totals, rows, records, count, nextCursor: offset + limit < count ? `${key}:${input.view}:${offset + limit}` : null, priceVersion: snapshot.priceVersion, snapshot: key }
+    return { query: input.query, totals: snapshot.totals, rows, records, count, nextCursor: offset + limit < count ? `${key}:${input.view}:${filter}:${offset + limit}` : null, priceVersion: snapshot.priceVersion, snapshot: key }
   }
 }

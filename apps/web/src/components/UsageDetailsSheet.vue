@@ -4,14 +4,14 @@ import ActionButton from './ActionButton.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, ExternalLink } from '@lucide/vue'
 import { BButton, BSheet, BSpinner, BSegmentedControl } from '@buddy-ui/vue'
-import type { UsageDetailGroup, UsageDetailPage, UsageQuery, UsageRecordDetail } from '@kona/shared/usage-dashboard'
+import type { UsageDetailFilter, UsageDetailGroup, UsageDetailPage, UsageQuery, UsageRecordDetail } from '@kona/shared/usage-dashboard'
 import { USAGE_AGENT_LABELS } from '@kona/shared/usage-dashboard'
 import { usageDollars, usageMoney, usageNumber } from '../usage-presentation'
 import AgentIcon from './AgentIcon.vue'
 const props = defineProps<{ query: UsageQuery; heading: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ session: [id: string] }>()
-const current = ref<UsageQuery>(props.query), view = ref<'models' | 'sessions' | 'records'>('models'), result = ref<UsageDetailPage | null>(null)
+const current = ref<UsageQuery>(props.query), view = ref<'models' | 'sessions' | 'records'>('models'), filter = ref<UsageDetailFilter>('all'), result = ref<UsageDetailPage | null>(null)
 const busy = ref(false), error = ref(''), selected = ref<UsageRecordDetail | null>(null)
 const trail = ref<{ query: UsageQuery; view: 'models' | 'sessions' | 'records'; title: string }[]>([]), title = ref('')
 const pageCursors = ref<(string | undefined)[]>([undefined]), pageIndex = ref(0)
@@ -24,7 +24,7 @@ watch([open, () => props.query], ([value], previous) => {
   revision++; busy.value = false; selected.value = null
   if (!value) return
   if (!previous?.[0]) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  current.value = { ...props.query }; title.value = props.heading; view.value = 'models'; trail.value = []
+  current.value = { ...props.query }; title.value = props.heading; view.value = 'models'; filter.value = 'all'; trail.value = []
   void load()
 }, { immediate: true })
 function restoreFocus(event: Event) { event.preventDefault(); if (returnFocus?.isConnected) returnFocus.focus() }
@@ -32,7 +32,7 @@ async function load(cursor?: string, position = 0) {
   const seq = ++revision; busy.value = true; error.value = ''; selected.value = null
   if (!cursor) { pageCursors.value = [undefined]; pageIndex.value = 0; result.value = null }
   try {
-    const data = await window.desktop!.usageDetails({ query: JSON.parse(JSON.stringify(current.value)), view: view.value, cursor, limit: 50 })
+    const data = await window.desktop!.usageDetails({ query: JSON.parse(JSON.stringify(current.value)), view: view.value, ...(filter.value !== 'all' ? { filter: filter.value } : {}), cursor, limit: 50 })
     if (!open.value || seq !== revision) return
     result.value = data; pageIndex.value = position
     if (cursor) pageCursors.value[position] = cursor
@@ -71,10 +71,13 @@ onUnmounted(() => { revision++ })
       <BButton v-if="selected.sessionId" size="sm" @click="emit('session',selected.sessionId); open = false"><ExternalLink aria-hidden="true" />{{ t('打开会话') }}</BButton>
     </template>
     <template v-else-if="result && !busy">
-      <BSegmentedControl v-model="view" :label="t('明细分组')" :options="[{ value: 'models', label: t('模型') }, { value: 'sessions', label: t('会话 / 汇总') }, { value: 'records', label: t('记录') }]" @update:model-value="load()" />
+      <div class="usage-detail-controls">
+        <BSegmentedControl v-model="view" :label="t('明细分组')" :options="[{ value: 'models', label: t('模型') }, { value: 'sessions', label: t('会话 / 汇总') }, { value: 'records', label: t('记录') }]" @update:model-value="load()" />
+        <BSegmentedControl v-model="filter" :label="t('记录筛选')" :options="[{ value: 'all', label: t('全部') }, { value: 'unpriced', label: t('未计价') }, { value: 'missing', label: t('用量缺失') }]" @update:model-value="load()" />
+      </div>
       <div class="usage-detail-list">
         <BButton v-for="row in result.rows" :key="row.id" variant="ghost" class="usage-detail-row" @click="drill(row)"><AgentIcon :agent="row.source ?? ''" /><span class="usage-detail-row-name"><strong>{{ row.label }}</strong><small>{{ USAGE_AGENT_LABELS[row.source ?? ''] ?? row.source }}{{ row.granularity && row.granularity !== 'request' ? ` · ${kinds[row.granularity]}` : '' }}</small></span><span class="usage-detail-row-values"><strong>{{ usageNumber(row.tokens) }}</strong><small>{{ usageMoney(row) }}</small></span><ChevronRight aria-hidden="true" /></BButton>
-        <BButton v-for="record in result.records" :key="record.id" variant="ghost" class="usage-detail-row" @click="selected = record"><AgentIcon :agent="record.source" /><span class="usage-detail-row-name"><strong>{{ stamp(record.at) }}</strong><small>{{ record.model ?? t('未知模型') }} · {{ kinds[record.granularity] }}</small></span><span class="usage-detail-row-values"><strong>{{ usageNumber(record.tokens) }}</strong><small>{{ record.pricing.costUsd === null ? t('尚未计价') : usageDollars(record.pricing.costUsd) }}</small></span><ChevronRight aria-hidden="true" /></BButton>
+        <BButton v-for="record in result.records" :key="record.id" variant="ghost" class="usage-detail-row" @click="selected = record"><AgentIcon :agent="record.source" /><span class="usage-detail-row-name"><strong>{{ stamp(record.at) }}</strong><small>{{ record.model ?? t('未知模型') }} · {{ kinds[record.granularity] }}{{ record.missingUsage ? ` · ${t('用量缺失')}` : '' }}</small></span><span class="usage-detail-row-values"><strong>{{ record.missingUsage && !record.tokens ? '—' : usageNumber(record.tokens) }}</strong><small>{{ record.pricing.costUsd === null ? t('尚未计价') : usageDollars(record.pricing.costUsd) }}</small></span><ChevronRight aria-hidden="true" /></BButton>
       </div>
       <p v-if="!result.count" class="usage-detail-muted">{{ t('当前筛选暂无用量记录。') }}</p>
     </template>
@@ -95,6 +98,7 @@ onUnmounted(() => { revision++ })
 .usage-detail-head p { margin: 5px 0 0; font-size: 12px; color: var(--au-text-secondary); }
 .usage-detail-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px; margin-bottom: 18px; border-radius: 12px; background: var(--au-surface-muted); font-variant-numeric: tabular-nums; }
 .usage-detail-summary > strong { font-size: 22px; }.usage-detail-summary small { font-size: 12px; color: var(--au-text-secondary); font-weight: 400; }
+.usage-detail-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .usage-detail-list { margin-top: 12px; }.usage-detail-row.au-button { width: 100%; display: flex; justify-content: flex-start; gap: 10px; min-height: 62px; padding: 12px 8px; border-radius: 8px; text-align: left; font-weight: 400; }
 .usage-detail-row > .agent-icon { width: 20px; height: 20px; flex: none; }.usage-detail-row > .lucide { width: 14px; flex: none; color: var(--au-text-tertiary); }
 .usage-detail-row-name { flex: 1; min-width: 0; }.usage-detail-row-name strong, .usage-detail-row-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
