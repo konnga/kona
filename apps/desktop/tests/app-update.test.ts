@@ -17,7 +17,7 @@ import {
 import { AppUpdaterService, type AutoUpdaterLike } from '@kona/desktop/main/app-updater'
 import { canSelfReplaceMacBundle, launchMacSelfReplace, resolveMacAppBundle } from '@kona/desktop/main/mac-self-replace'
 import { mergeReleaseArtifacts, mergeUpdateManifestObjects } from '../../../scripts/merge-update-manifests.mjs'
-import { composeReleaseNotes } from '../../../scripts/build-release-notes.mjs'
+import { composeReleaseNotes, hasSubstantiveReleaseNotes, validateTagReleaseNotes } from '../../../scripts/build-release-notes.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -441,6 +441,28 @@ test('selectLocalizedReleaseNotes picks active language section and strips downl
   const legacyBody = `### Downloads\n\n| OS | Arch |\n| --- | --- |\n| macOS | arm64 |\n\n> xattr -cr /Applications/Kona.app\n\nChecksums are included in \`SHA256SUMS.txt\`.\n\n## What's Changed\n* feat: add split panes\n\n**Full Changelog**: https://github.com/konnga/kona/compare/v0.1.0...v0.1.1`
   const legacyClean = selectLocalizedReleaseNotes(legacyBody, 'zh-CN')
   assert.equal(legacyClean, `## What's Changed\n* feat: add split panes`)
+})
+
+test('validateTagReleaseNotes requires annotated bilingual tag notes and hasSubstantiveReleaseNotes ignores boilerplate', () => {
+  assert.equal(validateTagReleaseNotes({ objectType: 'commit', tagNotes: 'chore(release): bump version to 0.1.4', tag: 'v0.1.4' }).ok, false)
+  assert.equal(validateTagReleaseNotes({ objectType: 'tag', tagNotes: 'Release v0.1.5', tag: 'v0.1.5' }).ok, false)
+  assert.equal(validateTagReleaseNotes({ objectType: 'tag', tagNotes: 'chore(release): bump version to 0.1.5', tag: 'v0.1.5' }).ok, false)
+  assert.equal(validateTagReleaseNotes({ objectType: 'tag', tagNotes: '<h3 id="cn-v0.1.5">中文更新日志</h3>\n\n- 新增功能', tag: 'v0.1.5' }).ok, false)
+  assert.equal(validateTagReleaseNotes({ objectType: 'tag', tagNotes: '<h3 id="cn-v0.1.5">中文更新日志</h3>\n\n<h3 id="en-v0.1.5">English Release Notes</h3>\n\n- Added feature', tag: 'v0.1.5' }).ok, false)
+
+  const htmlNotes = `<p align="center"><a href="#cn-v0.1.5">中文更新日志</a> · <a href="#en-v0.1.5">English Release Notes</a></p>\n\n<h3 id="cn-v0.1.5">中文更新日志</h3>\n\n- 新增功能\n\n---\n\n<h3 id="en-v0.1.5">English Release Notes</h3>\n\n- Added feature`
+  assert.deepEqual(validateTagReleaseNotes({ objectType: 'tag', tagNotes: htmlNotes, tag: 'v0.1.5' }), { ok: true, errors: [] })
+
+  const mdNotes = `## 中文\n\n- 新增功能\n\n## English\n\n- Added feature`
+  assert.deepEqual(validateTagReleaseNotes({ objectType: 'tag', tagNotes: mdNotes, tag: 'v0.1.5' }), { ok: true, errors: [] })
+
+  const dshNotes = `[中文](#cn-v0.1.5) | [English](#en-v0.1.5)\n\n<h3 id="cn-v0.1.5">新增功能</h3>\n\n- 新增功能\n\n### 体验优化\n\n- 优化体验\n\n<h3 id="en-v0.1.5">New Features</h3>\n\n- Added feature\n\n### Improvements\n\n- Improved UX`
+  assert.deepEqual(validateTagReleaseNotes({ objectType: 'tag', tagNotes: dshNotes, tag: 'v0.1.5' }), { ok: true, errors: [] })
+
+  assert.equal(hasSubstantiveReleaseNotes(''), false)
+  assert.equal(hasSubstantiveReleaseNotes('[中文](#cn-v0.1.5) | [English](#en-v0.1.5)\n\n**Full Changelog**: https://github.com/konnga/kona/compare/v0.1.4...v0.1.5'), false)
+  assert.equal(hasSubstantiveReleaseNotes(composeReleaseNotes({ authoredNotes: '', generatedNotes: '**Full Changelog**: https://github.com/konnga/kona/compare/v0.1.3...v0.1.4', previousTag: 'v0.1.3', tag: 'v0.1.4' })), false)
+  assert.equal(hasSubstantiveReleaseNotes(composeReleaseNotes({ authoredNotes: htmlNotes, generatedNotes: '', previousTag: 'v0.1.4', tag: 'v0.1.5' })), true)
 })
 
 test('AppUpdaterService uses ETag 304 for background checks, honors foreground cooldown, and retries transient failures', async () => {

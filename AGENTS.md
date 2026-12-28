@@ -11,6 +11,7 @@
 - Agent 的启动、协议、权限和持久化属于应用后台，不进入渲染进程或组件库。
 - 渲染进程保持 contextIsolation 与 sandbox，原生能力通过具名 preload 方法暴露。
 - 测试和构建按用户要求或具体变更的验证需要执行，不作为每次任务结束的固定步骤；界面改动查看桌面、窄屏和深色。新增 Agent 能力必须实际验证，不能用模拟响应宣称已接入。
+- 发布新版本必须使用带中英双语更新日志的 annotated tag（`git tag -a vX.Y.Z -F <notes.md>`，禁止轻量 tag），文案参考 DeepSeek-Harness 格式：顶部 `[中文](#cn-vX.Y.Z) | [English](#en-vX.Y.Z)`，正文按 `<h3 id="cn-vX.Y.Z">新增功能</h3>` / `### 体验优化` / `### 问题修复` 与 `<h3 id="en-vX.Y.Z">New Features</h3>` / `### Improvements` / `### Bug Fixes` 分节（仅保留有内容的分组，条目简洁单句）；推送前运行 `node scripts/build-release-notes.mjs --verify-tag vX.Y.Z` 校验。
 
 ## 开发决策记录
 
