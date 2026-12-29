@@ -1,3 +1,4 @@
+import { gitExecutable } from './executable'
 import { t } from '@kona/shared/i18n'
 import { spawn } from 'node:child_process'
 
@@ -16,7 +17,7 @@ function env(index?: string, nonInteractive = false, network = false): NodeJS.Pr
 export async function git(root: string, args: string[], index?: string, timeout = 15000, input?: Buffer, nonInteractive = false, options: { signal?: AbortSignal; network?: boolean; nativePathspecs?: boolean } = {}): Promise<Buffer> {
   if (options.signal?.aborted) throw new Error(t('Git 检查已取消。'))
   return new Promise((resolve, reject) => {
-    const child = spawn('git', ['--no-pager', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']), '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], { cwd: root, env: env(index, nonInteractive, options.network), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true })
+    const child = spawn(gitExecutable(), ['--no-pager', ...(options.nativePathspecs ? [] : ['--literal-pathspecs']), '-c', 'core.quotepath=false', '-c', 'color.ui=false', ...args], { cwd: root, env: env(index, nonInteractive, options.network), stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true })
     const chunks: Buffer[] = []; let size = 0, stderr = '', fault = '', missingGit = false, killTimer: ReturnType<typeof setTimeout> | undefined
     const kill = (signal: NodeJS.Signals) => { try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal); else child.kill(signal) } catch {} }
     const stop = (reason: string) => { if (fault) return; fault = reason; kill('SIGTERM'); killTimer = setTimeout(() => kill('SIGKILL'), 1000) }

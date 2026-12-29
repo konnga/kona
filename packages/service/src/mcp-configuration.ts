@@ -10,6 +10,7 @@ import type { McpConfigurationPlan, McpConfigurationRecovery, McpConfigurationRe
 import { readWorkspaceFile, saveWorkspaceFile } from './files'
 import { gitRoot } from './git/workspace'
 import { JsonProcess } from './agents/json-process'
+import { nodeExecPath } from './node-exec'
 import type { AgentCapabilities } from './agent-capabilities'
 const relativePath = '.codex/config.toml', limit = 1024 * 1024
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -57,7 +58,7 @@ export class McpConfiguration {
   private async patch(pending: Pending, cwd: string, text: string, path: string, mcpId: string, enabled: boolean) {
     if (pending.cancelled) throw new Error('cancelled')
     const source = import.meta.url.endsWith('.ts'), workerPath = fileURLToPath(new URL(source ? './capability-worker.ts' : './capability-worker.js', import.meta.url))
-    pending.worker = new JsonProcess(process.execPath, ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), workerPath], cwd, process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {})
+    pending.worker = new JsonProcess(nodeExecPath(), ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), workerPath], cwd, process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {})
     return pending.worker.request('toggle', { text, path, mcpId, enabled }, 'rpc', 20000)
   }
   prepareToggle(session: Session, requestId: string, revision: string, mcpId: string, enabled: boolean) {

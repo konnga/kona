@@ -30,6 +30,7 @@ export class SessionGitReader {
   private cache = new Map<string, { at: number; value?: SessionGit; pending?: Promise<SessionGit> }>()
   private jobs = new Map<AbortController, Promise<SessionGit>>()
   private closed = false
+  clear() { this.cache.clear() }
   invalidate(cwd: string) { this.cache.delete(cwd) }
   async close() { this.closed = true; for (const abort of this.jobs.keys()) abort.abort(); await Promise.allSettled(this.jobs.values()); this.cache.clear() }
   read(cwd: string, refresh = false): Promise<SessionGit> {

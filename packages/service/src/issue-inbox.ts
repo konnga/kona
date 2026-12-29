@@ -1,3 +1,4 @@
+import { gitExecutable } from './git/executable'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
@@ -135,15 +136,15 @@ export class IssueInboxService {
   private async resolveGitHubRepo(cwd: string): Promise<string | null> {
     const gitArgs = ['--no-replace-objects', '-c', 'core.fsmonitor=false']
     try {
-      const { stdout } = await exec('git', [...gitArgs, 'remote', 'get-url', 'origin'], { cwd, timeout: 5000, windowsHide: true })
+      const { stdout } = await exec(gitExecutable(), [...gitArgs, 'remote', 'get-url', 'origin'], { cwd, timeout: 5000, windowsHide: true })
       const repo = githubRepository(stdout.trim())
       if (repo) return repo
     } catch {}
     try {
-      const { stdout } = await exec('git', [...gitArgs, 'remote'], { cwd, timeout: 5000, windowsHide: true })
+      const { stdout } = await exec(gitExecutable(), [...gitArgs, 'remote'], { cwd, timeout: 5000, windowsHide: true })
       for (const name of stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean)) {
         try {
-          const res = await exec('git', [...gitArgs, 'remote', 'get-url', name], { cwd, timeout: 5000, windowsHide: true })
+          const res = await exec(gitExecutable(), [...gitArgs, 'remote', 'get-url', name], { cwd, timeout: 5000, windowsHide: true })
           const repo = githubRepository(res.stdout.trim())
           if (repo) return repo
         } catch {}

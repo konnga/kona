@@ -1,13 +1,26 @@
 import { t } from '@kona/shared/i18n'
 import { readFile, mkdir } from 'node:fs/promises'
-import { openSync, closeSync } from 'node:fs'
+import { openSync, closeSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { WebSocket } from 'ws'
 import type { ServiceDescriptor, ServiceNotice } from '@kona/shared/protocol'
 import type { TerminalStreamEvent } from '@kona/shared/terminal'
-import { readServiceHealth, RUNTIME_BUILD, RuntimeUpdateRequiredError, type RuntimeStatus, type ServiceHealth } from '@kona/shared/runtime'
+import { macElectronHelperPath, readServiceHealth, RUNTIME_BUILD, RuntimeUpdateRequiredError, type RuntimeStatus, type ServiceHealth } from '@kona/shared/runtime'
+
+export function serviceNodeExecPath(
+  execPath = process.execPath,
+  exists: (path: string) => boolean = existsSync,
+  platform: NodeJS.Platform = process.platform,
+  electron = Boolean(process.versions.electron),
+): string {
+  if (platform === 'darwin' && electron) {
+    const helper = macElectronHelperPath(execPath)
+    if (helper && exists(helper)) return helper
+  }
+  return execPath
+}
 
 const OLD_SERVICE_METHODS = new Set(['snapshot', 'sessions.get', 'sessions.stop', 'sessions.answer', 'sessions.rename', 'sessions.archive', 'sessions.changes', 'sessions.diff', 'native.stop', 'agents.cancel-model-check', 'terminal.list', 'terminal.read', 'terminal.write', 'terminal.resize', 'terminal.close'])
 // These stable v1 read requests can be attempted against older builds. An absent interface defers only that read.
@@ -158,7 +171,7 @@ export class ServiceClient {
     await mkdir(this.home, { recursive: true, mode: 0o700 })
     const log = openSync(join(this.home, 'service.log'), 'a', 0o600)
     const systemLocale = this.options.systemLocale?.().trim()
-    const child = spawn(this.options.executablePath ?? process.execPath, ['--max-old-space-size=512', this.options.servicePath ?? fileURLToPath(new URL('./service.js', import.meta.url))], {
+    const child = spawn(this.options.executablePath ?? serviceNodeExecPath(), ['--max-old-space-size=512', this.options.servicePath ?? fileURLToPath(new URL('./service.js', import.meta.url))], {
       env: {
         ...process.env,
         ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),

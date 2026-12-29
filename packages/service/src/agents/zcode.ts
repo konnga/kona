@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { Driver, type DriverEvent, type Launch } from './driver'
 import { fileToolTarget } from './approval-target'
 import { record, type Frame } from './json-process'
+import { nodeExecPath } from '../node-exec'
 import { ZcodeFrames } from './zcode-frames'
 import { zcodeModels, zcodeModelSelection } from './model-catalog'
 import { context, count, tokens } from '../session-usage'
@@ -67,7 +68,7 @@ export function zcodeLaunchSpec(
   }
   if (/\.(cjs|mjs|js)$/i.test(command)) {
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
-    return { command: process.execPath, args: [command, ...args], env }
+    return { command: nodeExecPath(), args: [command, ...args], env }
   }
   return { command, args, env }
 }

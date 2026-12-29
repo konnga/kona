@@ -11,6 +11,7 @@ import type { GitOperationAction, GitOperationPlan } from '@kona/shared/git-oper
 import type { AgentId, ServiceNotice, Session } from '@kona/shared/protocol'
 import type { Store } from '../store'
 import { SessionGitReader } from '../session-git'
+import { gitEnvironment, initializeGit } from './executable'
 import * as gitConflicts from './conflicts'
 import * as gitWorkspace from './workspace'
 import * as gitHistory from './history'
@@ -51,7 +52,19 @@ export class GitService {
   private readonly operationPlans = new Map<string, { sessionId: string; plan: OperationPlan }>()
   private readonly pushPlans = new Map<string, { sessionId: string; abort: AbortController; plan: PushPlan | undefined }>()
 
-  constructor(private readonly host: GitServiceHost) {}
+  constructor(private readonly host: GitServiceHost) { initializeGit(host.store) }
+
+  async environment(path?: string | null) {
+    const result = await gitEnvironment(this.host.store, path, () => {
+      if (this.writeCount) throw new Error(t('请等待 Git 操作完成。'))
+    })
+    if (path !== undefined) {
+      this.reader.clear()
+      this.forget(() => true)
+      this.host.changed({})
+    }
+    return result
+  }
 
   get writeCount(): number { return this.writes.size }
   /** Registers an external mutation under the shared Git write gate until it settles. */

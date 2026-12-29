@@ -2,6 +2,7 @@ import { t } from '@kona/shared/i18n'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { JsonProcess, record, textOf } from './json-process'
+import { nodeExecPath } from '../node-exec'
 import { piSdkEntry } from './pi-sdk'
 import { historyPage, listOffset, type NativeHistoryReader } from './native-history'
 import type { ChatItem } from '@kona/shared/protocol'
@@ -21,7 +22,7 @@ export class PiHistory implements NativeHistoryReader {
       if (this.closing) throw new Error(t('历史读取已关闭。'))
       const source = import.meta.url.endsWith('.ts')
       const path = fileURLToPath(new URL(source ? './pi-history-worker.ts' : './pi-history-worker.js', import.meta.url))
-      this.process = new JsonProcess(process.execPath, ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), path], this.cwd, { ...this.env, KONA_PI_HISTORY_SDK: sdk, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
+      this.process = new JsonProcess(nodeExecPath(), ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), path], this.cwd, { ...this.env, KONA_PI_HISTORY_SDK: sdk, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
       this.process.on('fault', () => this.process?.kill())
       return this.process
     })()

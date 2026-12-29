@@ -10,6 +10,7 @@ import type { WorkbuddyRuntimeCredential } from '@kona/shared/workbuddy-runtime'
 import type { DriverEvent, Launch } from './driver'
 import { AcpDriver } from './acp'
 import { record } from './json-process'
+import { nodeExecPath } from '../node-exec'
 import type { DesktopDiscoveryEnv } from './desktop-cli'
 
 const header = z.string().max(512).refine(value => !/[\r\n\0]/.test(value))
@@ -99,7 +100,7 @@ export function workbuddyLaunchSpec(
   const env: NodeJS.ProcessEnv = { ...extraEnv }
   if (isWorkbuddyDesktopCli(command) || isNodeScript(command)) {
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
-    return { command: process.execPath, args: [command, ...args], env }
+    return { command: nodeExecPath(), args: [command, ...args], env }
   }
   return { command, args, env }
 }

@@ -1,3 +1,4 @@
+import { gitExecutable } from './git/executable'
 import { execFile } from 'node:child_process'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -54,7 +55,7 @@ export class AttachedProjectsService {
       effectivePath = ws.cwd
       await this.governance.runWorktreeSetup(project.id, project.path, ws.cwd).catch(() => {})
       try {
-        const out = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ws.cwd, timeout: 6000, windowsHide: true })
+        const out = await exec(gitExecutable(), ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ws.cwd, timeout: 6000, windowsHide: true })
         branch = out.stdout.trim() || null
       } catch {}
     }

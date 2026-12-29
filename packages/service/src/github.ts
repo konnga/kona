@@ -1,3 +1,4 @@
+import { gitExecutable } from './git/executable'
 import { t } from '@kona/shared/i18n'
 import { spawn } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
@@ -66,7 +67,7 @@ export function cleanGitCredentialAccount(username: string): string | null {
 export function readGitCredential(cwd: string): Promise<GitCredential | null> {
   return new Promise(resolveCredential => {
     const child = spawn(
-      'git',
+      gitExecutable(),
       ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', 'credential.interactive=false', 'credential', 'fill'],
       {
         cwd,

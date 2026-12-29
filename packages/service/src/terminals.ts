@@ -9,6 +9,7 @@ import type { Terminal as HeadlessTerminal } from '@xterm/headless'
 import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
 import { GLOBAL_TERMINAL_SESSION_ID, type TerminalFrame, type TerminalInfo, type TerminalStreamEvent } from '@kona/shared/terminal'
 import { TERMINAL_HOST_SOURCE } from './terminal-host'
+import { nodeExecPath } from './node-exec'
 import { applyShellIntegration, parseOsc7Cwd, resolveTerminalShell } from './terminal-shell'
 import headless from '@xterm/headless'
 import serialize from '@xterm/addon-serialize'
@@ -158,7 +159,7 @@ export class Terminals {
     terminal.loadAddon(serializer as unknown as Parameters<HeadlessTerminal['loadAddon']>[0])
     const bundled = fileURLToPath(new URL('./native/node-pty/lib/index.js', import.meta.url))
     const hostEnv = { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), KONA_PTY_MODULE: existsSync(bundled) ? bundled : ptyRequire.resolve('node-pty') }
-    const child = spawn(process.execPath, ['-e', TERMINAL_HOST_SOURCE], { env: hostEnv, cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
+    const child = spawn(nodeExecPath(), ['-e', TERMINAL_HOST_SOURCE], { env: hostEnv, cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
     let readyResolve!: () => void, readyReject!: (error: Error) => void, closeResolve!: () => void
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject }), closed = new Promise<void>(resolve => { closeResolve = resolve })
     const entry: Entry = { info, scope, child, terminal, serializer, snapshot: null, explicitlyClosed: false, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }

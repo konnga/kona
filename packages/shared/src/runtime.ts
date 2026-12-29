@@ -35,6 +35,14 @@ export interface RuntimeStatus {
   activeTerminals?: number
 }
 
+export function macElectronHelperPath(execPath: string): string | null {
+  const match = /^(.*\/Contents)\/MacOS\/([^/]+)$/.exec(execPath)
+  if (!match) return null
+  const [, contentsDir, appName] = match
+  if (!contentsDir || !appName || appName.endsWith(' Helper') || contentsDir.includes('/Frameworks/')) return null
+  return `${contentsDir}/Frameworks/${appName} Helper.app/Contents/MacOS/${appName} Helper`
+}
+
 export function readServiceHealth(value: unknown, expectedPid: number): ServiceHealth | null {
   if (!value || typeof value !== 'object') return null
   const health = value as Record<string, unknown>

@@ -1,3 +1,4 @@
+import { gitExecutable } from './git/executable'
 import { t } from '@kona/shared/i18n'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -12,7 +13,7 @@ const exec = promisify(execFile)
 const untrackedPreviewLimit = 200000
 const compare = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames']
 async function git(cwd: string, args: string[]): Promise<string> {
-  const result = await exec('git', ['--no-pager', '--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { cwd, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } })
+  const result = await exec(gitExecutable(), ['--no-pager', '--literal-pathspecs', '-c', 'core.quotepath=false', ...args], { cwd, timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } })
   return result.stdout
 }
 export async function head(cwd: string): Promise<string | null> {

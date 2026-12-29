@@ -7,6 +7,7 @@ import type { SkillMarketItem, SkillMarketChoice, SkillMarketInspection } from '
 import type { CapabilityReport } from '@kona/shared/agent-capabilities'
 import type { CapabilityContext as Session } from '@kona/shared/agent-capabilities'
 import { JsonProcess } from './agents/json-process'
+import { nodeExecPath } from './node-exec'
 import { gitRoot } from './git/workspace'
 import { workbuddyHome } from './agents/workbuddy'
 interface ScanLease {
@@ -55,7 +56,7 @@ export class AgentCapabilities {
   private startWorker(cwd: string) {
     const source = import.meta.url.endsWith('.ts')
     const path = fileURLToPath(new URL(source ? './capability-worker.ts' : './capability-worker.js', import.meta.url))
-    return new JsonProcess(process.execPath, ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), path], cwd,
+    return new JsonProcess(nodeExecPath(), ['--max-old-space-size=256', ...(source ? ['--import', import.meta.resolve('tsx')] : []), path], cwd,
       process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {})
   }
   async inspect(session: Session, alive: boolean, includeResources = false): Promise<CapabilityReport> {

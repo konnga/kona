@@ -9,6 +9,7 @@ import type { CapabilityContext as Session } from '@kona/shared/agent-capabiliti
 import type { CapabilityChangePlan, CapabilityChangeResult, CapabilityEdit, CapabilityMutation, CapabilityRecovery, CapabilityTarget } from '@kona/shared/capability-management'
 import type { AgentCapabilities } from './agent-capabilities'
 import { JsonProcess } from './agents/json-process'
+import { nodeExecPath } from './node-exec'
 import { BatchConflict, buildCapabilityBatch, type ReadDependency } from './capability-batch'
 import type { CapabilityBatchInput } from '@kona/shared/capability-management'
 import { SKILL_IMPORT_LIMITS } from '@kona/shared/capability-management'
@@ -27,7 +28,7 @@ export class CapabilityManagement {
  private async worker(pending: Pending, cwd: string, params: Record<string,unknown>) {
   if(pending.cancelled||this.closed)throw new Error('cancelled')
   const source=import.meta.url.endsWith('.ts'),file=fileURLToPath(new URL(source?'./capability-worker.ts':'./capability-worker.js',import.meta.url))
-  pending.worker=new JsonProcess(process.execPath,['--max-old-space-size=256',...(source?['--import',import.meta.resolve('tsx')]:[]),file],cwd,process.versions.electron?{ELECTRON_RUN_AS_NODE:'1'}:{})
+  pending.worker=new JsonProcess(nodeExecPath(),['--max-old-space-size=256',...(source?['--import',import.meta.resolve('tsx')]:[]),file],cwd,process.versions.electron?{ELECTRON_RUN_AS_NODE:'1'}:{})
   try{return await pending.worker.request('manage',params,'rpc',20000)}finally{pending.worker.kill();await pending.worker.closed;delete pending.worker}
  }
  private begin<T>(session:Session,id:string, action:(pending:Pending)=>Promise<T>):Promise<T>{

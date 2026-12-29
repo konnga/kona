@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { nodeExecPath } from './node-exec'
 import type { AgentId, ChatItem, CreateSession, Session } from '@kona/shared/protocol'
 import type { SessionUsage } from '@kona/shared/session-metrics'
 import {
@@ -832,7 +833,7 @@ export class OrchestrationService {
   mcpConfig(): { command: string; args: string[]; env: Record<string, string> } {
     const scriptPath = fileURLToPath(new URL('./kona-orchestration-mcp.js', import.meta.url))
     return {
-      command: process.execPath,
+      command: nodeExecPath(),
       args: [scriptPath],
       env: {
         KONA_HOME: this.store.home,

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { JsonProcess } from './agents/json-process'
+import { nodeExecPath } from './node-exec'
 import { findExecutable } from './agents/catalog'
 import type { AgentId } from '@kona/shared/protocol'
 import type { AgentInstallPlan, AgentInstallStatus } from '@kona/shared/agent-install'
@@ -44,7 +45,7 @@ const runtime: InstallRuntime = {
   findNpm: () => findExecutable('npm'),
   async install({ plan, npm, staging, config, cache }, signal) {
     signal.throwIfAborted()
-    const proc = new JsonProcess(process.execPath, [npm, 'install', '--prefix', staging, '--userconfig', config,
+    const proc = new JsonProcess(nodeExecPath(), [npm, 'install', '--prefix', staging, '--userconfig', config,
       '--registry=https://registry.npmjs.org', '--no-audit', '--no-fund', '--no-package-lock',
       ...(plan.agentId === 'claude' ? [] : ['--ignore-scripts']), '--save-exact', `${plan.packageName}@${plan.version}`,
     ], staging, { ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), npm_config_cache: cache })
