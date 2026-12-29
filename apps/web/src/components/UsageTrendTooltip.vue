@@ -23,7 +23,7 @@ const total = computed(() => props.metric === 'cost' ? cost.value : usageNumber(
   <div class="usage-trend-tooltip" role="tooltip" :aria-label="t('{0} 用量明细', { 0: label })">
     <strong class="usage-trend-tooltip-date">{{ label }}</strong>
     <div class="usage-trend-tooltip-total">
-      <strong :title="metric === 'tokens' ? day.tokens.toLocaleString('en') : undefined">{{ total }}</strong>
+      <strong :aria-description="metric === 'tokens' ? day.tokens.toLocaleString('en') : undefined">{{ total }}</strong>
       <span>{{ metric === 'cost' ? t('预估费用') : day.estimatedTokens ? t('Token（含估算）') : day.unknownRecords ? t('已知 Token') : t('总 Token') }}</span>
       <span class="usage-trend-tooltip-secondary">{{ metric === 'cost' ? `${usageNumber(day.tokens)} Token` : cost }}</span>
     </div>
@@ -44,7 +44,7 @@ const total = computed(() => props.metric === 'cost' ? cost.value : usageNumber(
 </template>
 
 <style>
-.usage-trend-tooltip { z-index: 30; width: 288px; max-width: calc(100vw - 24px); padding: 14px; border: 1px solid var(--au-line); border-radius: 12px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; text-align: left; }
+.usage-trend-tooltip { z-index: 30; width: 288px; max-width: calc(100vw - 24px); padding: 14px; border: 1px solid var(--au-line); border-radius: 12px; background: var(--au-picker-surface, var(--au-surface)); color: var(--au-text); font-family: var(--au-font); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; text-align: left; user-select: none; pointer-events: none; }
 .usage-trend-tooltip-date { display: block; font-size: 13px; font-weight: 600; }
 .usage-trend-tooltip-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; margin-top: 8px; color: var(--au-text-secondary); }
 .usage-trend-tooltip-total > strong { color: var(--au-text); font-size: 25px; line-height: 1.2; letter-spacing: -.04em; }

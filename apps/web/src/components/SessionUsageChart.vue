@@ -8,6 +8,7 @@ const props = defineProps<{
   tokens: SessionTokens | null | undefined
   context?: SessionContext | null | undefined
   totalLabel?: string
+  outputRate?: { label: string; value: string } | null
   showContext?: boolean
   note?: string | null
 }>()
@@ -114,11 +115,11 @@ const barAccessibleLabel = computed(() => {
       <div class="usage-context-meta">
         <div class="usage-context-meta-head">
           <span class="usage-visual-title">{{ t('上下文窗口') }}</span>
-          <span v-if="contextRemaining !== null" class="usage-context-remain" :title="t('剩余 {0} token', { 0: exact(contextRemaining) })">
+          <span v-if="contextRemaining !== null" class="usage-context-remain" :aria-description="t('剩余 {0} token', { 0: exact(contextRemaining) })">
             {{ t('剩余') }} {{ compact(contextRemaining) }}
           </span>
         </div>
-        <div class="usage-context-ratio" :title="context ? `${exact(context.used)} / ${exact(context.limit)}` : undefined">
+        <div class="usage-context-ratio">
           <strong>{{ context ? compact(context.used) : '—' }}</strong>
           <span v-if="context?.limit">/ {{ compact(context.limit) }}</span>
           <span v-else-if="context">{{ t('上限未提供') }}</span>
@@ -134,7 +135,7 @@ const barAccessibleLabel = computed(() => {
         <span class="usage-visual-title">{{ totalLabel ?? t('累计 Token') }}</span>
         <span v-if="cacheHitRate" class="usage-cache-pill">{{ t('缓存命中') }} {{ cacheHitRate }}</span>
       </div>
-      <div class="usage-total-figure" :title="tokens ? `${exact(tokens.total)} token` : undefined">
+      <div class="usage-total-figure" :aria-description="tokens ? `${exact(tokens.total)} token` : undefined">
         <strong>{{ tokens ? compact(tokens.total) : '—' }}</strong>
         <span v-if="tokens" class="usage-total-exact">{{ exact(tokens.total) }} tok</span>
       </div>
@@ -198,7 +199,7 @@ const barAccessibleLabel = computed(() => {
                 :style="{ width: `${Math.max(2, seg.ratio * 100)}%` }"
               />
             </span>
-            <span class="usage-breakdown-val" :title="seg.missing ? t('未提供') : `${exact(seg.value)} token`">
+            <span class="usage-breakdown-val" :aria-description="seg.missing ? t('未提供') : `${exact(seg.value)} token`">
               {{ seg.missing ? t('未提供') : compact(seg.value) }}
             </span>
             <span class="usage-breakdown-pct">{{ seg.percent }}</span>
@@ -206,6 +207,10 @@ const barAccessibleLabel = computed(() => {
         </ul>
       </template>
       <p v-else class="usage-visual-empty">{{ t('尚未读取到 Token 用量。') }}</p>
+      <div v-if="outputRate" class="usage-visual-head">
+        <span class="usage-visual-title">{{ outputRate.label }}</span>
+        <span class="usage-breakdown-val">{{ outputRate.value }}</span>
+      </div>
     </section>
 
     <p v-if="note" class="usage-visual-note">{{ note }}</p>

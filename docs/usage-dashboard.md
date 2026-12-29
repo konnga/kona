@@ -8,15 +8,15 @@ Kona separates **historical token & spend analytics (Usage Dashboard)** from **l
 
 Open **Usage** in the sidebar to inspect total tokens, estimated cost, model requests, cache hit rate, an annual heatmap, daily/hourly stacked trends (split into uncached input, cache read, output, cache write, and unclassified), project model composition, multi-Agent collaboration token savings, and tool/model breakdowns.
 
-- **Filters & comparisons**: Switch between Today, 7d, 30d, and 90d or click any heatmap day for hourly drill-down; filter by multiple tools, projects, and **Local usage vs. Kona sessions**, with equal-length period-over-period deltas.
+- **Filters & comparisons**: Switch between Today, 7d, 30d, 90d, **All**, or a custom date range; click any heatmap day or multi-day trend bar for hourly drill-down; click any Agent, model, or project entry in the charts/lists to cross-filter the dashboard, or toggle **Local usage vs. Kona sessions**, with equal-length period-over-period deltas (hidden for All time).
 - **Multi-currency display**: Keeps native USD estimates alongside local currency conversions (defaults to OS region; configurable in **Settings → General**) using dated Frankfurter reference rates with a 30-day offline cache.
-- **Drill-down & custom pricing**: Click any chart segment or **Usage details** to inspect model/session/record rows and jump to linked sessions. Use **Adjust pricing** or **Settings → Usage & Pricing** to map model aliases or set custom USD/1M-token rates with live impact previews before recalculating history (vendor-reported costs always take precedence).
+- **Custom pricing**: Use **Settings → Usage & Pricing** to map model aliases or set custom USD/1M-token rates with live impact previews before recalculating history (vendor-reported costs always take precedence).
 
 ## Data Sources & Pricing Rules
 
-Includes **42 registered local sources** (full list in [`packages/shared/src/usage-sources.ts`](../packages/shared/src/usage-sources.ts)):
+Includes **39 registered local sources** (full list in [`packages/shared/src/usage-sources.ts`](../packages/shared/src/usage-sources.ts)):
 - **Kona native readers (7)**: Codex, Claude Code, Pi, DeepSeek Harness, WorkBuddy (CN / Intl), ZCode, Antigravity.
-- **IDEs, editors & CLIs (35)**: Cursor, Trae, GitHub Copilot, Gemini CLI, OpenCode, Kimi, Qwen Code, CodeBuddy, Kiro, Cline, Roo Code, Zed, Warp, Goose, Oh My Pi, Hermes, and more (adapted under MIT license; see [`NOTICE.md`](../packages/service/src/usage-adapters/NOTICE.md)).
+- **External AI coding agents & CLIs (32)**: Cursor, Trae, GitHub Copilot, Gemini CLI, OpenCode, Kimi, Qwen Code, CodeBuddy, Kiro, Cline, Roo Code, Goose, Oh My Pi, Hermes, and more (adapted under MIT license; see [`NOTICE.md`](../packages/service/src/usage-adapters/NOTICE.md)).
 
 - **Incremental & privacy-safe collection**: Runs in bounded worker processes with chunked resume for large (> 64 MB) JSONL logs. SQLite stores only timestamps, sources, models, projects, numeric counts, and file fingerprints—**never prompts, transcripts, API keys, or tool outputs**.
 - **Price catalog**: Bundles 507 standard text price entries ([`packages/service/src/usage-prices.json`](../packages/service/src/usage-prices.json)) and periodically refreshes covered vendors from Models.dev without uploading local usage. Estimates are reference-only and do not reflect subscription plans or provider discounts.

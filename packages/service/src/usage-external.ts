@@ -1,3 +1,4 @@
+import { gitExecutable } from './git/executable'
 import { t } from '@kona/shared/i18n'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -6,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { z } from 'zod'
 import { JsonProcess } from './agents/json-process'
+import { nodeExecPath } from './node-exec'
 import { UsageStore, type IndexedUsageFile, type UsageRoot } from './usage-store'
 import { USAGE_SOURCE_LABELS, USAGE_SOURCES } from '@kona/shared/usage-sources'
 import { usageHash } from './usage-parsers'
@@ -53,7 +55,7 @@ export class ExternalUsageCollector {
           if (!child?.alive) {
             const source = import.meta.url.endsWith('.ts') ? './usage-adapter-worker.ts' : './usage-adapter-worker.js'
             const path = fileURLToPath(new URL(source, import.meta.url))
-            child = new JsonProcess(process.execPath, source.endsWith('.ts') ? ['--max-old-space-size=256', '--import', createRequire(import.meta.url).resolve('tsx'), path] : ['--max-old-space-size=256', path], this.home, { TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
+            child = new JsonProcess(nodeExecPath(), source.endsWith('.ts') ? ['--max-old-space-size=256', '--import', createRequire(import.meta.url).resolve('tsx'), path] : ['--max-old-space-size=256', path], this.home, { KONA_USAGE_GIT: gitExecutable(), TMPDIR: scratch, TMP: scratch, TEMP: scratch, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) })
             child.on('fault', () => child?.kill()); this.children.add(child)
           }
           this.last.set(root.agent, Date.now())
@@ -73,7 +75,7 @@ export class ExternalUsageCollector {
               if (!file) { file = { nativeId: `adapter:${id}`, cwd: '', projectLabel: project, parentId: null, facts: [], issues: [] }; files.set(id, file) }
               const measured = tokens(row.input + row.cacheRead + row.cacheWrite, row.output + row.reasoning, row.knownCacheRead ? row.cacheRead : null, row.knownCacheWrite ? row.cacheWrite : null)
               if (!measured) throw new Error('invalid token arithmetic')
-              file.facts.push({ id: usageHash([row.at, row.model, project, row.collector]), nativeId: file.nativeId, at, model: row.model && row.model !== 'unknown' ? row.model : null, granularity: 'aggregate', tokens: root.agent === 'warp' ? null : measured, ...(root.agent === 'warp' ? { totalOnly: measured.total } : {}), requests: row.requests, requestsComplete: row.requestsComplete, reasoning: row.reasoning,
+              file.facts.push({ id: usageHash([row.at, row.model, project, row.collector]), nativeId: file.nativeId, at, model: row.model && row.model !== 'unknown' ? row.model : null, granularity: 'aggregate', tokens: measured, requests: row.requests, requestsComplete: row.requestsComplete, reasoning: row.reasoning,
                 ...(['qwenwork', 'kiro'].includes(root.agent) ? { estimated: true } : {}), ...(row.reportedCostUsd !== undefined ? { reportedCostUsd: row.reportedCostUsd } : {}) })
             }
             this.store.replaceDatabase(root, [...files].map(([id, file]) => ({ path: `database:${id}`, file })), String(Date.now()))

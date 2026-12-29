@@ -84,12 +84,6 @@ try {
   for (const [name, viewport, scheme] of [['desktop', { width: 1440, height: 960 }, 'light'], ['dark', { width: 1280, height: 900 }, 'dark'], ['narrow', { width: 390, height: 844 }, 'dark']]) {
     await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: scheme })
     await expect(panel.getByRole('heading', { name: '用量', exact: true })).toBeVisible()
-    const sections = panel.getByRole('radiogroup', { name: '用量分区' })
-    const position = await sections.boundingBox()
-    await sections.getByRole('radio', { name: '效能基准' }).click()
-    await expect(panel.locator('.benchmark-panel')).toBeVisible()
-    assert.deepEqual(await sections.boundingBox(), position, 'section switch must stay next to the heading')
-    await sections.getByRole('radio', { name: '用量统计' }).click()
     await expect(weekOption).toBeChecked()
     await expect(range).toBeInViewport()
     await expect(panel.locator('.usage-metric')).toHaveCount(4)

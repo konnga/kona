@@ -193,6 +193,55 @@ test('Antigravity model selection keeps Orchestrator variants distinct while str
  parser.line(JSON.stringify({type:'PLANNER_RESPONSE',created_at:new Date(now+1).toISOString(),content:'ijkl'}))
  assert.deepEqual(parser.finish().facts.map(f=>f.model),['gemini-helium','orchestrator-neon','orchestrator-carbon'])
 })
+test('Antigravity native PLANNER_RESPONSE records exact tokens, canonical model IDs, and skips placeholder models', () => {
+ const parser = new UsageParser('antigravity', { nativeId: 'native-agy', cwd: '' })
+ parser.line(JSON.stringify({ type: 'USER_SETTINGS_CHANGE', created_at: new Date(now - 5).toISOString(), content: 'The user changed setting `Model Selection` from None to Gemini Neon (High).' }))
+ parser.line(JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 1, created_at: new Date(now - 4).toISOString(), model: 'gemini-4-neon-high', input_tokens: 2000, cache_read_tokens: 15000, output_tokens: 300 }))
+ parser.line(JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 2, created_at: new Date(now - 3).toISOString(), model: 'gemini-helium-high', input_tokens: 1000, cache_read_tokens: 4000, output_tokens: 100 }))
+ parser.line(JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 3, created_at: new Date(now - 2).toISOString(), model: 'gemini-4-carbon-high', input_tokens: 500, cache_read_tokens: 2000, output_tokens: 50 }))
+ parser.line(JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 4, created_at: new Date(now - 1).toISOString(), model: 'gemini-4-hydrogen-tiered-high', input_tokens: 400, cache_read_tokens: 0, output_tokens: 100 }))
+ parser.line(JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: 5, created_at: new Date(now).toISOString(), model: 'MODEL_PLACEHOLDER_M556', input_tokens: 100, cache_read_tokens: 200, output_tokens: 20 }))
+ const facts = parser.finish().facts
+ assert.deepEqual(facts.map(f => f.model), ['gemini-4-neon', 'gemini-helium', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-hydrogen'])
+ assert.deepEqual(facts.map(f => f.tokens!.total), [17300, 5100, 2550, 500, 320])
+ assert.deepEqual(facts.map(f => f.tokens!.input), [17000, 5000, 2500, 400, 300])
+ assert.deepEqual(facts.map(f => f.tokens!.cacheRead), [15000, 4000, 2000, 0, 200])
+ assert.equal(facts.some(f => f.estimated), false)
+ const fallback = new UsageParser('antigravity', { nativeId: 'old-agy', cwd: '' })
+ fallback.line(JSON.stringify({ type: 'USER_SETTINGS_CHANGE', created_at: new Date(now - 1).toISOString(), content: 'The user changed setting `Model Selection` from None to Gemini Neon (High).' }))
+ fallback.line(JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: new Date(now).toISOString(), content: 'abcd' }))
+ const fallbackFact = fallback.finish().facts[0]!
+ assert.equal(fallbackFact.model, 'gemini-4-neon')
+ assert.equal(fallbackFact.estimated, true)
+})
+test('aggregateDashboard supports all-time (days: 0) and custom startDate/endDate ranges', () => {
+ const d1 = Date.parse('2026-10-01T12:00:00Z')
+ const d2 = Date.parse('2026-12-10T12:00:00Z')
+ const d3 = Date.parse('2026-12-20T12:00:00Z')
+ const file = {
+  path: '/logs/a.jsonl',
+  source: { ...base, agent: 'codex' },
+  nativeId: 's1',
+  cwd: '/project',
+  parentId: null,
+  issues: [],
+  updatedAt: d3,
+  facts: [
+   { id: 'f1', nativeId: 's1', at: d1, model: 'gpt-5', tokens: { input: 10, output: 5, total: 15, cacheRead: 0, cacheWrite: 0 }, requests: 1 },
+   { id: 'f2', nativeId: 's1', at: d2, model: 'gpt-5', tokens: { input: 20, output: 10, total: 30, cacheRead: 0, cacheWrite: 0 }, requests: 1 },
+   { id: 'f3', nativeId: 's1', at: d3, model: 'gpt-5', tokens: { input: 40, output: 20, total: 60, cacheRead: 0, cacheWrite: 0 }, requests: 1 },
+  ],
+ }
+ const all = aggregateDashboard({ days: 0, timeZone: 'UTC' }, [file], [], [], [], d3)
+ assert.equal(all.from, '2026-10-01')
+ assert.equal(all.to, '2026-12-20')
+ assert.equal(all.totals.tokens, 105)
+ assert.equal(all.comparison.previous.tokens, 0)
+ const custom = aggregateDashboard({ days: 7, timeZone: 'UTC', startDate: '2026-12-09', endDate: '2026-12-11' }, [file], [], [], [], d3)
+ assert.equal(custom.from, '2026-12-09')
+ assert.equal(custom.to, '2026-12-11')
+ assert.equal(custom.totals.tokens, 30)
+})
 test('Antigravity collection selects canonical transcripts and removes indexed full/chunk mirrors', async () => {
  const home = mkdtempSync(join(tmpdir(), 'kona-antigravity-mirrors-'))
  const root = { ...base, agent: 'antigravity', path: join(home, 'brain') }

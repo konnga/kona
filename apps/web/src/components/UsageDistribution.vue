@@ -2,13 +2,21 @@
 import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { BButton, BSegmentedControl, useBContext } from '@buddy-ui/vue'
-import type { UsageGroup } from '@kona/shared/usage-dashboard'
+import { canonicalUsageAgent, type UsageGroup } from '@kona/shared/usage-dashboard'
 import { usageAmount, usageColors, usageMoney } from '../usage-presentation'
 import AgentIcon from './AgentIcon.vue'
 import UsageModelIcon from './UsageModelIcon.vue'
 
-const props = defineProps<{ title: string; category: string; rows: UsageGroup[]; agents?: boolean }>()
-const emit = defineEmits<{ detail: [row: UsageGroup] }>()
+const props = defineProps<{ title: string; category: string; rows: UsageGroup[]; agents?: boolean; selectedIds?: readonly string[] }>()
+const emit = defineEmits<{ select: [row: UsageGroup] }>()
+const isSelected = (id: string) => {
+  if (!props.selectedIds?.length) return false
+  if (props.agents) {
+    const canonical = canonicalUsageAgent(id)
+    return props.selectedIds.some(selected => canonicalUsageAgent(selected) === canonical)
+  }
+  return props.selectedIds.includes(id)
+}
 const metric = ref('tokens'), expanded = ref(false)
 const provider = useBContext()
 const surfaceAttributes = computed(() => ({ 'data-layout': provider.layout.value, 'data-theme': provider.theme.value, 'data-material': provider.material.value }))
@@ -26,8 +34,8 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
   const width = popup?.offsetWidth || Math.min(240, window.innerWidth - 24), height = popup?.offsetHeight || 70
   const x0 = event instanceof PointerEvent ? event.clientX : box.left + box.width / 2
   const y0 = event instanceof PointerEvent ? event.clientY : box.top
-  const x = Math.max(width / 2 + 12, Math.min(x0, window.innerWidth - width / 2 - 12))
-  const y = Math.max(12, Math.min(y0 + height + 20 > window.innerHeight ? y0 - height - 10 : y0 + 10, window.innerHeight - height - 12))
+  const x = Math.round(Math.max(width / 2 + 12, Math.min(x0, window.innerWidth - width / 2 - 12)))
+  const y = Math.round(Math.max(12, Math.min(y0 + height + 20 > window.innerHeight ? y0 - height - 10 : y0 + 10, window.innerHeight - height - 12)))
   hovered.value = { row, x, y }
 }
 </script>
@@ -50,9 +58,10 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
           :key="row.id"
           variant="ghost"
           class="usage-distribution-row"
-          :title="row.label"
-          :aria-label="t('查看 {0} 用量明细', { 0: row.label })"
-          @click="emit('detail', row)"
+          :data-selected="isSelected(row.id) || undefined"
+          :aria-pressed="isSelected(row.id)"
+          :aria-label="row.label"
+          @click="emit('select', row)"
         >
           <span class="usage-distribution-name">
             <AgentIcon v-if="agents" :agent="row.id" /><UsageModelIcon v-else :model="row.id" />
@@ -64,7 +73,7 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
       </div>
     </div>
     <BButton v-if="rows.length > 6" variant="ghost" size="sm" class="usage-show-more" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? t('收起') : t('查看全部（{0}）', { 0: rows.length }) }}</BButton>
-    <Teleport to=".usage-dashboard">
+    <Teleport to="body">
       <div v-if="hovered" class="usage-distribution-hover-card" v-bind="surfaceAttributes" :style="tooltipStyle" role="tooltip">
         <span class="usage-distribution-hover-mark" :style="{ background: hovered.row.color }" />
         <span class="usage-distribution-hover-label"><AgentIcon v-if="agents" :agent="hovered.row.id" /><UsageModelIcon v-else :model="hovered.row.id" />{{ hovered.row.label }}</span>
@@ -79,7 +88,7 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 .usage-composition i { display: block; min-width: 0; height: 100%; border-right: 1px solid var(--au-surface); }
 .usage-composition i { cursor: default; }
 .usage-composition i:focus-visible { outline: 2px solid var(--au-focus); outline-offset: -2px; }
-.usage-distribution-hover-card { position: fixed; z-index: 100; display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 11px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-surface-raised); color: var(--au-text); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.usage-distribution-hover-card { position: fixed; z-index: 100; display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 11px; border: 1px solid var(--au-line); border-radius: 10px; background: var(--au-picker-surface, var(--au-surface)); color: var(--au-text); font-family: var(--au-font); box-shadow: var(--au-shadow); font-size: 12px; font-variant-numeric: tabular-nums; user-select: none; pointer-events: none; }
 .usage-distribution-hover-mark { width: 8px; height: 8px; border-radius: 50%; }
 .usage-distribution-hover-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .usage-distribution-hover-card > strong { font-weight: 550; }
@@ -89,6 +98,8 @@ function showTooltip(event: PointerEvent | FocusEvent, row: UsageGroup & { color
 .usage-distribution-header > :nth-child(n+2) { text-align: right; }
 .usage-distribution-rows { display: flex; flex-direction: column; gap: 2px; margin-inline: -10px; }
 .usage-distribution-row.au-button { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 86px 60px; align-items: center; gap: 12px; min-height: 42px; padding: 8px 10px; border-radius: 8px; justify-content: stretch; text-align: left; font-size: inherit; font-weight: 400; color: var(--au-text); }
+.usage-distribution-row.au-button[data-selected] { background: var(--au-selection-surface); font-weight: 550; }
+.usage-distribution-row.au-button[data-selected] .usage-distribution-name > span:last-child { color: var(--au-accent); }
 .usage-distribution-name { display: flex; align-items: center; gap: 8px; min-width: 0; --au-icon-size: 16px; }
 .usage-distribution-name > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .usage-distribution-value { text-align: right; color: var(--au-text-secondary); white-space: nowrap; }

@@ -8,7 +8,7 @@ const rawReference=process.env.KONA_USAGE_REFERENCE_ROOT?.trim()
 if(!rawReference)throw new Error('Set KONA_USAGE_REFERENCE_ROOT to the local reference package directory.')
 const reference=resolve(rawReference),root=process.cwd()
 const work=await mkdtemp(join(tmpdir(),'kona-format-contracts-'))
-const suites=['p0-parsers','p1-parsers','p2-parsers','longtail-parsers','warp','qwenwork','teleagent','kinetaios','pi-desktop','deveco','wps-comate','codearts-agent','minimax-code','cursor','trae-account-usage','qoder-trae-collectors']
+const suites=['p0-parsers','p1-parsers','p2-parsers','longtail-parsers','qwenwork','teleagent','kinetaios','pi-desktop','deveco','codearts-agent','minimax-code','cursor','trae-account-usage','qoder-trae-collectors']
 const report={date:new Date().toISOString(),referenceCommit:'6bf7eaf6b489c2dec4dfabc479f59ac40bb08ca9',evidence:'reference fixture contracts with Kona format modules overlaid; not live source verification',passed:false,suites,tests:0}
 async function run(command,args){return await new Promise((accept,reject)=>{let output='';const child=spawn(command,args,{cwd:work,env:{...process.env,TMPDIR:join(work,'tmp'),TMP:join(work,'tmp'),TEMP:join(work,'tmp')},stdio:['ignore','pipe','pipe'],shell:false});child.stdout.on('data',data=>{output+=data;if(output.length>2e6)child.kill()});child.stderr.on('data',data=>{output+=data});child.on('error',reject);child.on('close',code=>code===0?accept(output):reject(new Error(output.slice(-12000))))})}
 try{

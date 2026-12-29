@@ -13,7 +13,6 @@ const openDay = ref(''), focused = ref('')
 const compact = ref(window.innerWidth < 768)
 const weekdays = liveI18n(() => ([t('一'), t('二'), t('三'), t('四'), t('五'), t('六'), t('日')]))
 const heading = (id: string) => t('{0} · 周{1}', { 0: id, 1: weekdays[(new Date(`${id}T12:00:00Z`).getUTCDay() + 6) % 7] })
-const activeDays = computed(() => props.days.filter(day => day.tokens > 0).length)
 const maximum = computed(() => Math.max(1, ...props.days.map(day => day.tokens)))
 const byDay = computed(() => new Map(props.days.map(day => [day.id, day])))
 const weeks = computed(() => {
@@ -26,7 +25,59 @@ const weeks = computed(() => {
   }))
 })
 const grid = computed(() => weekdays.map((label, day) => ({ label, cells: weeks.value.map((week, column) => ({ index: day * weeks.value.length + column, day: week.days[day] })) })))
-const monthLabels = computed(() => weeks.value.map((week, index) => index === 0 || week.id.slice(0, 7) !== weeks.value[index - 1]?.id.slice(0, 7) ? t('{0}月', { 0: Number(week.id.slice(5, 7)) }) : ''))
+const monthLabels = computed(() => {
+  let lastLabel = -10
+  return weeks.value.map((week, index) => {
+    if (index !== 0 && (week.id.slice(0, 7) === weeks.value[index - 1]?.id.slice(0, 7) || index - lastLabel < 3)) return ''
+    lastLabel = index
+    return t('{0}月', { 0: Number(week.id.slice(5, 7)) })
+  })
+})
+const summary = computed(() => {
+  const ordered = [...props.days].sort((a, b) => a.id.localeCompare(b.id))
+  let totalTokens = 0, activeCount = 0, maxStreak = 0, streak = 0, previousActive = '', maxStart = '', maxEnd = '', streakStart = '', peakTokens = 0, peakDate = ''
+  for (const day of ordered) {
+    totalTokens += day.tokens
+    if (day.tokens > 0) {
+      activeCount++
+      streak = previousActive && Date.parse(`${day.id}T12:00:00Z`) - Date.parse(`${previousActive}T12:00:00Z`) === 86400000 ? streak + 1 : 1
+      previousActive = day.id
+      if (day.tokens > peakTokens) { peakTokens = day.tokens; peakDate = day.id }
+      if (streak === 1) streakStart = day.id
+      if (streak > maxStreak) { maxStreak = streak; maxStart = streakStart; maxEnd = day.id }
+    } else {
+      streak = 0
+      previousActive = ''
+    }
+  }
+  let cursor = ordered.length - 1
+  if (
+    cursor > 0
+    && ordered[cursor]!.tokens <= 0
+    && Date.parse(`${ordered[cursor]!.id}T12:00:00Z`) - Date.parse(`${ordered[cursor - 1]!.id}T12:00:00Z`) === 86400000
+  ) {
+    cursor--
+  }
+  let currentStreak = 0, currentEnd = ''
+  for (let i = cursor; i >= 0; i--) {
+    const day = ordered[i]!
+    if (day.tokens <= 0) break
+    if (currentEnd && Date.parse(`${currentEnd}T12:00:00Z`) - Date.parse(`${day.id}T12:00:00Z`) !== 86400000) break
+    currentStreak++
+    currentEnd = day.id
+  }
+  return {
+    activeCount,
+    dailyAverage: activeCount ? Math.round(totalTokens / activeCount) : 0,
+    currentStreak,
+    maxStreak,
+    maxStart,
+    maxEnd,
+    peakTokens,
+    peakDate,
+  }
+})
+const shortDate = (iso: string) => iso ? `${Number(iso.slice(5, 7))}/${iso.slice(8, 10)}` : ''
 const active = computed(() => byDay.value.get(openDay.value))
 const modelRows = computed(() => {
   const models = active.value?.models ?? []
@@ -86,7 +137,10 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 
 <template>
   <section ref="root" class="usage-card usage-heatmap" :aria-label="t('活跃记录')">
-    <div class="usage-card-heading"><h2>{{ t('活跃记录') }}<span class="usage-period">{{ t('近一年') }}</span></h2><span class="usage-quiet">{{ activeDays }} {{ t('天有用量') }}</span></div>
+    <div class="usage-card-heading">
+  <h2>{{ t('活跃记录') }}<span class="usage-period">{{ t('近一年') }}</span></h2>
+  <div class="usage-calendar-intensity" aria-hidden="true"><span>{{ t('少') }}</span><i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" /><span>{{ t('多') }}</span></div>
+</div>
     <p v-if="error" role="status" class="usage-empty">{{ error }}</p>
     <BSpinner v-else-if="!days.length && loading" :label="t('正在读取活跃记录')" />
     <BScrollArea v-else ref="scroll" :label="t('每日活跃用量')" orientation="horizontal" class="usage-calendar-scroll">
@@ -100,12 +154,12 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
               <template #trigger><button type="button" class="usage-calendar-cell" :data-cell="cell.index" :data-usage-date="cell.day.id" :data-selected="selectedDate === cell.day.id || undefined" :data-tokens="cell.day.tokens" :tabindex="focused === cell.day.id ? 0 : -1" :aria-label="`${heading(cell.day.id)}，${usageAmount(cell.day)} Token`" :style="{ background: color(cell.day) }" @click="!compact && select(cell.day.id)" @focus="focus($event, cell.day.id)" @keydown="navigate($event, cell.day)" /></template>
               <template v-if="active">
                 <h3 class="usage-day-heading">{{ heading(active.id) }}</h3>
-                <div class="usage-day-total"><strong>{{ usageAmount(active) }}</strong><span>{{ active.estimatedTokens ? t('Token（含估算）') : active.unknownRecords ? t('已知 Token') : t('总 Token') }}</span><span class="usage-day-cost" :title="t('预估费用 · {0}% Token 可计价', { 0: active.tokens ? Math.round(active.pricedTokens / active.tokens * 100) : 0 })">{{ !active.records ? usageDollars(0) : usageMoney(active) }}</span></div>
+                <div class="usage-day-total"><strong>{{ usageAmount(active) }}</strong><span>{{ active.estimatedTokens ? t('Token（含估算）') : active.unknownRecords ? t('已知 Token') : t('总 Token') }}</span><span class="usage-day-cost" :aria-description="t('预估费用 · {0}% Token 可计价', { 0: active.tokens ? Math.round(active.pricedTokens / active.tokens * 100) : 0 })">{{ !active.records ? usageDollars(0) : usageMoney(active) }}</span></div>
                 <div class="usage-day-metrics"><span>{{ usageRequests(active) }}</span><span>{{ usageCacheRate(active) }}</span></div>
                 <div v-if="active.tokens" class="usage-day-composition" aria-hidden="true"><i v-for="model in modelRows" :key="model.id" :style="{ width: `${model.tokens / active.tokens * 100}%`, background: model.color }" /></div>
                 <table v-if="modelRows.length" class="usage-day-table" :aria-label="t('当日模型 Token 构成')">
                   <thead><tr><th scope="col">{{ t('模型') }}</th><th scope="col">Token</th><th scope="col">{{ t('占比') }}</th></tr></thead>
-                  <tbody><tr v-for="model in modelRows" :key="model.id"><th scope="row"><span><UsageModelIcon v-if="!model.other" :model="model.id" /><i v-else :style="{ background: model.color }" /><span :title="model.label">{{ model.label }}</span></span></th><td>{{ model.unknown ? '—' : usageNumber(model.tokens) }}</td><td>{{ active.tokens && !model.unknown ? `${(model.tokens / active.tokens * 100).toFixed(1)}%` : '—' }}</td></tr></tbody>
+                  <tbody><tr v-for="model in modelRows" :key="model.id"><th scope="row"><span><UsageModelIcon v-if="!model.other" :model="model.id" /><i v-else :style="{ background: model.color }" /><span>{{ model.label }}</span></span></th><td>{{ model.unknown ? '—' : usageNumber(model.tokens) }}</td><td>{{ active.tokens && !model.unknown ? `${(model.tokens / active.tokens * 100).toFixed(1)}%` : '—' }}</td></tr></tbody>
                 </table>
                 <p v-else class="usage-day-note">{{ t('当日暂无用量记录') }}</p>
                 <p v-if="active.unpricedTokens" class="usage-day-note">{{ usageNumber(active.unpricedTokens) }} {{ t('Token 尚未计价') }}</p>
@@ -117,7 +171,28 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
         </template>
       </div>
     </BScrollArea>
-    <div class="usage-calendar-intensity" aria-hidden="true"><span>{{ t('少') }}</span><i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" /><span>{{ t('多') }}</span></div>
+    <div v-if="days.length" class="usage-calendar-summary">
+      <div class="usage-calendar-stat">
+        <span class="usage-calendar-stat-label">{{ t('活跃天数') }}</span>
+        <div class="usage-calendar-stat-value"><strong>{{ summary.activeCount }}</strong><span>/ {{ t('{0} 天', { 0: days.length }) }}</span></div>
+      </div>
+      <div class="usage-calendar-stat">
+        <span class="usage-calendar-stat-label">{{ t('当前连续天数') }}</span>
+        <div class="usage-calendar-stat-value"><strong>{{ t('{0} 天', { 0: summary.currentStreak }) }}</strong></div>
+      </div>
+      <div class="usage-calendar-stat">
+        <span class="usage-calendar-stat-label">{{ t('最长连续天数') }}</span>
+        <div class="usage-calendar-stat-value"><strong>{{ t('{0} 天', { 0: summary.maxStreak }) }}</strong><span v-if="summary.maxStreak">{{ shortDate(summary.maxStart) }} – {{ shortDate(summary.maxEnd) }}</span></div>
+      </div>
+      <div class="usage-calendar-stat">
+        <span class="usage-calendar-stat-label">{{ t('日均') }}</span>
+        <div class="usage-calendar-stat-value"><strong>{{ summary.activeCount ? usageNumber(summary.dailyAverage) : '—' }}</strong></div>
+      </div>
+      <div class="usage-calendar-stat">
+        <span class="usage-calendar-stat-label">{{ t('最活跃的一天') }}</span>
+        <div class="usage-calendar-stat-value"><strong>{{ summary.peakTokens ? usageNumber(summary.peakTokens) : '—' }}</strong><span v-if="summary.peakDate">{{ shortDate(summary.peakDate) }}</span></div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -130,8 +205,29 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 .usage-calendar-cell:focus-visible { outline: 2px solid var(--au-accent); outline-offset: 1px; }
 .usage-calendar-month { overflow: visible; height: 18px; white-space: nowrap; }
 .usage-calendar-month, .usage-calendar-weekday { font-size: 12px; line-height: 12px; color: var(--au-text-secondary); }
-.usage-calendar-intensity { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding-top: 12px; color: var(--au-text-secondary); font-size: 12px; }
-.usage-calendar-intensity i { display: block; width: 9px; height: 9px; border-radius: 2px; }
+.usage-calendar-intensity { display: flex; justify-content: flex-end; align-items: center; gap: 4px; color: var(--au-text-secondary); font-size: 12px; }
+.usage-calendar-intensity i { display: block; width: 10px; height: 10px; border-radius: 3px; }
+.usage-calendar-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 18px; font-variant-numeric: tabular-nums; }
+.usage-calendar-stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding-inline: 12px; }
+.usage-calendar-stat:first-child { padding-inline-start: 0; }
+.usage-calendar-stat:last-child { padding-inline-end: 0; }
+.usage-calendar-stat + .usage-calendar-stat { border-inline-start: 1px solid var(--au-line); }
+.usage-calendar-stat-label { font-size: 12px; line-height: 1.3; color: var(--au-text-secondary); white-space: nowrap; }
+.usage-calendar-stat-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; line-height: 1.25; }
+.usage-calendar-stat-value strong { font-size: 15px; font-weight: 650; letter-spacing: -.01em; color: var(--au-text); white-space: nowrap; }
+.usage-calendar-stat-value span { font-size: 12px; color: var(--au-text-secondary); white-space: nowrap; }
+@container (max-width: 760px) {
+  .usage-calendar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .usage-calendar-stat { padding-inline: 0; }
+  .usage-calendar-stat + .usage-calendar-stat { border-inline-start: 0; }
+  .usage-calendar-stat:nth-child(even) { border-inline-start: 1px solid var(--au-line); padding-inline-start: 16px; }
+}
+@media (max-width: 767px) {
+  .usage-calendar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .usage-calendar-stat { padding-inline: 0; }
+  .usage-calendar-stat + .usage-calendar-stat { border-inline-start: 0; }
+  .usage-calendar-stat:nth-child(even) { border-inline-start: 1px solid var(--au-line); padding-inline-start: 16px; }
+}
 .usage-day-popover.au-popover { --au-popover-padding: 16px; border-radius: 14px; border: 1px solid var(--au-line); box-shadow: var(--au-shadow); font-variant-numeric: tabular-nums; }
 .usage-day-heading { margin: 0 0 13px; font-size: 13px; font-weight: 600; color: var(--au-text); }
 .usage-day-total { display: flex; align-items: baseline; gap: 7px; color: var(--au-text-secondary); font-size: 12px; }

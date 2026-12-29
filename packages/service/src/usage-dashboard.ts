@@ -2,7 +2,7 @@ import { t } from '@kona/shared/i18n'
 import { basename, normalize, relative, isAbsolute } from 'node:path'
 import type { AgentId, Project, Session } from '@kona/shared/protocol'
 import type { UsageDashboard, UsageDay, UsageFact, UsageGroup, UsageQuery, UsageSession, UsageTotals, UsagePriceRule, UsageDetailInput, UsagePricePreview } from '@kona/shared/usage-dashboard'
-import { USAGE_AGENT_LABELS } from '@kona/shared/usage-dashboard'
+import { USAGE_AGENT_LABELS, canonicalUsageAgent } from '@kona/shared/usage-dashboard'
 import { tokens } from './session-usage'
 import { usageHash } from './usage-parsers'
 import { usagePricer, PRICE_VERSION, UsagePricing, builtinPricing, type PricingData } from './usage-pricing'
@@ -20,21 +20,51 @@ export { emptyUsageTotals } from './usage-totals'
 
 function inProject(cwd: string, project: Project) { const p = relative(project.path, cwd); return !p || p !== '..' && !p.startsWith('../') && !p.startsWith('..\\') && !isAbsolute(p) }
 function sessionKey(agent: string, profile: string, nativeId: string) { return JSON.stringify([agent, profile, nativeId]) }
-export function usageDays(query: UsageQuery, now: number) {
+const MAX_USAGE_SPAN_DAYS = 3660
+export function usageDays(query: UsageQuery, now: number, earliestDate?: string) {
   const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: query.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
   const date = (at: number) => { const parts = formatter.formatToParts(at); return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-') }
-  const to = query.date ?? date(now), midnight = Date.parse(`${to}T12:00:00Z`)
-  const length = query.date ? 1 : query.days
+  const today = date(now)
+  const buildSpan = (fromDate: string, toDate: string) => {
+    const startMs = Date.parse(`${fromDate}T12:00:00Z`), endMs = Date.parse(`${toDate}T12:00:00Z`)
+    const rawLength = Math.floor((endMs - startMs) / 86400000) + 1
+    const length = Math.max(1, Math.min(MAX_USAGE_SPAN_DAYS, Number.isFinite(rawLength) ? rawLength : 1))
+    const days = Array.from({ length }, (_, i) => new Date(endMs - (length - i - 1) * 86400000).toISOString().slice(0, 10))
+    return { date, days, from: days[0]!, to: toDate }
+  }
+  if (query.date) return buildSpan(query.date, query.date)
+  if (query.startDate && query.endDate) {
+    const [fromDate, toDate] = query.startDate <= query.endDate ? [query.startDate, query.endDate] : [query.endDate, query.startDate]
+    return buildSpan(fromDate, toDate)
+  }
+  if (query.days === 0) {
+    const fromDate = earliestDate && earliestDate <= today ? earliestDate : today
+    return buildSpan(fromDate, today)
+  }
+  const to = today, midnight = Date.parse(`${to}T12:00:00Z`)
+  const length = query.days
   const days = Array.from({ length }, (_, i) => new Date(midnight - (length - i - 1) * 86400000).toISOString().slice(0, 10))
   return { date, days, from: days[0]!, to }
 }
 
 export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[], runs: ReturnType<UsageStore['runs']>, sessions: Session[], projects: Project[], now = Date.now(), prices?: PricingData | null, options?: { rules?: readonly UsagePriceRule[]; observe?: (record: ResolvedUsageRecord) => void }): Omit<UsageDashboard, 'collectedAt'> {
-  const { date, days, from, to } = usageDays(query, now)
+  const allTime = query.days === 0 && !query.date && !(query.startDate && query.endDate)
+  let earliestAt = Infinity
+  if (allTime) {
+    for (const file of files) for (const fact of file.facts) if (fact.at <= now && fact.at < earliestAt) earliestAt = fact.at
+    for (const run of runs) if (run.endedAt <= now && run.endedAt < earliestAt) earliestAt = run.endedAt
+  }
+  const earliestFormatter = allTime && Number.isFinite(earliestAt)
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: query.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    : null
+  const earliestDate = earliestFormatter
+    ? (() => { const parts = earliestFormatter.formatToParts(earliestAt); return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-') })()
+    : undefined
+  const { date, days, from, to } = usageDays(query, now, earliestDate)
   const price = usagePricer(prices, options?.rules)
   const totals = emptyUsageTotals(), daily = new Map<string, UsageDay>(days.map(day => [day, { id: day, label: day, ...emptyUsageTotals(), models: [] }]))
-  const priorEnd = new Date(Date.parse(`${from}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
-  const priorStart = new Date(Date.parse(`${priorEnd}T12:00:00Z`) - (days.length - 1) * 86400000).toISOString().slice(0, 10)
+  const priorEnd = allTime ? '' : new Date(Date.parse(`${from}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
+  const priorStart = allTime ? '' : new Date(Date.parse(`${priorEnd}T12:00:00Z`) - (days.length - 1) * 86400000).toISOString().slice(0, 10)
   const previous = emptyUsageTotals(), projectModels = new Map<string, Map<string, UsageGroup>>()
   const hourFormat = new Intl.DateTimeFormat('en-GB', { timeZone: query.timeZone, hour: '2-digit', hourCycle: 'h23' })
   const hour = (at: number) => Number(hourFormat.format(at))
@@ -50,7 +80,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
   const byNative = new Map<string, Session>(), bySession = new Map(sessions.map(s => [s.id, s]))
   for (const s of sessions) if (s.nativeId) byNative.set(sessionKey(s.agentId, s.profileId ?? '', s.nativeId), s)
   const indexed = new Map(files.filter(file => file.facts.some(fact => !fact.fallback)).map(file => [sessionKey(file.source.agent, file.source.profileId, file.nativeId), file]))
-  const covered = new Set<string>(), seen = new Set<string>(), notices = new Set<string>()
+  const covered = new Set<string>(), seen = new Set<string>(), notices = new Set<string>(), detectedAgents = new Set<string>()
   const sourceProjects = new Map(files.filter(file => file.projectLabel).map(file => [sessionKey(file.source.agent, file.source.profileId, file.nativeId), file.projectLabel!]))
   const locations = new Map<string, { session: Session | undefined; projectId: string; projectName: string }>()
   function location(agent: string, profile: string, nativeId: string, cwd: string, path?: string) {
@@ -63,11 +93,16 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     locations.set(key, value)
     return value
   }
-  function matches(agent: string, projectId: string, session?: Session) { return (!query.agents?.length || query.agents.includes(agent)) && (!query.agent || query.agent === agent) && (!query.project || query.project === projectId) && (query.scope !== 'kona' || !!session) }
+  const queryAgents = query.agents?.length ? new Set(query.agents.map(canonicalUsageAgent)) : null
+  const queryAgent = query.agent ? canonicalUsageAgent(query.agent) : ''
+  function matches(agent: string, projectId: string, session?: Session) {
+    const canonical = canonicalUsageAgent(agent)
+    return (!queryAgents || queryAgents.has(canonical)) && (!queryAgent || queryAgent === canonical) && (!query.project || query.project === projectId) && (query.scope !== 'kona' || !!session)
+  }
   function record(fact: UsageFact, agent: string, profile: string, cwd: string, path?: string) {
     if (fact.at > now) return
     const factDate = date(fact.at), day = daily.get(factDate)
-    const inPrevious = factDate >= priorStart && factDate <= priorEnd
+    const inPrevious = !allTime && factDate >= priorStart && factDate <= priorEnd
     if (!day && !inPrevious) return
     const { session, projectId, projectName } = location(agent, profile, fact.nativeId, cwd, path)
     if (!matches(agent, projectId, session)) return
@@ -133,6 +168,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
     for (const issue of file.issues) notices.add(`${USAGE_AGENT_LABELS[source.agent]}：${issue}`)
     if (!file.facts.length) continue
     const linked = location(source.agent, source.profileId, file.nativeId, file.cwd, file.path).session
+    if (query.scope !== 'kona' || linked) detectedAgents.add(canonicalUsageAgent(source.agent))
     if (linked) covered.add(linked.id)
     covered.add(sessionKey(source.agent, source.profileId, file.nativeId))
     covered.add(sessionKey(source.agent, source.profileId, file.path))
@@ -146,7 +182,9 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
   let runCount = 0, executionMs = 0
   for (const run of runs) {
     const session = bySession.get(run.sessionId)
-    if (!session || !(daily.has(date(run.endedAt)) || date(run.endedAt) >= priorStart && date(run.endedAt) <= priorEnd) || run.endedAt > now || !matches(session.agentId, session.projectId, session)) continue
+    if (!session || run.endedAt > now) continue
+    detectedAgents.add(canonicalUsageAgent(session.agentId))
+    if (!(daily.has(date(run.endedAt)) || !allTime && date(run.endedAt) >= priorStart && date(run.endedAt) <= priorEnd) || !matches(session.agentId, session.projectId, session)) continue
     if (daily.has(date(run.endedAt))) { runCount++; executionMs += Math.max(0, run.endedAt - run.startedAt) }
     if (covered.has(session.id) || session.nativeId && covered.has(sessionKey(session.agentId, session.profileId ?? '', session.nativeId))) continue
     const t = run.summary?.tokens
@@ -161,7 +199,7 @@ export function aggregateDashboard(query: UsageQuery, files: IndexedUsageFile[],
   const sorted = (map: Map<string, UsageGroup>) => [...map.values()].sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label))
   for (const day of daily.values()) day.models.sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label))
   const sessionRows = [...groups.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt)
-  return { query, from, to, totals, hourly, comparison: { previous, from: priorStart, to: priorEnd }, projectModels: Object.fromEntries([...projectModels].map(([id, rows]) => [id, sorted(rows)])), daily: [...daily.values()], agents: sorted(groups.agents), models: sorted(groups.models), projects: sorted(groups.projects), sessions: sessionRows.slice(0, 100), runs: runCount, executionMs, priceVersion: PRICE_VERSION, notices: [...notices] }
+  return { query, from, to, totals, hourly, comparison: { previous, from: priorStart, to: priorEnd }, projectModels: Object.fromEntries([...projectModels].map(([id, rows]) => [id, sorted(rows)])), daily: [...daily.values()], agents: sorted(groups.agents), models: sorted(groups.models), projects: sorted(groups.projects), sessions: sessionRows.slice(0, 100), availableAgents: [...detectedAgents].sort(), runs: runCount, executionMs, priceVersion: PRICE_VERSION, notices: [...notices] }
 }
 
 export class UsageDashboardService {

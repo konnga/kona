@@ -25,12 +25,9 @@ import { parseOmpIncremental, ompAgentDirCollidesWithPi } from './formats/parser
 import { parseKiloCliIncremental } from './formats/parsers/kilo-cli.js'
 import { parseKilocodeIncremental } from './formats/parsers/kilocode.js'
 import { parseGooseIncremental } from './formats/parsers/goose.js'
-import { parseZedIncremental } from './formats/parsers/zed.js'
-import { parseWarpIncremental } from './formats/parsers/warp.js'
 import { parseQwenworkIncremental } from './formats/parsers/qwenwork.js'
 import { parseCommandCodeIncremental } from './formats/parsers/command-code.js'
 import { parseMiniMaxCodeIncremental } from './formats/parsers/minimax-code.js'
-import { parseWpsComateIncremental } from './formats/parsers/wps-comate.js'
 import { parseTeleagentIncremental } from './formats/parsers/teleagent.js'
 import { parseCodeartsAgentIncremental } from './formats/parsers/codearts-agent.js'
 import { readTraeAccount, hasTraeGlobalStorage } from './formats/parsers/trae-account.js'
@@ -65,12 +62,9 @@ export const usageAdapters: Record<string, UsageAdapter> = {
   'kilo-cli': (since, dataDir) => parseKiloCliIncremental({}, since),
   'kilocode': (since, dataDir) => parseKilocodeIncremental({}, since),
   'goose': (since, dataDir) => parseGooseIncremental({}, since),
-  'zed': (since, dataDir) => parseZedIncremental({}, since),
-  'warp': (since, dataDir) => parseWarpIncremental({}, since),
   'qwenwork': (since, dataDir) => parseQwenworkIncremental({}, since),
   'command-code': (since, dataDir) => parseCommandCodeIncremental({}, since),
   'minimax-code': (since, dataDir) => parseMiniMaxCodeIncremental({}, since),
-  'wps-comate': (since, dataDir) => parseWpsComateIncremental({}, since),
   'teleagent': (since, dataDir) => parseTeleagentIncremental({}, since),
   'codearts-agent': (since, dataDir) => parseCodeartsAgentIncremental({}, since),
   trae: async (since, dataDir) => {

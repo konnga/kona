@@ -42,7 +42,7 @@ function gitToplevel(dir: string): string | null {
   if (gitUnavailable === true) return null;
   try {
     const out = execFileSync(
-      'git',
+      process.env.KONA_USAGE_GIT || 'git',
       ['-C', dir, 'rev-parse', '--show-toplevel'],
       {
         encoding: 'utf-8',

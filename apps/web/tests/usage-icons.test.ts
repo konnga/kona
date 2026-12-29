@@ -17,6 +17,7 @@ test('unbranded sources use initials from their display names', () => {
   assert.equal(agentBrand('KinetAios'), undefined)
   assert.equal(agentInitials('KinetAios'), 'KA')
   assert.equal(agentInitials('every-code'), 'EC')
-  assert.equal(agentInitials('warp'), 'W')
+  assert.equal(agentInitials('droid'), 'D')
+  assert.equal(agentInitials('warp'), undefined)
   assert.equal(agentInitials('unknown'), undefined)
 })

@@ -12,7 +12,7 @@ import { parseCommandCodeIncremental } from '@kona/service/usage-adapters/format
 
 test('every reference source maps to a native reader or an isolated adapter',()=>{
  const native=['claude','codex','pi','dsh','workbuddy','zcode','antigravity']
- assert.equal(USAGE_SOURCES.length,42)
+ assert.equal(USAGE_SOURCES.length,39)
  assert.deepEqual([...new Set([...native,...Object.keys(usageAdapters)])].sort(),[...USAGE_SOURCES].sort())
  assert.deepEqual([...EXTERNAL_USAGE_SOURCES].sort(),Object.keys(usageAdapters).sort())
  for(const source of USAGE_SOURCES)assert(USAGE_SOURCE_LABELS[source])

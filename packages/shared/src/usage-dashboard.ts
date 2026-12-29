@@ -1,7 +1,8 @@
-import { USAGE_SOURCE_LABELS } from './usage-sources'
+import { USAGE_SOURCE_LABELS, canonicalUsageAgent } from './usage-sources'
+export { canonicalUsageAgent }
 import type { SessionTokens } from './session-metrics'
 
-export interface UsageQuery { days: 1 | 7 | 30 | 90 | 365; timeZone: string; date?: string | undefined; agents?: string[] | undefined; agent?: string | undefined; project?: string | undefined; scope?: 'all' | 'kona' | undefined; model?: string | undefined; session?: string | undefined; hour?: number | undefined }
+export interface UsageQuery { days: 0 | 1 | 7 | 30 | 90 | 365; timeZone: string; date?: string | undefined; startDate?: string | undefined; endDate?: string | undefined; agents?: string[] | undefined; agent?: string | undefined; project?: string | undefined; scope?: 'all' | 'kona' | undefined; model?: string | undefined; session?: string | undefined; hour?: number | undefined }
 /** Mutually exclusive parts of the recorded total, including unresolved token categories. */
 export interface UsageTokenBreakdown { input: number; output: number; cacheRead: number; cacheWrite: number; unclassified: number }
 export interface UsageTotals {
@@ -23,6 +24,7 @@ export interface UsageDashboard {
   query: UsageQuery; from: string; to: string; totals: UsageTotals; daily: UsageDay[]
   hourly: UsageDay[]; comparison: UsageComparison; projectModels: Record<string, UsageGroup[]>
   agents: UsageGroup[]; models: UsageGroup[]; projects: UsageGroup[]; sessions: UsageSession[]
+  availableAgents?: string[]
   collectedAt: number | null; runs: number; executionMs: number
   priceVersion: string; notices: string[]
 }

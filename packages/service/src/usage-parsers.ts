@@ -6,21 +6,28 @@ import type { SessionTokens } from '@kona/shared/session-metrics'
 import { count, tokens, tokenDifference } from './session-usage'
 
 export type UsageAgent = 'codex' | 'claude' | 'pi' | 'dsh' | 'workbuddy' | 'workbuddy-ai' | 'zcode' | 'antigravity'
-export const USAGE_PARSER_VERSION = 7
+export const USAGE_PARSER_VERSION = 8
+
+const ANTIGRAVITY_MODEL_ALIASES: Readonly<Record<string, string>> = {
+  'gemini-neon': 'gemini-4-neon',
+  'gemini-carbon': 'gemini-4-carbon',
+  'gemini-hydrogen': 'gemini-4-hydrogen',
+}
 
 /**
  * Normalize Antigravity model labels without discarding non-effort variant names
  * such as Orchestrator (Neon) or Orchestrator (Carbon).
  */
 export function normalizeAntigravityModel(raw: string): string {
-  return raw
+  const slug = raw
     .trim()
     .toLowerCase()
     .replace(/\(\s*(?:thinking|xhigh|high|medium|low|fast)(?:\s*,\s*(?:thinking|xhigh|high|medium|low|fast))*\s*\)/g, '')
-    .replace(/\b(?:thinking|xhigh|high|medium|low|fast)\b/g, '')
+    .replace(/\b(?:thinking|xhigh|high|medium|low|fast|tiered)\b/g, '')
     .trim()
     .replace(/[^a-z0-9.]+/g, '-')
     .replace(/^-+|-+$/g, '')
+  return Object.hasOwn(ANTIGRAVITY_MODEL_ALIASES, slug) ? ANTIGRAVITY_MODEL_ALIASES[slug]! : slug
 }
 export const usageHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const object = (value: any): Record<string, any> => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -76,8 +83,9 @@ export class UsageParser {
     let v: Record<string, any>
     try { v = object(JSON.parse(line)) } catch { this.issues.add(t('存在未完成或损坏的记录')); return }
     if (this.agent === 'antigravity') {
-      // The source transcript exposes text, not billing usage. Mirror the reference
-      // estimate explicitly; no transcript text enters the persisted checkpoint.
+      // Newer Antigravity transcripts record native per-turn model and token fields
+      // (with input_tokens excluding cache_read_tokens). Older transcripts expose
+      // only text, so keep the explicit estimate as a fallback without retaining text.
       const estimate = (value: unknown) => {
         const text = typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
         let cjk = 0, other = 0
@@ -90,8 +98,24 @@ export class UsageParser {
       }
       const amount = estimate(v.content) + (v.type === 'PLANNER_RESPONSE' ? estimate(v.tool_calls) : 0)
       if (v.type === 'PLANNER_RESPONSE') {
-        const at = timestamp(v.created_at), reasoning = estimate(v.thinking)
-        if (at) this.add({ id: usageHash([this.nativeId, at, amount, this.contextTokens]), nativeId: this.nativeId, at, model: this.model, tokens: tokens(Math.max(0, this.contextTokens - this.previousContext), amount + reasoning, 0, 0), reasoning, requests: 1, estimated: true })
+        const at = timestamp(v.created_at)
+        const rawModel = name(v.model)
+        const eventModel = rawModel && !/^MODEL_PLACEHOLDER_/i.test(rawModel) ? normalizeAntigravityModel(rawModel) : null
+        if (eventModel) this.model = eventModel
+        const model = eventModel ?? this.model
+        const hasNative = v.input_tokens !== undefined || v.output_tokens !== undefined || v.cache_read_tokens !== undefined || v.cache_write_tokens !== undefined
+        if (hasNative) {
+          const measured = tokens(v.input_tokens ?? 0, v.output_tokens ?? 0, v.cache_read_tokens ?? 0, v.cache_write_tokens ?? 0, true)
+          const id = typeof v.step_index === 'number' && Number.isSafeInteger(v.step_index)
+            ? usageHash([this.nativeId, 'step', v.step_index])
+            : usageHash([this.nativeId, at, 'native', measured?.total ?? 0, this.records])
+          if (at && measured && measured.total > 0) {
+            this.add({ id, nativeId: this.nativeId, at, model, tokens: measured, requests: 1, singleRequest: true })
+          }
+        } else {
+          const reasoning = estimate(v.thinking)
+          if (at) this.add({ id: usageHash([this.nativeId, at, amount, this.contextTokens]), nativeId: this.nativeId, at, model, tokens: tokens(Math.max(0, this.contextTokens - this.previousContext), amount + reasoning, 0, 0), reasoning, requests: 1, estimated: true })
+        }
         this.previousContext = this.contextTokens
       }
       this.contextTokens += amount

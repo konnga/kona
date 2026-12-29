@@ -1,7 +1,15 @@
 import { t, liveI18n } from './i18n'
 // Usage sources are independent of the set of Agents that Kona can execute.
-export const USAGE_SOURCES = ["claude", "codex", "cursor", "qoder", "trae", "gemini", "opencode", "deveco", "copilot", "antigravity", "openclaw", "autoclaw", "hermes", "zcode", "dsh", "kinetaios", "pi", "pi-desktop", "kimi", "roocode", "droid", "kiro", "cline", "amp", "qwen", "codebuddy", "workbuddy", "grok", "mimo", "every-code", "omp", "kilo-cli", "kilocode", "goose", "zed", "warp", "qwenwork", "command-code", "minimax-code", "wps-comate", "teleagent", "codearts-agent"] as const
+export const USAGE_SOURCES = ["claude", "codex", "cursor", "qoder", "trae", "gemini", "opencode", "deveco", "copilot", "antigravity", "openclaw", "autoclaw", "hermes", "zcode", "dsh", "kinetaios", "pi", "pi-desktop", "kimi", "roocode", "droid", "kiro", "cline", "amp", "qwen", "codebuddy", "workbuddy", "grok", "mimo", "every-code", "omp", "kilo-cli", "kilocode", "goose", "qwenwork", "command-code", "minimax-code", "teleagent", "codearts-agent"] as const
 export type UsageSourceId = typeof USAGE_SOURCES[number] | 'workbuddy-ai'
+const USAGE_SOURCE_ALIASES: Readonly<Record<string, string>> = {
+  'qwen-code': 'qwen',
+  mcode: 'minimax-code',
+  kilo: 'kilo-cli',
+}
+export function canonicalUsageAgent(agent: string): string {
+  return Object.hasOwn(USAGE_SOURCE_ALIASES, agent) ? USAGE_SOURCE_ALIASES[agent]! : agent
+}
 export const USAGE_SOURCE_LABELS: Record<string, string> = liveI18n(() => ({
   "cursor": "Cursor",
   "qoder": "Qoder",
@@ -30,12 +38,9 @@ export const USAGE_SOURCE_LABELS: Record<string, string> = liveI18n(() => ({
   "kilo-cli": "Kilo CLI",
   "kilocode": "Kilo Code",
   "goose": "Goose",
-  "zed": "Zed",
-  "warp": "Warp",
   "qwenwork": "Qwen Work",
   "command-code": "Command Code",
   "minimax-code": "MiniMax Code",
-  "wps-comate": "WPS Comate",
   "teleagent": "TeleAgent",
   "codearts-agent": "CodeArts Agent",
   "claude": "Claude Code",
