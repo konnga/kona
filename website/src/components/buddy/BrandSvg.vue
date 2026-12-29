@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BRAND_ASSETS, type BrandKey } from '../../data/brands'
+import { BRAND_ASSETS, type BrandAsset, type BrandKey } from '../../data/brands'
 
 const props = withDefaults(
   defineProps<{
@@ -10,7 +10,7 @@ const props = withDefaults(
   { size: 15 },
 )
 
-const entry = computed(() => BRAND_ASSETS[props.brand])
+const entry = computed<BrandAsset>(() => BRAND_ASSETS[props.brand])
 const maskStyle = computed(() => ({
   width: `${props.size}px`,
   height: `${props.size}px`,

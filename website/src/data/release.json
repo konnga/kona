@@ -1,0 +1,70 @@
+{
+  "tag_name": "v0.1.5",
+  "published_at": "2026-12-28T07:10:46Z",
+  "assets": [
+    {
+      "name": "SHA256SUMS.txt",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/SHA256SUMS.txt"
+    },
+    {
+      "name": "Kona-0.1.5-linux-amd64.deb",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-linux-amd64.deb",
+      "size": 106046172
+    },
+    {
+      "name": "Kona-0.1.5-linux-arm64.AppImage",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-linux-arm64.AppImage",
+      "size": 132843358
+    },
+    {
+      "name": "Kona-0.1.5-linux-arm64.deb",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-linux-arm64.deb",
+      "size": 100881576
+    },
+    {
+      "name": "Kona-0.1.5-linux-x86_64.AppImage",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-linux-x86_64.AppImage",
+      "size": 131722682
+    },
+    {
+      "name": "Kona-0.1.5-mac-arm64.dmg",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-mac-arm64.dmg",
+      "size": 126996429
+    },
+    {
+      "name": "Kona-0.1.5-mac-arm64.zip",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-mac-arm64.zip",
+      "size": 122795259
+    },
+    {
+      "name": "Kona-0.1.5-mac-x64.dmg",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-mac-x64.dmg",
+      "size": 133161046
+    },
+    {
+      "name": "Kona-0.1.5-mac-x64.zip",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-mac-x64.zip",
+      "size": 128973072
+    },
+    {
+      "name": "Kona-0.1.5-win-arm64.exe",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-win-arm64.exe",
+      "size": 120951505
+    },
+    {
+      "name": "Kona-0.1.5-win-arm64.zip",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-win-arm64.zip",
+      "size": 157441496
+    },
+    {
+      "name": "Kona-0.1.5-win-x64.exe",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-win-x64.exe",
+      "size": 126889982
+    },
+    {
+      "name": "Kona-0.1.5-win-x64.zip",
+      "browser_download_url": "https://github.com/konnga/kona/releases/download/v0.1.5/Kona-0.1.5-win-x64.zip",
+      "size": 159783826
+    }
+  ]
+}

@@ -24,6 +24,9 @@ import cline from '@lobehub/icons-static-svg/icons/cline.svg?url'
 import minimax from '@lobehub/icons-static-svg/icons/minimax-color.svg?url'
 import openrouter from '@lobehub/icons-static-svg/icons/openrouter.svg?url'
 import ollama from '@lobehub/icons-static-svg/icons/ollama.svg?url'
+import apple from '@lobehub/icons-static-svg/icons/apple.svg?url'
+import windows from '@lobehub/icons-static-svg/icons/microsoft.svg?url'
+import linux from '../assets/linux.svg?url'
 
 export interface BrandAsset {
   src: string
@@ -31,6 +34,9 @@ export interface BrandAsset {
 }
 
 export const BRAND_ASSETS = {
+  mac: { src: apple, monochrome: true },
+  win: { src: windows, monochrome: true },
+  linux: { src: linux, monochrome: true },
   claude: { src: claude },
   anthropic: { src: anthropic, monochrome: true },
   codex: { src: openai, monochrome: true },

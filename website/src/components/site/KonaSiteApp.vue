@@ -8,10 +8,8 @@ import {
   BSegmentedControl,
 } from '@buddy-ui/vue'
 import type { AccordionItem, CommandItem } from '@buddy-ui/vue'
-import { Download } from '@lucide/vue'
 import {
   CONTENT,
-  GITHUB_RELEASES_URL,
   GITHUB_REPO_URL,
   type Locale,
   type WorkbenchShotId,
@@ -22,9 +20,12 @@ import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 import KonaWorkbenchApp from '../buddy/KonaWorkbenchApp.vue'
 import BlueprintCarousel from './BlueprintCarousel.vue'
+import SiteFooter from './SiteFooter.vue'
+import SiteDownload from './SiteDownload.vue'
 import HiveControlRoom from './HiveControlRoom.vue'
 import ScrollManifesto from './ScrollManifesto.vue'
-import SiteNav, { type ThemePreference } from './SiteNav.vue'
+import SiteNav from './SiteNav.vue'
+import { useSiteTheme } from '../../lib/site-theme'
 import StickyWorkflowStage from './StickyWorkflowStage.vue'
 
 const props = defineProps<{
@@ -38,9 +39,7 @@ const stageWrapRef = ref<HTMLElement | null>(null)
 const stageScale = ref(0.96)
 const stageShift = ref(18)
 
-// Three-state theme: system → light → dark
-const themeMode = ref<ThemePreference>('system')
-const systemDark = ref(false)
+const { themeMode, resolvedTheme, cycleTheme } = useSiteTheme()
 const paletteOpen = ref(false)
 const faqOpen = ref<string[]>(['account'])
 
@@ -67,12 +66,6 @@ const filteredNativeAgents = computed(() => {
 const filteredAcpAgents = computed(() => {
   if (agentFilter.value === 'native' || agentFilter.value === 'provider') return []
   return t.value.ecosystem.items.filter((a) => a.tier === 'acp')
-})
-
-const resolvedTheme = computed<'light' | 'dark'>(() => {
-  if (themeMode.value === 'light') return 'light'
-  if (themeMode.value === 'dark') return 'dark'
-  return systemDark.value ? 'dark' : 'light'
 })
 
 const faqItems = computed<AccordionItem[]>(() =>
@@ -103,34 +96,6 @@ const commandItems = computed<CommandItem[]>(() => {
     { id: 'act:github', label: c.palette.actions.github, group: c.palette.groups.actions },
   ]
 })
-
-function applyThemeToDocument(mode: ThemePreference) {
-  if (typeof document === 'undefined') return
-  const resolved = mode === 'system' ? (systemDark.value ? 'dark' : 'light') : mode
-  if (mode === 'system') {
-    document.documentElement.removeAttribute('data-theme')
-    try {
-      localStorage.removeItem('kona-site-theme')
-    } catch {}
-  } else {
-    document.documentElement.setAttribute('data-theme', mode)
-    try {
-      localStorage.setItem('kona-site-theme', mode)
-    } catch {}
-  }
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-  if (meta) meta.content = resolved === 'dark' ? '#110f0d' : '#f6f2ea'
-}
-
-function cycleTheme() {
-  const order: Record<ThemePreference, ThemePreference> = {
-    system: 'light',
-    light: 'dark',
-    dark: 'system',
-  }
-  themeMode.value = order[themeMode.value]
-  applyThemeToDocument(themeMode.value)
-}
 
 function scrollToId(id: string) {
   const el = document.getElementById(id)
@@ -166,14 +131,12 @@ function handleCommandSelect(id: string) {
   } else if (id === 'act:lang') {
     window.location.href = props.lang === 'zh' ? withBase('en/') : withBase('')
   } else if (id === 'act:download') {
-    scrollToId('download')
+    window.location.href = withBase(props.lang === 'zh' ? 'download/' : 'en/download/')
   } else if (id === 'act:github') {
     openExternal(GITHUB_REPO_URL)
   }
 }
 
-let mql: MediaQueryList | null = null
-let onMediaChange: ((e: MediaQueryListEvent) => void) | null = null
 let onKeydown: ((e: KeyboardEvent) => void) | null = null
 let onOpenPaletteEvent: (() => void) | null = null
 let onScrollTilt: (() => void) | null = null
@@ -181,22 +144,6 @@ let cleanupReveals: (() => void) | null = null
 let cleanupChoreography: (() => void) | null = null
 
 onMounted(() => {
-  mql = window.matchMedia('(prefers-color-scheme: dark)')
-  systemDark.value = mql.matches
-  try {
-    const saved = localStorage.getItem('kona-site-theme')
-    themeMode.value = saved === 'light' || saved === 'dark' ? saved : 'system'
-  } catch {
-    themeMode.value = 'system'
-  }
-  applyThemeToDocument(themeMode.value)
-
-  onMediaChange = (e: MediaQueryListEvent) => {
-    systemDark.value = e.matches
-    if (themeMode.value === 'system') applyThemeToDocument('system')
-  }
-  mql.addEventListener('change', onMediaChange)
-
   onKeydown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault()
@@ -234,7 +181,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (mql && onMediaChange) mql.removeEventListener('change', onMediaChange)
   if (onKeydown) window.removeEventListener('keydown', onKeydown)
   if (onOpenPaletteEvent) document.removeEventListener('kona:open-palette', onOpenPaletteEvent)
   if (onScrollTilt) window.removeEventListener('scroll', onScrollTilt)
@@ -302,15 +248,7 @@ onBeforeUnmount(() => {
               <p class="hero-sub">{{ t.hero.subtitle }}</p>
 
               <div class="hero-actions">
-                <BButton
-                  variant="primary"
-                  size="md"
-                  class="hero-btn"
-                  @click="openExternal(GITHUB_RELEASES_URL)"
-                >
-                  <Download :size="15" />
-                  <span>{{ t.hero.primaryCta }}</span>
-                </BButton>
+                <SiteDownload :lang="lang" />
 
                 <BButton
                   variant="secondary"
@@ -413,70 +351,9 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <!-- ================================================================
-             ACT 7: WARM ATELIER DOWNLOAD BOOKEND
-             ================================================================ -->
-        <section id="download" class="final-band">
-          <svg class="final-hex" viewBox="0 0 640 200" fill="none" aria-hidden="true">
-            <path
-              d="M40 160 L80 136 L120 160 L120 200 M120 160 L160 136 L200 160 L200 200
-                 M80 136 L80 90 L120 66 L160 90 L160 136
-                 M440 160 L480 136 L520 160 L520 200 M520 160 L560 136 L600 160 L600 200
-                 M480 136 L480 90 L520 66 L560 90 L560 136"
-              stroke="currentColor"
-              stroke-width="1"
-            />
-          </svg>
-
-          <div class="wrap final-inner" data-reveal>
-            <img class="final-icon" :src="withBase('kona-logo.png')" alt="Kona" width="88" height="88" />
-            <h2>{{ t.final.title }}</h2>
-            <p class="final-sub">{{ t.final.sub }}</p>
-
-            <div class="final-cta">
-              <BButton
-                variant="primary"
-                size="md"
-                class="hero-btn"
-                @click="openExternal(GITHUB_RELEASES_URL)"
-              >
-                <Download :size="15" />
-                <span>{{ t.final.primaryCta }}</span>
-              </BButton>
-
-              <BButton
-                variant="secondary"
-                size="md"
-                class="hero-btn"
-                @click="openExternal(GITHUB_REPO_URL)"
-              >
-                <span>{{ t.final.secondaryCta }}</span>
-              </BButton>
-            </div>
-          </div>
-        </section>
       </main>
 
-      <!-- Minimal Atelier Footer -->
-      <footer class="site-footer">
-        <div class="wrap footer-inner">
-          <div class="footer-links">
-            <a
-              v-for="link in t.footer.links"
-              :key="link.label"
-              :href="link.href"
-              :target="link.external ? '_blank' : undefined"
-              :rel="link.external ? 'noopener noreferrer' : undefined"
-            >
-              {{ link.label }}
-            </a>
-          </div>
-          <div class="footer-legal">
-            <span>{{ t.footer.legal }}</span>
-            <span>{{ t.footer.licenseNote }}</span>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter :lang="lang" />
     </BProvider>
   </div>
 </template>
@@ -732,109 +609,6 @@ onBeforeUnmount(() => {
 }
 
 /* ============================================================================
-   Act 7: Warm Atelier Download Bookend + Footer
-   ============================================================================ */
-.final-band {
-  position: relative;
-  overflow: hidden;
-  padding: 136px 0 140px;
-  background: var(--bg2);
-  border-top: 1px solid var(--line);
-  scroll-margin-top: 64px;
-}
-
-.final-hex {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: 640px;
-  height: 200px;
-  color: var(--accent);
-  opacity: 0.08;
-  pointer-events: none;
-}
-
-.final-inner {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.final-icon {
-  display: block;
-  width: 88px;
-  height: 88px;
-  object-fit: contain;
-  margin-bottom: 24px;
-}
-
-.final-inner h2 {
-  margin: 0;
-  font-size: clamp(34px, 5vw, 56px);
-  line-height: 1.07;
-  letter-spacing: -0.034em;
-  font-weight: 720;
-  color: var(--ink);
-  max-width: 16em;
-  text-wrap: balance;
-}
-
-.final-sub {
-  margin: 18px 0 36px;
-  font-size: 19px;
-  line-height: 1.5;
-  color: var(--ink2);
-  max-width: 46ch;
-  text-wrap: balance;
-}
-
-.final-cta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.site-footer {
-  border-top: 1px solid var(--line);
-  padding: 26px 0 38px;
-  font-size: 13px;
-  color: var(--ink3);
-}
-
-.footer-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 20px;
-}
-
-.footer-links a {
-  text-decoration: none;
-  transition: color 140ms ease;
-}
-
-.footer-links a:hover {
-  color: var(--ink);
-}
-
-.footer-legal {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  font-size: 12px;
-}
-
-/* ============================================================================
    Responsive
    ============================================================================ */
 @media (max-width: 1040px) {
@@ -854,6 +628,5 @@ onBeforeUnmount(() => {
   .native-grid {
     grid-template-columns: 1fr;
   }
-  .final-band { padding: 80px 0 84px; }
 }
 </style>

@@ -1,0 +1,15 @@
+---
+import type { Locale } from '../i18n/content'
+import { CONTENT } from '../i18n/content'
+import { DOWNLOAD_CONTENT } from '../i18n/downloads'
+import Layout from '../layouts/Layout.astro'
+import DownloadPageApp from './site/DownloadPageApp.vue'
+
+interface Props { lang: Locale }
+const { lang } = Astro.props
+const t = DOWNLOAD_CONTENT[lang]
+---
+
+<Layout lang={lang} langAttr={CONTENT[lang].langAttr} title={`${t.title} — Kona`} description={t.pageDescription} page="download">
+  <DownloadPageApp client:load lang={lang} />
+</Layout>

@@ -6,13 +6,15 @@ import { Globe, Menu, Monitor, Moon, Search, Sun, X } from '@lucide/vue'
 import { GITHUB_REPO_URL, type Locale, type SiteContent } from '../../i18n/content'
 import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
+import type { ThemePreference } from '../../lib/site-theme'
 
-export type ThemePreference = 'system' | 'light' | 'dark'
+export type { ThemePreference } from '../../lib/site-theme'
 
 const props = defineProps<{
   lang: Locale
   nav: SiteContent['nav']
   themeMode: ThemePreference
+  page?: 'home' | 'download'
 }>()
 
 const emit = defineEmits<{
@@ -36,18 +38,20 @@ const themeTitle = computed(() => props.nav.themeTitles[props.themeMode])
 
 function handleLangSelect(id: string) {
   const hash = typeof window !== 'undefined' ? window.location.hash : ''
+  const pagePath = props.page === 'download' ? 'download/' : ''
   if (id === 'zh' && props.lang !== 'zh') {
-    window.location.href = `${withBase('')}${hash}`
+    window.location.href = `${withBase(pagePath)}${hash}`
   } else if (id === 'en' && props.lang !== 'en') {
-    window.location.href = `${withBase('en/')}${hash}`
+    window.location.href = `${withBase(`en/${pagePath}`)}${hash}`
   }
 }
 
-function goDownload() {
-  menuOpen.value = false
-  const el = document.getElementById('download')
-  if (el) el.scrollIntoView({ behavior: 'smooth' })
-  else window.location.href = '#download'
+const downloadHref = computed(() => props.page === 'download'
+  ? '#packages'
+  : withBase(props.lang === 'zh' ? 'download/' : 'en/download/'))
+
+function sectionHref(id: string) {
+  return props.page === 'download' ? `${withBase(props.lang === 'zh' ? '' : 'en/')}#${id}` : `#${id}`
 }
 
 function openGithub() {
@@ -111,11 +115,11 @@ onBeforeUnmount(() => {
       </a>
 
       <nav class="snav-links" aria-label="Primary">
-        <a href="#workbench" :class="{ active: activeSection === 'workbench' }" @click="closeMenu">{{ nav.workbench }}</a>
-        <a href="#agents" :class="{ active: activeSection === 'agents' }" @click="closeMenu">{{ nav.agents }}</a>
-        <a href="#hive" :class="{ active: activeSection === 'hive' }" @click="closeMenu">{{ nav.hive }}</a>
-        <a href="#workflow" :class="{ active: activeSection === 'workflow' }" @click="closeMenu">{{ nav.workflow }}</a>
-        <a href="#faq" :class="{ active: activeSection === 'faq' }" @click="closeMenu">{{ nav.faq }}</a>
+        <a :href="sectionHref('workbench')" :class="{ active: page !== 'download' && activeSection === 'workbench' }" @click="closeMenu">{{ nav.workbench }}</a>
+        <a :href="sectionHref('agents')" :class="{ active: page !== 'download' && activeSection === 'agents' }" @click="closeMenu">{{ nav.agents }}</a>
+        <a :href="sectionHref('hive')" :class="{ active: page !== 'download' && activeSection === 'hive' }" @click="closeMenu">{{ nav.hive }}</a>
+        <a :href="sectionHref('workflow')" :class="{ active: page !== 'download' && activeSection === 'workflow' }" @click="closeMenu">{{ nav.workflow }}</a>
+        <a :href="sectionHref('faq')" :class="{ active: page !== 'download' && activeSection === 'faq' }" @click="closeMenu">{{ nav.faq }}</a>
         <a
           class="hide-md"
           :href="lang === 'zh' ? `${GITHUB_REPO_URL}/blob/main/README.zh-CN.md#安装` : `${GITHUB_REPO_URL}#installation`"
@@ -138,6 +142,7 @@ onBeforeUnmount(() => {
 
       <div class="snav-actions">
         <BButton
+          v-if="page !== 'download'"
           variant="secondary"
           size="sm"
           class="snav-cmd hide-sm"
@@ -188,9 +193,7 @@ onBeforeUnmount(() => {
           <Moon v-else :size="15" />
         </BButton>
 
-        <BButton variant="primary" size="sm" class="snav-dl" @click="goDownload">
-          {{ nav.download }}
-        </BButton>
+        <a class="snav-dl" :href="downloadHref" @click="closeMenu">{{ nav.download }}</a>
 
         <BButton
           variant="secondary"
@@ -352,13 +355,19 @@ onBeforeUnmount(() => {
 }
 
 .snav-dl {
-  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: var(--au-action-foreground);
+  background: var(--au-action-accent-start);
   height: 34px;
   padding: 0 14px;
   border-radius: 8px;
   font-size: 13.5px;
   font-weight: 580;
 }
+
+.snav-dl:hover { background: color-mix(in srgb, var(--au-action-accent-start) 88%, var(--au-accent)); }
 
 .snav-menu-btn {
   display: none;
@@ -401,6 +410,8 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 360px) {
-  .snav-dl { display: none; }
+  .snav-brand { gap: 5px; }
+  .snav-actions { gap: 4px; }
+  .snav-dl { padding: 0 8px; font-size: 12px; }
 }
 </style>

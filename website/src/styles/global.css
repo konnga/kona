@@ -81,7 +81,8 @@ img {
    Buddy UI (--au-*) Warm Atelier Site Skin
    ============================================================================ */
 .kona-site-shell,
-.kona-site-shell [data-theme][data-layout] {
+.kona-site-shell [data-theme][data-layout],
+.download-picker[data-theme][data-layout] {
   --au-font: var(--font-sans);
   --au-font-mono: var(--font-mono);
   --au-bg: var(--bg);

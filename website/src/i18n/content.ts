@@ -75,7 +75,6 @@ export interface SiteContent {
     titleLine2Accent: string
     titleLine2After: string
     subtitle: string
-    primaryCta: string
     secondaryCta: string
     metaItems: string[]
   }
@@ -152,9 +151,7 @@ export interface SiteContent {
   final: {
     title: string
     sub: string
-    primaryCta: string
     secondaryCta: string
-    meta: string
   }
   footer: {
     links: { label: string; href: string; external?: boolean }[]
@@ -263,7 +260,6 @@ export const CONTENT: Record<Locale, SiteContent> = {
       titleLine2After: '而来',
       subtitle:
         '把你本机的 Claude Code、Codex、DeepSeek 和 Pi 聚进同一张桌面。多任务在独立分支里并行推进，随时分屏对照、逐行批注，哪怕合上窗口，它们也在后台继续为你干活。',
-      primaryCta: '下载 Kona',
       secondaryCta: '查看 GitHub',
       metaItems: ['免费开源', 'macOS · Windows · Linux', '零改写本机 CLI 配置'],
     },
@@ -439,9 +435,7 @@ export const CONTENT: Record<Locale, SiteContent> = {
     final: {
       title: '为优质的多 Agent 操作体验而来',
       sub: '直接复用本机已有 CLI 与登录态，本地优先，不改写全局配置。',
-      primaryCta: '下载 Kona',
       secondaryCta: '在 GitHub 查看源码',
-      meta: 'macOS · Windows · Linux · 本地优先',
     },
     footer: {
       links: [
@@ -508,7 +502,6 @@ export const CONTENT: Record<Locale, SiteContent> = {
       titleLine2After: '.',
       subtitle:
         'Bring your local Claude Code, Codex, DeepSeek, and Pi onto one calm desk. Run tasks side by side on isolated branches, review diffs line by line, and close the window without pausing their work.',
-      primaryCta: 'Download Kona',
       secondaryCta: 'View on GitHub',
       metaItems: ['Free & Open Source', 'macOS · Windows · Linux', 'Zero global config drift'],
     },
@@ -684,9 +677,7 @@ export const CONTENT: Record<Locale, SiteContent> = {
     final: {
       title: 'Built for a great multi-agent experience.',
       sub: 'Reuses your local CLIs and logins—local-first, with zero global config drift.',
-      primaryCta: 'Download Kona',
       secondaryCta: 'Browse source on GitHub',
-      meta: 'macOS · Windows · Linux · Local-first',
     },
     footer: {
       links: [
