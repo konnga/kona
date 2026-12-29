@@ -37,12 +37,12 @@ const langMenuItems = computed<MenuEntry[]>(() => [
 const themeTitle = computed(() => props.nav.themeTitles[props.themeMode])
 
 function handleLangSelect(id: string) {
-  const hash = typeof window !== 'undefined' ? window.location.hash : ''
+  const suffix = (props.page === 'download' ? window.location.search : '') + window.location.hash
   const pagePath = props.page === 'download' ? 'download/' : ''
   if (id === 'zh' && props.lang !== 'zh') {
-    window.location.href = `${withBase(pagePath)}${hash}`
+    window.location.href = `${withBase(pagePath)}${suffix}`
   } else if (id === 'en' && props.lang !== 'en') {
-    window.location.href = `${withBase(`en/${pagePath}`)}${hash}`
+    window.location.href = `${withBase(`en/${pagePath}`)}${suffix}`
   }
 }
 

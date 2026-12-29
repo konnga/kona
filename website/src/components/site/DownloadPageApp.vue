@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { BButton, BProvider, BScrollArea } from '@buddy-ui/vue'
-import { ArrowDown, ArrowUpRight, ChevronRight, Download, ExternalLink } from '@lucide/vue'
+import { ArrowUpRight, Check, ChevronDown, Download, ExternalLink, FolderOpen } from '@lucide/vue'
 import { CONTENT, GITHUB_RELEASES_URL, GITHUB_REPO_URL, type Locale } from '../../i18n/content'
-import { architectureLabel, DOWNLOAD_CONTENT } from '../../i18n/downloads'
-import { systemNames, formatDownloadSize, useDownloads, type DownloadSystem } from '../../lib/downloads'
+import { architectureHint, architectureLabel, DOWNLOAD_CONTENT } from '../../i18n/downloads'
+import { systemNames, formatDownloadSize, useDownloads, type DownloadArch, type DownloadSystem } from '../../lib/downloads'
 import { useSiteTheme } from '../../lib/site-theme'
-import { withBase } from '../../utils/url'
-import DownloadBackdrop from './DownloadBackdrop.vue'
+import SoftwareBox from './SoftwareBox.vue'
 import PlatformIcon from './PlatformIcon.vue'
 import SiteFooter from './SiteFooter.vue'
 import SiteNav from './SiteNav.vue'
@@ -17,11 +16,37 @@ const t = computed(() => DOWNLOAD_CONTENT[props.lang])
 const { themeMode, resolvedTheme, cycleTheme } = useSiteTheme()
 const { release, primaryDownload, target, groups } = useDownloads()
 const selection = ref<DownloadSystem>()
+const arch = ref<DownloadArch>()
+
 const selectedGroup = computed(() => {
   const preferred = selection.value ?? target.value.system
   return groups.value.find(group => group.system === preferred) ?? groups.value[0]!
 })
 const system = computed(() => selectedGroup.value.system)
+const chosenRow = computed(() => {
+  const preferred = arch.value ?? (primaryDownload.value?.system === system.value ? primaryDownload.value.arch : undefined)
+  return selectedGroup.value.rows.find(row => row.arch === preferred) ?? selectedGroup.value.rows[0]!
+})
+const asset = computed(() => chosenRow.value.primary)
+
+onMounted(() => {
+  const params = new URLSearchParams(window.location.search)
+  const requested = groups.value.find(group => group.system === params.get('platform'))
+  selection.value = requested?.system
+  arch.value = requested?.rows.find(row => row.arch === params.get('arch'))?.arch
+})
+
+function chooseBuild(next: DownloadSystem, nextArch?: DownloadArch) {
+  if (next === system.value && !nextArch) return
+  selection.value = next
+  arch.value = nextArch
+  const url = new URL(window.location.href)
+  url.searchParams.set('platform', next)
+  if (nextArch) url.searchParams.set('arch', nextArch)
+  else url.searchParams.delete('arch')
+  history.replaceState(history.state, '', url)
+}
+
 const steps = computed(() => t.value.steps[system.value])
 const platformHelp = computed(() => ({ mac: t.value.macHelp, win: t.value.winHelp, linux: t.value.linuxHelp })[system.value])
 const allFiles = computed(() => groups.value.flatMap(group => group.rows.flatMap(row => [row.primary, ...row.alternates])))
@@ -38,90 +63,81 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
     <BProvider :theme="resolvedTheme" layout="auto" material="glass" :locale="lang === 'zh' ? 'zh-CN' : 'en-US'">
       <SiteNav :lang="lang" :nav="CONTENT[lang].nav" :theme-mode="themeMode" page="download" @cycle-theme="cycleTheme" />
       <main class="download-page">
-        <header class="download-hero">
-          <DownloadBackdrop />
-          <div class="page-wrap hero-inner">
-            <div>
-              <h1>{{ t.title }}</h1>
+        <div class="page-wrap">
+          <section id="packages" class="showcase" aria-labelledby="download-title">
+            <SoftwareBox :asset="asset" :version="release.version" />
+            <div class="configuration">
+              <h1 id="download-title">{{ t.title }}</h1>
               <div class="release-meta">
-                <span>{{ release.version }}</span>
+                <a :href="releaseUrl" target="_blank" rel="noopener noreferrer">
+                  {{ release.version }} · {{ t.releaseNotes }}<ArrowUpRight :size="13" aria-hidden="true" />
+                </a>
                 <time v-if="releaseDate" :datetime="release.publishedAt">{{ releaseDate }}</time>
-                <a :href="releaseUrl" target="_blank" rel="noopener noreferrer">{{ t.releaseNotes }}<ArrowUpRight :size="13" aria-hidden="true" /></a>
               </div>
-            </div>
-            <div class="hero-bee" aria-hidden="true">
-              <div class="bee-ring" />
-              <img :src="withBase('kona-logo.png')" width="114" height="114" alt="" />
-            </div>
-          </div>
-        </header>
 
-        <div class="page-wrap page-content">
-          <section id="packages" class="packages" :aria-label="t.platformLabel">
-            <div class="platform-switch" role="group" :aria-label="t.platformLabel">
-              <BButton
-                v-for="group in groups"
-                :key="group.system"
-                variant="ghost"
-                :aria-pressed="system === group.system"
-                @click="selection = group.system"
-              >
-                <PlatformIcon :system="group.system" :size="18" />
-                {{ group.name }}
-              </BButton>
-            </div>
-            <div class="platform-panel">
-              <div class="platform-packages">
-                <h2>{{ lang === 'zh' ? '下载' : 'Download for' }} {{ selectedGroup.name }}</h2>
-                <div class="architecture-options">
-                  <div v-for="row in selectedGroup.rows" :key="row.arch" class="architecture-option">
-                    <a
-                      class="package-download"
-                      :class="{ recommended: primaryDownload?.system === system && primaryDownload.arch === row.arch }"
-                      :href="row.primary.url"
-                      :aria-label="`${t.download} ${selectedGroup.name} ${architectureLabel(lang, system, row.arch)} ${row.primary.format}`"
-                      :download="row.primary.name"
-                    >
-                      <span>
-                        <strong>{{ architectureLabel(lang, system, row.arch) }}</strong>
-                        <small>{{ row.primary.format === 'AppImage' ? 'AppImage' : row.primary.format.toUpperCase() }}<template v-if="row.primary.size"> · {{ formatDownloadSize(row.primary.size) }}</template></small>
-                      </span>
-                      <ArrowDown :size="17" class="package-arrow" aria-hidden="true" />
-                    </a>
-                    <div class="alternate-formats">
-                      <a
-                        v-for="asset in row.alternates"
-                        :key="asset.name"
-                        :href="asset.url"
-                        :download="asset.name"
-                        :aria-label="`${t.download} ${asset.name}`"
-                      >
-                        {{ asset.format.toUpperCase() }}<ArrowDown :size="12" aria-hidden="true" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-                <p class="platform-help">{{ platformHelp }}</p>
+              <div class="platform-switch" role="group" :aria-label="t.platformLabel">
+                <BButton
+                  v-for="group in groups"
+                  :key="group.system"
+                  variant="ghost"
+                  :aria-pressed="system === group.system"
+                  @click="chooseBuild(group.system)"
+                >
+                  <PlatformIcon :system="group.system" :size="20" />{{ group.name }}
+                </BButton>
               </div>
-              <div class="install-guide">
-                <h2>{{ t.install }}</h2>
-                <ol class="install-steps">
-                  <li v-for="(step, index) in steps" :key="step.title">
-                    <span>{{ index + 1 }}</span>
-                    <div><h3>{{ step.title }}</h3><p>{{ step.text }}</p></div>
-                  </li>
-                </ol>
+              <div class="architecture-options" role="group" :aria-label="t.architecture">
+                <BButton
+                  v-for="row in selectedGroup.rows"
+                  :key="row.arch"
+                  variant="ghost"
+                  :aria-pressed="chosenRow.arch === row.arch"
+                  @click="chooseBuild(system, row.arch)"
+                >
+                  <span class="radio" :class="{ checked: chosenRow.arch === row.arch }">
+                    <Check v-if="chosenRow.arch === row.arch" :size="13" :stroke-width="3" />
+                  </span>
+                  <span>{{ architectureLabel(lang, system, row.arch) }}</span>
+                  <small>{{ architectureHint(lang, system, row.arch) }}</small>
+                </BButton>
+              </div>
+              <p class="platform-help">{{ platformHelp }}</p>
+              <div class="download-actions" aria-live="polite">
+                <a class="package-download" :href="asset.url" :download="asset.name" :aria-label="`${t.download} ${asset.name}`">
+                  <Download :size="19" aria-hidden="true" />
+                  {{ t.download }} {{ asset.format === 'AppImage' ? 'AppImage' : asset.format.toUpperCase() }}
+                  <span v-if="asset.size">{{ formatDownloadSize(asset.size) }}</span>
+                </a>
+                <a
+                  v-for="alt in chosenRow.alternates"
+                  :key="alt.name"
+                  class="alternate"
+                  :href="alt.url"
+                  :download="alt.name"
+                  :aria-label="`${t.download} ${alt.name}`"
+                >
+                  {{ alt.format.toUpperCase() }} <Download :size="15" aria-hidden="true" />
+                </a>
               </div>
             </div>
           </section>
 
-          <section class="first-run">
-            <div><h2>{{ t.firstRun }}</h2><p>{{ t.firstRunText }}</p></div>
-            <a :href="setupUrl" target="_blank" rel="noopener noreferrer">{{ t.setupDocs }}<ChevronRight :size="16" aria-hidden="true" /></a>
+          <section id="install" class="guide">
+            <div class="section-heading">
+              <h2>{{ t.install }}<span> / {{ selectedGroup.name }}</span></h2>
+              <a :href="setupUrl" target="_blank" rel="noopener noreferrer">{{ t.setupDocs }}<ArrowUpRight :size="15" aria-hidden="true" /></a>
+            </div>
+            <ol class="install-steps">
+              <li v-for="(step, index) in steps" :key="step.title">
+                <span aria-hidden="true">0{{ index + 1 }}</span>
+                <h3>{{ step.title }}</h3>
+                <p>{{ step.text }}</p>
+              </li>
+            </ol>
           </section>
 
-          <section id="all-files" class="all-files" aria-labelledby="all-files-title">
-            <div class="section-heading"><h2 id="all-files-title">{{ t.allFiles }}</h2><span>{{ release.version }}</span></div>
+          <details id="all-files" class="all-files">
+            <summary><FolderOpen :size="20" />{{ t.allFiles }}<span>{{ allFiles.length }}</span><ChevronDown :size="17" /></summary>
             <BScrollArea orientation="horizontal" :label="t.allFiles" class="files-scroll">
               <table class="files-table">
                 <thead><tr><th>{{ t.system }}</th><th>{{ t.architecture }}</th><th>{{ t.file }}</th><th>{{ t.size }}</th><th><span class="sr-only">{{ t.download }}</span></th></tr></thead>
@@ -136,12 +152,12 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
                 </tbody>
               </table>
             </BScrollArea>
-            <div class="files-links">
-              <a v-if="release.checksumUrl" :href="release.checksumUrl" download="SHA256SUMS.txt">{{ t.checksums }}<Download :size="13" aria-hidden="true" /></a>
-              <a :href="GITHUB_RELEASES_URL" target="_blank" rel="noopener noreferrer">{{ t.otherVersions }}<ExternalLink :size="12" aria-hidden="true" /></a>
-              <a :href="`${GITHUB_REPO_URL}/blob/main/${lang === 'zh' ? 'README.zh-CN.md#安装' : 'README.md#installation'}`" target="_blank" rel="noopener noreferrer">{{ t.source }}<ExternalLink :size="12" aria-hidden="true" /></a>
-            </div>
-          </section>
+          </details>
+          <div class="files-links">
+            <a v-if="release.checksumUrl" :href="release.checksumUrl" download="SHA256SUMS.txt">{{ t.checksums }}<Download :size="13" aria-hidden="true" /></a>
+            <a :href="GITHUB_RELEASES_URL" target="_blank" rel="noopener noreferrer">{{ t.otherVersions }}<ExternalLink :size="12" aria-hidden="true" /></a>
+            <a :href="`${GITHUB_REPO_URL}/blob/main/${lang === 'zh' ? 'README.zh-CN.md#安装' : 'README.md#installation'}`" target="_blank" rel="noopener noreferrer">{{ t.source }}<ExternalLink :size="12" aria-hidden="true" /></a>
+          </div>
         </div>
       </main>
       <SiteFooter :lang="lang" compact />
@@ -150,75 +166,73 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
 </template>
 
 <style scoped>
-
-.page-wrap { position: relative; max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
-.download-hero { position: relative; isolation: isolate; overflow: hidden; padding: 44px 0 78px; border-bottom: 1px solid var(--au-line); }
-.hero-inner { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
-h1 { margin: 0; font-size: clamp(42px, 5vw, 64px); font-weight: 720; line-height: 1.12; letter-spacing: -0.045em; }
-.release-meta { display: inline-flex; align-items: center; gap: 14px; font-size: 14px; margin-top: 20px; }
-.release-meta > span { background: var(--au-accent-subtle); color: var(--au-accent); border: 1px solid var(--au-accent-border); border-radius: 999px; padding: 3px 10px; font-weight: 550; }
-.release-meta a { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; color: var(--au-text-secondary); }
-.release-meta time { color: var(--au-text-secondary); }
-.release-meta a:hover, .files-links a:hover { color: var(--au-accent); }
-.hero-bee { position: relative; display: grid; place-items: center; width: 172px; height: 172px; flex: 0 0 auto; margin-right: 50px; }
-.hero-bee img { position: relative; transform: rotate(-9deg); filter: drop-shadow(0 14px 20px var(--au-accent-subtle)); }
-.bee-ring { position: absolute; inset: 0; border: 1px solid var(--au-accent-border); border-radius: 50%; opacity: 0.5; }
-.bee-ring::before { content: ''; position: absolute; inset: 18px; border: 1px dashed var(--au-accent-border); border-radius: inherit; }
-.page-content { padding-bottom: 80px; }
-.packages { position: relative; margin-top: -38px; border: 1px solid var(--au-line); border-radius: 20px; background: var(--au-surface); box-shadow: var(--shadow); overflow: hidden; scroll-margin-top: 84px; }
-.platform-switch {
-  display: flex;
-  gap: 16px;
-  padding: 0 28px;
-  border-bottom: 1px solid var(--au-line);
+.page-wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter) 72px; }
+.showcase {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: clamp(30px, 6vw, 90px);
+  padding: 60px 3% 76px 0;
+  scroll-margin-top: 58px;
 }
-.platform-switch .au-button {
-  position: relative;
-  height: 60px;
+.configuration { min-width: 0; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(40px, 4.4vw, 62px); letter-spacing: -.047em; font-weight: 710; line-height: 1.16; }
+.release-meta, .release-meta a, .section-heading a, .files-links a { display: flex; align-items: center; gap: 5px; font-size: 14px; text-decoration: none; }
+.release-meta { margin: 14px 0 34px; gap: 18px; color: var(--au-text-secondary); }
+.release-meta a { color: var(--au-accent); font-weight: 530; }
+.release-meta a:hover, .section-heading a:hover, .files-links a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.platform-switch, .architecture-options { display: grid; gap: 9px; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.platform-switch .au-button, .architecture-options .au-button {
   gap: 9px;
-  padding: 0 10px;
-  border-radius: 0;
+  height: 54px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 540;
+  border-radius: 12px;
+  border: 1px solid var(--au-control-border);
+  background: var(--au-surface);
   color: var(--au-text-secondary);
-  font-size: 16px;
-  background: transparent;
 }
-.platform-switch .au-button:is(:hover, [aria-pressed='true']) { color: var(--au-text); }
-.platform-switch .au-button[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  inset: auto 4px -1px;
-  border-bottom: 3px solid var(--au-accent);
-  border-radius: 3px;
+.platform-switch .au-button:hover, .architecture-options .au-button:hover { border-color: var(--au-text-secondary); color: var(--au-text); }
+.platform-switch .au-button[aria-pressed=true] { color: var(--au-text); border-color: var(--au-text); box-shadow: inset 0 0 0 1px var(--au-text); }
+.architecture-options { margin-top: 12px; }
+.architecture-options .au-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  text-align: left;
+  padding: 14px 16px;
+  height: auto;
+  color: var(--au-text);
 }
-.platform-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; padding: 36px; }
-.platform-panel h2 { margin: 0 0 22px; font-size: 22px; font-weight: 640; letter-spacing: -0.025em; }
-.architecture-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.architecture-option { min-width: 0; }
-.package-download { display: flex; align-items: center; gap: 11px; min-height: 70px; padding: 16px 18px; border: 1px solid var(--au-control-border); border-radius: 12px; color: var(--au-text); background: var(--au-bg); text-decoration: none; }
-.package-download:hover { border-color: var(--au-accent-border); background: var(--au-accent-subtle); }
-.package-download.recommended { color: var(--au-action-foreground); background: var(--au-action-accent-start); border-color: var(--au-action-accent-start); }
-.package-download > span { min-width: 0; }
-.package-download strong { display: block; font-size: 16px; font-weight: 600; line-height: 1.4; }
-.package-download small { display: block; margin-top: 4px; font-size: 13px; opacity: 0.8; line-height: 1.5; }
-.package-arrow { margin-left: auto; flex: 0 0 auto; }
-.alternate-formats { display: flex; justify-content: center; gap: 12px; padding-top: 8px; }
-.alternate-formats a { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; color: var(--au-text-secondary); font-size: 13px; text-decoration: none; }
-.alternate-formats a:hover { color: var(--au-accent); }
-.platform-help { margin: 18px 0 0; color: var(--au-text-secondary); font-size: 14px; line-height: 1.8; }
-.install-guide { padding-left: 36px; border-left: 1px solid var(--au-line); }
-.install-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
-.install-steps li { display: flex; align-items: flex-start; gap: 12px; }
-.install-steps li > span { display: grid; place-items: center; flex: 0 0 22px; height: 22px; border-radius: 7px; color: var(--au-text-secondary); background: var(--au-surface-muted); font-size: 12px; }
-.install-steps h3 { margin: 0 0 3px; font-size: 15px; font-weight: 600; }
-.install-steps p { margin: 0; color: var(--au-text-secondary); font-size: 14px; line-height: 1.55; }
-.first-run { display: flex; align-items: center; justify-content: space-between; gap: 40px; padding: 36px 0; margin: 8px 0 20px; border-bottom: 1px solid var(--au-line); }
-.first-run h2, .section-heading h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.025em; }
-.first-run p { max-width: 62em; margin: 10px 0 0; color: var(--au-text-secondary); font-size: 14px; line-height: 1.8; }
-.first-run > a { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 13px; text-decoration: none; }
-.first-run > a:hover { color: var(--au-accent); }
-.all-files { padding-top: 10px; scroll-margin-top: 90px; }
-.section-heading { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
-.section-heading > span { color: var(--au-text-tertiary); font-size: 12px; }
+.architecture-options .au-button[aria-pressed=true] { background: var(--au-accent-subtle); border-color: var(--au-accent); }
+.radio { display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--au-control-border); }
+.radio.checked { background: var(--au-accent); color: var(--au-on-accent); border: 0; }
+.architecture-options small { grid-column: 2; color: var(--au-text-secondary); font-size: 13px; font-weight: 420; }
+.platform-help { font-size: 13px; margin-top: 14px; color: var(--au-text-secondary); line-height: 1.65; min-height: 3.3em; }
+.download-actions { display: flex; align-items: stretch; gap: 10px; margin-top: 20px; }
+.download-actions a { display: flex; align-items: center; gap: 9px; height: 56px; font-weight: 570; border-radius: 12px; padding: 0 20px; text-decoration: none; }
+.package-download { flex: 1; background: var(--au-action-accent-start); color: var(--au-action-foreground); font-size: 17px; }
+.package-download span { font-size: 13px; opacity: .74; font-weight: 450; margin-left: auto; }
+.package-download:hover { background: color-mix(in srgb, var(--au-action-accent-start) 87%, var(--au-accent)); }
+.alternate { font-size: 15px; border: 1px solid var(--au-control-border); }
+.alternate:hover { background: var(--au-surface); }
+.guide, .all-files { border-top: 1px solid var(--au-control-border); scroll-margin-top: 76px; }
+.guide { padding: 36px 0 48px; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+h2 { font-size: 26px; font-weight: 650; letter-spacing: -.035em; }
+h2 span { color: var(--au-text-tertiary); font-weight: 450; }
+.install-steps { display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; padding: 0; margin: 30px 0 0; gap: 5%; }
+.install-steps li { display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 7px 14px; }
+.install-steps span { color: var(--au-accent); font: 500 15px/26px var(--font-mono); }
+h3 { font-size: 17px; font-weight: 600; }
+.install-steps p { grid-column: 2; font-size: 14px; line-height: 1.7; color: var(--au-text-secondary); }
+.all-files summary { display: flex; align-items: center; gap: 12px; cursor: pointer; font-weight: 570; padding: 22px 0; }
+.all-files summary::-webkit-details-marker { display: none; }
+.all-files summary span { color: var(--au-text-secondary); font: 13px var(--font-mono); }
+.all-files summary svg:last-child { margin-left: auto; }
+.all-files[open] summary svg:last-child { transform: rotate(180deg); }
 .files-scroll { border: 1px solid var(--au-line); border-radius: 14px; background: var(--au-surface); }
 .files-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; font-size: 14px; }
 .files-table th { padding: 13px 18px; color: var(--au-text-secondary); background: var(--au-surface-muted); font-weight: 500; }
@@ -231,25 +245,30 @@ h1 { margin: 0; font-size: clamp(42px, 5vw, 64px); font-weight: 720; line-height
 .files-links { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px 20px; margin-top: 16px; }
 .files-links a { display: inline-flex; align-items: center; gap: 6px; color: var(--au-text-secondary); font-size: 12px; text-decoration: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 980px) {
-  .platform-panel { grid-template-columns: minmax(0, 1fr); gap: 26px; }
-  .install-guide { padding: 24px 0 0; border-left: 0; border-top: 1px solid var(--au-line); }
-  .install-steps { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 960px) {
+  .showcase { padding: 46px 0 56px; grid-template-columns: .9fr 1.1fr; gap: 24px; }
+  .platform-switch .au-button { gap: 6px; font-size: 14px; }
+  .architecture-options .au-button { padding: 12px; }
+  .download-actions a { padding: 0 14px; }
 }
 @media (max-width: 760px) {
-  .download-hero { padding: 34px 0 70px; }
-  .hero-inner { gap: 12px; }
-  .hero-bee { width: 92px; height: 92px; margin-right: 0; }
-  .hero-bee img { width: 66px; height: 66px; }
-  h1 { font-size: clamp(28px, 8.5vw, 42px); }
-  .release-meta { margin-top: 12px; font-size: 12px; gap: 10px; }
-  .platform-switch { padding: 0 4px; gap: 0; justify-content: space-evenly; }
-  .platform-switch .au-button { height: 52px; padding: 0 4px; gap: 6px; font-size: 14px; }
-  .platform-panel { padding: 22px 18px; }
-  .platform-panel h2 { font-size: 20px; margin-bottom: 16px; }
-  .install-steps { grid-template-columns: 1fr; }
-  .first-run { flex-direction: column; align-items: flex-start; gap: 16px; padding: 28px 0; }
-  .page-content { padding-bottom: 52px; }
+  .page-wrap { max-width: 548px; padding-bottom: 45px; }
+  .showcase { display: flex; flex-direction: column; padding: 18px 0 38px; gap: 24px; }
+  .showcase .exhibit { width: min(62vw, 265px); }
+  .configuration { width: 100%; }
+  h1 { font-size: 36px; text-align: center; }
+  .release-meta { margin: 9px 0 22px; justify-content: center; }
+  .release-meta, .release-meta a { font-size: 13px; }
+  .platform-switch, .architecture-options { gap: 6px; }
+  .platform-switch .au-button { height: 48px; }
+  .architecture-options { margin-top: 8px; }
+  .platform-help { margin-top: 12px; min-height: 0; }
+  .download-actions { margin-top: 16px; gap: 7px; }
+  .download-actions a { height: 50px; font-size: 15px; gap: 7px; }
+  .guide { padding: 26px 0 32px; }
+  .install-steps { grid-template-columns: 1fr; gap: 22px; margin-top: 20px; }
+  h2 { font-size: 20px; }
+  .section-heading a { font-size: 13px; }
   .files-table thead { display: none; }
   .files-table tbody { display: block; }
   .files-table tr {
@@ -267,22 +286,10 @@ h1 { margin: 0; font-size: clamp(42px, 5vw, 64px); font-weight: 720; line-height
   .files-table a { min-height: 44px; }
   .files-links { justify-content: flex-start; }
 }
-@media (max-width: 520px) {
-  .release-meta time { display: none; }
-  .architecture-options { gap: 8px; }
-  .package-download { padding: 12px; gap: 2px; }
-  .package-download strong { font-size: 14px; }
-  .package-download small { font-size: 11px; }
-  .package-arrow { width: 14px; }
-}
-@media (max-width: 400px) {
-  .architecture-options { grid-template-columns: 1fr; }
-  .architecture-option { display: flex; align-items: center; gap: 6px; }
-  .package-download { flex: 1; padding: 10px 16px; min-height: 62px; }
-  .alternate-formats { padding: 0; }
-  .alternate-formats a { min-height: 44px; }
-  .hero-bee { width: 64px; height: 64px; }
-  .hero-bee img { width: 50px; height: 50px; }
-  .platform-switch .au-button { font-size: 13px; gap: 4px; }
+@media (max-width: 380px) {
+  .architecture-options .au-button { padding: 10px 8px; gap: 4px 6px; font-size: 14px; }
+  .platform-switch .au-button, .download-actions a { font-size: 13px; gap: 5px; }
+  .download-actions a { padding: 0 10px; }
+  .architecture-options small, .package-download span { font-size: 11px; }
 }
 </style>

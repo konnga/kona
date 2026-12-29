@@ -465,8 +465,8 @@ onBeforeUnmount(() => {
 
 .hero-btn {
   height: 48px;
-  padding: 0 26px;
-  border-radius: 999px;
+  padding: 0 21px;
+  border-radius: 13px;
   font-size: 16px;
   font-weight: 560;
 }
