@@ -7,7 +7,6 @@ import {
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_PLATFORM_SETTINGS,
   evaluateApprovalPolicy,
-  type AgentBenchmarkRow,
   type ApprovalPolicy,
   type AuditEntry,
   type AuditKind,
@@ -46,7 +45,6 @@ export interface PlatformManagerHooks {
   isSessionBusy(id: string): boolean
   hasActiveTerminal(cwd: string): boolean
   dailyAndMonthlySpend(): Promise<{ dailyUsd: number; monthlyUsd: number }>
-  agentSpend30d(): Promise<Record<string, number>>
   dispatchAutoReview(parentSessionId: string, reviewerAgentId: AgentId, title: string, goal: string): Promise<void>
   isWorkerOrReviewSession(sessionId: string): boolean
   attachedProjectsMarkdown(sessionId: string): string
@@ -978,69 +976,6 @@ export class PlatformGovernanceService {
       gateSummary,
       markdown: parts.join('\n').slice(0, 6000),
     }
-  }
-
-  async computeBenchmarks(): Promise<AgentBenchmarkRow[]> {
-    const sessions = this.store.sessions()
-    const spendMap = await this.hooks.agentSpend30d().catch(() => ({} as Record<string, number>))
-    const byAgent = new Map<AgentId, AgentBenchmarkRow>()
-
-    const ensure = (agentId: AgentId): AgentBenchmarkRow => {
-      let row = byAgent.get(agentId)
-      if (!row) {
-        row = {
-          agentId,
-          sessions: 0,
-          completedRuns: 0,
-          failedRuns: 0,
-          avgDurationSec: 0,
-          gatesPassed: 0,
-          gatesTotal: 0,
-          compareWins: 0,
-          compareParticipations: 0,
-          totalSpendUsd: Math.round((spendMap[agentId] ?? 0) * 10000) / 10000,
-        }
-        byAgent.set(agentId, row)
-      }
-      return row
-    }
-
-    const durationTotals = new Map<AgentId, { ms: number; count: number }>()
-    for (const session of sessions) {
-      const row = ensure(session.agentId)
-      row.sessions += 1
-      const runs = this.store.sessionRuns(session.id)
-      for (const run of runs) {
-        if (run.status === 'completed') row.completedRuns += 1
-        else if (run.status === 'failed') row.failedRuns += 1
-        if (run.endedAt && run.endedAt >= run.startedAt) {
-          const d = durationTotals.get(session.agentId) ?? { ms: 0, count: 0 }
-          d.ms += run.endedAt - run.startedAt
-          d.count += 1
-          durationTotals.set(session.agentId, d)
-        }
-      }
-      const gates = this.gateRunsCache[session.id] ?? []
-      for (const gate of gates) {
-        row.gatesTotal += 1
-        if (gate.passed) row.gatesPassed += 1
-      }
-    }
-
-    for (const compare of this.comparesCache) {
-      for (const candidate of compare.candidates) {
-        const row = ensure(candidate.agentId)
-        row.compareParticipations += 1
-        if (compare.winnerSessionId === candidate.sessionId) row.compareWins += 1
-      }
-    }
-
-    for (const [agentId, total] of durationTotals.entries()) {
-      const row = byAgent.get(agentId)
-      if (row && total.count) row.avgDurationSec = Math.round(total.ms / total.count / 1000)
-    }
-
-    return [...byAgent.values()].sort((a, b) => (b.completedRuns + b.sessions) - (a.completedRuns + a.sessions))
   }
 
   async maybeTriggerAutoReview(session: Session, gatesPassed: boolean): Promise<void> {

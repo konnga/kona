@@ -52,7 +52,6 @@ function setupTestEnv(options?: { limits?: Partial<OrchestrationLimits> }) {
     isSessionBusy: id => busyIds.has(id),
     hasActiveTerminal: () => false,
     dailyAndMonthlySpend: async () => spendState,
-    agentSpend30d: async () => ({}),
     dispatchAutoReview: async () => {},
     isWorkerOrReviewSession: () => false,
     attachedProjectsMarkdown: () => '',

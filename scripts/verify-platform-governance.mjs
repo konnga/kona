@@ -92,7 +92,7 @@ try {
 
   // Verify Overview tabs render cleanly in desktop, dark, and narrow layouts
   await page.getByRole('button', { name: '总览', exact: true }).click()
-  for (const label of ['工作卡片', '并行监控', '收件箱', '盲审讨论', '多 Agent 对比', 'Worktree', '效能基准']) {
+  for (const label of ['工作卡片', '并行监控', '收件箱', '盲审讨论', '多 Agent 对比', 'Worktree']) {
     await page.getByRole('radio', { name: label, exact: true }).click()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no overflow on ${label}`)
   }

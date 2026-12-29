@@ -106,19 +106,6 @@ export interface ContextBundle {
   markdown: string
 }
 
-export interface AgentBenchmarkRow {
-  agentId: AgentId
-  sessions: number
-  completedRuns: number
-  failedRuns: number
-  avgDurationSec: number
-  gatesPassed: number
-  gatesTotal: number
-  compareWins: number
-  compareParticipations: number
-  totalSpendUsd: number
-}
-
 export interface PlatformSettings {
   approvalPolicy: ApprovalPolicy
   verificationGates: VerificationGate[]
@@ -405,5 +392,4 @@ export interface PlatformBridge {
   platformRunScheduledJob(jobId: string): Promise<{ sessionId: string }>
   platformPromoteSession(sessionId: string, title: string, goal: string): Promise<import('./tasks').Task>
   platformContextBundle(sessionId: string): Promise<ContextBundle>
-  platformBenchmarks(): Promise<AgentBenchmarkRow[]>
 }

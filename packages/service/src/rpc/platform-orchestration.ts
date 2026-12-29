@@ -30,7 +30,6 @@ export function registerPlatformOrchestrationRoutes(router: RpcRouter): void {
     .add('platform.job-run', z.object({ method: z.literal('platform.job-run'), jobId: short }).strict(), (p, { manager }) => manager.governance.runScheduledJob(p.jobId))
     .add('platform.promote-session', z.object({ method: z.literal('platform.promote-session'), sessionId: short, title: z.string().max(200), goal: z.string().max(20000) }).strict(), (p, { manager }) => manager.governance.promoteSessionToTask(p.sessionId, p.title, p.goal))
     .add('platform.context-bundle', z.object({ method: z.literal('platform.context-bundle'), sessionId: short }).strict(), (p, { manager }) => manager.governance.buildContextBundle(p.sessionId))
-    .add('platform.benchmarks', z.object({ method: z.literal('platform.benchmarks') }).strict(), (_p, { manager }) => manager.governance.computeBenchmarks())
 
   // Multi-agent orchestration & blind review
   router
