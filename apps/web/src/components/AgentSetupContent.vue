@@ -360,7 +360,7 @@ watch(() => props.agent?.nativeAccount?.url, url => {
       <template v-if="!advanced">
         <div class="agent-setup-copy">
           <h4>{{ t('执行路径') }}</h4>
-          <code class="agent-path-preview" :title="agent.command ?? t('自动检测')">{{ agent.command || t('自动检测') }}</code>
+          <code class="agent-path-preview">{{ agent.command || t('自动检测') }}</code>
         </div>
         <div class="agent-setup-actions">
           <BButton size="sm" variant="ghost" :disabled="busy || !available" @click="advanced = true">{{ t('修改') }}</BButton>

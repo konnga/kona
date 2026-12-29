@@ -1174,7 +1174,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           type="button"
           class="file-search-clear"
           :aria-label="t('清除搜索')"
-          :title="t('清除搜索')"
           @click="clearSearch"
         >
           <X aria-hidden="true" />
@@ -1187,7 +1186,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="caseSensitive || undefined"
             :aria-pressed="caseSensitive"
-            :title="t('区分大小写')"
             :aria-label="t('区分大小写')"
             @click="caseSensitive = !caseSensitive"
           >
@@ -1198,7 +1196,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="wholeWord || undefined"
             :aria-pressed="wholeWord"
-            :title="t('全字匹配')"
             :aria-label="t('全字匹配')"
             @click="wholeWord = !wholeWord"
           >
@@ -1209,7 +1206,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="regex || undefined"
             :aria-pressed="regex"
-            :title="t('使用正则表达式')"
             :aria-label="t('使用正则表达式')"
             @click="regex = !regex"
           >
@@ -1221,7 +1217,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="term"
             type="button"
             class="workspace-search-flag"
-            :title="t('刷新搜索结果')"
             :aria-label="t('刷新搜索结果')"
             :disabled="searching"
             @click="rerunSearch"
@@ -1232,7 +1227,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="contentFiles.length"
             type="button"
             class="workspace-search-flag"
-            :title="searchTreeMode ? t('以列表形式查看') : t('以树形形式查看')"
             :aria-label="searchTreeMode ? t('以列表形式查看') : t('以树形形式查看')"
             @click="searchTreeMode = !searchTreeMode"
           >
@@ -1243,7 +1237,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             v-if="contentFiles.length"
             type="button"
             class="workspace-search-flag"
-            :title="allContentCollapsed ? t('全部展开') : t('全部折叠')"
             :aria-label="allContentCollapsed ? t('全部展开') : t('全部折叠')"
             @click="toggleAllContentCollapsed"
           >
@@ -1255,7 +1248,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
             class="workspace-search-flag"
             :data-active="showFilters || Boolean(include.trim() || exclude.trim()) || undefined"
             :aria-expanded="showFilters"
-            :title="t('包含/排除文件')"
             :aria-label="t('切换包含与排除文件')"
             @click="showFilters = !showFilters"
           >
@@ -1282,7 +1274,6 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
           variant="ghost"
           size="sm"
           :aria-label="path"
-          :title="path"
           :data-file-path="path"
           :data-file-kind="entries.get(path)?.kind ?? 'file'"
           :data-context-target="context?.path === path || undefined"
@@ -1312,7 +1303,7 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
               class="search-row search-row-folder"
               :style="{ '--depth': row.depth }"
               :aria-expanded="!collapsedNodes.has(row.id)"
-              :title="row.folder.path"
+              :aria-description="row.folder.path"
               @click="toggleSearchNode(row.id)"
             >
               <ChevronRight v-if="collapsedNodes.has(row.id)" class="search-chevron" aria-hidden="true" />
@@ -1327,7 +1318,7 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
               class="search-row search-row-file"
               :style="{ '--depth': row.depth }"
               :aria-expanded="!collapsedNodes.has(row.id)"
-              :title="row.fileNode.file.path"
+              :aria-description="row.fileNode.file.path"
               :data-file-path="row.fileNode.file.path"
               data-file-kind="file"
               :data-context-target="context?.path === row.fileNode.file.path || undefined"
@@ -1346,7 +1337,7 @@ defineExpose({ refresh, showFolder, focusTree, focusSearch })
               role="treeitem"
               class="search-row search-row-match"
               :style="{ '--depth': row.depth }"
-              :title="`${row.fileNode.file.path}:${row.match.line}`"
+              :aria-description="`${row.fileNode.file.path}:${row.match.line}`"
               @click="emit('openMatch', { path: row.fileNode.file.path, line: row.match.line, column: row.match.column, endColumn: row.match.endColumn })"
             >
               <span class="search-match-line">{{ row.match.line }}</span>

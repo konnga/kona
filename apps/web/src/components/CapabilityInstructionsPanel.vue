@@ -245,6 +245,14 @@ function docSubLabel(doc: InstructionDocument): string {
   return doc.relativeDirectory && doc.relativeDirectory !== '.' ? doc.relativeDirectory : ''
 }
 
+function docDescription(doc: InstructionDocument): string {
+  const details = [doc.path]
+  if (doc.linkBroken) details.push(t('链接失效'))
+  else if (doc.linked) details.push(doc.linkTarget || t('符号链接'))
+  if (doc.readOnly) details.push(t('只读'))
+  return details.join(' · ')
+}
+
 const installedAgentIds = computed(() => new Set(props.agents.filter(a => a.installed).map(a => a.id)))
 
 const profileOptions = computed(() => {
@@ -784,7 +792,7 @@ defineExpose({ reload, openCreate })
               <button
                 type="button"
                 class="inst-scope-btn"
-                :title="scope.path || scope.label"
+                :aria-description="scope.path || undefined"
                 @click="selectScope(scope.key)"
               >
                 <Globe v-if="scope.isGlobal" class="inst-row-icon" aria-hidden="true" />
@@ -800,7 +808,7 @@ defineExpose({ reload, openCreate })
                 type="button"
                 class="inst-doc-btn"
                 :data-active="selectedDoc?.id === doc.id && !editorActive || undefined"
-                :title="doc.path"
+                :aria-description="docDescription(doc)"
                 @click="handleSelectDocument(doc)"
               >
                 <FileText class="inst-row-icon" aria-hidden="true" />
@@ -809,9 +817,9 @@ defineExpose({ reload, openCreate })
                   <span v-if="docSubLabel(doc)" class="inst-doc-sub">{{ docSubLabel(doc) }}</span>
                 </span>
                 <span class="inst-doc-flags">
-                  <AlertTriangle v-if="doc.linkBroken" class="inst-flag-warn" :title="t('链接失效')" aria-hidden="true" />
-                  <Link2 v-else-if="doc.linked" class="inst-flag-muted" :title="doc.linkTarget || t('符号链接')" aria-hidden="true" />
-                  <Lock v-if="doc.readOnly" class="inst-flag-muted" :title="t('只读')" aria-hidden="true" />
+                  <AlertTriangle v-if="doc.linkBroken" class="inst-flag-warn" aria-hidden="true" />
+                  <Link2 v-else-if="doc.linked" class="inst-flag-muted" aria-hidden="true" />
+                  <Lock v-if="doc.readOnly" class="inst-flag-muted" aria-hidden="true" />
                 </span>
               </button>
               <div v-if="!docsForScope(scope.key).length" class="inst-doc-empty">{{ t('暂无指令文件') }}</div>
@@ -832,7 +840,7 @@ defineExpose({ reload, openCreate })
         :aria-valuenow="clampedTreeWidth"
         :aria-valuetext="t('{0} 像素', { 0: clampedTreeWidth })"
         :data-dragging="treeDragging || undefined"
-        :title="t('拖动调整指令列表宽度，双击恢复默认')"
+        :aria-description="t('拖动调整指令列表宽度，双击恢复默认')"
         @pointerdown="onTreeResizeDown"
         @pointermove="onTreeResizeMove"
         @pointerup="onTreeResizeUp"
@@ -866,8 +874,8 @@ defineExpose({ reload, openCreate })
               <ChevronLeft aria-hidden="true" />
             </ActionButton>
             <div class="inst-doc-title-copy">
-              <strong :title="editorPath">{{ editorPath.split(/[\\/]/).at(-1) }}</strong>
-              <small :title="editorPath">{{ editorPath }}</small>
+              <strong>{{ editorPath.split(/[\\/]/).at(-1) }}</strong>
+              <small>{{ editorPath }}</small>
             </div>
             <span v-if="editorExpectedHash === null" class="inst-pill inst-pill-accent">{{ t('新建') }}</span>
             <span v-else-if="editorDirty" class="inst-pill inst-pill-warn">{{ t('未保存') }}</span>
@@ -907,8 +915,8 @@ defineExpose({ reload, openCreate })
               <ChevronLeft aria-hidden="true" />
             </ActionButton>
             <div class="inst-doc-title-copy">
-              <strong :title="selectedDoc.path">{{ selectedDoc.fileName }}</strong>
-              <small :title="selectedDoc.path">
+              <strong :aria-description="selectedDoc.path">{{ selectedDoc.fileName }}</strong>
+              <small>
                 <template v-if="docSubLabel(selectedDoc)">{{ docSubLabel(selectedDoc) }} · </template>{{ docMetadata }}
               </small>
             </div>
@@ -917,7 +925,7 @@ defineExpose({ reload, openCreate })
           <div class="inst-doc-actions">
             <BPopover v-if="bindingSummary" v-model:open="bindingsOpen" side="bottom" align="end" :width="240" :label="t('适用工具')">
               <template #trigger>
-                <button type="button" class="inst-pill inst-pill-interactive" :title="t('查看适用工具与角色')">
+                <button type="button" class="inst-pill inst-pill-interactive" :aria-description="t('查看适用工具与角色')">
                   <AgentIcon v-if="bindingTools[0]" :agent="bindingTools[0].iconId" class="inst-pill-agent-icon" />
                   <span>{{ bindingSummary }}</span>
                 </button>
@@ -935,7 +943,7 @@ defineExpose({ reload, openCreate })
             </BPopover>
 
             <span v-if="docBridged" class="inst-pill inst-pill-success">{{ t('已桥接') }}</span>
-            <span v-if="selectedDoc.linked" class="inst-pill" :title="selectedDoc.linkTarget">
+            <span v-if="selectedDoc.linked" class="inst-pill" :aria-description="selectedDoc.linkTarget">
               <Link2 class="inst-pill-icon" aria-hidden="true" />{{ t('链接') }}
             </span>
             <span v-if="selectedDoc.readOnly" class="inst-pill">{{ t('只读') }}</span>
@@ -1031,7 +1039,7 @@ defineExpose({ reload, openCreate })
                       <span class="inst-chain-index">{{ index + 1 }}</span>
                       <span class="inst-chain-copy">
                         <strong>{{ item.fileName }}</strong>
-                        <small :title="item.path">{{ item.scope === 'user' ? t('全局 · ') + globalPathHint(item.path) : (item.relativeDirectory || '.') }}</small>
+                        <small :aria-description="item.path">{{ item.scope === 'user' ? t('全局 · ') + globalPathHint(item.path) : (item.relativeDirectory || '.') }}</small>
                       </span>
                     </button>
                   </li>
@@ -1055,7 +1063,7 @@ defineExpose({ reload, openCreate })
                     />
                     <div class="inst-diag-copy">
                       <div>{{ diag.message }}</div>
-                      <small v-if="diag.paths[0]" :title="diag.paths[0]">{{ diag.paths[0] }}</small>
+                      <small v-if="diag.paths[0]">{{ diag.paths[0] }}</small>
                     </div>
                     <BButton
                       v-if="diag.fixable"
@@ -1084,7 +1092,7 @@ defineExpose({ reload, openCreate })
                 v-for="refItem in selectedDoc.imports"
                 :key="refItem.raw"
                 :class="['inst-pill', (!refItem.exists || refItem.escapesRoot) ? 'inst-pill-warn' : '']"
-                :title="refItem.escapesRoot ? t('越出允许目录范围') : refItem.exists ? refItem.target : t('目标文件不存在')"
+                :aria-description="refItem.escapesRoot ? t('越出允许目录范围') : refItem.exists ? refItem.target : t('目标文件不存在')"
               >
                 @{{ refItem.raw }}
               </span>

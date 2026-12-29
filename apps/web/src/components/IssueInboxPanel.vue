@@ -860,7 +860,7 @@ onMounted(() => { void refresh() })
                   v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
                   type="button"
                   class="inbox-thumb-btn"
-                  :title="t('查看详情')"
+                  :aria-description="t('查看详情')"
                   @click="openIssueDetail(issue)"
                 >
                   <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: idx + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />
@@ -923,7 +923,7 @@ onMounted(() => { void refresh() })
                 v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
                 type="button"
                 class="inbox-detail-image-btn"
-                :title="t('打开原图')"
+                :aria-description="t('打开原图')"
                 @click="openExternal(imgUrl)"
               >
                 <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: index + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />
@@ -968,7 +968,7 @@ onMounted(() => { void refresh() })
                     v-else-if="imageCache[imgUrl].state === 'ready' && imageCache[imgUrl].dataUrl"
                     type="button"
                     class="inbox-detail-image-btn"
-                    :title="t('打开原图')"
+                    :aria-description="t('打开原图')"
                     @click="openExternal(imgUrl)"
                   >
                     <img :src="imageCache[imgUrl].dataUrl" :alt="t('附件图片 {0}', { 0: idx + 1 })" @error="imageCache[imgUrl] = { state: 'error' }" />

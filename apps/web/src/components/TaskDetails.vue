@@ -224,8 +224,8 @@ onUnmounted(() => { generation++; mounted = false; if (copiedTimer) clearTimeout
             </BButton>
             <div v-if="currentSession?.cwd" class="task-session-cwd">
               <Folder aria-hidden="true" />
-              <code :title="currentSession.cwd">{{ currentSession.cwd }}</code>
-              <BButton variant="ghost" size="sm" icon-only class="task-cwd-copy" :aria-label="copiedCwd ? t('已复制') : t('复制路径')" :title="copiedCwd ? t('已复制') : t('复制路径')" @click="copyCwd">
+              <code>{{ currentSession.cwd }}</code>
+              <BButton variant="ghost" size="sm" icon-only class="task-cwd-copy" :aria-label="copiedCwd ? t('已复制') : t('复制路径')" @click="copyCwd">
                 <Check v-if="copiedCwd" aria-hidden="true" />
                 <Copy v-else aria-hidden="true" />
               </BButton>
@@ -251,7 +251,7 @@ onUnmounted(() => { generation++; mounted = false; if (copiedTimer) clearTimeout
           </div>
           <ol class="task-events">
             <li v-for="(event, index) in detail.events" :key="event.id" :data-tone="eventTone(event.kind)" :data-latest="index === detail.events.length - 1 || undefined">
-              <time :title="new Date(event.createdAt).toLocaleString(intlLocale())">{{ formatEventTime(event.createdAt) }}</time>
+              <time :aria-description="new Date(event.createdAt).toLocaleString(intlLocale())">{{ formatEventTime(event.createdAt) }}</time>
               <span class="task-event-rail" aria-hidden="true"><span class="task-event-dot" /></span>
               <div class="task-event-body">
                 <span class="task-event-kind">{{ events[event.kind] }}</span>

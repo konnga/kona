@@ -46,7 +46,7 @@ onUnmounted(() => { sequence++; clearTimeout(timer) })
     <div class="workspace-launcher">
       <form class="workspace-search" @submit.prevent="submit"><Search aria-hidden="true" /><BTextField ref="field" v-model="query" :label="t('搜索文件或输入 URL')" hidden-label clearable :placeholder="t('搜索文件或输入 URL')" :aria-keyshortcuts="shortcutAria('searchFiles')" autocomplete="off" spellcheck="false" :maxlength="8192" /><BSpinner v-if="loading" size="sm" :label="t('搜索文件')" /></form>
       <BScrollArea v-if="query.trim()" :label="t('搜索结果')" class="workspace-search-results">
-        <BButton v-for="path in result.paths" :key="path" variant="ghost" :title="path" @click="emit('file', path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
+        <BButton v-for="path in result.paths" :key="path" variant="ghost" @click="emit('file', path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <BButton v-if="possibleURL" variant="ghost" @click="emit('url', query.trim())"><Globe aria-hidden="true" /><span>{{ t('打开') }} {{ query.trim() }}</span><ArrowUpRight aria-hidden="true" /></BButton>
         <p v-if="error" role="alert">{{ error }}</p>
         <BButton v-else-if="!workspaceId && !possibleURL" variant="ghost" @click="emit('chooseProject')"><FolderOpen aria-hidden="true" />{{ t('选择项目文件夹') }}</BButton>
@@ -56,7 +56,7 @@ onUnmounted(() => { sequence++; clearTimeout(timer) })
       <template v-else>
         <div class="workspace-launcher-heading">{{ t('打开') }}</div>
         <div class="workspace-launcher-actions">
-          <BButton v-for="choice in choices" :key="choice.id" variant="ghost" :disabled="!!choice.unavailable" :title="choice.unavailable || choice.label" @click="emit('open', choice.id)"><component :is="choice.icon" aria-hidden="true" /><span>{{ choice.label }}</span></BButton>
+          <BButton v-for="choice in choices" :key="choice.id" variant="ghost" :disabled="!!choice.unavailable" :aria-description="choice.unavailable || undefined" @click="emit('open', choice.id)"><component :is="choice.icon" aria-hidden="true" /><span>{{ choice.label }}</span></BButton>
         </div>
       </template>
     </div>

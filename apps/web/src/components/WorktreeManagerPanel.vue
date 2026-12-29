@@ -120,7 +120,7 @@ onMounted(() => { void refresh() })
               v-if="!item.isMain"
               size="sm"
               variant="ghost"
-              :title="pruneBlockReason(item) || undefined"
+              :aria-description="pruneBlockReason(item) || undefined"
               :disabled="!available || !canPrune(item) || busy.has(item.path)"
               @click="prune(item)"
             >

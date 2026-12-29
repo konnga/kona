@@ -117,7 +117,7 @@ function iconFor(kind: AttachmentMediaKind) {
           >
             <img :src="item.previewUrl" :alt="item.file.name" draggable="false" />
           </button>
-          <div v-else class="composer-attachment-thumb-static" :title="`${item.file.name} · ${item.meta}`">
+          <div v-else class="composer-attachment-thumb-static" :aria-description="`${item.file.name} · ${item.meta}`">
             <img :src="item.previewUrl" :alt="item.file.name" draggable="false" />
           </div>
           <button
@@ -137,7 +137,7 @@ function iconFor(kind: AttachmentMediaKind) {
             class="composer-attachment-pasted-trigger"
             aria-haspopup="dialog"
             :aria-label="t('查看粘贴的文本（{0}）', { 0: item.meta })"
-            :title="[item.firstLine, item.meta].filter(Boolean).join('\n')"
+            :aria-description="[item.firstLine, item.meta].filter(Boolean).join('\n')"
             @click="previewId = item.file.id"
           >
             <span class="composer-attachment-icon" data-media-kind="pasted-text" aria-hidden="true">
@@ -163,7 +163,7 @@ function iconFor(kind: AttachmentMediaKind) {
           <span class="composer-attachment-icon" :data-media-kind="item.kind" aria-hidden="true">
             <component :is="iconFor(item.kind)" />
           </span>
-          <div class="composer-attachment-info" :title="`${item.file.name} · ${item.meta}`">
+          <div class="composer-attachment-info">
             <span class="composer-attachment-name">{{ item.file.name }}</span>
             <span class="composer-attachment-meta">{{ item.meta }}</span>
           </div>

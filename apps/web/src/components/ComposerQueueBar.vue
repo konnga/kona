@@ -38,7 +38,7 @@ function sendNowLabel(item: QueuedFollowUp): string {
       <ul class="composer-queue-list">
         <li v-for="item in items" :key="item.id" class="composer-queue-row">
           <CornerDownRight class="composer-queue-row-icon" aria-hidden="true" />
-          <span class="composer-queue-text" :title="item.text || t('{0} 个附件', { 0: item.attachments.length })">
+          <span class="composer-queue-text">
             {{ item.text || t('{0} 个附件', { 0: item.attachments.length }) }}
           </span>
           <span v-if="item.attachments.length && item.text" class="composer-queue-badge">
@@ -55,7 +55,6 @@ function sendNowLabel(item: QueuedFollowUp): string {
               class="composer-queue-send"
               :disabled="busy"
               :aria-label="sendNowLabel(item)"
-              :title="sendNowLabel(item)"
               @click="emit('sendNow', item.id)"
             >
               <ArrowUp aria-hidden="true" />{{ t('立即发送') }}
@@ -66,7 +65,6 @@ function sendNowLabel(item: QueuedFollowUp): string {
               icon-only
               class="composer-queue-icon-btn"
               :aria-label="t('移回输入框编辑')"
-              :title="t('移回输入框编辑')"
               @click="emit('edit', item.id)"
             >
               <Pencil aria-hidden="true" />
@@ -77,7 +75,6 @@ function sendNowLabel(item: QueuedFollowUp): string {
               icon-only
               class="composer-queue-icon-btn is-remove"
               :aria-label="t('取消排队消息')"
-              :title="t('取消排队消息')"
               @click="emit('remove', item.id)"
             >
               <X aria-hidden="true" />

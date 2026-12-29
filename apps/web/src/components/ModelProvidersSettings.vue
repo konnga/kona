@@ -1165,7 +1165,7 @@ onMounted(() => { if (props.available) void load() })
               :key="agentId"
               class="provider-tile-agent"
               :data-in-use="isAgentUsingProvider(agentId, provider.id) || undefined"
-              :title="isAgentUsingProvider(agentId, provider.id) ? t('{0} 当前使用中', { 0: agentName(agentId) }) : agentName(agentId)"
+              :aria-description="isAgentUsingProvider(agentId, provider.id) ? t('{0} 当前使用中', { 0: agentName(agentId) }) : agentName(agentId)"
             >
               <AgentIcon :agent="agentId" />
               <span>{{ agentName(agentId) }}</span>
@@ -1214,7 +1214,7 @@ onMounted(() => { if (props.available) void load() })
             v-if="mode === 'edit'"
             class="provider-enable-toggle"
             :data-disabled="togglingEnabled || undefined"
-            :title="form.enabled ? t('停用后保留配置，不作为可选模型来源') : t('启用后可在模型来源中选择此供应商')"
+            :aria-description="form.enabled ? t('停用后保留配置，不作为可选模型来源') : t('启用后可在模型来源中选择此供应商')"
           >
             <BSwitch
               :model-value="form.enabled"
@@ -1259,7 +1259,7 @@ onMounted(() => { if (props.available) void load() })
           <BButton v-else-if="drafts.length" variant="ghost" size="sm" :disabled="saving" @click="discardDraft">
             <X aria-hidden="true" />{{ t('放弃草稿') }}
           </BButton>
-          <BButton variant="primary" size="sm" :loading="saving" :disabled="!canSave" :title="saveDisabledReason || undefined" @click="save">
+          <BButton variant="primary" size="sm" :loading="saving" :disabled="!canSave" :aria-description="saveDisabledReason || undefined" @click="save">
             {{ saving ? t('保存中…') : t('保存配置') }}
           </BButton>
         </div>
@@ -1442,7 +1442,7 @@ onMounted(() => { if (props.available) void load() })
                     class="provider-route-default-pill"
                     data-active
                     :disabled="switchingAgent === agentId"
-                    :title="t('点击切回本机配置')"
+                    :aria-description="t('点击切回本机配置')"
                     @click="applyToAgent(agentId, false)"
                   >
                     <Check aria-hidden="true" />
@@ -1538,7 +1538,7 @@ onMounted(() => { if (props.available) void load() })
                       type="button"
                       class="provider-pill-toggle"
                       :data-active="item.reasoning || undefined"
-                      :title="t('标记为支持推理 / 思考')"
+                      :aria-description="t('标记为支持推理 / 思考')"
                       @click="!saving && toggleReasoning(item.id)"
                     >
                       <Sparkles aria-hidden="true" />{{ t('推理') }}
@@ -1547,7 +1547,7 @@ onMounted(() => { if (props.available) void load() })
                       type="button"
                       class="provider-pill-toggle"
                       :data-active="form.defaultModel === item.id || undefined"
-                      :title="form.defaultModel === item.id ? t('当前默认模型') : t('设为默认模型')"
+                      :aria-description="form.defaultModel === item.id ? t('当前默认模型') : t('设为默认模型')"
                       @click="!saving && setDefaultModel(item.id)"
                     >
                       <Check v-if="form.defaultModel === item.id" aria-hidden="true" />
@@ -1646,7 +1646,7 @@ onMounted(() => { if (props.available) void load() })
     >
       <div class="provider-import-body">
         <div class="provider-import-source">
-          <span class="provider-import-path" :title="importPreview?.sourceLabel">
+          <span class="provider-import-path" :aria-description="importPreview?.sourceLabel">
             {{ importPreview?.sourceLabel || '~/.cc-switch/cc-switch.db' }}
           </span>
           <div class="provider-import-source-actions">
@@ -1694,7 +1694,7 @@ onMounted(() => { if (props.available) void load() })
               class="provider-import-tab"
               :aria-selected="importAppFilter === appType"
               :data-active="importAppFilter === appType || undefined"
-              :title="t('{0}：已选 {1} / {2}', { 0: appTypeLabel(appType), 1: appTypeSelectedCount(appType), 2: appTypeCount(appType) })"
+              :aria-description="t('{0}：已选 {1} / {2}', { 0: appTypeLabel(appType), 1: appTypeSelectedCount(appType), 2: appTypeCount(appType) })"
               @click="importAppFilter = appType"
             >
               <AgentIcon v-if="appTypeAgentId(appType)" :agent="appTypeAgentId(appType)!" />
@@ -1766,7 +1766,7 @@ onMounted(() => { if (props.available) void load() })
                   <span v-if="item.isCurrent" class="provider-badge provider-badge-active">{{ t('当前') }}</span>
                   <span v-if="item.alreadyExists" class="provider-badge provider-badge-dirty">{{ t('已存在') }}</span>
                 </div>
-                <p v-if="item.importable" class="provider-import-sub" :title="item.baseUrl">
+                <p v-if="item.importable" class="provider-import-sub" :aria-description="item.baseUrl">
                   {{ item.baseUrl }} · {{ item.modelCount }} {{ t('模型') }}
                 </p>
                 <p v-else class="provider-import-sub">{{ item.skipReason }}</p>

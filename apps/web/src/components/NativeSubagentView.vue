@@ -142,13 +142,13 @@ watch([() => props.agent.status, () => props.agent.toolUses, () => props.agent.t
         <CircleSlash v-else-if="interrupted" />
       </span>
       <span v-if="activeAgent.agentType" class="subagent-view-type">{{ activeAgent.agentType }}</span>
-      <h2 class="subagent-view-title" :title="[title, activeAgent.model].filter(Boolean).join(' · ')">{{ title }}</h2>
-      <div class="subagent-view-meta" :title="activeAgent.model || undefined">
+      <h2 class="subagent-view-title">{{ title }}</h2>
+      <div class="subagent-view-meta" :aria-description="activeAgent.model || undefined">
         <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} {{ t('工具') }}</span>
         <span v-if="tokenLabel">{{ tokenLabel }}</span>
         <time v-if="durationLabel">{{ durationLabel }}</time>
       </div>
-      <BButton variant="ghost" size="sm" icon-only class="subagent-view-refresh" :disabled="loading" :aria-label="t('刷新子代理会话')" :title="t('刷新')" @click="load()">
+      <BButton variant="ghost" size="sm" icon-only class="subagent-view-refresh" :disabled="loading" :aria-label="t('刷新子代理会话')" @click="load()">
         <RefreshCw aria-hidden="true" />
       </BButton>
     </header>

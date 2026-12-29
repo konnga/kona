@@ -64,12 +64,12 @@ async function openLink(url: string) { try { await window.desktop?.openExternal(
         <p v-else-if="error" role="alert">{{ error }} <BButton variant="ghost" size="sm" @click="load">{{ t('重试') }}</BButton></p>
         <p v-else-if="item.tool?.outputDeferred" class="muted">{{ t('此结果尚未加载。') }}</p>
         <section v-for="diff in item.tool?.diffs" :key="diff.path" class="conversation-native-diff" :aria-label="t('执行时差异 {0}', { 0: diff.path })"><strong>{{ diff.path }}</strong><ConversationDiff :text="diff.diff" /></section>
-        <ul v-if="item.tool?.links?.length" class="tool-links"><li v-for="link in item.tool.links" :key="link.url"><BButton variant="ghost" size="sm" :title="link.url" @click="openLink(link.url)">{{ link.title }}</BButton><small>{{ link.url }}</small></li></ul>
+        <ul v-if="item.tool?.links?.length" class="tool-links"><li v-for="link in item.tool.links" :key="link.url"><BButton variant="ghost" size="sm" @click="openLink(link.url)">{{ link.title }}</BButton><small>{{ link.url }}</small></li></ul>
         <ConversationImages v-if="item.images?.length" :item="item" />
       </BDisclosureGroup><span v-if="status" class="tool-step-state">{{ status }}</span>
     </div>
     <p v-if="!expanded && item.state === 'error' && !['cancelled', 'denied'].includes(item.tool?.status ?? '')" role="alert" class="tool-step-error">{{ failure }}</p>
-    <ul v-if="files.length" class="conversation-files"><li v-for="file in files" :key="file.path"><BButton variant="ghost" size="sm" :title="file.path" :aria-label="t('打开文件 {0}', { 0: file.path })" @click="workspace?.openFile(file)"><File aria-hidden="true" /><span>{{ file.path }}</span></BButton><span v-if="file.change" class="muted">{{ { add: t('新增'), update: t('修改'), delete: t('删除') }[file.change] }}</span><ActionButton variant="ghost" size="sm" icon-only :label="t('查看当前差异 {0}', { 0: file.path })" :hint="t('查看当前差异')" @click="workspace?.openChanges(file.path)"><GitCompare aria-hidden="true" /></ActionButton></li></ul>
+    <ul v-if="files.length" class="conversation-files"><li v-for="file in files" :key="file.path"><BButton variant="ghost" size="sm" :aria-label="t('打开文件 {0}', { 0: file.path })" @click="workspace?.openFile(file)"><File aria-hidden="true" /><span>{{ file.path }}</span></BButton><span v-if="file.change" class="muted">{{ { add: t('新增'), update: t('修改'), delete: t('删除') }[file.change] }}</span><ActionButton variant="ghost" size="sm" icon-only :label="t('查看当前差异 {0}', { 0: file.path })" :hint="t('查看当前差异')" @click="workspace?.openChanges(file.path)"><GitCompare aria-hidden="true" /></ActionButton></li></ul>
   </section>
 </template>
 <style scoped>

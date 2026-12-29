@@ -1010,7 +1010,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
             @select="runTabAction($event, tab, index)"
             @check="runTabAction($event, tab, index)"
           >
-            <BButton :id="`workspace-tab-${tab.id}`" role="tab" :aria-controls="`workspace-pane-${tab.id}`" :aria-selected="active?.id === tab.id" :tabindex="active?.id === tab.id ? 0 : -1" :aria-label="tab.title" :title="tabTooltip(tab)" variant="ghost" size="sm" @click="select(tab)" @keydown="tabKey($event, index)"><component :is="icon(tab.kind)" aria-hidden="true" /><span>{{ tab.title }}</span></BButton>
+            <BButton :id="`workspace-tab-${tab.id}`" role="tab" :aria-controls="`workspace-pane-${tab.id}`" :aria-selected="active?.id === tab.id" :tabindex="active?.id === tab.id ? 0 : -1" :aria-label="tab.title" :aria-description="tabTooltip(tab)" variant="ghost" size="sm" @click="select(tab)" @keydown="tabKey($event, index)"><component :is="icon(tab.kind)" aria-hidden="true" /><span>{{ tab.title }}</span></BButton>
             <BMenu
               v-if="canSwitchTabProject(tab)"
               :items="tabProjectMenuItems(tab)"
@@ -1091,7 +1091,7 @@ defineExpose({ openView, openBrowser, openFile, openImage, openChanges, openCapa
                   :open="isActive(tab) && gitChangeScope(tab.mode)" :scope="tab.mode"
                   :turn-available="tab.scope === scope && !tab.targetProjectId && !!turnFiles.length"
                   @scope="changeView(tab, $event)" @history="changeView(tab, 'history')" @open-file="openFile($event, 'changes', undefined, tab)"
-                  @review-file="openChanges($event, tab)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
+                  @feedback="handleReviewFeedback(tab, $event)" @workspace-changed="invalidateWorkspaceFiles($event, directories)" />
               </div>
               <div v-else-if="tab.mode === 'branch'" class="workspace-changes-pane">
                 <GitComparePanel v-model:tree-open="tab.treeOpen" :session="directoryFor(tab)!" :open="isActive(tab)" :scope="tab.mode"

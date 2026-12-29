@@ -528,7 +528,7 @@ defineExpose({
       <div class="conversation-heading">
         <AgentIcon v-if="session" :agent="session.agentId" class="split-pane-agent-icon" />
         <h1>{{ session?.title ?? t('新会话') }}</h1>
-        <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
+        <span v-if="activeProject" :aria-description="activeProject.path" class="project-name">{{ activeProject.name }}</span>
       </div>
       <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusPending">{{ t('等待确认') }}</BButton>
       <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status">
@@ -730,7 +730,7 @@ defineExpose({
                 {{ takingOver ? t('正在接手…') : t('接手当前轮次') }}
               </BButton>
               <div v-else-if="session" class="composer-agent">
-                <span class="composer-agent-pill" :title="[activeAgent?.name, session.profileName, session.model].filter(Boolean).join(' · ')">
+                <span class="composer-agent-pill" :aria-description="[activeAgent?.name, session.profileName, session.model].filter(Boolean).join(' · ')">
                   <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
                   <span class="composer-agent-label">
                     {{ activeAgent?.name }}<span v-if="session.profileName"> · {{ session.profileName }}</span><span v-if="session.model" class="composer-model"> · {{ session.model }}</span>

@@ -34,7 +34,7 @@ const MarkdownBlockView = defineComponent({
   setup(props) {
     const workspace = inject(conversationWorkspaceKey, undefined)
     // A local file Kona cannot open stays a file reference instead of collapsing into bare text.
-    const reference = (path: string, label: VNodeChild) => h('span', { class: 'markdown-file-reference', title: path }, [h(FileEntryIcon, { path }), label])
+    const reference = (path: string, label: VNodeChild) => h('span', { class: 'markdown-file-reference', 'aria-description': path }, [h(FileEntryIcon, { path }), label])
     // An image linked outside the workspace is previewable on demand; the backend re-reads the record that links it.
     const linkedImage = (path: string, name: string, label: VNodeChild, directLightbox = false) => props.sessionId && props.itemId && LINKED_IMAGE.test(path)
       ? h(ConversationResource, { key: `${props.itemId}:${path}`, sessionId: props.sessionId, name, cwd: props.cwd, link: { itemId: props.itemId, href: path }, directLightbox }, () => label)
@@ -75,7 +75,7 @@ const MarkdownBlockView = defineComponent({
           if (!path) return h('span', [children])
           const content = [h(FileEntryIcon, { path }), children]
           if (target && handler) {
-            const button = h(BButton, { variant: 'ghost', size: 'sm', class: 'markdown-file-link', title: path, onClick: () => handler(target) }, () => content)
+            const button = h(BButton, { variant: 'ghost', size: 'sm', class: 'markdown-file-link', 'aria-description': path, onClick: () => handler(target) }, () => content)
             if (props.sessionId && LINKED_IMAGE.test(target.path)) {
               const name = target.path.slice(target.path.lastIndexOf('/') + 1)
               const key = `ws:${target.path}`

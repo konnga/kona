@@ -640,7 +640,7 @@ function onDrop(event: DragEvent) {
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-contrast"
-          :title="t('双击滑块恢复默认对比度')"
+          :aria-description="t('双击滑块恢复默认对比度')"
           @dblclick="resetContrast(activeMode.id)"
         >
           <BSlider :model-value="activePalette.contrast" :label="t('对比度')" :min="0" :max="100" :step="5" :value-text="String(activePalette.contrast)" @update:model-value="updatePalette(activeMode.id, { contrast: $event })" />
@@ -691,7 +691,7 @@ function onDrop(event: DragEvent) {
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-ui-font-size"
-          :title="t('双击滑块恢复默认字号')"
+          :aria-description="t('双击滑块恢复默认字号')"
           @dblclick="resetFontSize('uiFontSize', t('界面字号'))"
         >
           <BSlider :model-value="preferences.uiFontSize" :label="t('界面字号')" :min="12" :max="20" :step="1" :value-text="preferences.uiFontSize + ' px'" @update:model-value="updateGlobal('uiFontSize', $event)" />
@@ -699,7 +699,7 @@ function onDrop(event: DragEvent) {
         <div
           class="appearance-setting-row appearance-contrast-row"
           data-setting-id="appearance-code-font-size"
-          :title="t('双击滑块恢复默认代码字号')"
+          :aria-description="t('双击滑块恢复默认代码字号')"
           @dblclick="resetFontSize('codeFontSize', t('代码字号'))"
         >
           <BSlider :model-value="preferences.codeFontSize" :label="t('代码字号')" :min="10" :max="20" :step="1" :value-text="preferences.codeFontSize + ' px'" @update:model-value="updateGlobal('codeFontSize', $event)" />

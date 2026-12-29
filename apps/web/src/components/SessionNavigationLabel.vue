@@ -57,7 +57,6 @@ const spinnerLabel = computed(() =>
   <span
     v-if="node.kind === 'project'"
     class="navigation-project-label"
-    :title="node.label"
     :data-project-id="node.projectId"
   >
     <MessageSquare v-if="isScratchProject(node.projectId)" aria-hidden="true" />
@@ -72,7 +71,6 @@ const spinnerLabel = computed(() =>
   <span
     v-else-if="node.kind === 'agent'"
     class="navigation-agent-label"
-    :title="node.label"
     :data-project-id="node.projectId"
     :data-agent-id="node.agent.id"
   ><AgentIcon :agent="node.agent.id" /><span>{{ node.label }}</span></span>
@@ -129,7 +127,7 @@ const spinnerLabel = computed(() =>
           ? 'status'
           : undefined
     "
-    :title="node.kind === 'scan-error' ? node.agent.scan?.error : undefined"
+    :aria-description="node.kind === 'scan-error' ? node.agent.scan?.error : undefined"
     ><AlertCircle v-if="node.kind === 'scan-error'" class="navigation-scan-icon" aria-hidden="true" /><span>{{ node.kind === 'scan-error' ? t('读取失败') : node.label }}</span></span
   >
 </template>

@@ -2,21 +2,31 @@
 import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
-import { ChevronDown, ChevronRight, Clock, Columns2, LayoutDashboard } from '@lucide/vue'
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { BButton, BScrollArea, BSpinner } from '@buddy-ui/vue'
+import NavigationResize from './NavigationResize.vue'
+import { Check, ChevronDown, ChevronRight, Clock, Columns2, GitBranch, LayoutDashboard, SlidersHorizontal } from '@lucide/vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { BButton, BPopover, BScrollArea, BSpinner } from '@buddy-ui/vue'
 import type { Snapshot } from '@kona/shared/protocol'
 import type { NativeThread, NativeTurnActivity } from '@kona/shared/native-history'
 import type { PendingWork } from '@kona/shared/tasks'
+import { isScratchProject, projectWorkspace, type WorkspaceContext } from '@kona/shared/workspace'
 import type { NativeDiscoveryState } from '../native-discovery'
 import {
+  DEFAULT_SIDEBAR_IDLE_LIMIT,
   formatCompactDuration,
   sidebarAgentGroups,
   type SidebarAgentEntry,
 } from '../sidebar-agent-overview'
 import { startSessionDrag } from '../session-drag'
+import { readSessionGit } from '../session-status-read'
+import type { SessionRowDisplay } from '../use-session-navigation'
 
 const STORAGE_KEY = 'kona.layout.agentDockCollapsed'
+const HEIGHT_KEY = 'kona.layout.agentDockHeight'
+const MIN_DOCK_HEIGHT = 104
+const MIN_PROJECTS_HEIGHT = 80
+const MIN_ROW_HEIGHT = 28
+const DISPLAY_MENU_RIGHT_SPACE = 226
 
 const props = withDefaults(defineProps<{
   snapshot: Snapshot
@@ -25,12 +35,29 @@ const props = withDefaults(defineProps<{
   openSessionIds?: readonly string[]
   opening: string
   available: boolean
+  gitReadable: boolean
   observedActivity?: { sessionId: string; nativeId: string; activity: NativeTurnActivity } | null
   completedIds?: readonly string[]
   manualUnread?: ReadonlySet<string>
   scrollable?: boolean
 }>(), {
   scrollable: true,
+})
+
+const rowDisplay = defineModel<SessionRowDisplay>('rowDisplay', { required: true })
+const displayOptionsOpen = ref(false)
+const displayOptionsSide = ref<'right' | 'bottom'>('right')
+const displayOptionsAnchor = ref<HTMLElement>()
+const displayFields = computed(() => {
+  const { agentIcon, project, title, branch, activityTime, status } = rowDisplay.value
+  return [
+    { id: 'agentIcon', label: t('Agent 图标'), checked: agentIcon },
+    { id: 'project', label: t('项目名称'), checked: project, disabled: !title },
+    { id: 'title', label: t('会话标题'), checked: title, disabled: !project },
+    { id: 'branch', label: t('分支名称'), checked: branch },
+    { id: 'activityTime', label: t('活动时间'), checked: activityTime },
+    { id: 'status', label: t('状态指示'), checked: status },
+  ] satisfies { id: keyof SessionRowDisplay; label: string; checked: boolean; disabled?: boolean }[]
 })
 
 const emit = defineEmits<{
@@ -57,6 +84,55 @@ watch(collapsed, value => {
   } catch {}
 })
 
+function readHeight() {
+  try {
+    const value = Number(localStorage.getItem(HEIGHT_KEY))
+    if (Number.isFinite(value) && value >= MIN_DOCK_HEIGHT) return value
+  } catch {}
+}
+
+const dock = ref<HTMLElement>()
+const preferredHeight = ref(readHeight())
+const previewHeight = ref<number>()
+const customHeight = computed(() => previewHeight.value ?? preferredHeight.value)
+const measuredHeight = ref(MIN_DOCK_HEIGHT)
+const maxHeight = ref(MIN_DOCK_HEIGHT)
+const resizable = computed(() => props.scrollable && !collapsed.value)
+const dockHeight = computed(() => Math.min(customHeight.value ?? measuredHeight.value, maxHeight.value))
+const idleLimit = computed(() => props.scrollable && customHeight.value !== undefined
+  ? Math.max(DEFAULT_SIDEBAR_IDLE_LIMIT, Math.ceil(dockHeight.value / MIN_ROW_HEIGHT))
+  : DEFAULT_SIDEBAR_IDLE_LIMIT)
+
+watch(dock, (element, _, onCleanup) => {
+  const projects = element?.parentElement?.querySelector('.sessions-scroll')
+  if (!props.scrollable || !element || !projects) return
+  const measure = () => {
+    if (!element.offsetHeight) return
+    measuredHeight.value = Math.max(MIN_DOCK_HEIGHT, element.offsetHeight)
+    // The project list and the dock share the space below the navigation actions.
+    const available = element.getBoundingClientRect().height + projects.getBoundingClientRect().height
+    maxHeight.value = Math.max(MIN_DOCK_HEIGHT, Math.floor(available - MIN_PROJECTS_HEIGHT))
+  }
+  let frame = 0
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(measure)
+  })
+  measure()
+  observer.observe(element)
+  observer.observe(projects)
+  onCleanup(() => { observer.disconnect(); cancelAnimationFrame(frame) })
+})
+
+function saveHeight(value: number | undefined) {
+  preferredHeight.value = value
+  previewHeight.value = undefined
+  try {
+    if (value === undefined) localStorage.removeItem(HEIGHT_KEY)
+    else localStorage.setItem(HEIGHT_KEY, String(value))
+  } catch {}
+}
+
 const now = ref(Date.now())
 const timer = setInterval(() => {
   now.value = Date.now()
@@ -64,13 +140,98 @@ const timer = setInterval(() => {
 onUnmounted(() => clearInterval(timer))
 
 const groups = computed(() => sidebarAgentGroups(props.snapshot, props.discovery, now.value, {
+  idleLimit: idleLimit.value,
   observedActivity: props.observedActivity,
   completedUnreadIds: props.completedIds,
   manualUnread: props.manualUnread,
 }))
 
-const hasEntries = computed(() => groups.value.length > 0)
 const summaryGroups = computed(() => groups.value.filter(group => group.key !== 'idle'))
+
+const branchWorkspaces = computed(() => {
+  const workspaces = new Map<string, WorkspaceContext>()
+  if (!rowDisplay.value.branch || collapsed.value || !props.gitReadable) return workspaces
+  const sessions = new Map(props.snapshot.sessions.map(session => [session.id, session]))
+  const projects = new Map(props.snapshot.projects.map(project => [project.id, project]))
+  for (const group of groups.value) for (const entry of group.entries) {
+    if (isScratchProject(entry.projectId)) continue
+    const project = projects.get(entry.projectId)
+    const workspace = entry.sessionId ? sessions.get(entry.sessionId) : project && projectWorkspace(project)
+    if (workspace) workspaces.set(entry.key, workspace)
+  }
+  return workspaces
+})
+const branchTargets = computed(() => {
+  const targets = new Map<string, string>()
+  for (const { cwd, id } of branchWorkspaces.value.values()) {
+    const previous = targets.get(cwd)
+    if (!previous || id < previous) targets.set(cwd, id)
+  }
+  return targets
+})
+const branches = reactive(new Map<string, string>())
+watch(() => JSON.stringify([...branchTargets.value].sort()), (_, _previous, onCleanup) => {
+  const targets = branchTargets.value
+  for (const cwd of branches.keys()) if (!targets.has(cwd)) branches.delete(cwd)
+  if (!targets.size) return
+  let stopped = false
+  let runningPoll = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const schedule = () => {
+    clearTimeout(timer)
+    if (stopped || document.hidden) return
+    timer = setTimeout(() => { void refreshBranches() }, 15_000)
+  }
+  async function refreshBranches() {
+    if (stopped || runningPoll || document.hidden) return
+    const bridge = window.desktop
+    if (!bridge) return
+    runningPoll = true
+    try {
+      for (const [cwd, id] of targets) {
+        const value = await readSessionGit(bridge, id, false).then(result => result.value).catch(() => undefined)
+        if (stopped) return
+        if (value?.state === 'ready') {
+          if (value.branch) branches.set(cwd, value.branch)
+          else branches.delete(cwd)
+        } else if (value?.state === 'not-git' || value?.state === 'no-git') {
+          branches.delete(cwd)
+        }
+      }
+    } finally {
+      runningPoll = false
+      schedule()
+    }
+  }
+  const onVisible = () => {
+    if (document.hidden) clearTimeout(timer)
+    else void refreshBranches()
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onVisible)
+  onCleanup(() => {
+    stopped = true
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('focus', onVisible)
+  })
+  void refreshBranches()
+}, { immediate: true })
+
+function branchFor(entry: SidebarAgentEntry) {
+  const workspace = branchWorkspaces.value.get(entry.key)
+  return workspace && branches.get(workspace.cwd)
+}
+
+function setFieldVisible(id: keyof SessionRowDisplay, event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  rowDisplay.value = { ...rowDisplay.value, [id]: input.checked }
+}
+
+function placeDisplayOptions() {
+  const right = displayOptionsAnchor.value?.getBoundingClientRect().right ?? 0
+  displayOptionsSide.value = window.innerWidth - right >= DISPLAY_MENU_RIGHT_SPACE ? 'right' : 'bottom'
+}
 
 function isDisabled(entry: SidebarAgentEntry): boolean {
   return !entry.sessionId && (!props.available || props.opening === entry.key)
@@ -95,7 +256,7 @@ function timeText(entry: SidebarAgentEntry): string {
 function rowTooltip(entry: SidebarAgentEntry): string {
   const head = entry.project ? `${entry.project} · ${entry.title}` : entry.title
   const meta = [entry.agentName, entry.statusLabel].filter(Boolean).join(' · ')
-  return [head, meta, entry.detail].filter(Boolean).join('\n')
+  return [head, branchFor(entry), meta, entry.detail].filter(Boolean).join('\n')
 }
 
 function openSplit(entry: SidebarAgentEntry) {
@@ -155,12 +316,26 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
 
 <template>
   <section
-    v-if="hasEntries"
+    v-if="groups.length"
+    ref="dock"
+    :id="scrollable ? 'sidebar-sessions' : undefined"
     class="agent-dock"
+    :style="resizable && customHeight !== undefined ? { height: dockHeight + 'px', maxHeight: 'none' } : undefined"
     :data-collapsed="collapsed || undefined"
     :data-embedded="!scrollable || undefined"
-    :aria-label="t('Agent 总览')"
+    :aria-label="t('会话')"
   >
+    <NavigationResize
+      v-if="resizable"
+      edge="top"
+      :model-value="dockHeight"
+      :min="MIN_DOCK_HEIGHT"
+      :max="maxHeight"
+      @update:model-value="previewHeight = $event"
+      @commit="saveHeight(customHeight)"
+      @cancel="previewHeight = undefined"
+      @reset="saveHeight(undefined)"
+    />
     <header class="agent-dock-header">
       <BButton
         class="agent-dock-disclosure"
@@ -171,30 +346,61 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
       >
         <ChevronRight v-if="collapsed" aria-hidden="true" />
         <ChevronDown v-else aria-hidden="true" />
-        <span>Agent</span>
+        <span>{{ t('会话') }}</span>
         <span v-if="collapsed && summaryGroups.length" class="agent-dock-summary">
           <span v-for="group in summaryGroups" :key="group.key" class="agent-dock-badge" :data-tone="group.key">
             <span class="au-sr-only">{{ group.title }}</span><span class="agent-dock-dot" />{{ group.total }}
           </span>
         </span>
       </BButton>
-      <ActionButton
-        class="agent-dock-overview"
-        variant="ghost"
-        size="sm"
-        icon-only
-        :label="t('打开总览')"
-        side="top"
-        @click="emit('openOverview')"
-      >
-        <LayoutDashboard aria-hidden="true" />
-      </ActionButton>
+      <div ref="displayOptionsAnchor" class="agent-dock-actions">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('打开总览')" @click="emit('openOverview')">
+          <LayoutDashboard aria-hidden="true" />
+        </ActionButton>
+        <BPopover
+          v-model:open="displayOptionsOpen"
+          :label="t('显示选项')"
+          :side="displayOptionsSide"
+          :align="displayOptionsSide === 'right' ? 'start' : 'end'"
+          :width="190"
+          class="agent-dock-display-menu"
+        >
+          <template #trigger>
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              icon-only
+              :label="t('显示选项')"
+              :tooltip-disabled="displayOptionsOpen"
+              @click.capture="placeDisplayOptions"
+            >
+              <SlidersHorizontal aria-hidden="true" />
+            </ActionButton>
+          </template>
+          <label
+            v-for="field in displayFields"
+            :key="field.id"
+            class="au-menu-item agent-dock-display-option"
+            :data-disabled="field.disabled || undefined"
+          >
+            <input
+              type="checkbox"
+              class="au-sr-only"
+              :checked="field.checked"
+              :disabled="field.disabled"
+              @change="setFieldVisible(field.id, $event)"
+            />
+            <span class="au-menu-check" aria-hidden="true"><Check v-if="field.checked" /></span>
+            <span>{{ field.label }}</span>
+          </label>
+        </BPopover>
+      </div>
     </header>
 
     <component
       :is="scrollable ? BScrollArea : 'div'"
       v-if="!collapsed"
-      v-bind="scrollable ? { label: t('活跃 Agent'), class: 'agent-dock-scroll' } : { class: 'agent-dock-plain' }"
+      v-bind="scrollable ? { label: t('会话'), class: 'agent-dock-scroll' } : { class: 'agent-dock-plain' }"
     >
       <div class="agent-dock-body">
         <div v-for="group in groups" :key="group.key" class="agent-dock-group" :data-group="group.key">
@@ -217,16 +423,28 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
               :data-status="entry.status"
               :data-session-id="entry.sessionId"
               :aria-current="isSelected(entry) ? 'page' : undefined"
-              :title="rowTooltip(entry)"
+              :aria-description="rowTooltip(entry)"
               @pointerdown="beginDrag(entry, $event)"
               @click="activate(entry, $event)"
             >
-              <AgentIcon :agent="entry.agentId" class="agent-dock-icon" />
-              <span class="agent-dock-copy">
-                <span class="agent-dock-project">{{ entry.project || entry.agentName }}</span>
+              <AgentIcon v-if="rowDisplay.agentIcon" :agent="entry.agentId" class="agent-dock-icon" />
+              <span class="agent-dock-copy" :data-stacked="(rowDisplay.title && (rowDisplay.project || Boolean(branchFor(entry)))) || undefined">
+                <span v-if="rowDisplay.title" class="agent-dock-title">{{ entry.title }}</span>
+                <span v-if="rowDisplay.project || branchFor(entry)" class="agent-dock-meta">
+                  <span v-if="rowDisplay.project" class="agent-dock-project">{{ entry.project || entry.agentName }}</span>
+                  <span v-if="branchFor(entry)" class="agent-dock-branch">
+                    <GitBranch aria-hidden="true" />
+                    <span>{{ branchFor(entry) }}</span>
+                  </span>
+                </span>
               </span>
-              <span v-if="timeText(entry)" class="agent-dock-time">{{ timeText(entry) }}</span>
-              <span class="agent-dock-indicator" :data-status="entry.status" :aria-label="entry.statusLabel">
+              <span v-if="rowDisplay.activityTime && timeText(entry)" class="agent-dock-time">{{ timeText(entry) }}</span>
+              <span
+                v-if="rowDisplay.status || opening === entry.key"
+                class="agent-dock-indicator"
+                :data-status="entry.status"
+                :aria-label="opening === entry.key ? t('正在打开会话') : entry.statusLabel"
+              >
                 <BSpinner
                   v-if="entry.status === 'working' || opening === entry.key"
                   size="sm"
@@ -242,7 +460,6 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
               v-if="!isDisabled(entry)"
               type="button"
               class="agent-dock-split-btn"
-              :title="t('在分屏中打开')"
               :aria-label="t('在分屏中打开')"
               @click.stop="openSplit(entry)"
             >
@@ -280,18 +497,35 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
   align-items: center;
   gap: 4px;
   flex: none;
-  min-height: 28px;
+  min-height: 36px;
+  padding: 5px 5px 5px 0;
+  border-radius: calc(var(--au-radius) - 4px);
+  transition: background-color 120ms ease;
+}
+
+.agent-dock-header:hover {
+  background: var(--au-item-hover);
 }
 
 .agent-dock-disclosure.au-button {
   flex: 1 1 auto;
   min-width: 0;
+  height: 26px;
+  min-height: 26px;
   justify-content: flex-start;
   gap: 5px;
   padding-inline: 6px;
   font-size: 12px;
   font-weight: 550;
   color: var(--au-text-secondary);
+}
+
+.agent-dock-disclosure.au-button:is(:hover, :active) {
+  background: transparent;
+}
+
+.agent-dock-header:hover .agent-dock-disclosure.au-button {
+  color: var(--au-text);
 }
 
 .agent-dock-disclosure .lucide {
@@ -336,17 +570,49 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
   background: currentColor;
 }
 
-.agent-dock-overview {
+.agent-dock-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+
+.agent-dock-actions :deep(.au-button) {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
   color: var(--au-text-secondary);
 }
 
-.agent-dock-header :deep(.au-button) {
-  color: var(--au-text-secondary);
+.agent-dock-actions :deep(.au-button .lucide) {
+  width: 15px;
+  height: 15px;
 }
 
-.agent-dock-overview .lucide {
-  width: 14px;
-  height: 14px;
+.agent-dock-actions :deep(.au-button[aria-expanded='true']) {
+  color: var(--au-text);
+  background: var(--au-selection-surface);
+}
+
+/* Clear the space between the trigger and the navigation divider. */
+:global(.agent-dock-display-menu[data-side='right']) {
+  margin-left: 16px;
+}
+
+:global(.agent-dock-display-menu .au-popover-scroll > .au-scroll-area-viewport) {
+  padding: var(--au-menu-padding);
+}
+
+.agent-dock-display-option:not([data-disabled]):hover,
+.agent-dock-display-option:has(:focus-visible) {
+  background: color-mix(in srgb, var(--au-text) 8%, transparent);
+}
+
+.agent-dock-display-option .lucide {
+  width: 100%;
+  height: 100%;
 }
 
 .agent-dock-scroll {
@@ -492,20 +758,57 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
 .agent-dock-copy {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  overflow: hidden;
 }
 
+.agent-dock-title,
 .agent-dock-project {
-  flex: 1 1 auto;
-  min-width: 0;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--au-text);
   font-weight: 500;
+}
+
+.agent-dock-copy[data-stacked] {
+  padding-block: 3px;
+}
+
+.agent-dock-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-dock-meta:has(> .agent-dock-branch) > .agent-dock-project {
+  flex: none;
+  max-width: 50%;
+}
+
+.agent-dock-title + .agent-dock-meta .agent-dock-project,
+.agent-dock-branch {
+  color: var(--au-text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.agent-dock-branch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.agent-dock-branch .lucide {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.agent-dock-branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-dock-time {

@@ -1,5 +1,21 @@
 import { ref, type Ref } from 'vue'
 
+// Third-party controls and rich text can still render native titles. Include
+// ancestors because hovering a nested icon also shows its button's title.
+export function suppressNativeTooltip(event: PointerEvent) {
+  if (!(event.target instanceof Element)) return
+  let element = event.target.closest('[title]')
+  while (element && element !== document.documentElement) {
+    const title = element.getAttribute('title')?.trim()
+    if (title && !element.hasAttribute('aria-label') && !element.hasAttribute('aria-description') && !element.hasAttribute('aria-labelledby')) {
+      const attr = element.tagName === 'IFRAME' || !element.textContent?.trim() ? 'aria-label' : 'aria-description'
+      element.setAttribute(attr, title)
+    }
+    element.removeAttribute('title')
+    element = element.parentElement?.closest('[title]') ?? null
+  }
+}
+
 const KEYBOARD_NAV_KEYS = new Set([
   'Tab',
   'ArrowUp',

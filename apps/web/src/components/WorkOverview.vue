@@ -174,7 +174,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
             <div class="overview-attention-main">
               <div class="overview-attention-head">
                 <span class="overview-badge" :data-tone="isFailure(entry) ? 'danger' : 'warning'">{{ entry.state }}</span>
-                <button type="button" class="overview-title-btn overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
+                <button type="button" class="overview-title-btn overview-title" data-overview-action="session" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
               </div>
               <p v-if="summary(entry)" class="overview-activity" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
@@ -222,7 +222,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
             <div class="overview-attention-main">
               <div class="overview-attention-head">
                 <span class="overview-badge" :data-tone="group.key === 'running' ? 'accent' : 'neutral'">{{ entry.state }}</span>
-                <button type="button" class="overview-title-btn overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
+                <button type="button" class="overview-title-btn overview-title" data-overview-action="session" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
               </div>
               <p v-if="summary(entry)" class="overview-activity overview-activity-clamp" :data-kind="entry.activity?.kind">{{ summary(entry) }}</p>
               <div class="overview-meta">
@@ -250,7 +250,7 @@ function onCardClick(entry: WorkEntry, event: MouseEvent) {
           >
             <div class="overview-recent-main">
               <AgentIcon :agent="entry.session.agentId" />
-              <button type="button" class="overview-row-title overview-title" data-overview-action="session" :title="entry.title" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
+              <button type="button" class="overview-row-title overview-title" data-overview-action="session" @click="emit('openSession', entry.session.id)">{{ entry.title }}</button>
               <span v-if="entry.task?.status === 'accepted'" class="overview-badge" data-tone="success">{{ t('已接受') }}</span>
               <span v-if="entry.session.worktree" class="overview-tag">worktree</span>
             </div>

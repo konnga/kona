@@ -623,7 +623,7 @@ onMounted(() => { window.addEventListener('blur', onWindowBlur) })
 onUnmounted(() => { window.removeEventListener('blur', onWindowBlur); flushCurrentAutoSave(); generation++; readGeneration++ })
 </script>
 <template>
-  <component :is="embedded ? 'section' : BSheet" :open="open" :title="t('文件')" description="" side="right" class="file-panel" :class="{ 'file-panel-embedded': embedded }" :data-explorer="explorerOpen || undefined" :aria-label="t('文件工作区')" @keydown="onPanelKeydown" @update:open="emit('update:open', $event)">
+  <component :is="embedded ? 'section' : BSheet" :open="embedded ? undefined : open" :title="embedded ? undefined : t('文件')" :description="embedded ? undefined : ''" :side="embedded ? undefined : 'right'" class="file-panel" :class="{ 'file-panel-embedded': embedded }" :data-explorer="explorerOpen || undefined" :aria-label="t('文件工作区')" @keydown="onPanelKeydown" @update:open="emit('update:open', $event)">
     <div v-if="embedded && !hideHeading" class="file-embedded-heading"><strong>{{ t('文件') }}</strong><ActionButton variant="ghost" size="sm" :label="t('关闭文件分屏')" @click="emit('update:open', false)"><X aria-hidden="true" /></ActionButton></div>
     <div class="file-workspace">
       <div class="file-toolbar">
@@ -639,7 +639,7 @@ onUnmounted(() => { window.removeEventListener('blur', onWindowBlur); flushCurre
               :items="tabContextItems(tab, index)"
               @select="runTabAction($event, tab, index)"
             >
-              <BButton :id="`${filePanelId}-tab-${index}`" role="tab" :tabindex="activePath === tab.path ? 0 : -1" :aria-selected="activePath === tab.path" :aria-controls="filePanelId" :aria-label="tab.path" :title="tab.path" variant="ghost" size="sm" @keydown="tabKey($event, index)" @click="activateFile(tab.path)"><FileEntryIcon :path="tab.path" /><span>{{ filename(tab.path) }}</span><span v-if="isDirty(tab.path)" class="file-dirty-dot" :aria-label="t('未保存')">●</span></BButton>
+              <BButton :id="`${filePanelId}-tab-${index}`" role="tab" :tabindex="activePath === tab.path ? 0 : -1" :aria-selected="activePath === tab.path" :aria-controls="filePanelId" :aria-label="tab.path" variant="ghost" size="sm" @keydown="tabKey($event, index)" @click="activateFile(tab.path)"><FileEntryIcon :path="tab.path" /><span>{{ filename(tab.path) }}</span><span v-if="isDirty(tab.path)" class="file-dirty-dot" :aria-label="t('未保存')">●</span></BButton>
               <ActionButton variant="ghost" size="sm" icon-only :label="t('关闭文件 {0}', { 0: tab.path })" :hint="t('关闭文件')" @click="closeTab(tab.path)"><X aria-hidden="true" /></ActionButton>
               <template #item="{ item }">
                 <span class="file-tab-menu-item">
@@ -665,7 +665,7 @@ onUnmounted(() => { window.removeEventListener('blur', onWindowBlur); flushCurre
           <div :id="filePanelId" class="file-document" role="tabpanel" :aria-label="active?.path ?? t('文件内容')" :aria-labelledby="active ? `${filePanelId}-tab-${tabs.findIndex(tab => tab.path === activePath)}` : undefined">
           <div v-if="active" class="file-preview-heading">
             <BScrollArea class="file-path-scroll" :label="t('文件路径导航')" orientation="horizontal" :viewport-attrs="{ tabindex: -1 }">
-              <BBreadcrumb :label="t('文件路径')" :items="breadcrumbs" :title="active.path" @navigate="navigateFolder" />
+              <BBreadcrumb :label="t('文件路径')" :items="breadcrumbs" @navigate="navigateFolder" />
             </BScrollArea>
             <ActionButton v-if="isMarkdown" variant="ghost" size="sm" icon-only :label="markdownPreview ? t('查看源码') : t('预览 Markdown')" @click="markdownPreview = !markdownPreview; anchor = null; focus = null"><Eye aria-hidden="true" /></ActionButton>
             <ActionButton v-if="isSvg" variant="ghost" size="sm" icon-only :label="svgSourceMode ? t('预览 SVG') : t('查看源码')" @click="svgSourceMode = !svgSourceMode; anchor = null; focus = null"><Eye v-if="svgSourceMode" aria-hidden="true" /><Code2 v-else aria-hidden="true" /></ActionButton>

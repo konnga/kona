@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
-import { ArrowLeft, Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Server, Settings, ShieldCheck, Terminal, Upload, Volume2 } from '@lucide/vue'
-import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSlider, BSwitch } from '@buddy-ui/vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
+import { Bell, Bot, ChartColumn, ClipboardCheck, Download, FolderOpen, Globe, Info, Keyboard, Palette, PanelLeft, Plus, RefreshCw, RotateCcw, Server, Settings, ShieldCheck, Terminal, Upload, Volume2, X } from '@lucide/vue'
+import { BButton, BScrollArea, BSearchField, BSegmentedControl, BSelectButton, BSheet, BSlider, BSwitch } from '@buddy-ui/vue'
 import type { AgentId, AgentInfo, HistoryMode, Project } from '@kona/shared/protocol'
-import type { GitEnvironment } from '@kona/shared/desktop'
+import GitSettingsRow from './GitSettingsRow.vue'
 import type { RuntimeStatus } from '@kona/shared/runtime'
 import { DEFAULT_PLATFORM_SETTINGS, type PlatformSettings } from '@kona/shared/platform-governance'
 import AgentSettings from './AgentSettings.vue'
@@ -21,7 +21,6 @@ import { useCurrency } from '../currency'
 import { useI18n, t, liveI18n, type LocaleId } from '../i18n'
 import { isLocalePreference } from '@kona/shared/i18n'
 import { useAppToast } from '../toast'
-import { useAppMessage } from '../message'
 import { playNotificationCue } from '../sound'
 import { platformSettingsSaving, platformSettingsState, savePlatformSettings } from '../platform-governance'
 import {
@@ -46,10 +45,10 @@ const appUpdate = useAppUpdate()
 const currency = useCurrency()
 const i18n = useI18n()
 const toast = useAppToast()
-const message = useAppMessage()
 const isMac = window.desktop?.isMac ?? navigator.platform.startsWith('Mac')
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  open?: boolean
   effectiveTheme: AppearanceMode
   agents: AgentInfo[]
   detectingAgents: boolean
@@ -58,7 +57,9 @@ const props = defineProps<{
   runtime: RuntimeStatus
   available: boolean
   error: string
-}>()
+}>(), {
+  open: true,
+})
 const theme = defineModel<'system' | 'light' | 'dark'>('theme', { required: true })
 const appearance = defineModel<AppearancePreferences>('appearance', { required: true })
 const workspaceOpen = defineModel<boolean>('workspaceOpen', { required: true })
@@ -72,10 +73,12 @@ const section = defineModel<string>('section', { required: true })
 const search = ref('')
 const searchField = ref<HTMLElement>()
 const detailRoot = ref<HTMLElement>()
+const mainPane = ref<HTMLElement>()
 const languageCardWrap = ref<HTMLElement>()
 const providersSettings = ref<InstanceType<typeof ModelProvidersSettings>>()
 const languageTrip = ref<LanguageTripState | null>(null)
 const languageTripMaxHeight = ref(114)
+const languageTripAnchor = ref<{ left: number; top: number; width: number } | null>(null)
 const localeTransitioning = ref(false)
 let languageTripSeq = 0
 let languageTripTimer: number | undefined
@@ -89,15 +92,27 @@ function prefersReducedMotion(): boolean {
 function measureLanguageTripHeadroom() {
   const wrap = languageCardWrap.value
   const root = detailRoot.value
-  if (!wrap || !root) return
-  const cardTop = wrap.getBoundingClientRect().top
-  let ceiling = root.getBoundingClientRect().top + 6
+  const pane = mainPane.value
+  if (!wrap || !root || !pane) return
+  const paneRect = pane.getBoundingClientRect()
+  const wrapRect = wrap.getBoundingClientRect()
+  const cardTop = wrapRect.top
+  let ceiling = paneRect.top + 6
   for (const blocker of root.querySelectorAll<HTMLElement>('.runtime-banner, .settings-search-results')) {
     const bottom = blocker.getBoundingClientRect().bottom + 6
     if (bottom > ceiling && bottom < cardTop) ceiling = bottom
   }
   const available = Math.floor(cardTop - ceiling)
+  if (available < 48) {
+    languageTripAnchor.value = null
+    return
+  }
   languageTripMaxHeight.value = Math.max(56, Math.min(116, available))
+  languageTripAnchor.value = {
+    left: Math.round(wrapRect.left - paneRect.left),
+    top: Math.round(wrapRect.top - paneRect.top),
+    width: Math.round(wrapRect.width),
+  }
 }
 
 async function triggerLanguageTrip(nextLocale: LocaleId, localeChanged: boolean) {
@@ -269,6 +284,7 @@ const settingEntries: SettingEntry[] = liveI18n(() => ([
   { id: 'workspace-terminal-cursor', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('内置终端光标样式'), terms: ['终端', '光标', 'cursor', '块状', '竖线'] },
   { id: 'workspace-terminal-scrollback', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('内置终端回滚行数'), terms: ['终端', '回滚', 'scrollback', '缓冲'] },
   { id: 'workspace-terminal-shell', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('自定义默认 Shell 路径'), terms: ['shell', 'zsh', 'bash', 'fish', '终端'] },
+  { id: 'git-path', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('Git 可执行文件路径'), terms: ['git', 'git.exe', 'git 路径', 'git path', '自定义路径', 'custom path'] },
   { id: 'workspace-worktree-prefix', section: 'terminal', sectionLabel: t('终端与 Git'), label: t('Worktree 默认分支前缀'), terms: ['worktree', '分支前缀', 'branch', 'git'] },
   { id: 'providers-custom', section: 'providers', sectionLabel: t('模型供应商'), label: t('自定义模型供应商与 API Key 管理'), terms: ['模型供应商', '供应商', '自定义模型', 'provider', 'api', 'base url', 'openai', 'anthropic', 'deepseek', 'openrouter', 'ollama', 'glm', 'kimi'] },
   { id: 'about-update', section: 'about', sectionLabel: t('关于'), label: t('软件更新与自动检查'), terms: ['更新', '升级', '版本', '检查更新', '预发布', 'update', 'release', 'prerelease'] },
@@ -303,53 +319,6 @@ const matchedSettings = computed(() => {
 const isSearching = computed(() => !!search.value.trim())
 const heading = ref<HTMLElement>(), scroll = ref<InstanceType<typeof BScrollArea>>()
 const title = computed(() => sections.value.find(item => item.id === section.value)?.label ?? t('通用'))
-const gitEnv = ref<GitEnvironment | null>(null)
-const gitEnvLoading = ref(false)
-const installingGitClt = ref(false)
-async function loadGitEnv(manual = false) {
-  if (gitEnvLoading.value || !window.desktop?.gitEnvironment) return
-  gitEnvLoading.value = true
-  const msgId = 'settings:git-env'
-  if (manual) message.loading(t('正在检测 Git 环境…'), { id: msgId })
-  try {
-    const result = await window.desktop.gitEnvironment()
-    gitEnv.value = result
-    if (manual) {
-      if (result.installed) {
-        message.success(t('已检测到 Git{0}', { 0: result.version ? ` ${result.version}` : '' }), { id: msgId, duration: 2800 })
-      } else {
-        message.info(t('仍未检测到 Git，安装完成后请再次检测'), { id: msgId, duration: 3500 })
-      }
-    }
-  } catch {
-    gitEnv.value = { installed: false, version: null, path: null, canInstallClt: isMac }
-    if (manual) message.error(t('检测 Git 环境失败'), { id: msgId, duration: 4000, closable: true })
-  } finally {
-    gitEnvLoading.value = false
-  }
-}
-async function installGitClt() {
-  if (installingGitClt.value || !window.desktop?.installGitClt) return
-  installingGitClt.value = true
-  const msgId = 'settings:git-clt'
-  message.loading(t('正在唤起命令行工具安装向导…'), { id: msgId })
-  try {
-    const result = await window.desktop.installGitClt()
-    if (result.ok) message.info(result.message, { id: msgId, duration: 4500 })
-    else message.error(result.message, { id: msgId, duration: 4500, closable: true })
-  } catch (cause) {
-    message.error(cause instanceof Error ? cause.message : t('无法唤起命令行工具安装向导'), { id: msgId, duration: 4000, closable: true })
-  } finally {
-    installingGitClt.value = false
-  }
-}
-function openGitDownload() {
-  void window.desktop?.openExternal('https://git-scm.com/downloads')
-}
-watch(section, value => {
-  if (value === 'about' && !gitEnv.value) void loadGitEnv()
-}, { immediate: true })
-
 const sendShortcutOptions: { value: SendShortcutMode; label: string }[] = [
   { value: 'enter', label: 'Enter' },
   { value: 'mod-enter', label: isMac ? '⌘Enter' : 'Ctrl+Enter' },
@@ -550,6 +519,7 @@ function clearContentScrolling() {
 }
 
 function handleContentScroll() {
+  if (languageTrip.value) measureLanguageTripHeadroom()
   const detail = detailRoot.value
   if (!detail) return
   if (!detail.hasAttribute('data-scrolling')) detail.setAttribute('data-scrolling', '')
@@ -635,9 +605,12 @@ function handleEscape(event: KeyboardEvent) {
   if (search.value.trim()) {
     event.preventDefault()
     search.value = ''
-    return
   }
-  emit('close')
+}
+
+function handleOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  void nextTick(() => { heading.value?.focus() })
 }
 
 function handlePageKeydown(event: KeyboardEvent) {
@@ -675,7 +648,6 @@ const runtimeLabel = computed(() => ({
   legacy: t('需要更新'),
 })[props.runtime.state])
 
-onMounted(() => { heading.value?.focus() })
 onBeforeUnmount(() => {
   clearContentScrolling()
   clearTimeout(highlightTimer)
@@ -686,11 +658,22 @@ defineExpose({ select })
 </script>
 
 <template>
-  <section class="settings-page" :data-locale-transitioning="localeTransitioning || undefined" :aria-label="t('设置')" @keydown.esc="handleEscape" @keydown="handlePageKeydown">
+  <BSheet
+    :open="props.open"
+    :title="t('设置')"
+    description=""
+    side="auto"
+    :submit-on-enter="false"
+    class="settings-modal-sheet"
+    :data-density="appearance.density"
+    :data-reduced-motion="workbenchPreferences.reducedMotion || undefined"
+    @update:open="!$event && emit('close')"
+    @open-auto-focus="handleOpenAutoFocus"
+    @escape-key-down="handleEscape"
+    @keydown="handlePageKeydown"
+  >
+  <div class="settings-page" :data-locale-transitioning="localeTransitioning || undefined">
     <aside class="settings-page-sidebar">
-      <div class="settings-sidebar-top">
-        <BButton variant="ghost" @click="emit('close')"><ArrowLeft aria-hidden="true" />{{ t('返回应用') }}</BButton>
-      </div>
       <div ref="searchField" class="settings-sidebar-search">
         <BSearchField v-model="search" :label="t('搜索设置')" :placeholder="t('搜索设置')" hidden-label />
       </div>
@@ -706,8 +689,47 @@ defineExpose({ select })
         </div>
       </BScrollArea>
     </aside>
-    <div class="settings-page-main">
-      <div class="settings-page-drag-region" aria-hidden="true" />
+    <div ref="mainPane" class="settings-page-main">
+      <div
+        v-if="section === 'general' && languageTrip && languageTripAnchor"
+        class="settings-trip-overlay"
+        :style="{
+          left: `${languageTripAnchor.left}px`,
+          top: `${languageTripAnchor.top}px`,
+          width: `${languageTripAnchor.width}px`,
+        }"
+        aria-hidden="true"
+      >
+        <LanguageTripStage :trip="languageTrip" :theme="effectiveTheme" :max-height="languageTripMaxHeight" />
+      </div>
+      <header class="settings-modal-header">
+        <h1 ref="heading" tabindex="-1">{{ title }}</h1>
+        <div class="settings-modal-header-right">
+          <BButton v-if="section === 'agents'" size="sm" :loading="detectingAgents" :disabled="!available" @click="emit('detect')">
+            <RefreshCw v-if="!detectingAgents" aria-hidden="true" />{{ detectingAgents ? t('检测中…') : t('检测本机 Agent') }}
+          </BButton>
+          <div v-else-if="section === 'providers'" class="settings-detail-heading-actions">
+            <BButton variant="ghost" size="sm" :disabled="!available" @click="providersSettings?.openImport()">
+              <Download aria-hidden="true" />{{ t('导入 cc-switch') }}
+            </BButton>
+            <BButton
+              variant="primary"
+              size="sm"
+              :disabled="!available || !providersSettings?.canCreate"
+              :aria-description="providersSettings?.createDisabledReason || undefined"
+              @click="providersSettings?.openCreate()"
+            >
+              <Plus aria-hidden="true" />{{ t('添加供应商') }}
+            </BButton>
+          </div>
+          <BButton v-else-if="section === 'projects' || (section === 'governance' && !projects.length)" size="sm" :disabled="!available" @click="emit('addProject')">
+            <Plus aria-hidden="true" />{{ t('添加项目') }}
+          </BButton>
+          <BButton variant="ghost" size="sm" icon-only class="settings-modal-close" :aria-label="t('关闭')" @click="emit('close')">
+            <X aria-hidden="true" />
+          </BButton>
+        </div>
+      </header>
       <BScrollArea ref="scroll" :label="t('设置内容')" class="settings-page-scroll" @scroll="handleContentScroll">
         <div ref="detailRoot" class="settings-page-detail">
         <section v-if="isSearching && matchedSettings.length" class="settings-search-results" :aria-label="t('匹配的设置项')">
@@ -726,29 +748,6 @@ defineExpose({ select })
           </div>
         </section>
 
-        <div class="settings-detail-heading">
-          <h1 ref="heading" tabindex="-1">{{ title }}</h1>
-          <BButton v-if="section === 'agents'" size="sm" :loading="detectingAgents" :disabled="!available" @click="emit('detect')">
-            <RefreshCw v-if="!detectingAgents" aria-hidden="true" />{{ detectingAgents ? t('检测中…') : t('检测本机 Agent') }}
-          </BButton>
-          <div v-else-if="section === 'providers'" class="settings-detail-heading-actions">
-            <BButton variant="ghost" size="sm" :disabled="!available" @click="providersSettings?.openImport()">
-              <Download aria-hidden="true" />{{ t('导入 cc-switch') }}
-            </BButton>
-            <BButton
-              variant="primary"
-              size="sm"
-              :disabled="!available || !providersSettings?.canCreate"
-              :title="providersSettings?.createDisabledReason || undefined"
-              @click="providersSettings?.openCreate()"
-            >
-              <Plus aria-hidden="true" />{{ t('添加供应商') }}
-            </BButton>
-          </div>
-          <BButton v-else-if="section === 'projects' || (section === 'governance' && !projects.length)" size="sm" :disabled="!available" @click="emit('addProject')">
-            <Plus aria-hidden="true" />{{ t('添加项目') }}
-          </BButton>
-        </div>
         <p v-if="error" class="inspection-error" role="alert">{{ error }}</p>
         <RuntimeStatusBanner inset :runtime="runtime" @reconnect="emit('reconnect')" @restart="emit('restartRuntime')" />
 
@@ -756,7 +755,6 @@ defineExpose({ select })
           <section class="settings-group">
             <h2 class="settings-group-title">{{ t('对话与习惯') }}</h2>
             <div ref="languageCardWrap" class="settings-card-trip-wrap">
-              <LanguageTripStage :trip="languageTrip" :theme="effectiveTheme" :max-height="languageTripMaxHeight" />
               <div class="settings-card">
                 <div class="settings-row" data-setting-id="general-language">
                   <span>{{ t('语言') }}</span>
@@ -895,7 +893,7 @@ defineExpose({ select })
                 <span>{{ t('新会话默认工作区视图') }}</span>
                 <BSelectButton v-model="workbenchPreferences.defaultWorkspaceView" :label="t('新会话默认工作区视图')" :options="defaultWorkspaceOptions" />
               </div>
-              <div class="settings-row settings-row-slider" data-setting-id="workspace-split" :title="t('双击滑块恢复默认宽度')" @dblclick="resetSplit">
+              <div class="settings-row settings-row-slider" data-setting-id="workspace-split" :aria-description="t('双击滑块恢复默认宽度')" @dblclick="resetSplit">
                 <BSlider v-model="split" :label="t('对话栏宽度')" :min="30" :max="75" :step="1" :value-text="`${Math.round(split)}%`" />
               </div>
             </div>
@@ -946,6 +944,7 @@ defineExpose({ select })
               </div>
             </div>
           </section>
+          <div class="settings-group settings-card"><GitSettingsRow data-setting-id="git-path" /></div>
           <PlatformGovernanceSettings mode="terminal" :available="available" />
         </template>
 
@@ -1004,26 +1003,7 @@ defineExpose({ select })
                   <BButton v-if="runtime.canForceRestart && !runtime.canRestart && runtime.state !== 'updating'" size="sm" variant="primary" @click="emit('restartRuntime')">{{ t('立即切换后台') }}</BButton>
                 </div>
               </div>
-              <div class="settings-row" data-setting-id="about-git">
-                <div class="settings-row-copy">
-                  <span>Git</span>
-                  <p class="muted" :class="{ 'settings-about-git-path': gitEnv?.installed }">
-                    {{ gitEnv?.installed ? (gitEnv.path || t('已就绪')) : gitEnvLoading ? t('正在检测…') : t('未检测到 Git，安装后可使用代码差异、提交与独立副本') }}
-                  </p>
-                </div>
-                <div class="settings-about-runtime">
-                  <span class="settings-about-badge" :data-state="gitEnv?.installed ? 'installed' : gitEnvLoading ? 'loading' : 'missing'" role="status">
-                    {{ gitEnv?.installed ? t('已安装{0}', { 0: gitEnv.version ? ` ${gitEnv.version}` : '' }) : gitEnvLoading ? t('检测中') : t('未安装') }}
-                  </span>
-                  <template v-if="!gitEnvLoading && gitEnv && !gitEnv.installed">
-                    <BButton v-if="gitEnv.canInstallClt" size="sm" variant="primary" :loading="installingGitClt" @click="installGitClt">
-                      {{ installingGitClt ? t('正在唤起…') : t('安装命令行工具') }}
-                    </BButton>
-                    <BButton size="sm" :variant="gitEnv.canInstallClt ? 'ghost' : 'primary'" @click="openGitDownload">{{ t('下载 Git') }}</BButton>
-                  </template>
-                  <BButton size="sm" variant="ghost" :loading="gitEnvLoading" @click="loadGitEnv(true)">{{ gitEnvLoading ? t('检测中…') : t('重新检测') }}</BButton>
-                </div>
-              </div>
+              <GitSettingsRow data-setting-id="about-git" />
             </div>
           </section>
 
@@ -1054,5 +1034,6 @@ defineExpose({ select })
       </div>
       </BScrollArea>
     </div>
-  </section>
+  </div>
+  </BSheet>
 </template>

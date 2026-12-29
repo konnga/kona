@@ -9,7 +9,7 @@ const labels = liveI18n(() => ({ active: t('进行中的目标'), paused: t('目
 </script>
 <template>
   <details class="native-goal" :data-goal-status="goal.status">
-    <summary :title="goal.objective">
+    <summary>
       <Target aria-hidden="true" /><strong>{{ labels[goal.status] }}</strong>
       <span class="native-goal-objective">{{ goal.objective }}</span>
       <time>{{ conversationDuration(goal.timeUsedSeconds * 1000) }}</time><ChevronDown class="goal-chevron" aria-hidden="true" />

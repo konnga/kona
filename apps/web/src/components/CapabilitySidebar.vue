@@ -134,7 +134,7 @@ onBeforeUnmount(finishResize)
       :aria-valuenow="width ?? 200"
       :aria-valuetext="t('{0} 像素', { 0: width ?? 200 })"
       :data-dragging="dragging || undefined"
-      :title="t('拖动调整侧栏宽度，双击恢复默认')"
+      :aria-description="t('拖动调整侧栏宽度，双击恢复默认')"
       @pointerdown="onResizeDown"
       @pointermove="onResizeMove"
       @pointerup="onResizeUp"
@@ -147,7 +147,7 @@ onBeforeUnmount(finishResize)
       <nav class="cap-nav-list" :aria-label="t('管理视图')">
         <BButton v-for="item in views" :key="item.value" variant="ghost" size="sm"
           :aria-current="page === item.value ? 'page' : undefined" :aria-label="item.label"
-          :title="collapsed ? item.label : undefined" @click="emit('navigate', item.value)">
+          @click="emit('navigate', item.value)">
           <component :is="item.icon" aria-hidden="true" />
           <template v-if="!collapsed"><span class="cap-nav-label">{{ item.label }}</span><span class="cap-nav-count" :data-zero="item.count === 0 || undefined">{{ item.count }}</span></template>
         </BButton>
@@ -156,7 +156,7 @@ onBeforeUnmount(finishResize)
         <BDisclosureGroup v-if="agents.length" v-model:open="agentsOpen" label="Agent" variant="plain">
           <div class="cap-nav-list" role="group" :aria-label="t('管理 Agent')">
             <BButton v-for="item in agents" :key="item.value" variant="ghost" size="sm" :aria-label="item.label"
-              :aria-pressed="!page && scope === 'all' && agent === item.value" :title="item.label" @click="emit('agent', item.value)">
+              :aria-pressed="!page && scope === 'all' && agent === item.value" @click="emit('agent', item.value)">
               <AgentIcon :agent="item.value" /><span class="cap-nav-label">{{ item.label }}</span><span class="cap-nav-count" :data-zero="item.count === 0 || undefined">{{ item.count }}</span>
             </BButton>
           </div>
@@ -168,7 +168,7 @@ onBeforeUnmount(finishResize)
                 variant="ghost"
                 size="sm"
                 :aria-label="project.label"
-                :title="project.path"
+                :aria-description="project.path"
                 :aria-expanded="project.agents.length ? expandedProjects.has(project.value) : undefined"
                 :aria-pressed="!page && scope === project.value && agent === 'all'"
                 @click="clickProject(project)"

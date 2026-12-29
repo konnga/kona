@@ -178,7 +178,7 @@ function toggleExpanded() {
           <component :is="statusIcon" v-else />
         </span>
         <span v-if="activeAgent.agentType" class="subagent-type">{{ activeAgent.agentType }}</span>
-        <span class="subagent-title" :title="title">{{ title }}</span>
+        <span class="subagent-title">{{ title }}</span>
         <span class="subagent-metrics">
           <span v-if="activeAgent.background && running" class="subagent-tag">{{ t('后台') }}</span>
           <span v-if="activeAgent.toolUses">{{ activeAgent.toolUses }} {{ t('工具') }}</span>
@@ -195,7 +195,6 @@ function toggleExpanded() {
         icon-only
         class="subagent-open-full"
         :aria-label="t('在主视图查看该子代理')"
-        :title="t('切换到子代理视图')"
         @click="openSubagentView(activeAgent.id)"
       >
         <ArrowUpRight aria-hidden="true" />

@@ -5,7 +5,7 @@ defineProps<{ open: boolean; title: string; embedded?: boolean; inline?: boolean
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 </script>
 <template>
-  <component :is="embedded ? 'section' : BSheet" :open="open" :title="title" description="" side="right" :class="{ 'panel-frame': embedded, 'panel-frame-inline': embedded && inline }" @update:open="emit('update:open', $event)">
+  <component :is="embedded ? 'section' : BSheet" :open="embedded ? undefined : open" :title="embedded ? undefined : title" :aria-label="embedded ? title : undefined" :description="embedded ? undefined : ''" :side="embedded ? undefined : 'right'" :class="{ 'panel-frame': embedded, 'panel-frame-inline': embedded && inline }" @update:open="emit('update:open', $event)">
     <div v-if="embedded && inline" class="panel-frame-content"><slot /></div>
     <BScrollArea v-else-if="embedded" :label="t('{0}内容', { 0: title })" class="panel-frame-scroll"><slot /></BScrollArea>
     <slot v-else />

@@ -97,9 +97,9 @@ async function openFromMenu() {
         :cwd="cwd"
         @open="openFromMenu"
       >
-        <BButton class="conversation-resource-trigger" size="sm" variant="ghost" :aria-expanded="directLightbox ? undefined : expanded" :aria-label="t('预览{0} {1}', { 0: attachmentId ? t('附件') : t('图片'), 1: name })" :title="link?.href" @click="show"><FileEntryIcon v-if="link" :path="link.href" /><component :is="resourceIcon" v-else aria-hidden="true" /><slot>{{ name }}</slot></BButton>
+        <BButton class="conversation-resource-trigger" size="sm" variant="ghost" :aria-expanded="directLightbox ? undefined : expanded" :aria-label="t('预览{0} {1}', { 0: attachmentId ? t('附件') : t('图片'), 1: name })" :aria-description="link?.href" @click="show"><FileEntryIcon v-if="link" :path="link.href" /><component :is="resourceIcon" v-else aria-hidden="true" /><slot>{{ name }}</slot></BButton>
       </ImageContextMenu>
-      <BButton v-else class="conversation-resource-trigger" size="sm" variant="ghost" :aria-expanded="directLightbox ? undefined : expanded" :aria-label="t('预览{0} {1}', { 0: attachmentId ? t('附件') : t('图片'), 1: name })" :title="link?.href" @click="show"><FileEntryIcon v-if="link" :path="link.href" /><component :is="resourceIcon" v-else aria-hidden="true" /><slot>{{ name }}</slot></BButton>
+      <BButton v-else class="conversation-resource-trigger" size="sm" variant="ghost" :aria-expanded="directLightbox ? undefined : expanded" :aria-label="t('预览{0} {1}', { 0: attachmentId ? t('附件') : t('图片'), 1: name })" :aria-description="link?.href" @click="show"><FileEntryIcon v-if="link" :path="link.href" /><component :is="resourceIcon" v-else aria-hidden="true" /><slot>{{ name }}</slot></BButton>
       <span v-if="expanded" class="conversation-resource-preview">
         <BSpinner v-if="loading" :label="t('正在读取附件')" size="sm" />
         <span v-else-if="error" role="alert">{{ error }}</span>

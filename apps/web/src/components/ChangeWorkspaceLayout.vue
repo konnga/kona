@@ -80,15 +80,15 @@ async function searchFiles() {
         <div class="change-scope-pill">
           <BSelectButton class="change-scope-select" :model-value="scope" :options="options"
             :label="t('变更范围')" :disabled="disabled ?? false" @update:model-value="changeScope" />
-          <div v-if="totals" class="change-scope-stats" role="group" :aria-label="t('Git 变更统计')" :title="summaryHint">
+          <div v-if="totals" class="change-scope-stats" role="group" :aria-label="t('Git 变更统计')" :aria-description="summaryHint">
             <span class="git-additions">+{{ totals.additions.toLocaleString() }}</span>
             <span class="git-deletions">−{{ totals.deletions.toLocaleString() }}</span>
           </div>
-          <span v-else-if="files.length" class="change-scope-stats change-summary-count" :title="summaryHint">{{ files.length }} {{ t('个文件') }}</span>
+          <span v-else-if="files.length" class="change-scope-stats change-summary-count" :aria-description="summaryHint">{{ files.length }} {{ t('个文件') }}</span>
         </div>
         <div v-if="statusCounts.length" class="change-status-pill" role="group" :aria-label="t('文件变更分类统计')">
           <span v-for="item in statusCounts" :key="item.code" class="change-status-badge" :data-kind="item.kind"
-            :title="t('{0} {1} 个文件', { 0: item.label, 1: item.count })" :aria-label="`${item.label} ${item.count}`">
+            :aria-label="`${item.label} ${item.count}`">
             <span class="change-status-code">{{ item.code }}</span><span class="change-status-num">{{ item.count }}</span>
           </span>
         </div>

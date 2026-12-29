@@ -27,7 +27,7 @@ watch(() => props.files, files => {
     @scope="emit('scope', $event)" @select="path = $event" @open-file="emit('openFile', $event)" @refresh="emit('refresh')">
     <template v-if="file">
       <header class="change-diff-heading">
-        <BButton variant="ghost" size="sm" class="change-diff-name" :title="file.path" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><FileEntryIcon :path="file.path" /><span>{{ file.path }}</span></BButton>
+        <BButton variant="ghost" size="sm" class="change-diff-name" :disabled="file.status === 'D'" @click="emit('openFile', file.path)"><FileEntryIcon :path="file.path" /><span>{{ file.path }}</span></BButton>
       </header>
       <template v-for="(patch, index) in rows" :key="index">
         <p v-if="rows.length > 1" class="change-empty">{{ t('第') }} {{ index + 1 }} {{ t('次编辑') }}</p>

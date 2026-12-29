@@ -301,7 +301,7 @@ defineExpose({ bodyEl, revealActiveTab, focusActiveTab })
               :aria-selected="activeId === tab.id"
               :tabindex="activeId === tab.id ? 0 : -1"
               :aria-label="tab.title"
-              :title="tooltipFor(tab)"
+              :aria-description="tooltipFor(tab)"
               variant="ghost"
               size="sm"
               @click="emit('select', tab)"

@@ -54,7 +54,6 @@ import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '@kona/
 import WorkspaceToggle from './components/WorkspaceToggle.vue'
 import type TaskWorkspaceComponent from './components/TaskWorkspace.vue'
 import type WorkOverviewComponent from './components/WorkOverview.vue'
-import type UsageDashboardComponent from './components/UsageDashboard.vue'
 import SessionCollaboration from './components/SessionCollaboration.vue'
 const TaskWorkspace = defineAsyncComponent(() => import('./components/TaskWorkspace.vue'))
 const WorkOverview = defineAsyncComponent(() => import('./components/WorkOverview.vue'))
@@ -246,7 +245,6 @@ const sidebarOpen = ref(false), showArchived = ref(false)
 const preferencesOpen = ref(false), preferencesSection = ref('general')
 const settingsPage = ref<InstanceType<typeof SettingsPageComponent>>()
 const taskPage = ref<InstanceType<typeof TaskWorkspaceComponent>>()
-const usagePage = ref<InstanceType<typeof UsageDashboardComponent>>()
 function waitForRef<T>(target: { value: T | undefined }): Promise<T | undefined> {
   if (target.value) return Promise.resolve(target.value)
   return new Promise(resolve => {
@@ -2054,7 +2052,6 @@ const commandItems = computed<CommandItem[]>(() => {
     { id: 'action:blind-review', label: t('多 Agent 盲答讨论 / 起草盲审'), group: t('多 Agent 协作'), keywords: ['blind', 'review', 'roundtable', '盲审', '圆桌', '讨论'] },
     { id: 'action:multi-compare', label: t('多 Agent 并行对比（同题多解）'), group: t('多 Agent 协作'), keywords: ['compare', 'race', '对比', '并行'] },
     { id: 'action:worktrees', label: t('管理 Git Worktree 副本'), group: t('多 Agent 协作'), keywords: ['worktree', '分支', '副本', '清理'] },
-    { id: 'action:benchmarks', label: t('私有项目 Agent 效能基准'), group: t('多 Agent 协作'), keywords: ['benchmark', '效能', '基准', '通过率', '胜出率'] },
     { id: 'action:inbox', label: t('打开事项收件箱（GitHub Issues / Linear）'), group: t('多 Agent 协作'), keywords: ['inbox', 'issue', 'github', 'linear', '收件箱'] },
     { id: 'action:attached-projects', label: t('管理会话附加多仓库 / 只读参考目录'), group: t('多 Agent 协作'), disabled: !session.value || !!session.value?.archived, keywords: ['multi-repo', 'reference', '多仓库', '只读参考'] },
     { id: 'theme:cycle', label: t('切换外观模式'), description: t('在跟随系统、浅色、深色之间切换'), group: t('外观与主题'), shortcut: shortcutText('cycleTheme'), keywords: ['theme', 'light', 'dark'] },
@@ -2152,7 +2149,6 @@ async function runCommand(id: string) {
   if (id === 'action:blind-review') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('blind-review'); return }
   if (id === 'action:multi-compare') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('compare'); return }
   if (id === 'action:worktrees') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('worktrees'); return }
-  if (id === 'action:benchmarks') { preferencesOpen.value = false; openUsage(); await nextTick(); (await waitForRef(usagePage))?.openSection('benchmarks'); return }
   if (id === 'action:inbox') { preferencesOpen.value = false; openTasks(); await nextTick(); (await waitForRef(taskPage))?.openSection('inbox'); return }
   if (id === 'action:attached-projects') { preferencesOpen.value = false; return openAttachedProjects() }
   if (id.startsWith('snippet:')) {
@@ -2245,8 +2241,8 @@ useWorkbenchShortcuts({
 </script>
 
 <template>
-  <BProvider :theme="theme" :locale="buddyLocaleTag(activeLocale)" :messages="buddyMessagesFor(activeLocale)" material="solid" class="workspace" :style="workspaceStyle" :data-density="appearance.density" :data-reduced-motion="workbenchPreferences.reducedMotion || undefined" :data-code-wrap="workbenchPreferences.codeWrap || undefined" :data-pointer-cursors="appearance.pointerCursors ? 'enabled' : 'disabled'" :data-settings="preferencesOpen || undefined" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
-    <aside v-show="!preferencesOpen" id="session-navigation" class="navigation" :aria-label="t('会话导航')">
+  <BProvider :theme="theme" :locale="buddyLocaleTag(activeLocale)" :messages="buddyMessagesFor(activeLocale)" material="solid" class="workspace" :style="workspaceStyle" :data-density="appearance.density" :data-reduced-motion="workbenchPreferences.reducedMotion || undefined" :data-code-wrap="workbenchPreferences.codeWrap || undefined" :data-pointer-cursors="appearance.pointerCursors ? 'enabled' : 'disabled'" :data-navigation-collapsed="navigationCollapsed || undefined" :data-workspace-layout="compact ? 'compact' : 'columns'">
+    <aside id="session-navigation" class="navigation" :aria-label="t('会话导航')">
       <header class="navigation-brand">
         <div class="navigation-brand-row">
           <div class="navigation-brand-identity"><BrandMark /><strong>Kona</strong></div>
@@ -2260,6 +2256,8 @@ useWorkbenchShortcuts({
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="toggleArchivedNavigation" ref="navigationSearch" v-model="query" :active="navigationDesktop && !navigationCollapsed && !preferencesOpen" />
       <SessionNavigation :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" @remove-project="requestRemoveProject" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
       <SidebarAgentOverview
+        v-model:row-display="sessionNavigation.preferences.overviewRowDisplay"
+        :git-readable="navigationDesktop && !navigationCollapsed && !preferencesOpen && sessionStatusReadable(connected, runtime.state)"
         :snapshot="navigationSnapshot"
         :discovery="discovery.state"
         :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId"
@@ -2278,12 +2276,11 @@ useWorkbenchShortcuts({
       />
       <NavigationResize v-if="navigationDesktop && !navigationCollapsed && !preferencesOpen" v-model="navigationDisplayWidth" :min="232" :max="navigationMax" @reset="navigationWidth = 232" />
     </aside>
-    <SettingsPage ref="settingsPage" v-if="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
-    <UsageDashboard ref="usagePage" v-if="usageOpen" v-show="!preferencesOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" @session="openOverviewSession" @pricing="preferencesSection = 'usage'; openPreferences()" />
-    <WorkOverview ref="overview" v-if="overviewOpen" v-show="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')"
+    <UsageDashboard v-if="usageOpen" :active="!preferencesOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" />
+    <WorkOverview ref="overview" v-if="overviewOpen" :snapshot="snapshot" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')"
       @navigation="reopenNavigation" @create="newProjectSession" @open-session="openOverviewSession" @handoff="openOverviewHandoff" @open-result="(id, runId) => openSessionResult(id, runId, true)" @open-task="openTasks" @open-pending="openOverviewPending" @changed="work.refresh" />
-    <TaskWorkspace ref="taskPage" v-show="!preferencesOpen" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
-    <section v-show="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
+    <TaskWorkspace ref="taskPage" @task-feedback="taskFeedback" @plan-feedback="planFeedback" v-if="tasksOpen" :snapshot="snapshot" :initial-task-id="taskTargetId" :available="connected && runtime.state === 'connected'" :connection-error="connectionError || (runtime.state !== 'connected' && runtime.state !== 'updating' && runtime.state !== 'update-pending' ? runtime.detail : '')" @navigation="reopenNavigation" @open-session="select" @execute="executeTask" @review-files="reviewTaskFiles" @changed="work.refresh" />
+    <section v-show="!tasksOpen && !overviewOpen && !usageOpen" ref="conversationRoot" class="conversation" :style="conversationStyle" :data-history-source="transcript.source" :data-multi-pane="isMultiPane || undefined" :data-workspace-overlay="workspaceOverlayMode || undefined" :data-workspace="workspaceOpen || undefined" :data-expanded-workspace="workspaceExpanded && workspaceOpen || undefined">
       <BSplitView v-model="splitWidth" :label="t('对话与工作区分屏')" :primary-label="t('对话工作区')" :secondary-label="t('任务与文件工作区')" :min="splitMin" :max="splitMax" :disabled="!workspaceOpen || workspaceOverlayMode" class="conversation-split" :class="{ 'with-workspace': workspaceOpen && !workspaceOverlayMode, 'with-overlay-workspace': workspaceOverlayMode }">
       <template #primary>
       <div ref="panesContainer" class="conversation-panes" :data-multi-pane="isMultiPane || undefined" :data-zoomed="zoomedPaneId ? '' : undefined">
@@ -2313,7 +2310,7 @@ useWorkbenchShortcuts({
           <AgentIcon v-if="isMultiPane && session" :agent="session.agentId" class="split-pane-agent-icon" />
           <SessionTitleEditor v-if="session && editingTitleId === session.id" :title="session.title" @finish="finishTitleEdit" />
           <h1 v-else>{{ session?.title ?? t('新会话') }}</h1>
-          <span v-if="activeProject" :title="activeProject.path" class="project-name">{{ activeProject.name }}</span>
+          <span v-if="activeProject" :aria-description="activeProject.path" class="project-name">{{ activeProject.name }}</span>
         </div>
         <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" class="awaiting-action" @click="focusRequest()">{{ t('等待确认') }}</BButton>
         <span v-else-if="session && session.state !== 'idle'" class="run-status" role="status"><BSpinner v-if="running" :label="t('正在运行')" size="sm" />{{ resumeBlock ? t('未发送') : states[session.state] }}</span>
@@ -2433,17 +2430,17 @@ useWorkbenchShortcuts({
         <NativeSubagentBar v-if="visibleSubagents.length" v-model="selectedSubagentId" :subagents="visibleSubagents" :main-running="!!liveCodexTurn" />
         <SessionStatusBar :native-activity="transcript.source === 'native' ? transcript.activity : null" v-if="session || activeProject" :session="session" :project="activeProject ?? null" :sessions="snapshot.sessions" :agent="activeAgent" :available="sessionStatusReadable(connected, runtime.state)" :runtime="runtime" :active="!tasksOpen && !overviewOpen && !usageOpen && !preferencesOpen && (!compact || !workspaceOpen) && !workspaceExpanded" :latest-run="latestSessionRun" @changes="openWorkspace('commit')" />
         <BScrollArea v-if="!session?.archived && planReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的计划引用')">
-          <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :title="reference.excerpt" @click="openPlanReference(reference)">{{ t('计划第') }} {{ reference.line + 1 }} {{ t('行') }} <ArrowUpRight aria-hidden="true" /></BButton>
+          <BButton v-for="reference in planReferences" :key="reference.quote" variant="ghost" size="sm" :aria-description="reference.excerpt" @click="openPlanReference(reference)">{{ t('计划第') }} {{ reference.line + 1 }} {{ t('行') }} <ArrowUpRight aria-hidden="true" /></BButton>
         </BScrollArea>
         <BScrollArea v-if="!session?.archived && reviewReferences.length" class="composer-plan-references" orientation="horizontal" :label="t('草稿中的代码批注')">
-          <BButton v-for="reference in reviewReferences" :key="reference.note.id" variant="ghost" size="sm" :title="`${reference.note.path} · ${reviewLocation(reference.note)}`" @click="openReviewReference(reference)">
+          <BButton v-for="reference in reviewReferences" :key="reference.note.id" variant="ghost" size="sm" :aria-description="`${reference.note.path} · ${reviewLocation(reference.note)}`" @click="openReviewReference(reference)">
             <span class="composer-reference-path">{{ reference.note.path }}</span>
             <span>{{ reviewLocation(reference.note) }}</span><ArrowUpRight aria-hidden="true" />
           </BButton>
         </BScrollArea>
         <NativeGoalBar v-if="composerThread?.goal" :key="composerThread.goal.threadId" :goal="composerThread.goal" />
         <BScrollArea v-if="session && !session.archived && attachedList.length" class="composer-plan-references" orientation="horizontal" :label="t('已挂载的关联仓库')">
-          <BButton v-for="item in attachedList" :key="item.projectId" variant="ghost" size="sm" :title="item.effectivePath" @click="openAttachedProjects">
+          <BButton v-for="item in attachedList" :key="item.projectId" variant="ghost" size="sm" :aria-description="item.effectivePath" @click="openAttachedProjects">
             <FolderOpen aria-hidden="true" />{{ item.name }} · {{ item.mode === 'worktree' ? t('联合 Worktree') : t('只读参考') }}
           </BButton>
         </BScrollArea>
@@ -2593,7 +2590,7 @@ useWorkbenchShortcuts({
                 @profile-changed="work.refresh()"
                 @open-providers="preferencesSection = 'providers'; openPreferences()" />
               <div v-else-if="session" class="composer-agent">
-                <span class="composer-agent-pill" :title="[activeAgent?.name, session.profileName, composerModel, composerThread?.effort].filter(Boolean).join(' · ')">
+                <span class="composer-agent-pill" :aria-description="[activeAgent?.name, session.profileName, composerModel, composerThread?.effort].filter(Boolean).join(' · ')">
                   <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
                   <span class="composer-agent-label">
                     {{ activeAgent?.name }}<span v-if="session.profileName"> · {{ session.profileName }}</span><span v-if="composerModel" class="composer-model"> · {{ composerModel }}</span><span v-if="composerThread?.effort"> · {{ composerThread.effort }}</span>
@@ -2694,10 +2691,10 @@ useWorkbenchShortcuts({
         <span class="session-drag-ghost-title">{{ sessionDragState.payload.title }}</span>
       </div>
     </Teleport>
-    <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :hidden="preferencesOpen" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
+    <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
     <div id="floating-workspace-host" class="floating-workspace-host" />
     <AppUpdateBanner :update="appUpdate.state.value" :visible="appUpdate.bannerVisible.value && !preferencesOpen" @details="openUpdateDetails" @download="appUpdate.downloadUpdate()" @install="appUpdate.installUpdate()" @dismiss="appUpdate.dismissBanner()" />
-    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :floating-items="floatingSummary.items" :terminal-open="terminalOpen && !preferencesOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @select-floating="selectFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
+    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :floating-items="floatingSummary.items" :terminal-open="terminalOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @select-floating="selectFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
     <BSheet v-model:open="sidebarOpen" class="navigation-sheet" :title="t('会话')" description="" side="left" @close-auto-focus="restoreDrawerFocus">
       <ActionButton variant="ghost" class="new-conversation" :label="t('新会话')" shortcut="newConversation" @click="newConversation"><SquarePen aria-hidden="true" /> {{ t('新会话') }}</ActionButton>
       <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />{{ t('总览') }} {{ pendingCount || '' }}</BButton>
@@ -2706,6 +2703,8 @@ useWorkbenchShortcuts({
       <NavigationProjectsHeader v-model:grouping="sessionNavigation.preferences.grouping" v-model:collapsed="sessionNavigation.preferences.projectsCollapsed" :sort="sessionNavigation.preferences.sort" :archived="showArchived" :can-add="connected && runtime.state === 'connected'" @sort="sortSessions" @add="work.addProject" @toggle-archived="showArchived = !showArchived" ref="drawerSearch" v-model="query" :active="sidebarOpen" />
       <SessionNavigation :compact="compact" :navigation="sessionNavigation" :completed-ids="unreadIds" @reorder-agents="reorderAgents" :observed-activity="observedNativeActivity" :snapshot="navigationSnapshot" :discovery="discovery.state" :opening="openingNative" :open-error="nativeOpenError" :available="discoveryAvailable" @history="openProjectHistory" @open-native="openDiscovered" @split-native="splitDiscovered" @refresh="discovery.refresh" @more="discovery.more" @remove-project="requestRemoveProject" :active-id="usageOpen || overviewOpen || tasksOpen ? '' : focusedSessionId" :archived="showArchived" :query="query" @select="selectFromNavigation" @session-action="onSessionAction" @split-session="openInSplitPane" @create="newProjectSession" />
       <SidebarAgentOverview
+        v-model:row-display="sessionNavigation.preferences.overviewRowDisplay"
+        :git-readable="sidebarOpen && sessionStatusReadable(connected, runtime.state)"
         :scrollable="false"
         :snapshot="navigationSnapshot"
         :discovery="discovery.state"
@@ -2726,6 +2725,7 @@ useWorkbenchShortcuts({
       <template #footer><NavigationActions :archived="showArchived" @archive="showArchived = !showArchived" @settings="openPreferences" /></template>
     </BSheet>
     <AgentSetupPanel v-if="setupOpen" v-model:open="setupOpen" :agent="setupAgent" :available="connected && runtime.state === 'connected'" @changed="work.refresh" @ready="setupReady" @open-providers="preferencesSection = 'providers'; openPreferences()" />
+    <SettingsPage ref="settingsPage" v-if="preferencesOpen" :open="preferencesOpen" v-model:theme="theme" v-model:appearance="appearance" :effective-theme="effectiveAppearanceMode" v-model:workspace-open="desktopOpen" v-model:navigation-collapsed="navigationCollapsed" v-model:navigation-width="navigationWidth" v-model:split="preferredSplit" v-model:history-mode="historyMode" v-model:isolated="isolated" v-model:section="preferencesSection" :agents="orderedAgents" @reorder-agents="reorderAgents" :detecting-agents="work.detectingAgents.value" :detected-agent-count="work.detectedAgentCount.value" :projects="snapshot.projects" :runtime="runtime" :available="connected && runtime.state === 'connected'" :error="error || connectionError" @close="closePreferences" @detect="detectAgentsWithMessage" @agent-changed="work.refresh" @workbuddy="workbuddyOpen = true" @doubao="doubaoOpen = true" @add-project="work.addProject" @remove-project="requestRemoveProject" @native="openNative(null, $event)" @reconnect="work.reconnect" @restart-runtime="work.restartRuntime" />
     <WorkBuddyPanel v-if="workbuddyOpen" v-model:open="workbuddyOpen" />
     <DoubaoPanel v-if="doubaoOpen" v-model:open="doubaoOpen" />
     <NativeSessionsPanel v-if="nativeOpen" v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />

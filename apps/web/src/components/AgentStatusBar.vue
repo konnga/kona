@@ -289,7 +289,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
             class="agent-floating-option"
             :aria-selected="item.active && floatingOpen"
             :data-active="(item.active && floatingOpen) || undefined"
-            :title="item.tooltip || item.title"
+            :aria-description="item.tooltip || item.title"
             @click="selectFloatingItem(item.id)"
           >
             <component :is="floatingTabIcon(item.kind)" class="agent-floating-option-icon" aria-hidden="true" />
@@ -320,15 +320,17 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 
 <style>
 .agent-status-bar { grid-column: 1 / -1; grid-row: 3; min-width: 0; display: flex; align-items: center; height: 34px; border-top: 1px solid var(--au-line); background: var(--au-bg); color: var(--au-text-secondary); }
-.agent-status-leading { display: flex; align-items: center; flex: none; height: 100%; padding-inline: 4px; border-right: 1px solid var(--au-line); }
-.agent-status-settings.au-button { position: relative; width: 30px; min-width: 30px; padding: 0; justify-content: center; }
-.agent-status-update-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--au-accent); box-shadow: 0 0 0 1.5px var(--au-bg); }
+.agent-status-leading { display: flex; align-items: center; flex: none; height: 100%; border-right: 1px solid var(--au-line); }
+.agent-status-settings.au-button { position: relative; width: 38px; min-width: 38px; padding: 0; justify-content: center; }
+.agent-status-update-dot { position: absolute; top: 6px; right: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--au-accent); box-shadow: 0 0 0 1.5px var(--au-bg); }
 .agent-status-dirty { padding-inline: 6px; font-size: 12px; color: var(--au-text-tertiary); white-space: nowrap; }
 .agent-status-scroll { flex: 1; height: 100%; min-width: 0; }
 .agent-status-scroll > .au-scroll-area-viewport { height: 100%; }
 .agent-status-scroll > .au-scroll-area-viewport > .au-scroll-area-content { height: 100%; }
 .agent-status-items { display: flex; align-items: stretch; gap: 4px; width: max-content; min-width: 100%; height: 100%; padding-inline: 8px; }
-.agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-item.au-button { height: 100%; min-height: 0; gap: 8px; padding: 0 8px; border-radius: 0; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+/* Keep the start-aligned popover anchored while the wide quota button is pressed. */
+.agent-status-item.au-button:active:not(:disabled) { transform: none; }
 .agent-status-items .agent-status-item[data-sort-id] { cursor: pointer; }
 .agent-status-name { color: var(--au-text); }
 .agent-status-account { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
@@ -340,7 +342,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-status-state, .agent-status-empty { color: var(--au-text-tertiary); font-size: 12px; }
 .agent-status-running { width: 5px; height: 5px; border-radius: 50%; background: var(--au-accent); }
 .agent-status-actions { display: flex; align-items: center; flex: none; gap: 2px; height: 100%; }
-.agent-status-action.au-button { height: 100%; min-height: 0; gap: 6px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
+.agent-status-action.au-button { height: 100%; min-height: 0; gap: 6px; padding: 0 8px; border-radius: 0; font-size: 12px; font-weight: 400; color: var(--au-text-secondary); white-space: nowrap; --au-icon-size: 14px; }
 .agent-status-floating-title { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-status-count { padding: 0 5px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .agent-usage-popover.au-popover { animation: none; max-height: min(460px, 65dvh, var(--reka-popper-available-height, 100dvh)); }
@@ -377,7 +379,7 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
 .agent-balance-amounts dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--au-text); }
 @media (max-width: 767px) {
   .agent-status-bar { height: 44px; }
-  .agent-status-settings.au-button { width: 38px; min-width: 38px; }
+  .agent-status-settings.au-button { width: 46px; min-width: 46px; }
   .agent-status-dirty { display: none; }
   .agent-status-floating-title { max-width: 72px; }
   .agent-status-item.au-button { height: 100%; min-height: 0; }

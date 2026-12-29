@@ -124,7 +124,6 @@ onUnmounted(clearPreview)
         variant="ghost"
         icon-only
         :aria-label="t('终端主题')"
-        :title="t('终端主题')"
         :aria-expanded="open"
       >
         <Palette aria-hidden="true" />

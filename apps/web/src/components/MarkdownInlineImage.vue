@@ -162,7 +162,7 @@ const imageStyle = computed(() => {
           :class="thumbnail ? 'image-viewer-trigger markdown-thumbnail-image-trigger' : 'image-viewer-trigger markdown-inline-image-trigger'"
           aria-haspopup="dialog"
           :aria-label="t('查看图片 {0}', { 0: alt || viewerImage.file.path || '' })"
-          :title="title || rawPath || alt"
+          :aria-description="title || rawPath || alt"
           @click.stop="open(viewerImage.id, $event)"
         >
           <img

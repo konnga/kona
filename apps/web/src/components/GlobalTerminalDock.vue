@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { Check, ChevronDown, Columns2, Loader2, Maximize2, Minimize2, Plus, Search, Terminal, X } from '@lucide/vue'
-import { BButton, BScrollArea } from '@buddy-ui/vue'
+import { BButton, BMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
 import ActionButton from './ActionButton.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
 import type TerminalPanelComponent from './TerminalPanel.vue'
@@ -12,7 +12,7 @@ import type { AppearanceMode } from '../appearance'
 import { resolveTerminalTheme, terminalChromeStyle, terminalThemePreview } from '../terminal-themes'
 import type { TerminalFileLink } from '../terminal-links'
 import { terminalThemeForMode } from '../workbench-preferences'
-import { WorkspaceTerminals, type WorkspaceTerminalState } from '../workspace-terminals'
+import { WorkspaceTerminals, terminalProjectLabels, type WorkspaceTerminalState } from '../workspace-terminals'
 import { workspaceFolderName } from '../workspace-tabs'
 import { GLOBAL_TERMINAL_SESSION_ID, type TerminalInfo } from '@kona/shared/terminal'
 import type { Project, Session, Snapshot } from '@kona/shared/protocol'
@@ -292,9 +292,34 @@ function paneLabel(pane: GlobalTerminalPane): string {
   return t('终端')
 }
 
+const terminalProjects = computed(() => terminalProjectLabels(props.snapshot.projects))
+
+function terminalOwner(pane: GlobalTerminalPane) {
+  const session = props.snapshot.sessions.find(item => item.id === pane.sessionId)
+  const projectId = session?.projectId ?? workspaceProjectId(pane.sessionId)
+  return { session, project: projectId ? terminalProjects.value.get(projectId) : undefined }
+}
+
+const tabLabels = computed(() => {
+  const labels = new Map<string, string>()
+  const groups = new Map<string, string[]>()
+  for (const tab of tabs.value) {
+    const pane = focusedPaneOf(tab)
+    const folder = pane ? paneLabel(pane) : t('终端')
+    const project = pane && terminalOwner(pane).project
+    const name = project && project.name === folder ? project.label : folder
+    const ids = groups.get(name) ?? []
+    ids.push(tab.id)
+    groups.set(name, ids)
+  }
+  for (const [name, ids] of groups) {
+    ids.forEach((id, index) => labels.set(id, ids.length > 1 ? `${name} ${index + 1}` : name))
+  }
+  return labels
+})
+
 function tabLabel(tab: GlobalTerminalTab): string {
-  const primary = focusedPaneOf(tab)
-  return primary ? paneLabel(primary) : t('终端')
+  return tabLabels.value.get(tab.id) ?? t('终端')
 }
 
 function tabExited(tab: GlobalTerminalTab): boolean {
@@ -379,8 +404,8 @@ function createPane(fresh = true, targetOverride?: { sessionId: string; cwd: str
   return pane
 }
 
-function createPrimaryTab(fresh = true) {
-  const pane = createPane(fresh)
+function createPrimaryTab(fresh = true, target = defaultTarget()) {
+  const pane = createPane(fresh, target)
   if (!pane) return
   const tab: GlobalTerminalTab = {
     id: crypto.randomUUID(),
@@ -390,6 +415,56 @@ function createPrimaryTab(fresh = true) {
   }
   tabs.value.push(tab)
   selectTab(tab)
+}
+
+const projectMenu = computed<MenuEntry[]>(() => {
+  const projects = terminalProjects.value
+  const roots = new Set<string>()
+  const items: MenuEntry[] = []
+  for (const tab of tabs.value) {
+    const pane = focusedPaneOf(tab)
+    if (!pane) continue
+    const { session, project } = terminalOwner(pane)
+    // A worktree terminal should not hide the option to open the project root.
+    if (project && !session?.worktree && !tabExited(tab) && !isTabClosing(tab) && !openErrorOf(pane)) {
+      roots.add(project.id)
+    }
+    const name = project && project.name !== paneLabel(pane)
+      ? project.label + ' · ' + tabLabel(tab) : tabLabel(tab)
+    items.push({
+      id: tab.id,
+      label: tabExited(tab) ? name + ' · ' + t('已结束') : name,
+      checked: tab.id === activeTab.value?.id,
+      disabled: isTabClosing(tab),
+    })
+  }
+  const unopened = [...projects.values()].filter(project => !roots.has(project.id))
+  unopened.forEach((project, index) => {
+    items.push({
+      id: projectWorkspace(project).id,
+      label: project.label,
+      separatorBefore: index === 0,
+      disabled: !props.available || runningCount.value >= 8,
+    })
+  })
+  return items
+})
+
+let selectedFromMenu = false
+function switchProjectTerminal(id: string) {
+  selectedFromMenu = true
+  const tab = tabs.value.find(item => item.id === id)
+  if (tab && !isTabClosing(tab)) return selectTab(tab)
+  const project = terminalProjects.value.get(workspaceProjectId(id) ?? '')
+  if (project && props.available) createPrimaryTab(false, { sessionId: id, cwd: project.path })
+}
+
+function onProjectMenuClose(event: Event) {
+  if (!selectedFromMenu) return
+  selectedFromMenu = false
+  event.preventDefault()
+  const pane = focusedPane.value
+  if (pane) panelRefs.get(pane.id)?.focus()
 }
 
 function splitActiveTab() {
@@ -787,7 +862,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
       :aria-valuenow="height"
       :aria-valuetext="t('{0} 像素', { 0: height })"
       :data-dragging="dragging || undefined"
-      :title="t('拖动调整终端高度，双击恢复默认')"
+      :aria-description="t('拖动调整终端高度，双击恢复默认')"
       @pointerdown="startResize"
       @pointermove="moveResize"
       @pointerup="upResize"
@@ -803,6 +878,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
             v-for="(tab, index) in tabs"
             :key="tab.id"
             class="global-terminal-tab"
+            :data-switchable="projectMenu.length > 1 || undefined"
             :data-active="tab.id === activeTab?.id || undefined"
             :data-closing="isTabClosing(tab) || undefined"
             :data-exited="tabExited(tab) || undefined"
@@ -814,7 +890,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
               :aria-selected="tab.id === activeTab?.id"
               :tabindex="tab.id === activeTab?.id ? 0 : -1"
               :aria-label="tabLabel(tab)"
-              :title="tabTooltip(tab)"
+              :aria-description="tabTooltip(tab)"
               variant="ghost"
               size="sm"
               @click="selectTab(tab)"
@@ -825,6 +901,31 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
               <span v-if="tab.panes.length > 1" class="global-terminal-tab-split-count" aria-hidden="true">· {{ tab.panes.length }}</span>
               <span v-else-if="tabExited(tab)" class="global-terminal-tab-exit" aria-hidden="true">{{ focusedPaneOf(tab)?.exitCode === 0 ? '✓' : '·' }}</span>
             </BButton>
+            <BMenu
+              v-if="projectMenu.length > 1"
+              :items="projectMenu"
+              align="start"
+              class="global-terminal-project-menu"
+              @close-auto-focus="onProjectMenuClose"
+              @check="switchProjectTerminal"
+              @select="switchProjectTerminal"
+            >
+              <BButton
+                variant="ghost"
+                size="sm"
+                icon-only
+                class="global-terminal-project-trigger"
+                :aria-label="t('切换项目终端')"
+                :tabindex="tab.id === activeTab?.id ? 0 : -1"
+              ><ChevronDown aria-hidden="true" /></BButton>
+              <template #item="{ item }">
+                <span class="global-terminal-project-item">
+                  <Terminal v-if="item.checked !== undefined" aria-hidden="true" />
+                  <Plus v-else aria-hidden="true" />
+                  <span>{{ item.label }}</span>
+                </span>
+              </template>
+            </BMenu>
             <ActionButton
               variant="ghost"
               size="sm"
@@ -858,7 +959,6 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
           class="global-terminal-cwd"
           :data-copied="copiedCwd || undefined"
           :style="{ maxWidth: `${cwdMaxWidth}px` }"
-          :title="copiedCwd ? t('已复制路径') : t('点击复制路径\n{0}', { 0: activeCwd })"
           :aria-label="copiedCwd ? t('已复制终端路径') : t('复制终端路径 {0}', { 0: activeCwd })"
           @mousedown.prevent
           @click="copyActiveCwd"
@@ -940,7 +1040,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
             :aria-valuemax="Math.round((1 - MIN_PANE_RATIO) * 100)"
             :aria-valuenow="Math.round((tab.ratios[paneIndex - 1] ?? 0.5) * 100)"
             :data-dragging="splitDraggingIndex === paneIndex - 1 || undefined"
-            :title="t('拖动调整分屏宽度，双击恢复均分')"
+            :aria-description="t('拖动调整分屏宽度，双击恢复均分')"
             @pointerdown="startSplitResize(tab, paneIndex - 1, $event)"
             @pointermove="moveSplitResize"
             @pointerup="upSplitResize"
@@ -975,6 +1075,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
             <TerminalPanel
               :ref="el => setPanelRef(pane.id, el)"
               :session="contextFor(pane)"
+              :auto-focus="tab.focusedPaneId === pane.id"
               :quote-session-id="quoteTarget(pane)"
               :effective-theme="effectiveTheme"
               :available="terminalAvailable"
@@ -1034,9 +1135,6 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
 }
 .global-terminal-dock[data-terminal-appearance='light'] {
   color-scheme: light;
-}
-.workspace[data-settings] > .global-terminal-dock {
-  grid-column: 1 / -1;
 }
 .global-terminal-dock[data-maximized] {
   grid-row: 1 / 3;
@@ -1126,6 +1224,26 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
 .global-terminal-tab:not([data-exited]):hover > [role='tab'] {
   color: var(--au-text);
 }
+.global-terminal-tab[data-switchable] > [role='tab'] {
+  padding-inline-end: 47px;
+}
+.global-terminal-project-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(320px, 72vw);
+}
+.global-terminal-project-item > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--au-text-secondary);
+}
+.global-terminal-project-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .global-terminal-tab > [role='tab'].au-button[data-variant='ghost']:is(:hover, :active):not(:disabled) {
   background-color: transparent;
   transform: none;
@@ -1154,7 +1272,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   height: 13px;
   flex: none;
 }
-.global-terminal-tab > button:last-child.au-button {
+.global-terminal-tab > button.au-button:not([role='tab']) {
   position: absolute;
   inset-inline-end: 4px;
   inset-block: 0;
@@ -1169,18 +1287,23 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   color: var(--au-text-secondary);
   opacity: 0;
 }
-.global-terminal-tab > button:last-child.au-button .lucide {
+.global-terminal-tab > button.global-terminal-project-trigger.au-button {
+  inset-inline-end: 25px;
+  border-radius: var(--au-radius-small);
+}
+.global-terminal-tab > button.au-button:not([role='tab']) .lucide {
   width: 12px;
   height: 12px;
 }
-.global-terminal-tab:is([data-active], [data-closing], :hover, :focus-within) > button:last-child.au-button {
+.global-terminal-tab:is([data-active], [data-closing], :hover, :focus-within) > button.au-button:not([role='tab']),
+.global-terminal-tab > .global-terminal-project-trigger[aria-expanded='true'] {
   opacity: 1;
 }
-.global-terminal-tab > button:last-child.au-button[data-variant='ghost']:hover:not(:disabled) {
+.global-terminal-tab > button.au-button:not([role='tab'])[data-variant='ghost']:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--au-text) 10%, transparent);
   color: var(--au-text);
 }
-.global-terminal-tab > button:last-child.au-button[data-variant='ghost']:active:not(:disabled) {
+.global-terminal-tab > button.au-button:not([role='tab'])[data-variant='ghost']:active:not(:disabled) {
   background-color: color-mix(in srgb, var(--au-text) 16%, transparent);
   transform: none;
 }
@@ -1388,7 +1511,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   .global-terminal-dock:not([data-maximized]) {
     max-height: 55dvh;
   }
-  .global-terminal-tab > button:last-child.au-button {
+  .global-terminal-tab > button.au-button:not([role='tab']) {
     opacity: 1;
   }
   .global-terminal-split-btn,

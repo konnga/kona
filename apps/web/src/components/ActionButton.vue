@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useAttrs, watch } from 'vue'
+import { computed, ref, useAttrs, watch } from 'vue'
 import { BButton, BTooltip } from '@buddy-ui/vue'
 import type { BButtonProps, PopoverSide } from '@buddy-ui/vue'
 import type { Shortcut } from '@kona/shared/keyboard-shortcuts'
@@ -17,6 +17,11 @@ interface ActionButtonProps extends /* @vue-ignore */ BButtonProps {
 }
 const props = defineProps<ActionButtonProps>()
 const attrs = useAttrs()
+// Keep native title off the inner button so it cannot stack with BTooltip; use hint instead.
+const buttonAttrs = computed(() => {
+  const { title: _title, ...rest } = attrs
+  return rest
+})
 const button = ref<InstanceType<typeof BButton>>()
 const tooltip = useSafeTooltip(() => button.value?.$el instanceof HTMLElement ? button.value.$el : null)
 
@@ -37,7 +42,7 @@ defineExpose({ focus: (options?: FocusOptions) => button.value?.$el.focus(option
   >
     <BButton
       ref="button"
-      v-bind="$attrs"
+      v-bind="buttonAttrs"
       :aria-label="label"
       :aria-keyshortcuts="shortcut && shortcutAria(shortcut)"
       @pointerenter="tooltip.onPointerEnter"

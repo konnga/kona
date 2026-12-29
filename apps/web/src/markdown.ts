@@ -216,7 +216,7 @@ function renderMarkdownTokens(tokens: Token[], link: (url: string) => void, copy
       return h('a', {
         href: `#${slug}`,
         class: 'markdown-anchor-link',
-        ...(title ? { title: title.slice(0, 300) } : {}),
+        ...(title ? { 'aria-description': title.slice(0, 300) } : {}),
         onClick: (event: MouseEvent) => {
           if (options.anchor) { event.preventDefault(); options.anchor(slug, event) }
           else scrollToAnchor(slug, event)
@@ -227,7 +227,7 @@ function renderMarkdownTokens(tokens: Token[], link: (url: string) => void, copy
     if (url) {
       return h('a', {
         href: url,
-        ...(title ? { title: title.slice(0, 300) } : {}),
+        ...(title ? { 'aria-description': title.slice(0, 300) } : {}),
         onClick: (event: MouseEvent) => { event.preventDefault(); link(url) },
       }, children)
     }
@@ -280,7 +280,7 @@ function renderMarkdownTokens(tokens: Token[], link: (url: string) => void, copy
       if (Number.isFinite(start)) props.start = start
     }
     if (attrs.title && (tag === 'abbr' || tag === 'span')) {
-      props.title = attrs.title.slice(0, 300)
+      props['aria-description'] = attrs.title.slice(0, 300)
     }
     if (Object.keys(style).length > 0) props.style = style
 

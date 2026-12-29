@@ -7,7 +7,7 @@ defineProps<{ label?: string | undefined; title?: string | undefined }>()
 </script>
 
 <template>
-  <span class="image-thumbnail-skeleton" :title="title">
+  <span class="image-thumbnail-skeleton" :aria-description="title">
     <BSkeleton shape="rectangle" loading animated :label="label || t('正在读取图片…')" />
     <ImageIcon class="image-thumbnail-skeleton-icon" aria-hidden="true" />
   </span>

@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WorkspaceTerminals, type WorkspaceTerminalState } from '@kona/web/workspace-terminals'
+import { WorkspaceTerminals, terminalProjectLabels, type WorkspaceTerminalState } from '@kona/web/workspace-terminals'
 import type { TerminalBridge, TerminalInfo } from '@kona/shared/terminal'
+
+test('terminal projects preserve order and distinguish matching folder names across platforms', () => {
+  const labels = terminalProjectLabels([
+    { id: 'a', name: 'web', path: '/src/client/apps/web', createdAt: 0 },
+    { id: 'scratch', name: 'Scratch', path: '/tmp', createdAt: 0 },
+    { id: 'b', name: 'api', path: '/src/api', createdAt: 0 },
+    { id: 'c', name: 'web', path: 'D:\\server\\apps\\web', createdAt: 0 },
+    { id: 'd', name: 'web', path: '/src/tools/web', createdAt: 0 },
+  ])
+  assert.deepEqual([...labels.values()].map(project => project.label), ['client/apps/web', 'api', 'server/apps/web', 'tools/web'])
+})
 
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (error: Error) => void

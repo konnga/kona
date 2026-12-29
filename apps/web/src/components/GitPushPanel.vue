@@ -64,7 +64,7 @@ onUnmounted(() => { generation++; void discard(); if (timer) clearInterval(timer
     <div class="git-push-content">
       <div class="sheet-context-bar git-push-source">
         <span class="sheet-context-primary"><GitBranch aria-hidden="true" /><strong>{{ sourceRef.replace(/^refs\/heads\//, '') }}</strong></span>
-        <span class="sheet-context-secondary" :title="state.root"><FolderGit2 aria-hidden="true" /><span>{{ repoName }}</span></span>
+        <span class="sheet-context-secondary" :aria-description="state.root"><FolderGit2 aria-hidden="true" /><span>{{ repoName }}</span></span>
       </div>
       <section class="sheet-card">
         <div class="git-push-fields">

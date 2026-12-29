@@ -57,7 +57,7 @@ function tooltipFor(agent: ConversationAgent): string {
           type="button"
           role="tab"
           class="subagent-tab"
-          :title="tooltipFor(agent)"
+          :aria-description="tooltipFor(agent)"
           :aria-selected="selected === agent.id"
           :data-active="selected === agent.id || undefined"
           :data-state="agent.status"

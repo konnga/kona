@@ -119,7 +119,7 @@ onUnmounted(() => { generation++; fileGeneration++ })
     <p v-else-if="!path" class="change-empty">{{ t('所选版本没有文件变更。') }}</p>
     <template v-else>
       <header class="change-diff-heading">
-        <BButton size="sm" variant="ghost" class="change-diff-name" :title="path" :aria-label="t('打开当前文件 {0}', { 0: path })" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
+        <BButton size="sm" variant="ghost" class="change-diff-name" :aria-label="t('打开当前文件 {0}', { 0: path })" :disabled="!editorPath(path) || selectedFile?.status === 'D'" @click="openFile(path)"><FileEntryIcon :path="path" /><span>{{ path }}</span></BButton>
         <template v-if="counts"><span class="git-additions">+{{ counts.additions }}</span><span class="git-deletions">−{{ counts.deletions }}</span></template>
       </header>
       <p v-if="fileError" role="alert" class="change-empty inspection-error">{{ fileError }}</p>

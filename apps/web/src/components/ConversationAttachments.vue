@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
             <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
           </button>
         </ImageContextMenu>
-        <div v-else-if="entry.previewUrl" class="conversation-image-static" :title="entry.file.name">
+        <div v-else-if="entry.previewUrl" class="conversation-image-static">
           <img :src="entry.previewUrl" :alt="entry.file.name" draggable="false" />
         </div>
         <div v-else-if="entry.error" class="conversation-image-error" role="status">

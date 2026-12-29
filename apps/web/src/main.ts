@@ -5,11 +5,13 @@ import './styles.css'
 import { ensureLocaleCatalog, initRendererLocale, locale } from './i18n'
 import App from './App.vue'
 import { dirtyFiles } from './file-drafts'
+import { suppressNativeTooltip } from './tooltip-guard'
 
 window.addEventListener('beforeunload', event => { if (dirtyFiles.value.length) { event.preventDefault(); event.returnValue = '' } })
 
 const start = () => {
   void initRendererLocale()
+  document.body.addEventListener('pointerover', suppressNativeTooltip, true)
   createApp(App).mount('#app')
 }
 

@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
                   {{ t('不支持 {0}', { 0: mcp.input.transport }) }}
                 </span>
               </span>
-              <code class="market-install-path" :title="dest.target.path">{{ dest.target.path }}</code>
+              <code class="market-install-path">{{ dest.target.path }}</code>
             </span>
           </li>
         </ul>

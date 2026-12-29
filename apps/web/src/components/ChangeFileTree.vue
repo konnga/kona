@@ -193,16 +193,16 @@ defineExpose({ focusSearch: () => search.value?.focus() })
             <span class="change-tree-group-label">{{ groupById.get(item.id)!.label }}</span>
             <span class="change-tree-group-count">{{ groupById.get(item.id)!.files.length }}</span>
           </span>
-          <span v-else-if="byId.has(item.id)" class="change-tree-file" :data-file-action-id="item.id" :data-actions-active="isFileActionsActive(item.id) || undefined" :title="title(byId.get(item.id)!.file)" :data-status="byId.get(item.id)!.file.status">
+          <span v-else-if="byId.has(item.id)" class="change-tree-file" :data-file-action-id="item.id" :data-actions-active="isFileActionsActive(item.id) || undefined" :aria-description="title(byId.get(item.id)!.file)" :data-status="byId.get(item.id)!.file.status">
             <span class="change-tree-name">{{ byId.get(item.id)!.name }}</span>
             <span v-if="byId.get(item.id)!.file.stats && !byId.get(item.id)!.file.stats!.binary" class="change-tree-stats">
               <span v-if="byId.get(item.id)!.file.stats!.additions" class="git-additions">+{{ byId.get(item.id)!.file.stats!.additions }}</span>
               <span v-if="byId.get(item.id)!.file.stats!.deletions" class="git-deletions">−{{ byId.get(item.id)!.file.stats!.deletions }}</span>
             </span>
-            <span v-if="byId.get(item.id)!.file.stats?.binary" class="change-tree-status" :title="t('二进制')">B</span>
+            <span v-if="byId.get(item.id)!.file.stats?.binary" class="change-tree-status" role="img" :aria-label="t('二进制')">B</span>
             <span v-else class="change-tree-status">{{ byId.get(item.id)!.file.status }}</span>
           </span>
-          <span v-else :title="tree.folderPaths.get(item.id) ?? item.label">{{ item.label }}</span>
+          <span v-else :aria-description="tree.folderPaths.get(item.id) ?? item.label">{{ item.label }}</span>
         </template>
         <template v-if="$slots.groupActions || $slots.fileActions" #actions="{ item }">
           <span v-if="groupById.has(item.id) && $slots.groupActions" class="change-tree-group-actions" @click.stop>

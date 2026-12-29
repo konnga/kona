@@ -4,6 +4,14 @@ import { additionalSessionLimit, agentNavigationKey, recentSessionLimit, type Na
 
 export type SessionSort = 'recent' | 'manual'
 export type SessionGrouping = 'agent' | 'project'
+export type SessionRowDisplay = {
+  agentIcon: boolean
+  project: boolean
+  title: boolean
+  branch: boolean
+  activityTime: boolean
+  status: boolean
+}
 const storageKey = 'kona.navigation.sessions'
 const stringList = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && !!id))] : []
@@ -22,6 +30,15 @@ export function useSessionNavigation() {
   const collapsed = stringList(saved.collapsed ?? legacyCollapsed.filter(key => key.startsWith('project:')))
   if (saved.grouping !== 'agent' && saved.grouping !== 'project')
     collapsed.push(...legacyCollapsed.filter(key => key.includes(':') && !key.startsWith('project:')).map(key => 'agent:' + key))
+  const rowDisplay = record(saved.overviewRowDisplay)
+  const overviewRowDisplay: SessionRowDisplay = {
+    agentIcon: rowDisplay.agentIcon !== false,
+    project: rowDisplay.project !== false || rowDisplay.title !== true,
+    title: rowDisplay.title === true,
+    branch: rowDisplay.branch === true,
+    activityTime: rowDisplay.activityTime !== false,
+    status: rowDisplay.status !== false,
+  }
   const preferences = reactive({
     collapsed: [...new Set(collapsed)],
     projectsCollapsed: saved.projectsCollapsed === true,
@@ -32,6 +49,7 @@ export function useSessionNavigation() {
     sessionOrders: Object.fromEntries(Object.entries(record(saved.sessionOrders)).map(([key, value]) => [key, stringList(value)])),
     pinned: stringList(saved.pinned),
     completedUnread: stringList(saved.completedUnread),
+    overviewRowDisplay,
   })
   const limits = reactive<Record<string, number>>({})
   watch(preferences, () => { try { localStorage.setItem(storageKey, JSON.stringify(preferences)) } catch {} })

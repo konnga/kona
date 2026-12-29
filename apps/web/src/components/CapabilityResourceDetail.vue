@@ -212,7 +212,6 @@ function openUrl(url: string) {
               v-if="isOpenableUrl(primaryMcp.url)"
               type="button"
               class="cap-mcp-url-link"
-              :title="primaryMcp.url"
               @click="openUrl(primaryMcp.url)"
             >
               <span>{{ primaryMcp.url }}</span>
@@ -264,11 +263,11 @@ function openUrl(url: string) {
                 <ShieldAlert v-if="mcp(inst).prerequisites !== 'present'" aria-hidden="true" />
                 <span>{{ authLabel(mcp(inst)) }}</span>
               </span>
-              <span v-if="inst.item.projectRoot" class="cap-mcp-project" :title="inst.item.projectRoot">
+              <span v-if="inst.item.projectRoot" class="cap-mcp-project" :aria-description="inst.item.projectRoot">
                 <FolderGit2 aria-hidden="true" />
                 <span>{{ basename(inst.item.projectRoot) }}</span>
               </span>
-              <code class="cap-mcp-file" :title="inst.item.path">{{ basename(inst.item.path) }}</code>
+              <code class="cap-mcp-file" :aria-description="inst.item.path">{{ basename(inst.item.path) }}</code>
             </div>
           </div>
           <div class="cap-mcp-install-actions">
@@ -394,7 +393,7 @@ function openUrl(url: string) {
               </div>
               <p v-if="skill(inst).description" class="cap-skill-desc">{{ skill(inst).description }}</p>
               <div class="cap-mcp-install-sub">
-                <code class="cap-mcp-file" :title="inst.item.path">{{ inst.item.path }}</code>
+                <code class="cap-mcp-file">{{ inst.item.path }}</code>
               </div>
               <p v-if="skill(inst).problem" class="capability-error">{{ skill(inst).problem }}</p>
             </div>

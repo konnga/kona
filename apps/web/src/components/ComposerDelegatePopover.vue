@@ -410,7 +410,7 @@ defineExpose({ open: openPanel })
           <button
             type="button"
             class="delegate-mcp-btn"
-            :title="t('复制内置编排 MCP 配置，供主 Agent 自主调起子 Agent')"
+            :aria-description="t('复制内置编排 MCP 配置，供主 Agent 自主调起子 Agent')"
             @click="copyMcpConfig"
           >
             <Check v-if="mcpCopied" aria-hidden="true" />
@@ -452,7 +452,7 @@ defineExpose({ open: openPanel })
                   <button
                     type="button"
                     class="preset-icon-btn"
-                    :title="preset.builtin ? t('基于此预设新建自定义组合') : t('编辑预设')"
+                    :aria-label="preset.builtin ? t('基于此预设新建自定义组合') : t('编辑预设')"
                     @click="openEditPreset(preset)"
                   >
                     <Pencil aria-hidden="true" />
@@ -461,7 +461,7 @@ defineExpose({ open: openPanel })
                     v-if="!preset.builtin"
                     type="button"
                     class="preset-icon-btn is-danger"
-                    :title="t('删除预设')"
+                    :aria-label="t('删除预设')"
                     @click="removePreset(preset)"
                   >
                     <Trash2 aria-hidden="true" />

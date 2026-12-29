@@ -14,6 +14,7 @@ import type { WorkspaceChanges } from '@kona/shared/protocol'
 import { workspaceProjectId, type WorkspaceContext } from '@kona/shared/workspace'
 import { splitSourceLines } from '@kona/editor/diff-highlight'
 import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedbackBatch, reviewLocation, reviewReferenceRows, unifiedDiffLineCounts, type DiffAnchor, type DiffRow, type DiffSide, type DiffSelection, type ReviewDraftReference, type ReviewFeedback } from '../diff-review'
+import { useReviewDrag } from '../use-review-drag'
 import { reviewDrafts } from '../review-drafts'
 
 const props = defineProps<{ open: boolean; session: WorkspaceContext | null; fileTarget?: { path: string } | null; reference: ReviewDraftReference | null; available: boolean; sentReviewTarget: { id: string } | null; turnAvailable: boolean }>()
@@ -42,6 +43,7 @@ const selectedIndex = computed(() => changes.value?.files.findIndex(file => file
 function filename(path: string) { return path.split('/').at(-1) ?? path }
 function directory(path: string) { return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '' }
 const comment = ref(''), anchor = ref<DiffAnchor | null>(null), selection = ref<DiffSelection | null>(null), extending = ref(false)
+const { preview: drag, start: startReviewDrag, cancel: cancelReviewDrag } = useReviewDrag()
 const commentError = ref('')
 const drafts = reviewDrafts
 const notes = computed(() => props.session ? drafts.value[props.session.id] ?? [] : [])
@@ -65,7 +67,10 @@ watch([referenceReady, referenceRows, referenceNote], ([ready]) => {
   destination?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   destination?.focus({ preventScroll: true })
 }, { flush: 'post' })
-function clearSelection(): void { anchor.value = null; selection.value = null; extending.value = false; comment.value = ''; commentError.value = '' }
+function clearSelection(): void {
+  cancelReviewDrag()
+  anchor.value = null; selection.value = null; extending.value = false; comment.value = ''; commentError.value = ''
+}
 
 async function loadDiff(path: string): Promise<void> {
   const id = props.session?.id
@@ -155,7 +160,13 @@ function adjacent(offset: number) {
   const file = changes.value?.files[selectedIndex.value + offset]
   if (file) selectFile(file.path, true)
 }
-function pick(path: string, row: DiffRow, side: DiffSide, event: MouseEvent): void {
+function startDrag(event: PointerEvent, path: string) {
+  const diff = diffs.get(path)
+  if (diff?.state === 'ready') startReviewDrag(event, diff.rows, (row, side, down, start) => {
+    if (diffs.get(path) === diff) pick(path, row, side, down, start)
+  })
+}
+function pick(path: string, row: DiffRow, side: DiffSide, event: MouseEvent, start?: DiffAnchor): void {
   if (event.metaKey || event.ctrlKey) {
     if (row.newLine !== null) emit('openFile', path, row.newLine)
     return
@@ -165,10 +176,19 @@ function pick(path: string, row: DiffRow, side: DiffSide, event: MouseEvent): vo
   if (selected.value !== path) { clearSelection(); selected.value = path }
   const target = { index: row.index, side }
   try {
-    const origin = (event.shiftKey || extending.value) && anchor.value ? anchor.value : target
+    const origin = start ?? ((event.shiftKey || extending.value) && anchor.value ? anchor.value : target)
     selection.value = selectDiffLines(diff.rows, origin, target)
-    anchor.value = origin; extending.value = false; commentError.value = ''
-  } catch (cause) { commentError.value = cause instanceof Error ? cause.message : String(cause) }
+    anchor.value = origin; extending.value = false; commentError.value = ''; error.value = ''
+    void nextTick(() => {
+      const form = inspector.value?.querySelector('.review-comment')
+      form?.querySelector('textarea')?.focus({ preventScroll: true })
+      form?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    if (selection.value) commentError.value = detail
+    else error.value = detail
+  }
 }
 function addNote(): boolean {
   const diff = selectedDiff.value
@@ -211,13 +231,13 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
         <p v-if="!changes.isGit" class="muted">{{ changes.note }}</p>
         <p v-else-if="!changes.files.length" class="muted">{{ t('没有文件改动。') }}</p>
         <div v-else class="review-file-list">
-          <article v-for="file in previewFiles" :key="file.path" class="review-file" :data-review-file="file.path" :aria-label="file.path">
+          <article v-for="file in previewFiles" :key="file.path" class="review-file" @pointerdown="startDrag($event, file.path)" :data-review-file="file.path" :aria-label="file.path">
             <header class="review-file-header" data-expanded>
-              <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="t('打开文件 {0}', { 0: file.path })" :title="file.path"
+              <BButton variant="ghost" size="sm" class="review-open-file" :aria-label="t('打开文件 {0}', { 0: file.path })"
                 :disabled="file.status.startsWith('D')" @click.stop="emit('openFile', file.path)">
                 <FileEntryIcon :path="file.path" /><span>{{ filename(file.path) }}</span>
               </BButton>
-              <span class="review-file-directory" :title="file.path">{{ directory(file.path) }}</span>
+              <span class="review-file-directory">{{ directory(file.path) }}</span>
               <span v-if="file.diff?.state === 'ready' && file.diff.counts" class="git-line-stats">
                 <span v-if="file.diff.counts.additions" class="git-additions">+{{ file.diff.counts.additions }}</span>
                 <span v-if="file.diff.counts.deletions" class="git-deletions">−{{ file.diff.counts.deletions }}</span>
@@ -234,7 +254,8 @@ async function loadWorkspaceContext(filePath: string): Promise<string[] | null> 
                 <p role="alert" class="inspection-error">{{ file.diff.message }}</p>
                 <BButton size="sm" @click="diffs.delete(file.path); loadDiff(file.path)">{{ t('重试') }}</BButton>
               </div>
-              <WorkspaceReviewDiff v-else :rows="file.diff.rows" :file-path="file.path" :selection="selected === file.path ? selection : null"
+              <WorkspaceReviewDiff v-else :rows="file.diff.rows" :file-path="file.path"
+                :dragging="drag?.rows === file.diff.rows" :selection="drag?.rows === file.diff.rows ? drag.range : selected === file.path ? selection : null"
                 :reference-rows="referenceNote?.path === file.path ? referenceRows : []" :reference-side="referenceNote?.side"
                 :load-context="file.status === 'D' ? undefined : () => loadWorkspaceContext(file.path)"
                 @pick="(row, side, event) => pick(file.path, row, side, event)" @open-line="emit('openFile', file.path, $event)">

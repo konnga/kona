@@ -15,6 +15,13 @@ test('Markdown renders code, lists and tables through Vue while HTML and active 
   assert(result.includes('&lt;script&gt;')); assert(result.includes('href="https://example.invalid/path"'))
   assert.equal(externalLink('file:///etc/passwd'), null); assert.equal(externalLink('data:text/html,hello'), null); assert.equal(externalLink('https://user:secret@example.invalid'), null)
 })
+test('Markdown keeps link and inline descriptions without native hover titles', async () => {
+  const html = await render('[Guide](https://example.invalid "Manual") [Jump](#topic "Section") <abbr title="Hypertext">HT</abbr> <span title="Detail">Text</span>')
+  assert.doesNotMatch(html, /\stitle=/)
+  for (const description of ['Manual', 'Section', 'Hypertext', 'Detail']) {
+    assert(html.includes(`aria-description="${description}"`))
+  }
+})
 test('oversized or deeply nested Markdown falls back to plain text without hiding content', async () => {
   const long = '<script>'.repeat(11000), result = await render(long)
   assert(result.includes('markdown-fallback')); assert(!result.includes('<script>')); assert(result.includes('&lt;script&gt;'))

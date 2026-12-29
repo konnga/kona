@@ -83,7 +83,6 @@ function enter(event: PointerEvent | FocusEvent) {
   }
   close()
   anchor.value = button
-  button.removeAttribute('title')
   const show = () => {
     if (!button.isConnected || !button.getClientRects().length || button.getAttribute('aria-expanded') === 'true') return
     if (!button.hasAttribute('aria-describedby')) button.setAttribute('aria-describedby', id)

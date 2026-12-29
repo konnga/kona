@@ -1,5 +1,33 @@
 import { t } from './i18n'
 import type { TerminalBridge, TerminalInfo } from '@kona/shared/terminal'
+import type { Project } from '@kona/shared/protocol'
+import { isScratchProject } from '@kona/shared/workspace'
+
+// Show only as much of the parent path as needed to distinguish project names.
+export function terminalProjectLabels(projects: readonly Project[]) {
+  const groups = new Map<string, Project[]>()
+  for (const project of projects) {
+    if (isScratchProject(project.id)) continue
+    const group = groups.get(project.name) ?? []
+    group.push(project)
+    groups.set(project.name, group)
+  }
+  const result = new Map<string, Project & { label: string }>()
+  for (const project of projects) {
+    if (isScratchProject(project.id)) continue
+    const peers = groups.get(project.name)!
+    let label = project.name
+    if (peers.length > 1) {
+      const parts = project.path.split(/[\\/]/)
+      for (let depth = 2; depth <= parts.length; depth++) {
+        label = parts.slice(-depth).join('/')
+        if (!peers.some(peer => peer !== project && peer.path.split(/[\\/]/).slice(-depth).join('/') === label)) break
+      }
+    }
+    result.set(project.id, { ...project, label })
+  }
+  return result
+}
 
 export type WorkspaceTerminalState =
   | { status: 'idle' | 'opening'; terminalId: null; error: '' }

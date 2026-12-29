@@ -568,7 +568,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
             <GitBranch class="history-toolbar-icon" aria-hidden="true" />
             <strong>{{ repository?.currentRef?.replace('refs/heads/', '') || (repository?.head ? t('分离 HEAD') : 'Git') }}</strong>
           </template>
-          <span v-if="repoName" class="history-repo-name" :title="repoPath">{{ repoName }}</span>
+          <span v-if="repoName" class="history-repo-name" :aria-description="repoPath">{{ repoName }}</span>
         </div>
         <div class="history-toolbar-actions">
           <BButton v-if="canQuickSwitch" variant="ghost" size="sm" :disabled="cannotWrite" @click="beginSwitch">
@@ -667,7 +667,6 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                 <div
                   v-else-if="sidebarRows[index]?.kind === 'branch'"
                   class="history-branch"
-                  :title="sidebarRows[index]!.label"
                 >
                   <GitBranch class="history-branch-icon" aria-hidden="true" />
                   <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
@@ -677,7 +676,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                 <div
                   v-else-if="sidebarRows[index]?.kind === 'tag'"
                   class="history-branch"
-                  :title="sidebarRows[index]!.title"
+                  :aria-description="sidebarRows[index]!.title"
                 >
                   <Tag class="history-branch-icon" aria-hidden="true" />
                   <span class="history-branch-name">{{ sidebarRows[index]!.label }}</span>
@@ -693,7 +692,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
               <span v-if="branch.upstream" class="history-upstream">
                 {{ t('上游') }} {{ branch.upstream.replace(/^refs\/(heads|remotes)\//, '') }}{{ !branch.upstreamOid ? t('（本机引用已不存在）') : '' }}<template v-if="tracking"> {{ t('· 领先') }} {{ tracking.ahead }} {{ t('/ 落后') }} {{ tracking.behind }}</template>
               </span>
-              <code v-for="directory in extraWorktrees" :key="directory" class="history-worktree-path" :title="directory">{{ directory }}</code>
+              <code v-for="directory in extraWorktrees" :key="directory" class="history-worktree-path">{{ directory }}</code>
             </div>
           </div>
           <div v-else-if="selectedTag?.message && selectedTag.message.trim() !== selectedTag.name.trim()" class="history-branch-detail">
@@ -713,7 +712,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           </div>
           <div v-if="base" class="history-chip-bar history-base">
             <div class="history-compare-route">
-              <span class="history-compare-endpoint" :title="`${base.oid.slice(0, 12)} · ${base.subject || t('（无提交说明）')}`">
+              <span class="history-compare-endpoint" :aria-description="`${base.oid.slice(0, 12)} · ${base.subject || t('（无提交说明）')}`">
                 <small class="history-compare-role" data-role="base">{{ t('起点') }}</small>
                 <code>{{ base.oid.slice(0, 7) }}</code>
                 <span class="history-compare-subject">{{ base.subject || t('（无提交说明）') }}</span>
@@ -722,7 +721,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
               <span
                 v-if="selected && selected.oid !== base.oid"
                 class="history-compare-endpoint"
-                :title="`${selected.oid.slice(0, 12)} · ${selected.subject || t('（无提交说明）')}`"
+                :aria-description="`${selected.oid.slice(0, 12)} · ${selected.subject || t('（无提交说明）')}`"
               >
                 <small class="history-compare-role" data-role="target">{{ t('终点') }}</small>
                 <code>{{ selected.oid.slice(0, 7) }}</code>
@@ -830,7 +829,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                       </span>
                       <span class="history-commit-body">
                         <span class="history-commit-top">
-                          <strong :title="commitRows[index]!.commit.subject || t('（无提交说明）')">{{ commitRows[index]!.commit.subject || t('（无提交说明）') }}</strong>
+                          <strong>{{ commitRows[index]!.commit.subject || t('（无提交说明）') }}</strong>
                           <span
                             v-if="commitRows[index]!.shownRefs.length || commitRows[index]!.isMerge || base?.oid === commitRows[index]!.commit.oid || (base && selected?.oid === commitRows[index]!.commit.oid)"
                             class="history-commit-badges"
@@ -842,13 +841,13 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                               :key="badge.key"
                               class="history-ref-pill"
                               :data-kind="badge.kind"
-                              :title="badge.worktree ? `${badge.label} (worktree)` : badge.label"
+                              :aria-description="badge.worktree ? `${badge.label} (worktree)` : badge.label"
                             ><Tag v-if="badge.kind === 'tag'" class="history-ref-pill-icon" aria-hidden="true" />{{ badge.label }}</span>
                             <span
                               v-if="commitRows[index]!.overflowCount"
                               class="history-ref-pill"
                               data-kind="overflow"
-                              :title="commitRows[index]!.overflowTitle"
+                              :aria-description="commitRows[index]!.overflowTitle"
                             >+{{ commitRows[index]!.overflowCount }}</span>
                             <small v-if="commitRows[index]!.isMerge" class="history-merge-tag">{{ t('合并') }}</small>
                           </span>
@@ -898,7 +897,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                 </div>
                 <div class="history-diff">
                   <div v-if="selectedPath" class="history-diff-heading">
-                    <span class="history-diff-file" :title="selectedPath">
+                    <span class="history-diff-file">
                       <FileEntryIcon :path="selectedPath" />
                       <code>{{ selectedPath }}</code>
                     </span>
@@ -963,7 +962,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           <span class="muted">{{ t('本地分支') }}</span>
           <span class="branch-operation-target">
             <strong>{{ targetRef.replace('refs/heads/', '') }}</strong>
-            <code v-if="plan?.deletion" class="history-oid-chip" :title="plan.targetOid">{{ plan.targetOid.slice(0, 7) }}</code>
+            <code v-if="plan?.deletion" class="history-oid-chip" :aria-description="plan.targetOid">{{ plan.targetOid.slice(0, 7) }}</code>
           </span>
         </div>
         <p class="muted">{{ t('仅删除本地分支，不会影响当前工作文件与远程分支。') }}</p>

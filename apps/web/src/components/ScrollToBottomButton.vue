@@ -16,7 +16,6 @@ const emit = defineEmits<{ click: [] }>()
         icon-only
         class="scroll-to-bottom-button"
         :aria-label="t('回到底部')"
-        :title="t('回到底部')"
         @click="emit('click')"
       >
         <ArrowDown aria-hidden="true" />

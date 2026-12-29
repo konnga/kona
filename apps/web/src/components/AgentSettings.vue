@@ -154,13 +154,13 @@ function reorder(source: string, target: string, after: boolean) {
             <strong class="agent-brand" :data-sort-id="entry.sortable ? entry.agent.id : undefined"
               :data-sort-group="entry.sortable ? entry.group : undefined"><AgentIcon :agent="entry.agent.id" />{{ entry.agent.name }}</strong>
             <div v-if="entry.agent.installed || entry.status" class="agent-setting-meta">
-              <span v-if="entry.agent.version" :title="entry.agent.command ?? undefined">{{ entry.agent.version }}</span>
+              <span v-if="entry.agent.version" :aria-description="entry.agent.command ?? undefined">{{ entry.agent.version }}</span>
               <span v-else-if="entry.agent.installed">{{ t('版本未读取') }}</span>
               <span v-if="entry.status" class="agent-availability" :data-ready="agentCanStart(entry.agent) && entry.agent.modelCheck?.status === 'passed' || undefined">{{ entry.status }}</span>
               <span
                 class="agent-health-pill"
                 :data-health="diagnoseAgentHealth(entry.agent).status"
-                :title="diagnoseAgentHealth(entry.agent).hint"
+                :aria-description="diagnoseAgentHealth(entry.agent).hint"
               >{{ diagnoseAgentHealth(entry.agent).label }}</span>
               <span v-if="entry.agent.supported && entry.agent.installed && isAgentDisabled(entry.agent.id)" class="agent-hidden-pill">{{ t('已隐藏') }}</span>
             </div>
@@ -202,7 +202,6 @@ function reorder(source: string, target: string, after: boolean) {
               icon-only
               class="agent-expand-toggle"
               :aria-label="expanded === entry.agent.id ? t('收起 {0} 配置', { 0: entry.agent.name }) : t('展开 {0} 配置', { 0: entry.agent.name })"
-              :title="expanded === entry.agent.id ? t('收起配置') : t('配置连接与账号')"
               :disabled="!available && expanded !== entry.agent.id"
               :aria-expanded="expanded === entry.agent.id"
               :aria-controls="`${contentId}-${entry.agent.id}`"

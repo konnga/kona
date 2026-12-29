@@ -169,7 +169,7 @@ function statusBadge(status: string): string {
             <ul class="wt-merge-files">
               <li v-for="file in preview.files" :key="file.path">
                 <span class="wt-file-status" :data-kind="statusBadge(file.status)">{{ statusBadge(file.status) }}</span>
-                <code :title="file.path">{{ file.path }}</code>
+                <code>{{ file.path }}</code>
               </li>
             </ul>
           </BScrollArea>

@@ -16,7 +16,7 @@ import { terminalThemeForMode, workbenchPreferences } from '../workbench-prefere
 const openBrowser = inject(openBrowserKey, undefined)
 import type { WorkspaceContext } from '@kona/shared/workspace'
 import type { TerminalInfo, TerminalStreamEvent } from '@kona/shared/terminal'
-const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; canCreate?: boolean; active?: boolean; embedded?: boolean; hideHeader?: boolean; effectiveTheme?: AppearanceMode; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string; quoteSessionId?: string | null | undefined }>(), { active: true, canCreate: true, hideHeader: false })
+const props = withDefaults(defineProps<{ session: WorkspaceContext; available: boolean; canCreate?: boolean; active?: boolean; autoFocus?: boolean; embedded?: boolean; hideHeader?: boolean; effectiveTheme?: AppearanceMode; terminalId?: string; opening?: boolean; closing?: boolean; connectionError?: string; quoteSessionId?: string | null | undefined }>(), { active: true, autoFocus: true, canCreate: true, hideHeader: false })
 const emit = defineEmits<{ retry: []; quote: [value: { sessionId: string; text: string }]; state: [terminal: TerminalInfo]; openFile: [target: TerminalFileLink] }>()
 const quoteTargetId = computed(() => props.quoteSessionId !== undefined ? props.quoteSessionId : (props.session.archived ? null : props.session.id))
 const selected = computed(() => props.terminalId ?? ''), current = ref<TerminalInfo>(), error = ref(''), inputFailed = ref(false), selectionText = ref('')
@@ -288,7 +288,10 @@ async function poll() {
         terminal.resize(frame.terminal.cols, frame.terminal.rows)
       }
       await new Promise<void>(resolve => { if (frame.data) terminal!.write(frame.data, resolve); else resolve() })
-      if (firstFrame && props.active && !props.closing) { await nextTick(); terminal?.focus() }
+      if (firstFrame && props.active && !props.closing) {
+        await nextTick()
+        if (props.autoFocus) terminal?.focus()
+      }
       if (seq === generation) {
         after = frame.sequence
         terminal.options.disableStdin = !!props.closing || !props.available || frame.terminal.state !== 'running' || inputFailed.value
@@ -323,7 +326,7 @@ function resume() {
   input = ''; inputFailed.value = false; error.value = ''; missingTerminal = false; after = undefined
   if (timer) { clearTimeout(timer); timer = undefined }
   void poll()
-  if (props.active) terminal?.focus()
+  if (props.active && props.autoFocus) terminal?.focus()
 }
 watch(selected, () => {
   generation++; after = undefined; input = ''; pendingStream = ''; error.value = ''; inputFailed.value = false; missingTerminal = false
@@ -333,12 +336,12 @@ watch(selected, () => {
   if (streamFrame !== undefined) { cancelAnimationFrame(streamFrame); streamFrame = undefined }
   terminal?.reset()
   void poll()
-  if (props.active) terminal?.focus()
+  if (props.active && props.autoFocus) terminal?.focus()
 })
 watch([() => props.available, () => props.closing, () => current.value?.state], () => { if (terminal) terminal.options.disableStdin = !props.available || !!props.closing || current.value?.state !== 'running' || inputFailed.value; if (props.closing) input = '' })
 watch(() => props.active, async active => {
   if (active) {
-    await nextTick(); scheduleScrollSync(); if (!missingTerminal) void poll(); await resize(); terminal?.focus()
+    await nextTick(); scheduleScrollSync(); if (!missingTerminal) void poll(); await resize(); if (props.autoFocus) terminal?.focus()
   } else {
     if (timer) { clearTimeout(timer); timer = undefined }
     pendingStream = ''
@@ -426,7 +429,7 @@ onMounted(async () => {
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
   media.addEventListener('change', theme)
   document.addEventListener('visibilitychange', onDocumentVisibility)
-  if (props.active) { void poll(); terminal.focus() }
+  if (props.active) { void poll(); if (props.autoFocus) terminal.focus() }
 })
 onUnmounted(() => {
   disposed = true; generation++

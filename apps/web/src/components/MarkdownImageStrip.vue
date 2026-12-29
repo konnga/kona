@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
             class="image-viewer-trigger markdown-thumbnail-image-trigger"
             aria-haspopup="dialog"
             :aria-label="t('查看图片 {0}', { 0: item.alt })"
-            :title="itemPath(item) || item.alt"
+            :aria-description="itemPath(item) || item.alt"
             @click.stop="open(loaded[item.key]!.image!.id, $event)"
           >
             <img

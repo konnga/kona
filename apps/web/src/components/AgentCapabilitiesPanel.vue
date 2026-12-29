@@ -548,7 +548,7 @@ const changed = () => configurationChanged()
           <ActionButton ref="detailBack" variant="ghost" size="sm" icon-only :label="t('返回清单')" @click="clearGroup">
             <ChevronLeft aria-hidden="true" />
           </ActionButton>
-          <h2 :title="group.name">{{ group.name }}</h2>
+          <h2>{{ group.name }}</h2>
         </div>
         <div v-else class="cap-page-heading">
           <ActionButton v-if="view !== 'groups' && view !== 'instructions'" variant="ghost" size="sm" icon-only :label="t('返回清单')" @click="view = 'installed'"><ChevronLeft aria-hidden="true" /></ActionButton>
@@ -585,7 +585,7 @@ const changed = () => configurationChanged()
         </div>
       </header>
       <div v-if="sidebarCollapsed && contextLabel && view !== 'groups' && view !== 'instructions'" class="cap-current-context">
-        <BButton size="sm" variant="ghost" :title="t('选择 Agent 和范围')" @click="collapsedOverride = false">
+        <BButton size="sm" variant="ghost" :aria-description="t('选择 Agent 和范围')" @click="collapsedOverride = false">
           {{ contextLabel }}
         </BButton>
       </div>
@@ -687,7 +687,7 @@ const changed = () => configurationChanged()
                       </button>
                     </div>
                     <div v-if="selecting && g.installs.length > 1" class="cap-checks">
-                      <div v-for="inst in g.installs" :key="inst.key" class="cap-check-item" :title="inst.item.path">
+                      <div v-for="inst in g.installs" :key="inst.key" class="cap-check-item" :aria-description="inst.item.path">
                         <BCheckbox
                           size="sm"
                           :label="inst.inventory.agentName + ' · ' + scopeLabel(inst.item.origin)"

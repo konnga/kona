@@ -145,13 +145,13 @@ function checkedState(installs: Installation[]): boolean | 'indeterminate' {
             :data-node="node.id"
             :data-disabled-skill="node.disabledSkill || undefined"
             :aria-label="(selecting ? t('选择 ') : t('查看 ')) + node.label"
-            :title="node.description || node.label"
+            :aria-description="node.description"
           >
             <span class="cap-tree-name"><strong>{{ node.label }}</strong><small v-if="node.disabledSkill">{{ t('已禁用') }}</small><small v-if="node.row.drift || node.row.stateDrift">{{ t('有漂移') }}</small></span>
             <span v-if="node.description" class="cap-tree-description">{{ node.description }}</span>
           </button>
         </div>
-        <span v-else class="cap-tree-branch" :title="node.path || node.label">
+        <span v-else class="cap-tree-branch" :aria-description="node.path">
           <span v-if="selecting" class="cap-tree-check" @click.stop>
             <BCheckbox
               size="sm"
