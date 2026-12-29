@@ -271,7 +271,7 @@ Thanks to everyone helping design, build, and refine Kona.
 - [Agent Setup](docs/agent-setup.md) — Local CLI discovery, built-in installer, multi-account & zero-drift model providers
 - [Skills & MCP](docs/agent-capabilities.md) — Manage, sync, and discover Skills & MCP servers across agents
 - [Workspace](docs/workspace.md) — Split panes, native sessions, code editor, real PTY terminal & built-in browser
-- [Git Workspace](docs/git-workspace.md) — Hunk/line staging, inline diff review, 3-way conflicts, history, push & GitHub PRs
+- [Git Workspace](docs/git-workspace.md) — File and line staging, inline diff review, 3-way conflicts, history, push & GitHub PRs
 - [Work Overview](docs/work-overview.md) — Multi-agent overview, worktree subtasks, DAG queues & roles
 - [Usage Dashboard](docs/usage-dashboard.md) — 42-source token analytics, custom pricing & status bar quotas
 - [Settings](docs/settings.md) — Appearance themes, preferences & keyboard shortcuts

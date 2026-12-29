@@ -22,7 +22,8 @@ Kona uses a three-column desktop workbench by default: **Project & Session Navig
 Pinned above the composer for the active session:
 - **Git**: Current branch, change breakdown (`M / A / D / R / ? / !`), and locally known ahead/behind counts; click to open Changes.
 - **Context & Cumulative Tokens**: Native runtime metrics (input includes cache; tooltip breaks down categories without double counting; missing fields show `Not provided` rather than estimates).
-- **Execution Time & Per-Turn Usage**: Tracks cumulative active run time initiated in Kona (excluding idle gaps), while each completed turn footer displays its own token usage, finish time, and duration.
+- **Execution Time & Per-Turn Usage**: Tracks cumulative active run time initiated in Kona (excluding idle gaps). Each turn footer shows token usage, finish time, and duration.
+- **Generation speed** (⚡ tok/s) updates every second while Codex, Claude, Pi or a DSH version with native stream events is generating. The current call's estimate is marked “≈” and uses about four ASCII characters or one other character per token. Actual model tokenization and billed usage may differ. Settlement, tools and approvals clear this transient reading and restore the session average. Estimates remain in memory and never enter usage totals. Session and turn averages divide native output tokens by generation time across measurable calls, excluding the wait for the first token, tools and approvals. Each reply shows its turn average. Codex counts measurable non-reasoning output only. When only turn totals are available, “Turn avg.” includes the full turn duration, including waits and tools.
 
 ## File Workspace & Code Editor
 
@@ -35,6 +36,8 @@ The right-hand workspace hosts up to 24 universal tabs per session. Click `+` to
 ## Built-in Terminal
 
 Real `node-pty` + `xterm.js` shells (up to 3 per workspace, 8 app-wide) in workspace tabs or the bottom dock, with split panes (`⌘D`), history search (`⌘F`), clear (`⌘K`), OSC 7 live working-directory sync, and clickable file/URL links.
+
+Use the arrow beside a terminal tab in the bottom dock to switch to an open terminal. Choose a project marked with **+** to open a terminal in its root directory. Your conversation stays in place and background processes keep running.
 
 - **Daemon persistence**: Background PTYs survive tab switches, pane collapse, and window closes with a 1,000-line screen buffer; output stays in daemon memory and is never written to SQLite.
 - **Non-blocking & independent**: Runs as a manual local shell alongside active Agents, file edits, and Git writes (checked only before deleting a Git worktree), outside Agent tool approvals.

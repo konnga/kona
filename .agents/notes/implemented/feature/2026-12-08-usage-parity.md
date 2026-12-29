@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[来源清单](../../../../packages/shared/src/usage-sources.ts)注册全部 42 项。已有七类 Kona 原生读取继续独立维护，新增 WorkBuddy 国内／国际、ZCode 的 JSONL／SQLite 读取及 Codex ledger 缺口补采。WorkBuddy 镜像按原生标识去重，独立账号不合并。只有累计总量的记录进入未分类，不伪造成输入或模型请求。
+[来源清单](../../../../packages/shared/src/usage-sources.ts)原注册 42 项，后续按用户要求排除 `warp`、`zed`、`wps-comate` 三个非 Agent 工具（保留 39 项：7 个原生读取 + 32 个外部 Agent / CLI 适配），且用量页筛选器只展示本机已检测到的 Agent 与实际有记录的来源。已有七类 Kona 原生读取继续独立维护，新增 WorkBuddy 国内／国际、ZCode 的 JSONL／SQLite 读取及 Codex ledger 缺口补采。WorkBuddy 镜像按原生标识去重，独立账号不合并。只有累计总量的记录进入未分类，不伪造成输入或模型请求。
 
 其余 35 个来源的格式读取规则按 MIT 许可移植为[本地适配模块](../../../../packages/service/src/usage-adapters/NOTICE.md)，保存原路径、许可与哈希清单。Kona 未安装或链接外部统计核心包，不引入上传、Hooks、网关或面板。采取局部格式代码移植，是在扩大到全部来源后避免盲目重写几十种已有格式规则的选择；Kona 负责其后的维护、调度、持久化、聚合与交互。
 
