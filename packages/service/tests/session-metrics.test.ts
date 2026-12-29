@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, chmodSync, copyFileSync, readFileSync, rmSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { acpTokens, claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '@kona/service/session-usage'
+import { outputSample, addOutputSample, acpTokens, claudeModelTokens, claudeTokens, codexUsage, context, emptySessionUsage, inferClaudeContextLimit, mergeUsage, piTokens, tokens, tokenDifference, sumTokens } from '@kona/service/session-usage'
 import { SessionMetricsService } from '@kona/service/session-metrics'
 import { parseSessionGit, SessionGitReader } from '@kona/service/session-git'
 import { gitInit } from '@kona/service/git/workspace'
@@ -62,16 +62,36 @@ test('execution timing includes running/finished turns, excludes idle gaps and s
   } finally { store.close(); rmSync(home, { recursive: true, force: true }) }
 })
 
-test('Codex and ACP accept usage only for the active native session and turn, including buffered start events', async () => {
+test('generation speed uses matching token and time totals and survives unrelated usage updates', () => {
+  const decode = addOutputSample(outputSample(10, 1000), { output: 80, durationMs: 2000 })
+  assert.deepEqual(decode, { output: 90, durationMs: 3000 })
+  const usage = mergeUsage(emptySessionUsage(), { decode })
+  assert.deepEqual(mergeUsage(usage, { context: context(100, 200, 'agent')! }).decode, decode)
+  for (const invalid of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(outputSample(5, invalid), undefined)
+    assert.equal(outputSample(invalid, 1000), undefined)
+    assert.equal(mergeUsage(usage, { decode: { output: 10, durationMs: invalid } }), usage)
+  }
+})
+
+test('Codex scopes speed to the active turn and ACP context updates never produce speed', async () => {
   for (const Driver of [CodexDriver, AcpDriver]) {
     const cwd = mkdtempSync(join(tmpdir(), 'kona-usage-scope-')), command = join(cwd, 'agent.mjs'), values: SessionUsageUpdate[] = []
     copyFileSync(new URL('../../../tests/fixtures/session-metrics-agent.mjs', import.meta.url), command); chmodSync(command, 0o755)
-    const driver = new Driver({ command, cwd, model: '', nativeId: null }, event => { if (event.type === 'usage') values.push(event.usage) })
+    const outputs: number[] = []
+    const driver = new Driver({ command, cwd, model: '', nativeId: null }, event => {
+      if (event.type === 'usage') values.push(event.usage)
+      if (event.type === 'decode') outputs.push(event.sample.output)
+    })
     try {
-      await driver.ready(); await new Promise(resolve => setTimeout(resolve, 30)); assert.equal(values.length, 0)
+      await driver.ready(); await new Promise(resolve => setTimeout(resolve, 30))
+      // ACP can report session context before/after a prompt. Only Codex has turn-bound usage here.
+      assert.deepEqual(values.map(v => v.context?.used), Driver === CodexDriver ? [] : [999])
+      assert.deepEqual(outputs, [])
       await driver.prompt('scope'); await new Promise(resolve => setTimeout(resolve, 30))
-      assert.equal(values.length, 1); assert.equal(values[0]?.context?.used, 100)
+      assert.deepEqual(values.map(v => v.context?.used), Driver === CodexDriver ? [100] : [999, 100, 666])
       if (Driver === CodexDriver) assert.equal(values[0]?.tokens?.total, 110)
+      assert.deepEqual(outputs, Driver === CodexDriver ? [7] : [])
     } finally { driver.dispose(); await driver.process.closed; rmSync(cwd, { recursive: true, force: true }) }
   }
 })

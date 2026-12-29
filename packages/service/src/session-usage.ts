@@ -1,4 +1,4 @@
-import type { SessionContext, SessionTokens, SessionUsage, SessionUsageUpdate } from '@kona/shared/session-metrics'
+import type { OutputSample, SessionContext, SessionTokens, SessionUsage, SessionUsageUpdate } from '@kona/shared/session-metrics'
 import { record } from './agents/json-process'
 export const emptySessionUsage = (): SessionUsage => ({ tokens: null, context: null, scope: 'observed', updatedAt: null })
 export const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
@@ -57,12 +57,20 @@ export function acpTokens(raw: unknown): SessionTokens | null {
   return tokens(input, output, cacheRead, cacheWrite, true, total)
     ?? tokens(input, output, cacheRead, cacheWrite, false, total)
 }
+export function outputSample(output: unknown, durationMs: unknown): OutputSample | undefined {
+  const n = count(output), ms = count(durationMs)
+  return n && ms ? { output: n, durationMs: ms } : undefined
+}
+export function addOutputSample(previous: OutputSample | undefined, sample: OutputSample): OutputSample {
+  return outputSample((previous?.output ?? 0) + sample.output, (previous?.durationMs ?? 0) + sample.durationMs) ?? previous ?? sample
+}
 export function mergeUsage(previous: SessionUsage, update: SessionUsageUpdate, now = Date.now()): SessionUsage {
   // Independently validate native fields; a malformed optional metric never fails an Agent turn.
   const t = update.tokens && tokens(update.tokens.input, update.tokens.output, update.tokens.cacheRead, update.tokens.cacheWrite, false, update.tokens.total)
   const c = update.context && context(update.context.used, update.context.limit, update.context.basis === 'last-input' ? 'last-input' : 'agent')
-  if (!t && !c) return previous
-  return { tokens: t ?? previous.tokens, context: c ?? previous.context, scope: t ? update.scope === 'session' ? 'session' : 'observed' : previous.scope, updatedAt: now }
+  const decode = outputSample(update.decode?.output, update.decode?.durationMs)
+  if (!t && !c && !decode) return previous
+  return { ...(decode || previous.decode ? { decode: decode ?? previous.decode } : {}), tokens: t ?? previous.tokens, context: c ?? previous.context, scope: t ? update.scope === 'session' ? 'session' : 'observed' : previous.scope, updatedAt: now }
 }
 
 /** Difference two cumulative snapshots only when both belong to the same live process. */

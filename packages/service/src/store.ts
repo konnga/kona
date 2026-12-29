@@ -1,3 +1,4 @@
+import { outputSample } from './session-usage'
 import { t, intlLocale } from '@kona/shared/i18n'
 import type { SessionTiming } from '@kona/shared/session-metrics'
 import { DatabaseSync } from 'node:sqlite'
@@ -152,7 +153,11 @@ export class Store {
     const summary = this.db.prepare(`SELECT MIN(started_at) AS startedAt, COUNT(*) AS runs,
       COALESCE(SUM(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-started_at) ELSE 0 END),0) AS executionMs,
       MAX(CASE WHEN ended_at IS NULL THEN started_at END) AS activeStartedAt FROM runs WHERE session_id=?`).get(sessionId)!
-    return { startedAt: summary.startedAt === null ? null : Number(summary.startedAt), runs: Number(summary.runs), executionMs: Number(summary.executionMs), activeStartedAt: summary.activeStartedAt === null ? null : Number(summary.activeStartedAt), latest: this.sessionRuns(sessionId)[0] ?? null }
+    const latest = this.sessionRuns(sessionId)[0] ?? null
+    const row = latest?.endedAt ? this.db.prepare(`SELECT json_extract(data,'$.turnSummary.tokens.output') AS output,
+      json_extract(data,'$.turnSummary.durationMs') AS durationMs FROM run_reports WHERE run_id=?`).get(latest.id) : null
+    const latestAverage = outputSample(row?.output, row?.durationMs)
+    return { ...(latestAverage ? { latestAverage } : {}), startedAt: summary.startedAt === null ? null : Number(summary.startedAt), runs: Number(summary.runs), executionMs: Number(summary.executionMs), activeStartedAt: summary.activeStartedAt === null ? null : Number(summary.activeStartedAt), latest }
   }
   sessionRuns(sessionId: string, beforeRunId?: string): TaskRun[] {
     this.session(sessionId)

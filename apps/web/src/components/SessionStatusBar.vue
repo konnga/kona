@@ -4,12 +4,13 @@ import ActionButton from './ActionButton.vue'
 import SessionUsageChart from './SessionUsageChart.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BButton, BPopover, BScrollArea, BSearchField, BSpinner } from '@buddy-ui/vue'
-import { Check, ChevronDown, ChevronLeft, Clock3, Coins, Download, ExternalLink, Folder, GitBranch, GitCompare, Lock, RefreshCw, X } from '@lucide/vue'
+import { Check, ChevronDown, ChevronLeft, Clock3, Coins, Download, ExternalLink, Folder, GitBranch, GitCompare, Lock, RefreshCw, X, Zap } from '@lucide/vue'
 import type { AgentInfo, Project, Session } from '@kona/shared/protocol'
 import type { GitEnvironment } from '@kona/shared/desktop'
 import type { SessionGit, SessionGitCounts, SessionMetrics } from '@kona/shared/session-metrics'
 import type { GitBranch as GitBranchInfo, GitRepository } from '@kona/shared/git-history'
 import type { GitBranchPlan } from '@kona/shared/git-branches'
+import { liveOutputSpeed, outputSpeed } from '../conversation-format'
 import { readSessionGit } from '../session-status-read'
 import { runtimeUpdateRequired, type RuntimeStatus } from '@kona/shared/runtime'
 import { isScratchProject, projectWorkspace, type WorkspaceContext } from '@kona/shared/workspace'
@@ -59,6 +60,11 @@ const externalSessionMs = computed(() => {
   return act.endedAt ? Math.max(base, externalTurnMs.value) : base + externalTurnMs.value
 })
 const usage = computed(() => metrics.value?.usage)
+const liveRate = computed(() => props.session?.state === 'running' && !stale.value
+  && (!props.latestRun || metrics.value?.timing.latest?.id === props.latestRun.id)
+  ? liveOutputSpeed(metrics.value?.live, sampledNow.value) : null)
+const outputRate = computed(() => liveRate.value ?? outputSpeed(usage.value?.decode,
+  running.value || external.value ? undefined : metrics.value?.timing.latestAverage, 'session'))
 const context = computed(() => usage.value?.context)
 const percentage = computed(() => context.value?.limit ? Math.round(context.value.used / context.value.limit * 100) : null)
 const contextProgress = computed(() => context.value?.limit ? Math.min(100, Math.max(0, context.value.used / context.value.limit * 100)) : null)
@@ -317,7 +323,7 @@ async function recheckGitEnvironment() {
   } else if (gitEnv.value?.installed) {
     gitGuideNotice.value = t('已检测到 Git{0}，可以初始化当前目录。', { 0: gitEnv.value.version ? ` ${gitEnv.value.version}` : '' })
   } else {
-    gitGuideNotice.value = t('仍未检测到 Git，安装完成后请再次检测。')
+    gitGuideNotice.value = gitEnv.value?.custom ? t('无法验证 Git，请检查可执行文件路径。') : t('仍未检测到 Git，安装完成后请再次检测。')
   }
 }
 async function installGitClt() {
@@ -396,7 +402,8 @@ function refresh() { metricsAt = 0; gitAt = 0; tick() }
 function tick() {
   if (!visible()) return
   now.value = Date.now()
-  if (now.value - metricsAt >= (running.value ? 5000 : 30000)) void loadMetrics()
+  const trackSpeed = props.session?.state === 'running' && ['claude', 'codex', 'pi', 'dsh'].includes(props.session?.agentId ?? '')
+  if (now.value - metricsAt >= (trackSpeed ? 900 : running.value ? 5000 : 30000)) void loadMetrics()
   if (now.value - gitAt >= (gitCompatibility.value ? 30000 : running.value ? 5000 : 15000)) void loadGit()
 }
 watch(branchOpen, open => {
@@ -419,6 +426,7 @@ watch(gitOpen, open => {
 watch(() => [workspaceId.value, props.runtime.state] as const, ([id], previous) => {
   generation++; branchGeneration++; metricsWaiting.value = false; gitWaiting.value = false; gitCompatibility.value = false; metricsBusy.value = false; gitBusy = false; metricError.value = ''; if (!previous || id !== previous[0]) { metrics.value = null; git.value = null; repository.value = null; branchSearch.value = ''; branchLoadError.value = ''; gitInitError.value = ''; gitGuideNotice.value = ''; gitGuideError.value = ''; gitInitializing.value = false; resetSwitchState(); usageOpen.value = false; timeOpen.value = false; gitOpen.value = false; branchOpen.value = false }; refresh()
 }, { immediate: true })
+watch(() => props.active, active => { if (active) gitEnv.value = null })
 watch(() => [props.session?.state, props.latestRun?.id, props.latestRun?.endedAt, props.active, props.available], refresh)
 function activate() { if (!document.hidden) refresh() }
 onMounted(() => { timer = setInterval(tick, 1000); window.addEventListener('focus', activate); document.addEventListener('visibilitychange', activate) })
@@ -429,7 +437,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
     <div v-if="showGit" class="session-status-git-group">
       <BPopover v-if="git?.state === 'ready'" v-model:open="branchOpen" class="session-status-popover session-branch-popover" :label="t('切换分支')" side="top" align="start" :width="320" @open-auto-focus.prevent="branchHeading?.focus({ preventScroll: true })">
         <template #trigger>
-          <BButton variant="ghost" size="sm" class="session-status-git session-status-branch-trigger" :aria-label="t('切换分支')" :aria-description="gitSummary" :title="`${git.branch || 'Git'} · ${t('点击切换分支')}`">
+          <BButton variant="ghost" size="sm" class="session-status-git session-status-branch-trigger" :aria-label="t('切换分支')" :aria-description="gitSummary">
             <GitBranch aria-hidden="true" />
             <span class="session-status-branch" data-ready>{{ gitLabel }}<span v-if="git.changed" :aria-label="t('有未提交改动')">*</span></span>
             <ChevronDown class="session-branch-chevron" aria-hidden="true" />
@@ -465,7 +473,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                     </div>
                     <div class="session-branch-dirty">
                       <span class="session-branch-chips">
-                        <span v-for="kind in gitChanges" :key="kind.key" class="session-branch-chip" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span>
+                        <span v-for="kind in gitChanges" :key="kind.key" class="session-branch-chip" :data-kind="kind.key" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span>
                         <span v-if="!gitChanges.length" class="session-branch-chip">{{ t('{0} 项改动', { 0: git.changed }) }}</span>
                       </span>
                       <span class="session-branch-dirty-hint"><Lock aria-hidden="true" />{{ t('暂不可切换') }}</span>
@@ -484,7 +492,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                       :data-locked="(item.ref !== repository.currentRef && branchItemDisabled(item)) || undefined"
                       :aria-current="item.ref === repository.currentRef ? 'true' : undefined"
                       :disabled="branchItemDisabled(item)"
-                      :title="branchItemTitle(item)"
+                      :aria-description="branchItemTitle(item)"
                       @click="prepareSwitch(item)"
                     >
                       <span class="session-branch-check" aria-hidden="true">
@@ -496,7 +504,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                     </button>
                     <div v-if="item.ref === repository.currentRef && git.changed" class="session-branch-dirty">
                       <span class="session-branch-chips">
-                        <span v-for="kind in gitChanges" :key="kind.key" class="session-branch-chip" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span>
+                        <span v-for="kind in gitChanges" :key="kind.key" class="session-branch-chip" :data-kind="kind.key" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span>
                         <span v-if="!gitChanges.length" class="session-branch-chip">{{ t('{0} 项改动', { 0: git.changed }) }}</span>
                       </span>
                       <span class="session-branch-dirty-hint"><Lock aria-hidden="true" />{{ t('暂不可切换') }}</span>
@@ -534,7 +542,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
               </p>
               <BScrollArea v-if="switchPlan.files.length" :label="t('分支切换文件')" class="session-branch-files">
                 <div v-for="file in switchPlan.files" :key="file.path" class="session-branch-file-row">
-                  <code :title="file.path">{{ file.path }}</code>
+                  <code>{{ file.path }}</code>
                   <span class="session-branch-file-status">{{ file.status }}</span>
                 </div>
               </BScrollArea>
@@ -548,13 +556,13 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
       </BPopover>
       <BPopover v-if="git?.state !== 'ready' || hasGitStats" v-model:open="gitOpen" class="session-status-popover session-git-popover" :label="t('工作目录 Git')" side="top" align="start" :width="320" @open-auto-focus.prevent="gitHeading?.focus({ preventScroll: true })">
         <template #trigger>
-          <BButton variant="ghost" size="sm" class="session-status-git" :data-attention="gitAttention" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary" :title="gitSummary">
+          <BButton variant="ghost" size="sm" class="session-status-git" :data-attention="gitAttention" :aria-label="t('查看 Git 状态')" :aria-description="gitSummary">
             <template v-if="git?.state !== 'ready'">
               <GitBranch aria-hidden="true" />
               <span class="session-status-branch" :data-attention="gitAttention">{{ gitLabel }}</span>
             </template>
             <template v-else>
-              <span v-if="gitChanges.length || (git.changed && !git.counts)" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :title="`${kind.label} ${kind.count}`" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" :title="t('重启后台后可查看改动分类')">{{ git.changed }} {{ t('项') }}</span></span>
+              <span v-if="gitChanges.length || (git.changed && !git.counts)" class="session-status-changes"><span v-for="kind in gitChanges" :key="kind.key" class="session-status-change" :data-kind="kind.key" :aria-label="`${kind.label} ${kind.count}`">{{ kind.mark }}{{ kind.count }}</span><span v-if="git.changed && !git.counts" :aria-description="t('重启后台后可查看改动分类')">{{ git.changed }} {{ t('项') }}</span></span>
               <span v-if="git.ahead || git.behind" class="session-status-ahead">↑{{ git.ahead }} ↓{{ git.behind }}</span>
             </template>
           </BButton>
@@ -578,7 +586,7 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
                 <span v-if="git.ahead || git.behind" class="session-git-sync-pill">↑{{ git.ahead }} ↓{{ git.behind }}</span>
                 <span v-else-if="!git.changed" class="session-git-clean-pill">{{ t('工作目录干净') }}</span>
               </div>
-              <div class="session-git-hero-cwd" :title="workspaceCwd">
+              <div class="session-git-hero-cwd">
                 <Folder aria-hidden="true" />
                 <span>{{ workspaceCwd }}</span>
               </div>
@@ -619,20 +627,20 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
             </div>
           </template>
           <template v-else>
-            <div class="session-git-hero-cwd" :title="workspaceCwd">
+            <div class="session-git-hero-cwd">
               <Folder aria-hidden="true" />
               <span>{{ workspaceCwd }}</span>
             </div>
             <template v-if="gitMissing">
               <section class="session-git-guide">
                 <strong>{{ t('未检测到 Git') }}</strong>
-                <p class="session-status-note">{{ t('安装 Git 后可启用分支切换、代码差异查看、提交与独立副本。') }}</p>
+                <p class="session-status-note">{{ gitEnv?.custom ? t('请在「设置 → 终端与 Git」中检查 Git 路径。') : t('安装 Git 后可启用分支切换、代码差异查看、提交与独立副本。') }}</p>
               </section>
               <p v-if="gitGuideNotice" role="status" class="session-branch-warn">{{ gitGuideNotice }}</p>
               <p v-if="gitGuideError" role="alert" class="session-branch-error">{{ gitGuideError }}</p>
               <div class="session-git-footer session-git-guide-actions">
                 <BButton size="sm" variant="ghost" class="session-popover-btn" :loading="gitEnvLoading || gitBusy" @click="recheckGitEnvironment">{{ t('重新检测') }}</BButton>
-                <div class="session-git-guide-primary">
+                <div v-if="!gitEnv?.custom" class="session-git-guide-primary">
                   <BButton v-if="gitEnv?.canInstallClt ?? isMac" size="sm" variant="ghost" class="session-popover-btn" @click="openGitDownload"><ExternalLink aria-hidden="true" />{{ t('下载 Git') }}</BButton>
                   <BButton v-if="gitEnv?.canInstallClt ?? isMac" size="sm" variant="primary" class="session-popover-btn" :loading="installingGitClt" @click="installGitClt"><Download aria-hidden="true" />{{ t('安装命令行工具') }}</BButton>
                   <BButton v-else size="sm" variant="primary" class="session-popover-btn" @click="openGitDownload"><Download aria-hidden="true" />{{ t('下载 Git') }}</BButton>
@@ -662,7 +670,17 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
       </BPopover>
     </div>
     <BPopover v-if="session" v-model:open="usageOpen" class="session-status-popover" :label="usageTitle" side="top" align="center" :width="340" @open-auto-focus.prevent="usageHeading?.focus({ preventScroll: true })">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-usage" :aria-label="t('查看上下文与 token 用量')" :data-stale="stale || undefined"><span class="session-status-metric" :title="t('上下文占用')"><span>{{ t('上下文') }}</span><svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg><span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? t('待更新') : '—' : `${percentage}%` }}</span></span><span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span></BButton></template>
+      <template #trigger>
+        <BButton variant="ghost" size="sm" class="session-status-usage" :aria-description="outputRate ? outputRate.label + ' ' + outputRate.value : undefined" :aria-label="t('查看上下文与 token 用量')" :data-stale="stale || undefined">
+          <span class="session-status-metric">
+            <span class="session-context-label">{{ t('上下文') }}</span>
+            <svg class="session-context-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="session-context-track" cx="8" cy="8" r="6" /><circle v-if="contextProgress !== null && contextProgress > 0" class="session-context-fill" cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${contextProgress} 100`" transform="rotate(-90 8 8)" /></svg>
+            <span class="session-context-value">{{ percentage === null ? context ? tokenCount(context.used) : metricsWaiting ? t('待更新') : '—' : `${percentage}%` }}</span>
+          </span>
+          <span class="session-status-metric"><Coins aria-hidden="true" /><span>{{ tokenCount(usage?.tokens?.total) }} tok</span></span>
+          <span v-if="outputRate" class="session-status-metric session-output-rate" :data-live="liveRate ? true : undefined"><Zap v-if="liveRate || outputRate.precise" aria-hidden="true" />{{ outputRate.compact }}</span>
+        </BButton>
+      </template>
       <header class="session-usage-header">
         <h2 ref="usageHeading" tabindex="-1">{{ usageTitle }}</h2>
         <div class="session-usage-actions">
@@ -672,12 +690,12 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
       </header>
       <div class="session-status-details">
         <p v-if="stale" role="status">{{ !available ? runtime.state === 'updating' ? t('正在更新后台，显示上次读数。') : t('后台未连接，显示上次读数。') : metricError || metrics?.usageError }}</p>
-        <SessionUsageChart :tokens="usage?.tokens" :context="context" show-context :total-label="t('累计 Token')" />
+        <SessionUsageChart :output-rate="outputRate" :tokens="usage?.tokens" :context="context" show-context :total-label="t('累计 Token')" />
         <p v-if="usage?.updatedAt" class="session-status-note">{{ new Date(usage.updatedAt).toLocaleTimeString() }} {{ t('更新') }}</p>
       </div>
     </BPopover>
     <BPopover v-if="session" v-model:open="timeOpen" class="session-status-popover" :label="t('运行时长')" side="top" align="end" :width="300" @open-auto-focus.prevent="timeHeading?.focus({ preventScroll: true })">
-      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" :aria-label="t('查看运行时长')" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? t('{0} 运行中', { 0: agentLabel }) : external.state === 'unconfirmed' ? t('{0} 待确认', { 0: agentLabel }) : t('已运行') }} {{ duration(externalSessionMs) }}</span><span v-else>{{ running ? t('运行中') : t('已运行') }} {{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
+      <template #trigger><BButton variant="ghost" size="sm" class="session-status-time" :aria-label="t('查看运行时长')" :data-running="running || externalConfirmed || undefined"><Clock3 aria-hidden="true" /><span v-if="external">{{ externalConfirmed ? t('{0} 运行中', { 0: agentLabel }) : external.state === 'unconfirmed' ? t('{0} 待确认', { 0: agentLabel }) : t('已运行') }} {{ duration(externalSessionMs) }}</span><span v-else><span class="session-time-label">{{ running ? t('运行中') : t('已运行') }} </span>{{ executionMs === null ? '—' : duration(executionMs) }}</span></BButton></template>
       <header class="session-usage-header">
         <h2 ref="timeHeading" tabindex="-1">{{ t('运行时长') }}</h2>
         <div class="session-usage-actions">
@@ -727,7 +745,15 @@ onUnmounted(() => { disposed = true; generation++; branchGeneration++; clearInte
 .session-usage-header h2 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--au-text); outline: none; }
 .session-usage-actions { display: flex; align-items: center; flex: none; gap: 2px; }
 .session-usage-actions .au-button { color: var(--au-text-secondary); width: 26px; min-width: 26px; height: 26px; min-height: 26px; --au-icon-size: 14px; }
-.workspace .session-status-bar > .session-status-usage { gap: 14px; }
+.workspace .session-status-bar > .session-status-usage { gap: 4px 14px; flex-wrap: wrap; height: auto; max-width: 100%; }
+.session-output-rate { font-variant-numeric: tabular-nums; }
+.session-output-rate .lucide { color: var(--au-accent); }
+@media (max-width: 480px) {
+  .workspace .session-status-bar:has(.session-output-rate) { column-gap: 0; }
+  .workspace .session-status-bar > .session-status-usage:has(.session-output-rate) { column-gap: 8px; }
+  .session-status-usage:has(.session-output-rate) .session-context-label,
+  .session-status-bar:has(.session-output-rate) .session-time-label { display: none; }
+}
 .session-status-time { margin-left: auto; font-variant-numeric: tabular-nums; }
 .session-status-time[data-running] .lucide { color: var(--au-accent); }
 .session-status-usage[data-stale] { opacity: .65; }

@@ -30,23 +30,23 @@ function openFile(path: string, deleted: boolean) {
     <header class="turn-change-header">
       <span class="turn-change-icon"><FileDiff aria-hidden="true" /></span>
       <div class="turn-change-summary">
-        <strong :title="summary.observed ? t('执行期间观察到的目录变化，可能包含外部修改。') : undefined">{{ heading }}</strong>
-        <span v-if="summary.counts" class="turn-change-counts" :title="t('按本轮已记录的补丁统计')">
+        <strong :aria-description="summary.observed ? t('执行期间观察到的目录变化，可能包含外部修改。') : undefined">{{ heading }}</strong>
+        <span v-if="summary.counts" class="turn-change-counts" :aria-description="t('按本轮已记录的补丁统计')">
           <span v-if="summary.counts.additions" class="git-additions">+{{ summary.counts.additions }}</span>
           <span v-if="summary.counts.deletions" class="git-deletions">−{{ summary.counts.deletions }}</span>
         </span>
       </div>
-      <BButton v-if="workspace" size="sm" class="turn-change-review" :title="t('查看当前工作区的改动')" @click="workspace.openChanges()">{{ t('查看变更') }}</BButton>
+      <BButton v-if="workspace" size="sm" class="turn-change-review" :aria-description="t('查看当前工作区的改动')" @click="workspace.openChanges()">{{ t('查看变更') }}</BButton>
     </header>
     <ul :id="listId" class="turn-change-list">
       <li v-for="file in visibleFiles" :key="file.path" class="turn-change-row">
         <BButton v-if="workspace && file.target" variant="ghost" size="sm" class="turn-change-file"
-          :title="file.path" :aria-label="`${file.change === 'deleted' ? t('查看当前差异') : t('打开文件')} ${file.path}`"
+          :aria-label="`${file.change === 'deleted' ? t('查看当前差异') : t('打开文件')} ${file.path}`"
           @click="openFile(file.target, file.change === 'deleted')">
           <span class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
         </BButton>
-        <span v-else class="turn-change-path" :title="file.path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
-        <span v-if="file.counts" class="turn-change-counts" :title="t('按本轮已记录的补丁统计')">
+        <span v-else class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
+        <span v-if="file.counts" class="turn-change-counts" :aria-description="t('按本轮已记录的补丁统计')">
           <span v-if="file.counts.additions" class="git-additions">+{{ file.counts.additions }}</span>
           <span v-if="file.counts.deletions" class="git-deletions">−{{ file.counts.deletions }}</span>
         </span>

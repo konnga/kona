@@ -5,11 +5,11 @@ import { OrchestrationService } from './orchestration'
 import { AttachedProjectsService, IssueInboxService, RemoteHostsService } from './phase3-services'
 import { CompanionServer } from './companion-server'
 import type { UsageQuery } from '@kona/shared/usage-dashboard'
-import type { SessionTokens } from '@kona/shared/session-metrics'
+import type { OutputSample, SessionTokens } from '@kona/shared/session-metrics'
 import { runFileChangeSummary } from '@kona/shared/run-results'
 import { isAutoNativeSessionTitle, normalizeNativeTitle } from '@kona/shared/native-history'
 import { SessionMetricsService } from './session-metrics'
-import { sumTokens } from './session-usage'
+import { addOutputSample, sumTokens } from './session-usage'
 import { NativeHistoryService } from './native-history-service'
 import { AgentInstaller } from './agent-installer'
 import { AgentUsageReader } from './agent-usage'
@@ -87,7 +87,7 @@ import { RunActivity } from './work-activity'
 import type { WorkActivity } from '@kona/shared/work-overview'
 
 type RunItem = ChatItem & { approvalTarget?: string }
-interface Running { id: string; startedAt: number; turnTokens?: SessionTokens; tokenScope?: 'all' | 'main'; cancelled: boolean; items: Map<string, RunItem>; activity: RunActivity; driver: Driver | null; taskId: string | null; inputs: DependencyInput[]; queueTarget: QueueTarget | null; queueBatchId: string | null; executionMode: ExecutionMode }
+interface Running { id: string; startedAt: number; decode?: OutputSample; turnTokens?: SessionTokens; tokenScope?: 'all' | 'main'; cancelled: boolean; items: Map<string, RunItem>; activity: RunActivity; driver: Driver | null; taskId: string | null; inputs: DependencyInput[]; queueTarget: QueueTarget | null; queueBatchId: string | null; executionMode: ExecutionMode }
 
 function pendingRequests(items: Iterable<RunItem>): PendingRequest[] {
   const groups = new Map<string, { count: number }>()
@@ -206,7 +206,9 @@ export class Manager {
       agent: id => this.agents.find(agent => agent.id === id),
       guard: id => this.guardAccount(id),
     })
-    this.metrics = new SessionMetricsService({ store, profiles: this.profiles, history: this.history, running: id => this.runs.has(id) })
+    this.metrics = new SessionMetricsService({ store, profiles: this.profiles, history: this.history, running: id => this.runs.has(id),
+      live: id => { const run = this.runs.get(id); return !run?.cancelled ? run?.driver?.outputProgress() : undefined },
+    })
     this.installer = new AgentInstaller(store.home, async (id, command) => { this.store.setSetting(`agent.${id}.command`, command); await this.refreshAgents() }, () => this.changed({}))
     store.recover()
     this.terminalManager = new Terminals(() => changed({}), onTerminalData)
@@ -236,13 +238,6 @@ export class Manager {
           this.usageDashboardService.read({ days: 30, timeZone }, false).catch(() => null),
         ])
         return { dailyUsd: daily?.totals.costUsd ?? 0, monthlyUsd: monthly?.totals.costUsd ?? 0 }
-      },
-      agentSpend30d: async () => {
-        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-        const dashboard = await this.usageDashboardService.read({ days: 30, timeZone }, false).catch(() => null)
-        const map: Record<string, number> = {}
-        for (const group of dashboard?.agents ?? []) map[group.id] = (map[group.id] ?? 0) + group.costUsd
-        return map
       },
       dispatchAutoReview: async (parentSessionId, reviewerAgentId, title, goal) => {
         await this.orchestration.dispatchWorker({ parentSessionId, agentId: reviewerAgentId, title, goal, mode: 'readonly' })
@@ -1516,6 +1511,7 @@ export class Manager {
         const after = await this.dshTurnMetrics(id)
         if (after?.last && after.turns === dshBefore.turns + 1 && after.last.id !== dshBefore.last?.id) {
           this.store.runResults.nativeTurn(run.id, after.last.id)
+          if (after.last.decode) run.decode = after.last.decode
           if (after.last.tokens) { run.turnTokens = after.last.tokens; run.tokenScope = 'main' }
         }
       }
@@ -1531,7 +1527,7 @@ export class Manager {
       const state = run.cancelled ? 'cancelled' : failure ? 'failed' : 'completed'
       this.store.endRun(run.id, state, failure?.message, endedAt)
       const fileChanges = runFileChangeSummary(this.store.runResults.report(run.id)?.artifacts ?? [])
-      const summary: NonNullable<ChatItem['turn']> = { status: state, durationMs: Math.max(0, endedAt - run.startedAt), endedAt, ...(run.turnTokens ? { tokens: run.turnTokens, tokenScope: run.tokenScope ?? 'all' } : {}), ...(fileChanges ? { fileChanges } : {}) }
+      const summary: NonNullable<ChatItem['turn']> = { status: state, durationMs: Math.max(0, endedAt - run.startedAt), endedAt, ...(run.decode ? { decode: run.decode } : {}), ...(run.turnTokens ? { tokens: run.turnTokens, tokenScope: run.tokenScope ?? 'all' } : {}), ...(fileChanges ? { fileChanges } : {}) }
       if (!run.cancelled && failure instanceof CodexResumeBlocked) summary.codexResumeBlock = failure.reason
       this.store.runResults.turnSummary(run.id, summary, [...run.items.values()].filter(item => item.kind === 'assistant' && item.nativeItemId).at(-1)?.nativeItemId)
       this.store.put({ id: `${run.id}:end`, sessionId: id, runId: run.id, kind: 'notice', presentation: 'turn-end', turn: summary, title: run.cancelled ? t('已停止') : failure ? t('运行失败') : t('本轮完成'), text: run.cancelled ? t('已保留本次对话与输出。') : failure?.message ?? '', state: failure && !run.cancelled ? 'error' : 'done', createdAt: endedAt })
@@ -1610,6 +1606,12 @@ export class Manager {
     }
     const run = this.runs.get(id)
     if (!run) return
+    if (event.type === 'decode') {
+      if (run.cancelled) return
+      run.decode = addOutputSample(run.decode, event.sample)
+      this.metrics.record(id, { decode: addOutputSample(this.metrics.usage(id).decode, event.sample) })
+      return
+    }
     if (event.type === 'turn-usage') {
       if (event.tokens) {
         run.turnTokens = event.tokens; run.tokenScope = event.scope
@@ -1904,6 +1906,7 @@ export class Manager {
   gitConflict(id: string, path: string, revision: string) { return this.git.gitConflict(id, path, revision) }
   saveGitConflict(id: string, path: string, revision: string, version: string, text: string) { return this.git.saveGitConflict(id, path, revision, version, text) }
   resolveGitConflict(id: string, path: string, revision: string, version: string) { return this.git.resolveGitConflict(id, path, revision, version) }
+  gitEnvironment(path?: string | null) { return this.git.environment(path) }
   gitInit(id: string) { return this.git.gitInit(id) }
   gitState(id: string) { return this.git.gitState(id) }
   prepareGitOperation(id: string, action: GitOperationAction, revision: string): Promise<GitOperationPlan> { return this.git.prepareGitOperation(id, action, revision) }

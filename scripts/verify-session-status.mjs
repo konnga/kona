@@ -33,7 +33,7 @@ try {
   let bar = page.getByRole('group', { name: '会话状态栏', exact: true })
   await expect(bar).toBeVisible(); await expect(bar).toContainText('main'); await expect(bar).toContainText('M1'); await expect(bar).toContainText('?1'); await expect(bar.locator('.session-context-value')).toHaveText('—'); await expect(bar.locator('.session-context-fill')).toHaveCount(0)
   for (const label of ['M1', 'A1', 'D1', 'R1', '?1']) await expect(bar).toContainText(label)
-  await expect(bar.getByRole('button', { name: '查看 Git 状态', exact: true })).toHaveAttribute('title', /修改 1.*新增 1.*删除 1.*重命名 1.*未跟踪 1/)
+  await expect(bar.getByRole('button', { name: '查看 Git 状态', exact: true })).toHaveAttribute('aria-description', /修改 1.*新增 1.*删除 1.*重命名 1.*未跟踪 1/)
   writeFileSync(join(project, 'manual-refresh.txt'), 'external')
   await bar.getByRole('button', { name: '查看 Git 状态', exact: true }).click()
   await page.getByRole('dialog', { name: '工作目录 Git', exact: true }).getByRole('button', { name: '刷新', exact: true }).click()

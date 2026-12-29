@@ -6,6 +6,7 @@ import { Database } from '@lucide/vue'
 import { conversationWorkspaceKey } from '../conversation-workspace'
 import type { ChatItem } from '@kona/shared/protocol'
 import { useConversationDisclosure } from '../conversation-disclosure'
+import { outputSpeed } from '../conversation-format'
 import { conversationIdentity } from '../conversation-presentation'
 import { turnFileChanges, type TurnFileChanges } from '../turn-file-changes'
 import SessionUsageChart from './SessionUsageChart.vue'
@@ -16,6 +17,11 @@ const usageOpen = ref(false)
 const workspace = inject(conversationWorkspaceKey, undefined)
 const fileChanges = computed(() => props.changes === undefined ? turnFileChanges(props.item, [], workspace?.value?.cwd) : props.changes)
 const usage = computed(() => props.item.turn?.tokens)
+const outputRate = computed(() => {
+  const turn = props.item.turn
+  const average = turn?.tokens && turn.durationMs != null ? { output: turn.tokens.output, durationMs: turn.durationMs } : undefined
+  return outputSpeed(turn?.decode, average, 'turn')
+})
 const endedAt = computed(() => { const time = props.item.turn?.endedAt ?? props.item.createdAt; const date = Number.isFinite(time) && time > 0 ? new Date(time) : null; return date && Number.isFinite(date.getTime()) ? date : null })
 const endedTime = computed(() => endedAt.value?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) ?? t('时间未提供'))
 const elapsed = computed(() => {
@@ -41,12 +47,16 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
         <template #trigger><BButton variant="ghost" size="sm" class="turn-usage" :aria-label="t('本轮用量 {0}', { 0: usage ? `${exact(usage.total)} token` : t('未提供') })"><Database aria-hidden="true" /><span>{{ t('用量') }} {{ tokenLabel }} tok</span></BButton></template>
         <SessionUsageChart
           :tokens="usage"
+          :output-rate="outputRate"
           :total-label="t('本轮合计')"
           :note="usage ? item.turn?.tokenScope === 'main' ? t('本轮主 Agent 模型调用的原生用量；不含独立子 Agent。缓存属于输入，不重复计入。') : t('本轮执行期间原生累计用量的增量；缓存属于输入，不重复计入。') : t('原生记录未提供可确认的本轮用量。')"
         />
       </BPopover>
-      <time :datetime="endedAt?.toISOString()" :title="endedAt?.toLocaleString()" :aria-label="t('结束时间 {0}', { 0: endedAt?.toLocaleString() ?? t('未提供') })">{{ endedTime }}</time>
-      <span aria-hidden="true">·</span><span class="turn-duration" :aria-label="t('本轮耗时 {0}', { 0: elapsed })">{{ elapsed }}</span>
+      <span v-if="outputRate" class="turn-output-rate"><span class="au-sr-only">{{ outputRate.label }} </span>{{ outputRate.compact }}</span>
+      <span class="turn-timing">
+        <time :datetime="endedAt?.toISOString()" :aria-label="t('结束时间 {0}', { 0: endedAt?.toLocaleString() ?? t('未提供') })">{{ endedTime }}</time>
+        <span aria-hidden="true">·</span><span class="turn-duration" :aria-label="t('本轮耗时 {0}', { 0: elapsed })">{{ elapsed }}</span>
+      </span>
     </div>
   </div>
 </template>
@@ -56,7 +66,9 @@ const showStatus = computed(() => props.item.turn?.status !== 'completed' || !!p
 .turn-files-unavailable { margin: 6px 0; font-size: 12px; line-height: 1.6; color: var(--au-text-secondary); }
 .turn-completion-state p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-turn-end[data-error] .turn-completion-state { color: var(--au-danger); }
-.turn-completion-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; font-variant-numeric: tabular-nums; }
+.turn-completion-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; font-variant-numeric: tabular-nums; }
+.turn-output-rate { white-space: nowrap; }
+.turn-timing { display: inline-flex; align-items: center; gap: 7px; }
 .workspace .turn-completion-metrics .turn-usage { min-height: 28px; padding: 3px 0; gap: 5px; background: transparent; justify-content: flex-start; color: var(--au-text-secondary); font-size: 12px; font-weight: 400; }
 .turn-usage .lucide { width: 14px; height: 14px; stroke-width: 1.6; }
 @media (max-width: 767px) { .workspace .turn-completion-metrics .turn-usage { min-height: 36px; justify-content: flex-start; } }

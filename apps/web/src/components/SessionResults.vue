@@ -161,7 +161,7 @@ onUnmounted(() => { generation++; listGeneration++ })
         <div class="result-run-picker">
           <BSelectButton v-if="runs.length" v-model="selectedRun" :disabled="actionBusy" :label="t('执行记录')" :options="runs.map(run => ({ value: run.id, label: runLabel(run) }))" />
           <BButton v-if="hasEarlier" size="sm" variant="ghost" :disabled="historyLoading" @click="earlier">{{ t('更早的执行') }}</BButton>
-          <BButton size="sm" variant="ghost" icon-only class="result-refresh-btn" :aria-label="t('刷新结果')" :title="t('刷新结果')" :disabled="loading || refreshing || actionBusy" @click="refresh">
+          <BButton size="sm" variant="ghost" icon-only class="result-refresh-btn" :aria-label="t('刷新结果')" :disabled="loading || refreshing || actionBusy" @click="refresh">
             <RefreshCw aria-hidden="true" :class="{ 'is-spinning': loading || refreshing }" />
           </BButton>
         </div>

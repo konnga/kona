@@ -119,7 +119,16 @@ export class ClaudeDriver extends Driver {
       return
     }
     if (!this.waiting) return
-    if (frame.type === 'stream_event') this.content.stream(frame)
+    if (frame.type === 'stream_event') {
+      if (!frame.parent_tool_use_id) {
+        const event = record(frame.event), delta = record(event.delta), block = record(event.content_block)
+        if (event.type === 'message_start' || event.type === 'message_stop') this.resetDecode()
+        if (event.type === 'content_block_start') this.startDecode(block.type === 'tool_use' ? block.name : block.text ?? block.thinking)
+        if (event.type === 'content_block_delta') this.startDecode(delta.text ?? delta.thinking ?? delta.partial_json)
+        if (event.type === 'message_delta' && event.usage?.output_tokens != null) this.finishDecode(event.usage.output_tokens)
+      }
+      this.content.stream(frame)
+    }
     if (frame.type === 'assistant') {
       this.content.assistant(frame)
       if (!frame.parent_tool_use_id) {

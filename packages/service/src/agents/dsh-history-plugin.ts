@@ -93,24 +93,68 @@ export function apply(ctx) {
     if (!Number.isSafeInteger(total) || value.totalTokens !== undefined && value.totalTokens !== total) return null
     return { input: input + read + write, output, total, cacheRead: read, cacheWrite: write }
   }
+  // Native streams store both individual deltas and compact runs with relative times.
+  function firstToken(stream) {
+    if (!Array.isArray(stream)) return
+    for (const part of stream) {
+      if (part?.type === 'chunk') {
+        const chunk = part.chunk
+        if (!Number.isSafeInteger(part.time)) continue
+        if (['text-delta', 'reasoning-delta'].includes(chunk?.type) && chunk.text) return part.time
+        if (chunk?.type === 'tool-call-delta' && (chunk.name || chunk.argumentsDelta)) return part.time
+      } else if (['text-chunks', 'reasoning-chunks', 'tool-call-chunks'].includes(part?.type)) {
+        const pieces = part.type === 'tool-call-chunks' ? part.args : part.texts
+        let time = part.time0
+        if (!Number.isSafeInteger(time)) continue
+        if (part.type === 'tool-call-chunks' && part.name) return time
+        if (!Array.isArray(pieces)) continue
+        for (let i = 0; i < pieces.length; i++) {
+          if (i) {
+            const delta = part.dt?.[i - 1]
+            if (!Number.isSafeInteger(delta) || delta < 0) break
+            time += delta
+          }
+          if (pieces[i]) return time
+        }
+      }
+    }
+  }
   function turnMetrics(events) {
+    const decode = { output: 0, durationMs: 0 }
+    let step
     let current, turns = 0, last = null
     const summaries = new Map()
     for (const event of events) {
       if (event.type === 'turn/start') {
         turns++
-        current = { id: 'native:turn:' + event.seq, startedAt: event.time, count: 0, valid: true, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0 } }
-      } else if (event.type === 'assistant/message' && current) {
+        step = undefined
+        current = { decode: { output: 0, durationMs: 0 }, id: 'native:turn:' + event.seq, startedAt: event.time, count: 0, valid: true, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0 } }
+      } else if (event.type === 'step/start') {
+        step = { turn: event.data.turn, index: event.data.step, start: event.time }
+      } else if (event.type === 'step/end') {
+        step = undefined
+      } else if (event.type === 'assistant/attempt' || event.type === 'assistant/message') {
+        const matches = step && step.turn === event.data.turn && step.index === event.data.step
+        if (matches) step.first ??= firstToken(event.data.stream)
+        if (event.type === 'assistant/attempt') continue
         const usage = usageFacts(event.data.usage)
+        if (matches && usage?.output && Number.isSafeInteger(step.first) && step.first >= step.start && event.time > step.first) {
+          for (const sample of current ? [decode, current.decode] : [decode]) {
+            sample.output += usage.output
+            sample.durationMs += event.time - step.first
+          }
+        }
+        step = undefined
+        if (!current) continue
         current.count++
         if (!usage) current.valid = false
         else for (const key of Object.keys(current.tokens)) { current.tokens[key] += usage[key]; if (!Number.isSafeInteger(current.tokens[key])) current.valid = false }
       } else if (event.type === 'turn/end' && current) {
-        last = { id: current.id, endedAt: event.time, durationMs: Math.max(0, event.time - current.startedAt), ...(current.valid && current.count ? { tokens: current.tokens } : {}) }
+        last = { decode: current.decode, id: current.id, endedAt: event.time, durationMs: Math.max(0, event.time - current.startedAt), ...(current.valid && current.count ? { tokens: current.tokens } : {}) }
         summaries.set(event.seq, last); current = undefined
       }
     }
-    return { summaries, turns, last: current ? null : last }
+    return { summaries, decode, turns, last: current ? null : last }
   }
   function visible(events) {
     const { summaries } = turnMetrics(events)
@@ -127,7 +171,7 @@ export function apply(ctx) {
         const reason = data.reason?.kind, summary = summaries.get(event.seq)
         const durationMs = Number.isFinite(startedAt) && event.time >= startedAt ? event.time - startedAt : undefined
         turnId = undefined; startedAt = undefined
-        return [{ ...base, reason, durationMs, endedAt: event.time, ...(changes.has(data.turn) ? { fileChangesUnavailable: true } : {}), ...(summary?.tokens ? { tokens: summary.tokens } : {}), text: data.reason?.error?.message ?? data.reason?.failure?.message ?? '' }]
+        return [{ ...base, reason, decode: summary?.decode, durationMs, endedAt: event.time, ...(changes.has(data.turn) ? { fileChangesUnavailable: true } : {}), ...(summary?.tokens ? { tokens: summary.tokens } : {}), text: data.reason?.error?.message ?? data.reason?.failure?.message ?? '' }]
       }
       return []
     })
@@ -186,7 +230,7 @@ export function apply(ctx) {
         const value = event.data.usage
         return Object.fromEntries(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'].filter(key => typeof value[key] === 'number').map(key => [key, value[key]]))
       })
-      return { info: summary, usage }
+      return { info: summary, usage, decode: turnMetrics(snapshot.events).decode }
     }
     return frame.method === 'info' ? { info: summary } : { info: summary, events: visible(snapshot.events) }
   }

@@ -68,9 +68,11 @@ export class AcpDriver extends Driver {
   private supportsClose = false
   private closing = false
   private opened: Frame = {}
+  private streamAttempt = ''
+  private streamRevision = -1
   private tools = new Map<string, DriverItem>()
   private requests = new Map<string, { id: string | number; localId: string; signature: string; response: Frame | undefined; withdrawn: boolean }>()
-  constructor(private launch: Launch, emit: (event: DriverEvent) => void, private options: { args?: string[]; requireDefault?: boolean } = {}) { super(launch.command, options.args ?? ['acp'], launch.cwd, emit, launch.env) }
+  constructor(private launch: Launch, emit: (event: DriverEvent) => void, private options: { args?: string[]; requireDefault?: boolean; streamMetrics?: boolean } = {}) { super(launch.command, options.args ?? ['acp'], launch.cwd, emit, launch.env) }
   private syncConfigState(opened: Frame): void {
     this.currentThoughtLevel = acpCurrentConfigValue(opened, 'thought_level')
     this.currentContextWindow = acpCurrentConfigValue(opened, 'context_window')
@@ -177,6 +179,7 @@ export class AcpDriver extends Driver {
     if (this.waiting) return Promise.reject(new Error(t('Agent 正在处理另一条消息')))
     this.expire(); this.requests.clear(); this.tools.clear(); this.stopping = false
     this.message = 0; this.messageKind = ''; this.content = ''
+    this.streamAttempt = ''; this.streamRevision = -1
     return this.begin(() => {
       void this.process.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }, 'rpc', 3600000).then(result => {
         const turnTokens = acpTokens(result.usage)
@@ -187,10 +190,10 @@ export class AcpDriver extends Driver {
       }, error => this.finish(error))
     })
   }
-  async stop(): Promise<void> { this.stopping = true; this.expire(); this.process.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } }) }
+  async stop(): Promise<void> { this.stopping = true; this.resetDecode(); this.expire(); this.process.send({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } }) }
   override dispose(): void {
     if (this.closing) return
-    this.closing = true; this.stopping = true; this.expire()
+    this.closing = true; this.stopping = true; this.resetDecode(); this.expire()
     if (this.supportsClose && this.sessionId && this.process.alive) {
       // The ACP close response is the native persistence barrier. Killing the
       // process first can lose a reply already delivered by session/prompt.
@@ -207,6 +210,23 @@ export class AcpDriver extends Driver {
   protected override finish(error?: Error): void { this.expire(); super.finish(error) }
   protected frame(frame: Frame): void {
     const params = record(frame.params)
+    if (frame.method === 'kona/output-progress') {
+      if (!this.options.streamMetrics || !this.waiting || this.stopping || params.sessionId !== this.sessionId
+        || typeof params.attemptId !== 'string' || !params.attemptId
+        || !Number.isSafeInteger(params.revision) || params.revision < 0) return
+      if (params.phase === 'start') {
+        if (params.attemptId === this.streamAttempt && params.revision <= this.streamRevision) return
+        this.streamAttempt = params.attemptId; this.streamRevision = params.revision; this.resetDecode()
+      } else if (params.attemptId === this.streamAttempt && params.revision > this.streamRevision) {
+        this.streamRevision = params.revision
+        if (params.phase === 'end') { this.streamAttempt = ''; this.streamRevision = -1; this.resetDecode() }
+        else if (params.phase === 'progress') {
+          const value = record(params.progress)
+          this.observeDecode({ output: value.output, startedAt: value.startedAt, updatedAt: value.updatedAt })
+        }
+      }
+      return
+    }
     if (frame.method === '$/cancel_request' && frame.id === undefined) {
       const entry = this.requests.get(JSON.stringify(params.requestId))
       if (entry && !entry.response && !entry.withdrawn) { entry.withdrawn = true; this.withdraw(entry.localId); this.process.send({ jsonrpc: '2.0', id: entry.id, result: { outcome: { outcome: 'cancelled' } } }) }

@@ -1,5 +1,5 @@
 import { t } from '@kona/shared/i18n'
-import type { SessionMetrics, SessionUsage, SessionUsageUpdate } from '@kona/shared/session-metrics'
+import type { OutputProgress, SessionMetrics, SessionUsage, SessionUsageUpdate } from '@kona/shared/session-metrics'
 import type { Store } from './store'
 import type { AgentProfiles } from './agent-profiles'
 import type { NativeHistoryService } from './native-history-service'
@@ -15,6 +15,7 @@ interface MetricsHost {
   profiles: Pick<AgentProfiles, 'bound'>
   history: Pick<NativeHistoryService, 'use'>
   running(id: string): boolean
+  live?(id: string): OutputProgress | undefined
 }
 interface NativeUsageRead { at: number; revision: string; error: string | null; pending?: Promise<void> }
 
@@ -40,8 +41,14 @@ export class SessionMetricsService {
     if (this.stopped) throw new Error(t('后台正在退出'))
     const session = this.host.store.session(id)
     let usageError: string | null = null
-    if (['dsh', 'codex', 'claude', 'workbuddy', 'workbuddy-ai', 'zcode'].includes(session.agentId) && session.nativeId && !this.host.running(id)) {
-      const latest = this.host.store.sessionRuns(id)[0]
+    const running = this.host.running(id)
+    // DSH sends context updates at model settlement. Refresh on new activity only.
+    const liveDsh = running && session.agentId === 'dsh'
+    const timing = running ? this.host.store.sessionTiming(id) : null
+    const observed = liveDsh ? this.usage(id).updatedAt : null
+    const liveUpdate = observed != null && timing?.activeStartedAt != null && observed >= timing.activeStartedAt
+    if (['dsh', 'codex', 'claude', 'workbuddy', 'workbuddy-ai', 'zcode'].includes(session.agentId) && session.nativeId && (!running || liveUpdate)) {
+      const latest = timing ? timing.latest : this.host.store.sessionRuns(id)[0]
       const savedSelectionRaw = this.host.store.setting(`session.${id}.codex-model`)
       let selectedContextLimit: number | null = null
       try {
@@ -49,10 +56,11 @@ export class SessionMetricsService {
         const n = parsed?.contextWindow ? Number(parsed.contextWindow) : 0
         if (Number.isSafeInteger(n) && n > 0) selectedContextLimit = n
       } catch {}
-      const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}:${selectedContextLimit ?? ''}`
+      const revision = `${session.nativeId}:${latest?.id ?? ''}:${latest?.endedAt ?? ''}:${selectedContextLimit ?? ''}:${observed ?? ''}`
       let entry = this.reads.get(id)
-      const expired = !entry || Date.now() - entry.at > (entry.error ? 15000 : 60000)
-      if (!entry?.pending && (refresh || expired || entry?.revision !== revision)) {
+      const age = entry ? Date.now() - entry.at : Infinity
+      const expired = !liveDsh && age > (entry?.error ? 15000 : 60000)
+      if (!entry?.pending && (!liveDsh || age >= 2000) && (refresh || expired || entry?.revision !== revision)) {
         if (this.reads.size >= 100) {
           for (const [key, value] of this.reads) {
             if (!value.pending) { this.reads.delete(key); break }
@@ -74,7 +82,7 @@ export class SessionMetricsService {
                   : null
           const dsh = session.agentId === 'dsh' ? await (reader as DshHistory).metrics(session.nativeId!) : null
           const latestNow = this.host.store.sessionRuns(id)[0]
-          if (this.stopped || this.host.running(id) || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
+          if (this.stopped || this.host.running(id) !== running || latestNow?.id !== latest?.id || latestNow?.endedAt !== latest?.endedAt
             || this.host.store.session(id).nativeId !== session.nativeId) return
           if (snapshot) {
             const existing = this.usage(id)
@@ -94,7 +102,8 @@ export class SessionMetricsService {
               || (existing.context?.limit == null && usageUpdate.context?.limit != null)
               || (selectedContextLimit !== null && existing.context?.limit !== selectedContextLimit)
             if (shouldRecord) this.record(id, usageUpdate, Math.max(snapshot.observedAt, existing.updatedAt ?? 0))
-          } else if (dsh) this.record(id, { tokens: dsh, scope: 'session' })
+          } else if (dsh && !running) this.record(id, { ...dsh, scope: 'session' })
+          else if (dsh?.decode) this.record(id, { decode: dsh.decode }, this.usage(id).updatedAt ?? Date.now())
         }).catch(() => {
           const label = session.agentId === 'codex'
             ? 'Codex'
@@ -112,10 +121,14 @@ export class SessionMetricsService {
         })
         this.reads.set(id, current)
       }
-      await entry?.pending
-      usageError = entry?.error ?? null
+      if (!liveDsh) {
+        await entry?.pending
+        if (entry && entry.revision !== revision && !this.stopped && !this.host.running(id)) return this.read(id, refresh)
+        usageError = entry?.error ?? null
+      }
     }
-    return { sessionId: id, usage: this.usage(id), timing: this.host.store.sessionTiming(id), sampledAt: Date.now(), usageError }
+    const live = running ? this.host.live?.(id) : undefined
+    return { sessionId: id, ...(live ? { live } : {}), usage: this.usage(id), timing: timing ?? this.host.store.sessionTiming(id), sampledAt: Date.now(), usageError }
   }
   stop(): void { this.stopped = true }
   async close(): Promise<void> {

@@ -1,5 +1,5 @@
 import { t } from '@kona/shared/i18n'
-import { tokens } from './session-usage'
+import { outputSample, tokens } from './session-usage'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RunArtifact, RunEvidence, RunReport, TaskResultReceipt, WorkspaceSample } from '@kona/shared/run-results'
@@ -51,11 +51,13 @@ export class RunResultStore {
   turnSummary(runId: string, summary: NonNullable<RunReport['turnSummary']>, endItemId?: string) {
     const report = this.report(runId)
     if (!report) return
+    const decode = outputSample(summary.decode?.output, summary.decode?.durationMs)
     const usage = summary.tokens && tokens(summary.tokens.input, summary.tokens.output, summary.tokens.cacheRead, summary.tokens.cacheWrite, false, summary.tokens.total)
     this.save({ ...report, ...(endItemId ? { turnEndItemId: endItemId } : {}), turnSummary: { status: summary.status,
       ...(summary.codexResumeBlock ? { codexResumeBlock: summary.codexResumeBlock } : {}),
       ...(Number.isFinite(summary.durationMs) && summary.durationMs! >= 0 ? { durationMs: summary.durationMs! } : {}),
       ...(Number.isFinite(summary.endedAt) ? { endedAt: summary.endedAt! } : {}),
+      ...(decode ? { decode } : {}),
       ...(usage ? { tokens: usage, tokenScope: summary.tokenScope === 'main' ? 'main' as const : 'all' as const } : {}),
       ...(summary.fileChanges ? { fileChanges: summary.fileChanges } : {}),
     } })

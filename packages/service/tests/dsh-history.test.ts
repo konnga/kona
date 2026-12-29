@@ -120,3 +120,53 @@ test('DSH history list hides blank and side sessions, recovers untitled titles f
     await assert.rejects(() => reader.read('side-1'), /不存在|所选目录/)
   } finally { await reader.close(); rmSync(home, { recursive: true, force: true }) }
 })
+
+test('DSH pairs decode times with settled steps only, excluding tools, empty chunks and untimed output', async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'kona-dsh-speed-'))), command = join(cwd, 'dsh')
+  copyFileSync(new URL('../../../tests/fixtures/dsh-history-agent.mjs', import.meta.url), command)
+  chmodSync(command, 0o755)
+  const source = { header: { id: 'source', cwd, createdAt: 1 }, title: 'speed', persisted: true, live: true, sizeBytes: 100 }
+  const events = [
+    { time: 1, type: 'turn/start', data: { turn: 1 } },
+    { time: 10, type: 'step/start', data: { turn: 1, step: 1 } },
+    { time: 1200, type: 'assistant/message', data: { turn: 1, step: 1, usage: { inputTokens: 20, outputTokens: 10 }, stream: [{ type: 'text-chunks', texts: ['', 'first'], time0: 100, dt: [100] }] } },
+    { time: 10000, type: 'step/start', data: { turn: 1, step: 2 } },
+    { time: 13000, type: 'assistant/message', data: { turn: 1, step: 2, usage: { inputTokens: 100, outputTokens: 80 }, stream: [{ type: 'chunk', time: 11000, chunk: { type: 'reasoning-delta', text: 'second' } }] } },
+    { time: 14000, type: 'step/start', data: { turn: 1, step: 3 } },
+    { time: 16000, type: 'assistant/message', data: { turn: 1, step: 3, usage: { inputTokens: 100, outputTokens: 30 }, stream: [] } },
+    { time: 16001, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+  ].map((event, seq) => ({ ...event, seq }))
+  writeFileSync(join(cwd, '.dsh-history-fixture.json'), JSON.stringify({ sessions: [source], events: { source: events } }))
+  const reader = new DshHistory(command, cwd)
+  try {
+    const session = await reader.metrics('source'), turn = (await reader.turnMetrics('source')).last
+    assert.equal(session?.tokens.output, 120)
+    assert.deepEqual(session?.decode, { output: 90, durationMs: 3000 })
+    assert.deepEqual(turn?.decode, session?.decode)
+    assert.equal(turn?.durationMs, 16000)
+  } finally { await reader.close(); rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('DSH firstToken skips malformed chunks and invalid time0 instead of aborting or poisoning step.first', async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'kona-dsh-malformed-'))), command = join(cwd, 'dsh')
+  copyFileSync(new URL('../../../tests/fixtures/dsh-history-agent.mjs', import.meta.url), command)
+  chmodSync(command, 0o755)
+  const source = { header: { id: 'source', cwd, createdAt: 1 }, title: 'malformed', persisted: true, live: true, sizeBytes: 100 }
+  const events = [
+    { time: 1, type: 'turn/start', data: { turn: 1 } },
+    { time: 10, type: 'step/start', data: { turn: 1, step: 1 } },
+    { time: 500, type: 'assistant/attempt', data: { turn: 1, step: 1, stream: [
+      { type: 'tool-call-chunks', time0: 'bad', args: ['ignored'] },
+      { type: 'tool-call-chunks', time0: 50 },
+      { type: 'text-chunks', texts: ['', 'ok'], time0: 200, dt: [50] },
+    ] } },
+    { time: 1250, type: 'assistant/message', data: { turn: 1, step: 1, usage: { inputTokens: 10, outputTokens: 20 }, stream: [] } },
+    { time: 1251, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+  ].map((event, seq) => ({ ...event, seq }))
+  writeFileSync(join(cwd, '.dsh-history-fixture.json'), JSON.stringify({ sessions: [source], events: { source: events } }))
+  const reader = new DshHistory(command, cwd)
+  try {
+    const session = await reader.metrics('source')
+    assert.deepEqual(session?.decode, { output: 20, durationMs: 1000 })
+  } finally { await reader.close(); rmSync(cwd, { recursive: true, force: true }) }
+})

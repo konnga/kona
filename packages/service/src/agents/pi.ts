@@ -77,13 +77,16 @@ export class PiDriver extends Driver {
   }
   async stop(): Promise<void> { await this.process.request('abort', {}, 'pi', 5000) }
   protected frame(frame: Frame): void {
-    if (frame.type === 'message_start') { this.message++; this.text = '' }
+    if (frame.type === 'message_start') { this.resetDecode(); this.message++; this.text = '' }
     if (frame.type === 'message_update') {
       const event = record(frame.assistantMessageEvent)
+      if (['text_delta', 'thinking_delta', 'toolcall_delta'].includes(event.type)) this.startDecode(event.delta)
       if (event.type === 'text_delta') { this.text += String(event.delta ?? ''); this.item({ key: `message:${this.message}`, kind: 'assistant', title: '', text: this.text, state: 'running' }) }
     }
     if (frame.type === 'message_end' && frame.message?.role === 'assistant') {
       const usage = piTokens(frame.message.usage), value = usage && context(usage.input, this.contextLimit, 'last-input')
+      if (frame.message.stopReason === 'error' || frame.message.stopReason === 'aborted') this.resetDecode()
+      else this.finishDecode(usage?.output)
       if (usage) this.turnUsage.set(this.message, usage)
       else this.usageIncomplete = true
       if (value) this.emit({ type: 'usage', usage: { context: value } })
@@ -91,6 +94,7 @@ export class PiDriver extends Driver {
       this.turnError = frame.message.errorMessage ? new Error(String(frame.message.errorMessage)) : undefined
     }
     if (String(frame.type).startsWith('tool_execution_')) {
+      this.resetDecode()
       const ended = frame.type === 'tool_execution_end', output = frame.result ?? frame.partialResult
       this.item({ key: `tool:${frame.toolCallId}`, kind: 'tool', title: String(frame.toolName ?? t('工具')), text: textOf(frame.result?.content) || JSON.stringify(frame.args ?? frame.partialResult ?? {}, null, 2), state: ended ? frame.isError ? 'error' : 'done' : 'running', tool: { id: String(frame.toolCallId), phase: 'complete', ...(frame.args !== undefined ? { input: JSON.stringify(frame.args, null, 2) } : {}), ...(output !== undefined ? { output: textOf(record(output).content) || JSON.stringify(output, null, 2) } : {}), status: ended ? frame.isError ? 'error' : 'done' : 'running' } })
     }
@@ -100,6 +104,7 @@ export class PiDriver extends Driver {
         this.ask({ key: '', kind: frame.method === 'confirm' ? 'approval' : 'question', title: String(frame.title ?? t('确认操作')), text: String(frame.message ?? ''), state: 'pending', ...(frame.method === 'confirm' ? {} : { questions: [question] }) }, answer => this.process.send({ type: 'extension_ui_response', id: frame.id, ...(frame.method === 'confirm' ? { confirmed: answer.allowed } : answer.allowed ? { value: answer.answers?.answer ?? '' } : { cancelled: true }) }))
       }
     }
+    if (frame.type === 'auto_retry_start') this.resetDecode()
     if (frame.type === 'auto_retry_end' && frame.success === false) this.turnError = new Error(String(frame.finalError ?? t('Pi 模型请求失败')))
     if (frame.type === 'agent_settled') {
       const sequence = this.sequence

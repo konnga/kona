@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { JsonProcess } from '@kona/service/agents/json-process'
+import { nodeExecPath } from '@kona/service/node-exec'
+import { macElectronHelperPath } from '@kona/shared/runtime'
 
 async function until(predicate: () => boolean): Promise<void> {
   for (let i = 0; i < 150; i++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 30)) }
@@ -45,4 +47,24 @@ test('closing a JSON transport drains output then stops its process host', async
     assert.deepEqual(frames, [{ type: 'ready', text: 'complete' }])
     assert.equal(process.alive, false)
   } finally { process.kill(); await process.closed }
+})
+
+test('macElectronHelperPath and nodeExecPath prefer the LSUIElement Helper binary on macOS Electron', () => {
+  const devMain = '/repo/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
+  const devHelper = '/repo/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper'
+  const prodMain = '/Applications/Kona.app/Contents/MacOS/Kona'
+  const prodHelper = '/Applications/Kona.app/Contents/Frameworks/Kona Helper.app/Contents/MacOS/Kona Helper'
+
+  assert.equal(macElectronHelperPath(devMain), devHelper)
+  assert.equal(macElectronHelperPath(prodMain), prodHelper)
+  assert.equal(macElectronHelperPath(devHelper), null)
+  assert.equal(macElectronHelperPath(prodHelper), null)
+  assert.equal(macElectronHelperPath('/usr/local/bin/node'), null)
+
+  assert.equal(nodeExecPath(devMain, path => path === devHelper, 'darwin', true), devHelper)
+  assert.equal(nodeExecPath(prodMain, path => path === prodHelper, 'darwin', true), prodHelper)
+  assert.equal(nodeExecPath(prodMain, () => false, 'darwin', true), prodMain)
+  assert.equal(nodeExecPath(prodMain, () => true, 'darwin', false), prodMain)
+  assert.equal(nodeExecPath(prodMain, () => true, 'linux', true), prodMain)
+  assert.equal(nodeExecPath(prodMain, () => true, 'win32', true), prodMain)
 })

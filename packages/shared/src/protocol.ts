@@ -61,7 +61,7 @@ export interface ChatItem {
   questionSet?: import('./conversation-questions').ConversationQuestionSet
   questionReplies?: import('./conversation-questions').ConversationQuestionReply[]
   nonBlocking?: boolean
-  turn?: { partial?: boolean; status: 'completed' | 'failed' | 'cancelled' | 'unknown'; codexResumeBlock?: import('./codex-resume').CodexResumeBlock; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
+  turn?: { partial?: boolean; status: 'completed' | 'failed' | 'cancelled' | 'unknown'; codexResumeBlock?: import('./codex-resume').CodexResumeBlock; durationMs?: number; endedAt?: number; tokens?: import('./session-metrics').SessionTokens; decode?: import('./session-metrics').OutputSample; tokenScope?: 'all' | 'main'; fileChanges?: import('./run-results').RunFileChangeSummary; fileChangesUnavailable?: boolean }
   presentation?: 'context' | 'unsupported' | 'turn-end' | 'image'
   images?: ChatImage[]
   tool?: { summary?: string; commandActions?: ('read' | 'listFiles' | 'search' | 'unknown')[]; category?: 'command' | 'file' | 'search' | 'web' | 'mcp' | 'function' | 'wait'; durationMs?: number; cwd?: string; outputDeferred?: boolean; links?: import('./conversation-details').ConversationLink[]; diffs?: import('./conversation-details').ConversationDiff[]; id?: string; phase: 'call' | 'result' | 'complete'; input?: string; output?: string; status?: 'running' | 'done' | 'error' | 'cancelled' | 'denied' | 'unknown'; exitCode?: number; files?: { path: string; change?: 'add' | 'update' | 'delete' }[] }

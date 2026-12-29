@@ -12,6 +12,7 @@ import { AcpDriver } from './acp'
 import { ZcodeDriver } from './zcode'
 import { WorkbuddyDriver } from './workbuddy'
 import { acpArgs, catalog } from './catalog'
+import { DSH_STREAM_PLUGIN } from './dsh-stream-plugin'
 
 export function createDriver(id: AgentId, launch: Launch, emit: (event: DriverEvent) => void) {
   switch (id) {
@@ -36,17 +37,20 @@ export function createDriver(id: AgentId, launch: Launch, emit: (event: DriverEv
           // so model/connection checks never pollute `~/.dsh/sessions`.
           runtimeDir = mkdtempSync(join(tmpdir(), launch.probe ? 'kona-dsh-probe-' : 'kona-dsh-boot-'))
           const runtimePatch = join(runtimeDir, 'runtime-patch.yaml')
+          const streamPlugin = join(runtimeDir, 'stream-metrics.mjs')
+          if (!launch.probe) writeFileSync(streamPlugin, DSH_STREAM_PLUGIN, { mode: 0o600 })
           const patchEntries: unknown[] = [
             ...(launch.probe ? [
               { id: 'session-persistence-jsonl', config: { root: join(runtimeDir, 'sessions') } },
               { id: 'session-projection-cache', disabled: true },
             ] : []),
             { id: 'acp', inject: ['acpAppStartup', 'credentials'] },
+            ...(!launch.probe ? [{ insert: [{ id: 'kona-stream-metrics', name: streamPlugin }] }] : []),
           ]
           writeFileSync(runtimePatch, JSON.stringify(patchEntries), { mode: 0o600 })
           nextArgs.push('--patch', runtimePatch)
           try {
-            const driver = new AcpDriver(patchPath ? { ...launch, env: restEnv } : launch, emit, { args: nextArgs })
+            const driver = new AcpDriver(patchPath ? { ...launch, env: restEnv } : launch, emit, { args: nextArgs, streamMetrics: !launch.probe })
             const dir = runtimeDir
             void driver.process.closed.finally(() => rm(dir, { recursive: true, force: true }).catch(() => {}))
             return driver

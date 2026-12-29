@@ -1,7 +1,7 @@
 import { t } from '@kona/shared/i18n'
 import { codexHistoryItem } from './codex-presentation'
 import { readCodexRolloutUsage } from './codex-rollout-usage'
-import { codexUsage, tokenDifference, tokens } from '../session-usage'
+import { codexUsage, count, tokenDifference, tokens } from '../session-usage'
 import { Driver, type DriverEvent, type DriverItem, type Launch } from './driver'
 import type { PromptImage } from '../attachments'
 import { record, type AgentConnection, type Frame } from './json-process'
@@ -34,7 +34,7 @@ export class CodexDriver extends Driver {
   private starting = false
   private stopping = false
   private closing = false
-  private buffered: Frame[] = []
+  private buffered: { frame: Frame; at: number }[] = []
   private bufferedBytes = 0
   private interrupting: Promise<void> | null = null
   private requests = new Map<string, { localId: string; signature: string; reply?: Frame; cancel: Frame; resolved: boolean }>()
@@ -172,11 +172,11 @@ export class CodexDriver extends Driver {
     }
     const buffered = this.buffered
     this.buffered = []; this.bufferedBytes = 0
-    for (const frame of buffered) {
+    for (const { frame, at } of buffered) {
       const params = record(frame.params)
       if ((String(frame.method).endsWith('Delta') || String(frame.method).endsWith('/delta')) && completed.has(params.itemId)) continue
       if (frame.method === 'item/started' && completed.has(record(params.item).id)) continue
-      this.frame(frame)
+      this.frame(frame, at)
     }
     if (!this.waiting) throw new Error(t('Codex 当前轮次已结束。'))
     return { done }
@@ -228,7 +228,7 @@ export class CodexDriver extends Driver {
         this.emit({ type: 'turn', id })
         const buffered = this.buffered; this.buffered = []; this.bufferedBytes = 0
         if (this.stopping) void this.interruptTurn().catch(error => { if (sequence === this.sequence && this.waiting) { this.finish(error); this.dispose() } })
-        for (const frame of buffered) { if (sequence !== this.sequence) break; this.frame(frame) }
+        for (const { frame, at } of buffered) { if (sequence !== this.sequence) break; this.frame(frame, at) }
       }).catch(error => { if (sequence === this.sequence && this.waiting) { this.finish(error instanceof Error ? error : new Error(String(error))); this.dispose() } })
     })
   }
@@ -303,7 +303,7 @@ export class CodexDriver extends Driver {
     if (frame.method === 'mcpServer/elicitation/request') return { jsonrpc: '2.0', id: frame.id, result: { action: 'cancel', content: null, _meta: null } }
     return { jsonrpc: '2.0', id: frame.id, result: frame.method === 'item/tool/requestUserInput' ? { answers: {} } : frame.method === 'item/permissions/requestApproval' ? { permissions: {}, scope: 'turn' } : { decision: 'cancel' } }
   }
-  protected frame(frame: Frame): void {
+  protected frame(frame: Frame, at = Date.now()): void {
     const p = record(frame.params), method = String(frame.method ?? '')
     if (frame.id === undefined && this.threadMetadata && p.threadId === this.thread &&
       (method === 'thread/goal/updated' || method === 'thread/goal/cleared')) {
@@ -323,7 +323,7 @@ export class CodexDriver extends Driver {
     if (this.waiting && this.starting && p.threadId === this.thread && (notification || supportedRequest) && !(supportedRequest && this.stopping)) {
       this.bufferedBytes += Buffer.byteLength(JSON.stringify(frame))
       if (this.buffered.length >= 2000 || this.bufferedBytes > 8 * 1024 * 1024) throw new Error(t('Codex 启动期间的事件超过读取上限。'))
-      this.buffered.push(frame); return
+      this.buffered.push({ frame, at }); return
     }
     if (method === 'serverRequest/resolved') {
       if (p.threadId !== this.thread || !this.waiting || !['string', 'number'].includes(typeof p.requestId)) return
@@ -338,6 +338,7 @@ export class CodexDriver extends Driver {
       if (!supportedRequest) { if (!this.shared) this.process.send({ jsonrpc: '2.0', id: frame.id, error: { code: -32601, message: t('Kona 不支持 {0}', { 0: method }) } }); return }
       if (!this.waiting || this.stopping || p.threadId !== this.thread || !this.turn || p.turnId !== this.turn) { if (!this.shared) this.process.send(this.refused(frame)); return }
       if (!['string', 'number'].includes(typeof frame.id) || method !== 'mcpServer/elicitation/request' && (typeof p.itemId !== 'string' || !p.itemId)) throw new Error(t('Codex 请求缺少有效标识。'))
+      this.resetDecode()
       const key = JSON.stringify(frame.id), signature = JSON.stringify({ method, params: p }), previous = this.requests.get(key)
       if (this.resolvedRequests.has(key)) return
       if (previous) {
@@ -391,8 +392,16 @@ export class CodexDriver extends Driver {
     if (!notification || !this.waiting || p.threadId !== this.thread || !this.turn) return
     const turnId = ['turn/started', 'turn/completed'].includes(method) ? record(p.turn).id : p.turnId
     if (turnId !== this.turn) return
+    if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') this.startDecode(p.delta, at)
+    // Never span a tool or approval if a usage frame arrives late or goes missing.
+    if (method === 'item/started' && !['agentMessage', 'reasoning', 'plan'].includes(p.item?.type)) this.resetDecode()
     if (method === 'thread/tokenUsage/updated') {
       const usage = codexUsage(p.tokenUsage)
+      const delta = usage.tokens && this.totalTokens && tokenDifference(usage.tokens, this.totalTokens)
+      const last = record(p.tokenUsage?.last)
+      // Reasoning summaries can't time hidden tokens. Pair only visible output with its stream.
+      const reasoning = count(last.reasoningOutputTokens ?? 0)
+      this.finishDecode(delta && delta.output === last.outputTokens && reasoning !== null ? delta.output - reasoning : undefined, at)
       this.emit({ type: 'usage', usage })
       if (usage.tokens) {
         this.totalTokens = usage.tokens
@@ -462,7 +471,10 @@ export class CodexDriver extends Driver {
       this.item({ key: 'turn-plan', kind: 'notice', title: t('计划'), text: String(p.explanation ?? ''), state: 'running', details: { type: 'plan',
         steps: (Array.isArray(p.plan) ? p.plan : []).map((entry: Frame) => ({ text: String(entry.step ?? ''), status: String(entry.status ?? '') })) } })
     }
-    if (method === 'error' && !p.willRetry) this.finish(new Error(String(record(p.error).message ?? p.message ?? t('Codex 执行失败'))))
+    if (method === 'error') {
+      this.resetDecode()
+      if (!p.willRetry) this.finish(new Error(String(record(p.error).message ?? p.message ?? t('Codex 执行失败'))))
+    }
     if (method === 'turn/completed') {
       const turn = record(p.turn)
       const plan = this.previousItem('turn-plan')
