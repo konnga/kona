@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gitState, gitPreview, gitStage, gitStageAll, gitRestoreUnstaged, gitCommit, gitApplyHunk, gitApplyLines } from '@kona/service/git/workspace'
@@ -406,5 +406,50 @@ test('gitPreview returns originalText for editable unstaged text files and omits
     assert.equal(deleted.originalText, null)
     const binary = await gitPreview(f.root, 'binary.dat', 'unstaged', state.revision)
     assert.equal(binary.originalText, null)
+  } finally { f.clean() }
+})
+
+test('gitState and normal file operations succeed when modified/untracked files exceed 128 MB and single files exceed 32 MB', async () => {
+  const f = setup()
+  try {
+    writeFileSync(join(f.root, 'a.txt'), 'updated\nline 2\n')
+    writeFileSync(join(f.root, 'small-new.txt'), 'hello\nworld')
+    // Sparse files totaling > 128 MB without allocating real disk blocks or memory.
+    for (let i = 0; i < 4; i++) {
+      const target = join(f.root, `big-${i}.bin`)
+      const fd = openSync(target, 'w')
+      try { closeSync(fd) } finally { /* closed */ }
+      truncateSync(target, 36 * 1024 * 1024)
+    }
+    const state = await gitState(f.root)
+    assert.equal(state.isGit, true)
+    assert.equal(state.files.length, 6)
+    assert.deepEqual(state.files.find(file => file.path === 'small-new.txt')?.stats?.unstaged, { additions: 2, deletions: 0, binary: false })
+    assert.deepEqual(state.files.find(file => file.path === 'a.txt')?.stats?.unstaged, { additions: 2, deletions: 1, binary: false })
+
+    // Previewing a > 32 MB untracked file degrades gracefully instead of throwing.
+    const bigPreview = await gitPreview(f.root, 'big-0.bin', 'unstaged', state.revision)
+    assert.equal(bigPreview.truncated, true)
+    assert.deepEqual(bigPreview.hunks, [])
+    assert.equal(bigPreview.originalText, null)
+    assert.match(bigPreview.patch, /32 MB/)
+
+    // Normal modified files can still be previewed, staged, and committed.
+    const normalPreview = await gitPreview(f.root, 'a.txt', 'unstaged', state.revision)
+    assert.equal(normalPreview.hunks.length, 1)
+    assert.equal(normalPreview.originalText, 'base\n')
+    await gitStage(f.root, 'a.txt', state.revision)
+    const afterStage = await gitState(f.root)
+    assert.notEqual(afterStage.revision, state.revision)
+    await gitCommit(f.root, 'commit small file alongside large untracked', afterStage.revision)
+    assert.equal(f.git(['show', 'HEAD:a.txt']), 'updated\nline 2\n')
+
+    // Editing head/tail bytes of a > 32 MB file still invalidates revision and rejects stale writes.
+    const beforeEdit = await gitState(f.root)
+    const fd = openSync(join(f.root, 'big-0.bin'), 'r+')
+    try { writeSync(fd, Buffer.from('Z'), 0, 1, 0) } finally { closeSync(fd) }
+    await assert.rejects(() => gitStage(f.root, 'small-new.txt', beforeEdit.revision), /已变化/)
+    const afterEdit = await gitState(f.root)
+    assert.notEqual(afterEdit.revision, beforeEdit.revision)
   } finally { f.clean() }
 })

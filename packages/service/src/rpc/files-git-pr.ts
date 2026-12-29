@@ -29,6 +29,8 @@ export function registerFilesGitPrRoutes(router: RpcRouter): void {
 
   // Git conflicts, operations, remotes, branches, history, staging & commit
   router
+    .add('git.environment', z.object({ method: z.literal('git.environment') }).strict(), (_, { manager }) => manager.gitEnvironment())
+    .add('git.configure', z.object({ method: z.literal('git.configure'), path: z.string().trim().min(1).max(4096).nullable() }).strict(), (p, { manager }) => manager.gitEnvironment(p.path))
     .add('git.conflict', z.object({ method: z.literal('git.conflict'), id: short, path: z.string().min(1).max(4096), revision: hash64 }), (p, { manager }) => manager.gitConflict(p.id, p.path, p.revision))
     .add('git.conflict-save', z.object({ method: z.literal('git.conflict-save'), id: short, path: z.string().min(1).max(4096), revision: hash64, version: hash64, text: z.string().max(1048576) }), (p, { manager }) => manager.saveGitConflict(p.id, p.path, p.revision, p.version, p.text))
     .add('git.conflict-resolve', z.object({ method: z.literal('git.conflict-resolve'), id: short, path: z.string().min(1).max(4096), revision: hash64, version: hash64 }), (p, { manager }) => manager.resolveGitConflict(p.id, p.path, p.revision, p.version))

@@ -531,24 +531,14 @@ void app.whenReady().then(() => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
     await shell.openPath(app.getPath('userData'))
   })
-  ipcMain.handle('app:git-environment', async event => {
-    if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
-    const sep = process.platform === 'win32' ? ';' : ':'
-    const extra = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'] : process.platform === 'linux' ? ['/usr/local/bin', '/usr/bin'] : []
-    const envPath = [...new Set([...(process.env.PATH ?? '').split(sep).filter(Boolean), ...extra])].join(sep)
-    const run = (cmd: string, args: string[]) => new Promise<string | null>(resolve => {
-      execFile(cmd, args, { env: { ...process.env, PATH: envPath }, timeout: 3000, windowsHide: true }, (error, stdout) => {
-        resolve(error ? null : stdout.trim())
-      })
+  ipcMain.handle('app:choose-git-executable', async event => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')
+    const result = await dialog.showOpenDialog(window, {
+      title: t('选择 Git 可执行文件'), properties: ['openFile', 'showHiddenFiles'],
+      ...(process.platform === 'win32' ? { filters: [{ name: 'Git', extensions: ['exe'] }] } : {}),
     })
-    const [rawVersion, rawPath] = await Promise.all([
-      run('git', ['--version']),
-      run(process.platform === 'win32' ? 'where' : 'which', ['git']),
-    ])
-    if (!rawVersion) return { installed: false, version: null, path: null, canInstallClt: process.platform === 'darwin' }
-    const version = rawVersion.match(/git version\s+([0-9]+(?:\.[0-9]+)*)/i)?.[1] ?? rawVersion.replace(/^git version\s+/i, '').trim()
-    const resolvedPath = rawPath?.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? null
-    return { installed: true, version: version || null, path: resolvedPath, canInstallClt: false }
+    return result.canceled ? null : result.filePaths[0] ?? null
   })
   ipcMain.handle('app:install-git-clt', async event => {
     if (BrowserWindow.fromWebContents(event.sender)?.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid caller')

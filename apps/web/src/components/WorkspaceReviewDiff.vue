@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onUnmounted, ref, useSlots, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { BScrollArea } from '@buddy-ui/vue'
 import { ChevronsUpDown } from '@lucide/vue'
 import { changeDiffDisplay } from '../change-workspace'
@@ -15,27 +15,19 @@ const props = withDefaults(defineProps<{
   selectedRows?: ReadonlySet<number>
   referenceRows?: DiffRow[]
   referenceSide?: DiffSide | undefined
+  dragging?: boolean
   reviewable?: boolean
+  hideHunkHeaders?: boolean
   loadContext?: (() => Promise<string[] | null>) | undefined
 }>(), { label: t('文件差异'), reviewable: true, referenceRows: () => [] })
 const emit = defineEmits<{ pick: [row: DiffRow, side: DiffSide, event: MouseEvent]; openLine: [line: number] }>()
 defineSlots<{
-  range?(props: {
-    row: DiffRow
-    label?: string | undefined
-    context?: string | undefined
-    canExpand?: boolean
-    remaining?: number
-    loading?: boolean
-    expand?: (all?: boolean) => void
-  }): unknown
   lineTools?(props: { row: DiffRow }): unknown
   comment?(): unknown
 }>()
 
 const INITIAL_VISIBLE_ROWS = 300
 const VISIBLE_ROW_STEP = 300
-const slots = useSlots()
 const cachedLines = ref<string[] | null>(null)
 const loadingHunk = ref<number | null>(null)
 const contextUnavailable = ref(false)
@@ -60,16 +52,19 @@ watch(() => [props.filePath, props.rows] as const, ([filePath, rows]) => {
 }, { immediate: true })
 onUnmounted(() => { languageGeneration++ })
 
-const selected = computed(() => props.selectedRows ?? new Set(props.selection?.rows.map(row => row.index)))
+const reviewRows = computed(() => new Set(props.selection?.rows.map(row => row.index)))
+const selected = computed(() => new Set([...(props.selectedRows ?? []), ...reviewRows.value]))
+function isHighlighted(row: DiffRow, side: DiffSide | null) {
+  return props.selectedRows?.has(row.index) || (reviewRows.value.has(row.index) && (!side || side === props.selection?.side))
+}
 const referenced = computed(() => new Set(props.referenceRows.map(row => row.index)))
-const commentAt = computed(() => props.selection?.rows.at(-1)?.index)
+const commentAt = computed(() => props.dragging ? undefined : props.selection?.rows.at(-1)?.index)
 const shown = computed(() => props.rows.filter(row => row.kind !== 'meta' || !/^(?:diff --git |index |--- |\+\+\+ )/.test(row.text)))
 const hunkLabels = computed(() => buildHunkLabels(shown.value, props.filePath))
 
 const expandedRows = computed<DiffRow[]>(() => {
   const lines = cachedLines.value
   const expanded = expandedGaps.value
-  const hasRangeSlot = !!slots.range
   if (!lines || !Object.keys(expanded).length) return shown.value
 
   const out: DiffRow[] = []
@@ -82,7 +77,7 @@ const expandedRows = computed<DiffRow[]>(() => {
     const gap = info?.gap
     const count = gap ? Math.min(gap.count, expanded[row.index] ?? 0) : 0
     const remaining = gap ? Math.max(0, gap.count - count) : 0
-    if (hasRangeSlot || !gap || remaining > 0) {
+    if (!gap || remaining > 0) {
       out.push(row)
     }
     if (gap && count > 0) {
@@ -113,10 +108,11 @@ const segmentsByRow = computed(() => {
 
 const displayRows = computed(() => {
   const lines = diffDisplayRows(expandedRows.value, changeDiffDisplay.split)
-  if (!changeDiffDisplay.hideContext) return lines
+  if (!props.hideHunkHeaders && !changeDiffDisplay.hideContext) return lines
   return lines.filter(line => {
     const row = line.cells[0]?.row
-    return row?.kind !== 'context' || row.index < 0 || selected.value.has(row.index) || referenced.value.has(row.index)
+    if (row?.kind === 'range') return !props.hideHunkHeaders
+    return !changeDiffDisplay.hideContext || row?.kind !== 'context' || row.index < 0 || selected.value.has(row.index) || referenced.value.has(row.index)
   })
 })
 
@@ -257,11 +253,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
     :data-line-selection="$slots.lineTools ? true : undefined" :aria-label="label">
     <template v-for="section in splitSections" :key="section.key">
       <template v-if="section.type === 'full'">
-        <slot v-if="section.row.kind === 'range' && $slots.range" name="range" :row="section.row"
-          :label="hunkState(section.row.index).label" :context="hunkState(section.row.index).context"
-          :can-expand="hunkState(section.row.index).canExpand" :remaining="hunkState(section.row.index).remaining"
-          :loading="hunkState(section.row.index).loading" :expand="(all?: boolean) => expandGap(section.row.index, all)" />
-        <div v-else-if="section.row.kind === 'range'" class="diff-hunk-bar"
+        <div v-if="section.row.kind === 'range'" class="diff-hunk-bar"
           :data-expandable="hunkState(section.row.index).canExpand || undefined" data-change="range">
           <button v-if="hunkState(section.row.index).canExpand" type="button" class="diff-hunk-trigger"
             :disabled="hunkState(section.row.index).loading" :aria-label="t('展开 {0}', { 0: hunkState(section.row.index).label })"
@@ -286,12 +278,13 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           <div class="diff-split-rows">
             <template v-for="pair in section.pairs" :key="`old-${pair.key}`">
               <div v-if="pair.old" class="diff-line diff-split-line" data-diff-side="old" :data-change="pair.old.kind"
-                :data-selected="selected.has(pair.old.index) || undefined" :data-review-referenced="referenced.has(pair.old.index) || undefined">
+                :data-selected="isHighlighted(pair.old, 'old') || undefined" :data-review-referenced="referenced.has(pair.old.index) || undefined">
                 <slot name="lineTools" :row="pair.old" />
                 <div class="diff-gutter" :data-change="pair.old.kind">
-                  <button v-if="reviewable && pair.old.oldLine !== null" type="button" class="diff-line-number review-line-number review-line-primary"
+                  <button v-if="reviewable && pair.old.hunk >= 0 && pair.old.oldLine !== null" type="button" :aria-description="t('点击添加批注，拖动选择多行')" class="diff-line-number review-line-number review-line-primary"
+                    :data-review-index="pair.old.index" data-review-side="old"
                     :data-review-destination="referenceSide === 'old' && referenceRows[0]?.index === pair.old.index ? '' : undefined"
-                    :aria-label="t('选择原文件第 {0} 行', { 0: pair.old.oldLine })" :aria-pressed="selection?.side === 'old' && selected.has(pair.old.index)"
+                    :aria-label="t('选择原文件第 {0} 行', { 0: pair.old.oldLine })" :aria-pressed="selection?.side === 'old' && reviewRows.has(pair.old.index)"
                     @click="emit('pick', pair.old, 'old', $event)">
                     <span>{{ pair.old.oldLine }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
                   </button>
@@ -308,12 +301,13 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           <div class="diff-split-rows">
             <template v-for="pair in section.pairs" :key="`new-${pair.key}`">
               <div v-if="pair.new" class="diff-line diff-split-line" data-diff-side="new" :data-change="pair.new.kind"
-                :data-selected="selected.has(pair.new.index) || undefined" :data-review-referenced="referenced.has(pair.new.index) || undefined">
+                :data-selected="isHighlighted(pair.new, 'new') || undefined" :data-review-referenced="referenced.has(pair.new.index) || undefined">
                 <slot name="lineTools" :row="pair.new" />
                 <div class="diff-gutter" :data-change="pair.new.kind">
-                  <button v-if="reviewable && pair.new.newLine !== null" type="button" class="diff-line-number review-line-number review-line-primary"
+                  <button v-if="reviewable && pair.new.hunk >= 0 && pair.new.newLine !== null" type="button" :aria-description="t('点击添加批注，拖动选择多行')" class="diff-line-number review-line-number review-line-primary"
+                    :data-review-index="pair.new.index" data-review-side="new"
                     :data-review-destination="referenceSide === 'new' && referenceRows[0]?.index === pair.new.index ? '' : undefined"
-                    :aria-label="t('选择当前文件第 {0} 行', { 0: pair.new.newLine })" :aria-pressed="selection?.side === 'new' && selected.has(pair.new.index)"
+                    :aria-label="t('选择当前文件第 {0} 行', { 0: pair.new.newLine })" :aria-pressed="selection?.side === 'new' && reviewRows.has(pair.new.index)"
                     @click="emit('pick', pair.new, 'new', $event)">
                     <span>{{ pair.new.newLine }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
                   </button>
@@ -343,11 +337,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
       :data-split="changeDiffDisplay.split || undefined" :data-line-selection="$slots.lineTools ? true : undefined">
       <template v-for="line in visibleDisplayRows" :key="line.key">
         <template v-for="{ row, side } in line.cells" :key="side ?? 'unified'">
-          <slot v-if="row?.kind === 'range' && $slots.range" name="range" :row="row"
-            :label="hunkState(row.index).label" :context="hunkState(row.index).context"
-            :can-expand="hunkState(row.index).canExpand" :remaining="hunkState(row.index).remaining"
-            :loading="hunkState(row.index).loading" :expand="(all?: boolean) => expandGap(row.index, all)" />
-          <div v-else-if="row?.kind === 'range'" class="diff-hunk-bar"
+          <div v-if="row?.kind === 'range'" class="diff-hunk-bar"
             :data-expandable="hunkState(row.index).canExpand || undefined" data-change="range">
             <button v-if="hunkState(row.index).canExpand" type="button" class="diff-hunk-trigger"
               :disabled="hunkState(row.index).loading" :aria-label="t('展开 {0}', { 0: hunkState(row.index).label })"
@@ -366,13 +356,14 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
           </div>
           <div v-else-if="row?.kind === 'meta'" class="diff-meta-bar" data-change="meta">{{ row.text }}</div>
           <div v-else-if="row" class="diff-line" :data-diff-side="side ?? undefined" :data-change="row.kind"
-            :data-selected="selected.has(row.index) || undefined" :data-review-referenced="referenced.has(row.index) || undefined">
+            :data-selected="isHighlighted(row, side) || undefined" :data-review-referenced="referenced.has(row.index) || undefined">
             <slot name="lineTools" :row="row" />
             <div class="diff-gutter" :data-change="row.kind">
-              <button v-if="reviewable && gutterNumber(row, side) !== null" type="button" class="diff-line-number review-line-number review-line-primary"
+              <button v-if="reviewable && row.hunk >= 0 && gutterNumber(row, side) !== null" type="button" :aria-description="t('点击添加批注，拖动选择多行')" class="diff-line-number review-line-number review-line-primary"
+                :data-review-index="row.index" :data-review-side="gutterSide(row, side)"
                 :data-review-destination="referenceRows[0]?.index === row.index && (!side || referenceSide === side) ? '' : undefined"
                 :aria-label="t('选择{0}第 {1} 行', { 0: gutterSide(row, side) === 'old' ? t('原文件') : t('当前文件'), 1: gutterNumber(row, side) })"
-                :aria-pressed="selection?.side === gutterSide(row, side) && selected.has(row.index)"
+                :aria-pressed="selection?.side === gutterSide(row, side) && reviewRows.has(row.index)"
                 @click="emit('pick', row, gutterSide(row, side), $event)">
                 <span>{{ gutterNumber(row, side) }}</span><span class="diff-plus-icon" aria-hidden="true">+</span>
               </button>
@@ -560,14 +551,20 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
   background: var(--diff-gutter-bg);
   border-inline-end: 1px solid color-mix(in srgb, var(--au-line) 55%, transparent);
 }
+.review-diff-content[data-line-selection]:not([data-wrap]) .diff-gutter {
+  position: sticky;
+  inset-inline-start: 36px;
+  background-image: linear-gradient(var(--diff-gutter-bg), var(--diff-gutter-bg));
+  background-color: var(--au-surface);
+}
 .diff-gutter[data-change='add'] {
-  background: var(--diff-add-gutter);
+  --diff-gutter-bg: var(--diff-add-gutter);
   color: var(--diff-add-num);
   box-shadow: inset 3px 0 0 var(--diff-add-bar);
   border-inline-end-color: color-mix(in srgb, var(--diff-add-bar) 22%, transparent);
 }
 .diff-gutter[data-change='remove'] {
-  background: var(--diff-remove-gutter);
+  --diff-gutter-bg: var(--diff-remove-gutter);
   color: var(--diff-remove-num);
   box-shadow: inset 3px 0 0 var(--diff-remove-bar);
   border-inline-end-color: color-mix(in srgb, var(--diff-remove-bar) 22%, transparent);
@@ -614,6 +611,7 @@ function gutterNumber(row: DiffRow, side: DiffSide | null): number | null {
 
 /* Line review hover + button */
 .review-line-number {
+  touch-action: none;
   position: relative;
   display: inline-flex;
   align-items: center;

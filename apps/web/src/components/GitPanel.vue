@@ -3,37 +3,37 @@ import { t } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BAlertDialog, BButton, BCheckbox, BSheet, BTextArea } from '@buddy-ui/vue'
-import { ArrowUpRight, ChevronLeft, ChevronRight, ChevronsUpDown, GitCommitHorizontal, ListMinus, ListPlus, Minus, Plus, RotateCcw, Undo2 } from '@lucide/vue'
+import { ArrowUpRight, ChevronLeft, ChevronRight, GitCommitHorizontal, ListMinus, ListPlus, Minus, Plus, RotateCcw, Undo2 } from '@lucide/vue'
 import ChangeDiffSkeleton from './ChangeDiffSkeleton.vue'
 import ChangeWorkspaceLayout from './ChangeWorkspaceLayout.vue'
 import { changeDiffDisplay, type ChangeFileGroup, type ChangeScope } from '../change-workspace'
 import { conversationWorkspacePath } from '../conversation-workspace'
 import type { WorkspaceContext } from '@kona/shared/workspace'
-import type { GitChangeLine, GitFile, GitHunk, GitSide, GitState } from '@kona/shared/git'
+import type { GitChangeLine, GitFile, GitSide, GitState } from '@kona/shared/git'
 import GitConflictPanel from './GitConflictPanel.vue'
 import GitOperationPanel from './GitOperationPanel.vue'
 import FileEntryIcon from './FileEntryIcon.vue'
 import EmptyStateIllustration from './EmptyStateIllustration.vue'
+import GitInlineComment from './GitInlineComment.vue'
 import WorkspaceReviewDiff from './WorkspaceReviewDiff.vue'
 import type EditableSplitDiffComponent from '@kona/editor/EditableSplitDiff.vue'
-import type { SplitDiffHunk, SplitDiffLineChoice } from '@kona/editor/EditableSplitDiff.vue'
+import type { SplitDiffLineChoice } from '@kona/editor/EditableSplitDiff.vue'
 import type { GitOperationAction, GitOperationResult } from '@kona/shared/git-operations'
 import { conflictDrafts, dirtyConflictDraft, discardDraft, draftKey, fileDrafts, fileDraftsFull, openDraft, workspaceDirtyFiles, type TextFile } from '../file-drafts'
-import { splitSourceLines } from '@kona/editor/diff-highlight'
-import { parseUnifiedDiff } from '../diff-review'
+import { parseUnifiedDiff, splitReviewRange, reviewFeedbackBatch, reviewNote, selectDiffLines, type DiffAnchor, type DiffRow, type DiffSelection, type DiffSide, type ReviewFeedback } from '../diff-review'
 import { gitFileStatus, gitGroupStats } from '../git-changes'
+import { useReviewDrag } from '../use-review-drag'
 import { useAppMessage } from '../message'
 import { workbenchPreferences } from '../workbench-preferences'
 const EditableSplitDiff = defineAsyncComponent(() => import('@kona/editor/EditableSplitDiff.vue'))
 const appMessage = useAppMessage()
 const props = defineProps<{ session: WorkspaceContext | null; sessions: WorkspaceContext[]; open: boolean; scope: 'working' | 'conflict'; turnAvailable: boolean }>()
 const treeOpen = defineModel<boolean>('treeOpen', { required: true })
-const emit = defineEmits<{ scope: [value: ChangeScope]; workspaceChanged: [root: string]; history: []; openFile: [path: string]; reviewFile: [path: string] }>()
+const emit = defineEmits<{ scope: [value: ChangeScope]; workspaceChanged: [root: string]; history: []; openFile: [path: string]; feedback: [value: ReviewFeedback] }>()
 const state = ref<GitState | null>(null), selected = ref<{ path: string; side: GitSide | 'conflict' } | null>(null)
 const patch = ref(''), truncated = ref(false), error = ref(''), notice = ref(''), stale = ref(false)
 const originalText = ref<string | null>(null), workingFile = ref<TextFile | null>(null)
 const splitEditor = ref<InstanceType<typeof EditableSplitDiffComponent>>()
-const hunks = ref<GitHunk[]>([])
 const lines = ref<GitChangeLine[]>([]), chosen = ref(new Set<string>())
 const lineRows = computed(() => new Map(lines.value.map(line => [line.patchLine, line.id])))
 const selectedRows = computed(() => new Set([...lineRows.value].filter(([, id]) => chosen.value.has(id)).map(([row]) => row)))
@@ -97,7 +97,6 @@ const totals = computed(() => {
 })
 const fileIndex = computed(() => selected.value ? entries.value.findIndex(entry => entry.path === selected.value!.path && entry.side === selected.value!.side) : -1)
 const rows = computed(() => parseUnifiedDiff(patch.value))
-const hunkRows = computed(() => new Map(hunks.value.map((hunk, index) => [hunk.headerLine, { ...hunk, number: index + 1 }])))
 const active = computed(() => !!props.session && ['starting', 'running', 'awaiting', 'stopping'].includes(props.session.state))
 const disabled = computed(() => loading.value || reading.value || writing.value || conflictBusy.value || operationBusy.value || stale.value || active.value || !!state.value?.blocked || !!props.session?.archived)
 const selectedFile = computed(() => selected.value ? entries.value.find(entry => entry.path === selected.value!.path && entry.side === selected.value!.side)?.file ?? state.value?.files.find(file => file.path === selected.value!.path) : undefined)
@@ -117,6 +116,7 @@ const splitEditable = computed(() =>
   && !selectedFile.value?.submodule
   && !(selectedFile.value && gitFileStatus(selectedFile.value, 'unstaged') === 'D'),
 )
+const showSaveEdit = computed(() => splitEditable.value && selectedDraftDirty.value && workbenchPreferences.editorAutoSave !== 'delay')
 const splitCanEdit = computed(() =>
   splitEditable.value
   && !active.value
@@ -127,40 +127,6 @@ const splitCanEdit = computed(() =>
   && !selectedDraft.value?.disk
   && (!!selectedDraft.value || !fileDraftsFull.value),
 )
-const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
-const splitHunks = computed<SplitDiffHunk[]>(() => {
-  if (!hunks.value.length) return []
-  const diffRows = rows.value
-  const hideCtx = changeDiffDisplay.hideContext
-  return hunks.value.map((hunk, index) => {
-    const header = diffRows[hunk.headerLine]?.text ?? ''
-    const match = HUNK_HEADER_RE.exec(header)
-    const oldStart = match ? Number(match[1]) : 1
-    const oldCount = match ? (match[2] === undefined ? 1 : Number(match[2])) : 1
-    const newStart = match ? Number(match[3]) : 1
-    const newCount = match ? (match[4] === undefined ? 1 : Number(match[4])) : 1
-    const context = (match?.[5] ?? '').trim()
-    let changeOld: number | null = null
-    let changeNew: number | null = null
-    for (let i = hunk.headerLine + 1; i < hunk.endLine && i < diffRows.length; i++) {
-      const row = diffRows[i]
-      if (!row) continue
-      if (changeOld === null && row.kind === 'remove' && row.oldLine !== null) changeOld = row.oldLine
-      if (changeNew === null && row.kind === 'add' && row.newLine !== null) changeNew = row.newLine
-      if (changeOld !== null && changeNew !== null) break
-    }
-    const defaultOld = oldCount === 0 ? oldStart + 1 : Math.max(1, oldStart)
-    const defaultNew = newCount === 0 ? newStart + 1 : Math.max(1, newStart)
-    return {
-      id: hunk.id,
-      number: index + 1,
-      oldLine: hideCtx ? (changeOld ?? defaultOld) : defaultOld,
-      newLine: hideCtx ? (changeNew ?? defaultNew) : defaultNew,
-      label: header,
-      context,
-    }
-  })
-})
 const splitLineChoices = computed(() => {
   const oldMap = new Map<number, SplitDiffLineChoice>()
   const newMap = new Map<number, SplitDiffLineChoice>()
@@ -209,7 +175,7 @@ function confirmDiscardFile() {
   const target = discardTarget.value
   discardTarget.value = null
   if (target && canDiscardFile(target.path) && target.revision === state.value?.revision) {
-    void mutate('discard', undefined, undefined, target.path, target.untracked)
+    void mutate('discard', undefined, target.path, target.untracked)
   }
 }
 let generation = 0, previewGeneration = 0, workingReadGeneration = 0, checking = false, timer: ReturnType<typeof setInterval> | undefined
@@ -221,12 +187,59 @@ function failure(value: unknown) { return value instanceof Error ? value.message
 function editorPath(path: string) {
   return state.value && props.session ? conversationWorkspacePath(`${state.value.root}/${path}`, props.session.cwd) : null
 }
-function openFile(path: string, review = false) {
+function openFile(path: string) {
   const file = editorPath(path)
-  if (file) {
-    if (review) emit('reviewFile', file)
-    else emit('openFile', file)
+  if (file) emit('openFile', file)
+}
+
+const reviewable = computed(() => !!selectedEditorPath.value && !props.session?.archived && !reading.value && !writing.value
+  && !truncated.value && (selected.value?.side === 'staged' || (!selectedDraftDirty.value && !selectedDraftSaving.value && !selectedDraft.value?.disk)))
+const comment = ref('')
+const selection = ref<DiffSelection | null>(null)
+const { preview: drag, start: startReviewDrag, cancel: cancelReviewDrag } = useReviewDrag()
+watch([reviewable, () => props.open, () => changeDiffDisplay.split], cancelReviewDrag)
+let reviewAnchor: DiffAnchor | null = null
+function cancelComment() {
+  cancelReviewDrag()
+  selection.value = null
+  reviewAnchor = null
+  comment.value = ''
+}
+watch([() => props.session?.id, selectedKey, patch, () => selected.value?.side === 'unstaged' && selectedDraftDirty.value], cancelComment)
+function pickReviewLine(row: DiffRow, side: DiffSide, event: MouseEvent, start?: DiffAnchor) {
+  if (!reviewable.value) return
+  const target = { index: row.index, side }
+  const origin = start ?? (event.shiftKey && reviewAnchor ? reviewAnchor : target)
+  try {
+    selection.value = selectDiffLines(rows.value, origin, target)
+    reviewAnchor = origin
+  } catch (cause) { appMessage.error(failure(cause)) }
+}
+function addComment() {
+  if (!reviewable.value || !props.session || !selection.value || !selectedEditorPath.value || !comment.value.trim()) return
+  try {
+    const note = reviewNote(crypto.randomUUID(), selectedEditorPath.value, patch.value, selection.value, comment.value)
+    note.stale = stale.value
+    emit('feedback', { sessionId: props.session.id, ...reviewFeedbackBatch([note]) })
+    cancelComment()
+  } catch (cause) { appMessage.error(failure(cause)) }
+}
+const splitReviewLines = computed(() => {
+  type ReviewLine = { text: string; index: number }
+  const old = new Map<number, ReviewLine>(), current = new Map<number, ReviewLine>()
+  if (splitEditable.value && reviewable.value) {
+    for (const row of rows.value) {
+      const line = { text: row.text.slice(1).replace(/\r$/, ''), index: row.index }
+      if (row.oldLine !== null) old.set(row.oldLine, line)
+      if (row.newLine !== null) current.set(row.newLine, line)
+    }
   }
+  return { old, new: current }
+})
+const splitReviewSelection = computed(() => selection.value && splitReviewRange(rows.value, selection.value))
+function pickSplitReviewLine(index: number, side: DiffSide, event: MouseEvent) {
+  const row = rows.value[index]
+  if (row) pickReviewLine(row, side, event)
 }
 function clearAutoSave() {
   if (autoSaveTimer !== undefined) { clearTimeout(autoSaveTimer); autoSaveTimer = undefined }
@@ -309,14 +322,13 @@ async function syncGitAfterSave(sessionId: string, gitPath: string) {
     if (selected.value?.path === gitPath && selected.value.side === 'unstaged') {
       const stillUnstaged = next.files.some(file => !file.conflict && file.worktree !== ' ' && file.path === gitPath)
       if (!stillUnstaged) {
-        patch.value = ''; hunks.value = []; lines.value = []; truncated.value = false; previewRevision.value = ''; clearLines()
+        patch.value = ''; lines.value = []; truncated.value = false; previewRevision.value = ''; clearLines()
         return
       }
       const pSeq = previewGeneration
       const result = await api().gitPreview(sessionId, gitPath, 'unstaged', next.revision)
       if (seq !== generation || pSeq !== previewGeneration || selected.value?.path !== gitPath) return
       patch.value = result.patch
-      hunks.value = result.hunks ?? []
       lines.value = result.lines ?? []
       truncated.value = result.truncated
       previewRevision.value = result.revision
@@ -429,12 +441,12 @@ async function select(path: string, side: GitSide | 'conflict') {
   if (selected.value && (selected.value.path !== path || selected.value.side !== side)) flushCurrentAutoSave()
   const seq = ++previewGeneration
   workingReadGeneration++
-  selected.value = { path, side }; patch.value = ''; originalText.value = null; workingFile.value = null; hunks.value = []; lines.value = []; clearLines(); previewRevision.value = ''; reading.value = true; error.value = ''
+  selected.value = { path, side }; patch.value = ''; originalText.value = null; workingFile.value = null; lines.value = []; clearLines(); previewRevision.value = ''; reading.value = true; error.value = ''
   if (side === 'conflict') { conflictRefresh.value++; reading.value = false; return }
   try {
     const result = await api().gitPreview(id, path, side, revision)
     if (seq !== previewGeneration) return
-    patch.value = result.patch; hunks.value = result.hunks ?? []; lines.value = result.lines ?? []; truncated.value = result.truncated; previewRevision.value = result.revision
+    patch.value = result.patch; lines.value = result.lines ?? []; truncated.value = result.truncated; previewRevision.value = result.revision
     originalText.value = side === 'unstaged' ? (result.originalText ?? null) : null
     if (side === 'unstaged' && changeDiffDisplay.split && originalText.value !== null) {
       await loadWorkingFile(path, seq)
@@ -460,8 +472,8 @@ async function refresh() {
         ?? entries.value[0])
       : entries.value[0]
     if (nextEntry) await select(nextEntry.path, nextEntry.side)
-    else { selected.value = null; patch.value = ''; originalText.value = null; workingFile.value = null; hunks.value = [] }
-  } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = true } }
+    else { selected.value = null; patch.value = ''; originalText.value = null; workingFile.value = null }
+  } catch (value) { if (seq === generation) { error.value = failure(value); stale.value = Boolean(state.value) } }
   finally { if (seq === generation) loading.value = false }
 }
 async function check() {
@@ -471,7 +483,7 @@ async function check() {
   catch { if (seq === generation && props.open) stale.value = true }
   finally { checking = false }
 }
-async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines' | 'all' | 'restore' | 'file' | 'discard', hunkId?: string, sideArg?: GitSide, pathArg?: string, untrackedArg?: boolean) {
+async function mutate(kind: 'stage' | 'commit' | 'lines' | 'all' | 'restore' | 'file' | 'discard', sideArg?: GitSide, pathArg?: string, untrackedArg?: boolean) {
   const id = props.session?.id, revision = state.value?.revision, target = selected.value, seq = generation
   if (!id || !revision || disabled.value) return
   writing.value = true; error.value = ''; notice.value = ''
@@ -502,9 +514,6 @@ async function mutate(kind: 'stage' | 'commit' | 'hunk' | 'lines' | 'all' | 'res
       if (kind === 'lines') {
         if (!chosen.value.size) return
         await api().gitApplyLines(id, target.path, target.side, revision, [...chosen.value])
-      } else if (kind === 'hunk') {
-        if (!hunkId || !hunks.value.some(hunk => hunk.id === hunkId)) return
-        await api().gitApplyHunk(id, target.path, target.side, revision, hunkId)
       } else if (target.side === 'unstaged') await api().gitStage(id, target.path, revision)
       else await api().gitUnstage(id, target.path, revision)
       if (seq !== generation) return
@@ -524,7 +533,7 @@ watch([() => props.open, () => props.session?.id], (_next, prev) => {
   commitOpen.value = false; restoreOpen.value = false; discardOpen.value = false; discardTarget.value = null
   generation++; previewGeneration++; workingReadGeneration++; loading.value = false; reading.value = false; writing.value = false
   state.value = null; selected.value = null; patch.value = ''; originalText.value = null; workingFile.value = null; error.value = ''; notice.value = ''; stale.value = false
-  hunks.value = []; lines.value = []; clearLines()
+  lines.value = []; clearLines()
   if (props.open) void refresh()
 }, { immediate: true })
 watch(() => props.scope, () => { if (props.open) void refresh() })
@@ -552,16 +561,6 @@ watch(() => workbenchPreferences.editorAutoSave, mode => {
     clearAutoSave()
   }
 })
-async function loadWorkingContext(): Promise<string[] | null> {
-  const id = props.session?.id, current = selected.value
-  if (!id || !current || current.side !== 'unstaged' || !window.desktop) return null
-  const file = selectedFile.value
-  if (file && gitFileStatus(file, current.side) === 'D') return null
-  const target = editorPath(current.path)
-  if (!target) return null
-  const preview = await window.desktop.readWorkspaceFile(id, target)
-  return preview.kind === 'text' ? splitSourceLines(preview.text) : null
-}
 onMounted(() => { timer = setInterval(() => void check(), 4000); window.addEventListener('focus', check); window.addEventListener('blur', onWindowBlur) })
 onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; workingReadGeneration++; if (timer) clearInterval(timer); window.removeEventListener('focus', check); window.removeEventListener('blur', onWindowBlur) })
 </script>
@@ -580,16 +579,16 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
       <ActionButton variant="ghost" size="sm" icon-only :label="t('还原全部')" :disabled="!canRestore" @click="askRestore">
         <RotateCcw aria-hidden="true" />
       </ActionButton>
-      <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存全部')" :disabled="!canStageAllUnstaged" @click="mutate('all', undefined, 'unstaged')">
+      <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存全部')" :disabled="!canStageAllUnstaged" @click="mutate('all', 'unstaged')">
         <ListPlus aria-hidden="true" />
       </ActionButton>
-      <ActionButton v-if="staged.length" variant="ghost" size="sm" icon-only :label="t('取消暂存全部')" :disabled="!canUnstageAll" @click="mutate('all', undefined, 'staged')">
+      <ActionButton v-if="staged.length" variant="ghost" size="sm" icon-only :label="t('取消暂存全部')" :disabled="!canUnstageAll" @click="mutate('all', 'staged')">
         <ListMinus aria-hidden="true" />
       </ActionButton>
     </template>
     <template v-if="scope === 'working'" #groupActions="{ group }">
       <template v-if="group.id === 'staged'">
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('取消暂存全部')" :disabled="!canUnstageAll" @click="mutate('all', undefined, 'staged')">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('取消暂存全部')" :disabled="!canUnstageAll" @click="mutate('all', 'staged')">
           <Minus aria-hidden="true" />
         </ActionButton>
       </template>
@@ -597,7 +596,7 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
         <ActionButton variant="ghost" size="sm" icon-only :label="t('还原全部')" :disabled="!canRestore" @click="askRestore">
           <RotateCcw aria-hidden="true" />
         </ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存全部')" :disabled="!canStageAllUnstaged" @click="mutate('all', undefined, 'unstaged')">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存全部')" :disabled="!canStageAllUnstaged" @click="mutate('all', 'unstaged')">
           <Plus aria-hidden="true" />
         </ActionButton>
       </template>
@@ -608,7 +607,7 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
         <ArrowUpRight aria-hidden="true" />
       </ActionButton>
       <template v-if="groupId === 'staged'">
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('取消暂存文件')" :disabled="!canStageFile(file.path)" @click="mutate('file', undefined, 'staged', file.path)">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('取消暂存文件')" :disabled="!canStageFile(file.path)" @click="mutate('file', 'staged', file.path)">
           <Minus aria-hidden="true" />
         </ActionButton>
       </template>
@@ -616,7 +615,7 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
         <ActionButton variant="ghost" size="sm" icon-only class="change-discard-action" :label="t('放弃更改')" :disabled="!canDiscardFile(file.path)" @click="askDiscardFile(file.path)">
           <Undo2 aria-hidden="true" />
         </ActionButton>
-        <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存文件')" :disabled="!canStageFile(file.path)" @click="mutate('file', undefined, 'unstaged', file.path)">
+        <ActionButton variant="ghost" size="sm" icon-only :label="t('暂存文件')" :disabled="!canStageFile(file.path)" @click="mutate('file', 'unstaged', file.path)">
           <Plus aria-hidden="true" />
         </ActionButton>
       </template>
@@ -630,7 +629,7 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
           <BButton size="sm" variant="ghost" :disabled="selectedDraft.saving" @click="adoptDiskEditVersion">{{ t('采用磁盘版本') }}</BButton>
         </div>
         <p v-if="notice" role="status">{{ notice }}</p>
-        <p v-if="stale">{{ t('文件或暂存区已变化，请刷新后继续。') }}</p>
+        <p v-if="stale && !error">{{ t('文件或暂存区已变化，请刷新后继续。') }}</p>
         <div v-else-if="state?.operation" class="git-operation-actions">
           <strong>{{ t('正在') }}{{ state.operation }}</strong>
           <BButton size="sm" :disabled="operationDisabled" @click="beginOperation('continue')">{{ t('继续') }}{{ state.operation }}</BButton>
@@ -646,30 +645,35 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
       <GitConflictPanel v-if="selected?.side === 'conflict' && session" :session="session" :sessions="sessions" :path="selected.path"
         :revision="state.revision" :refresh-token="conflictRefresh" :stale="stale"
         :disabled="loading || writing || operationBusy || active || session.archived" @busy="conflictBusy = $event" @changed="conflictChanged" />
-      <section v-else-if="selected" class="change-git-preview" :aria-label="selected.path">
+      <section v-else-if="selected" class="change-git-preview" :aria-label="selected.path"
+        @pointerdown="startReviewDrag($event, rows, pickReviewLine)">
         <div class="change-sticky-header">
           <header class="change-diff-heading">
-            <BButton :title="selected.path" :aria-label="t('打开文件 {0}', { 0: selected.path })" variant="ghost" size="sm" class="change-diff-name"
+            <BButton :aria-label="t('打开文件 {0}', { 0: selected.path })" variant="ghost" size="sm" class="change-diff-name"
               :disabled="!editorPath(selected.path) || !!selectedFile && gitFileStatus(selectedFile, selected.side) === 'D'" @click="openFile(selected.path)">
               <FileEntryIcon :path="selected.path" /><span>{{ selected.path }}</span><span v-if="selectedDraftDirty" class="file-dirty-dot" :aria-label="t('未保存')">●</span>
             </BButton>
-            <span class="change-side-badge" :data-side="selected.side">{{ selected.side === 'staged' ? t('已暂存') : t('未暂存') }}</span>
+            <ActionButton variant="ghost" size="sm" class="change-side-badge" :data-side="selected.side"
+              :label="selected.side === 'staged' ? t('取消暂存文件') : t('暂存整个文件')" :disabled="!canStage" @click="mutate('stage')">
+              {{ selected.side === 'staged' ? t('已暂存') : t('未暂存') }}
+            </ActionButton>
             <span v-if="selectedStats?.binary" class="change-summary-count">{{ t('二进制') }}</span>
             <span v-else-if="selectedStats" class="change-amounts">
               <span v-if="selectedStats.additions" class="git-additions">+{{ selectedStats.additions }}</span>
               <span v-if="selectedStats.deletions" class="git-deletions">−{{ selectedStats.deletions }}</span>
             </span>
-            <ActionButton variant="ghost" size="sm" icon-only :label="t('上一个变更文件')" :disabled="fileIndex <= 0 || writing" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
-            <ActionButton variant="ghost" size="sm" icon-only :label="t('下一个变更文件')" :disabled="fileIndex < 0 || fileIndex >= entries.length - 1 || writing" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
+            <div class="change-file-tools">
+              <ActionButton v-if="selected.side === 'unstaged'" variant="ghost" size="sm" icon-only class="change-discard-action"
+                :label="t('放弃更改')" :disabled="!canDiscardFile(selected.path)" @click="askDiscardFile(selected.path)"><Undo2 aria-hidden="true" /></ActionButton>
+              <ActionButton variant="ghost" size="sm" icon-only :label="t('上一个变更文件')" :disabled="fileIndex <= 0 || writing" @click="adjacent(-1)"><ChevronLeft aria-hidden="true" /></ActionButton>
+              <ActionButton variant="ghost" size="sm" icon-only :label="t('下一个变更文件')" :disabled="fileIndex < 0 || fileIndex >= entries.length - 1 || writing" @click="adjacent(1)"><ChevronRight aria-hidden="true" /></ActionButton>
+            </div>
           </header>
-          <div class="change-file-actions">
-            <BButton size="sm" :disabled="!canStage" @click="mutate('stage')">{{ selected.side === 'staged' ? t('取消暂存文件') : t('暂存整个文件') }}</BButton>
-            <BButton v-if="lines.length" size="sm" variant="ghost" :disabled="!canStage || !chosen.size" @click="mutate('lines')">
+          <div v-if="chosen.size || showSaveEdit" class="change-file-actions">
+            <BButton v-if="chosen.size" size="sm" variant="ghost" :disabled="!canStage" @click="mutate('lines')">
               {{ selected.side === 'staged' ? t('取消暂存所选行') : t('暂存所选行') }}（{{ chosen.size }}）
             </BButton>
-            <BButton v-if="splitEditable && selectedDraftDirty && workbenchPreferences.editorAutoSave !== 'delay'" size="sm" variant="ghost" :disabled="selectedDraftSaving || !splitCanEdit" @click="saveActiveEdit(false)">{{ t('保存') }}</BButton>
-            <BButton v-if="selected.side === 'unstaged'" size="sm" variant="ghost" class="change-discard-btn" :disabled="!canDiscardFile(selected.path)" @click="askDiscardFile(selected.path)">{{ t('放弃更改') }}</BButton>
-            <BButton v-if="editorPath(selected.path)" size="sm" variant="ghost" @click="openFile(selected.path, true)">{{ t('批注') }}</BButton>
+            <BButton v-if="showSaveEdit" size="sm" variant="ghost" :disabled="selectedDraftSaving || !splitCanEdit" @click="saveActiveEdit(false)">{{ t('保存') }}</BButton>
             <BButton v-if="chosen.size" size="sm" variant="ghost" :disabled="writing" @click="clearLines">{{ t('清除选择') }}</BButton>
           </div>
         </div>
@@ -678,36 +682,26 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
           class="change-git-diff" :label="t('提交差异')" :original-text="originalText!" :text="selectedDraftText" :path="selected.path"
           :editable="splitCanEdit" :disabled="writing" :tab-size="workbenchPreferences.editorTabSize"
           :wrap="changeDiffDisplay.wrap" :hide-context="changeDiffDisplay.hideContext"
-          :hunks="splitHunks" :old-line-choices="splitLineChoices.oldMap" :new-line-choices="splitLineChoices.newMap"
+          :old-line-choices="splitLineChoices.oldMap" :new-line-choices="splitLineChoices.newMap"
           :selected-line-ids="chosen" :stage-disabled="!canStage"
+          :review-lines="splitReviewLines" :review-selection="drag ? null : splitReviewSelection" :review-drag="drag?.range" @review-line="pickSplitReviewLine"
           @change="onSplitEditChange" @save="saveActiveEdit(false)" @blur="flushCurrentAutoSave()"
-          @stage-hunk="mutate('hunk', $event)" @choose-line="onSplitChooseLine" />
-        <WorkspaceReviewDiff v-else-if="patch" :label="t('提交差异')" class="change-git-diff git-diff-scroll"
-          :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="false"
-          :load-context="selected.side === 'unstaged' ? loadWorkingContext : undefined">
-          <template #range="{ row, label, context, canExpand, loading: expanding, expand }">
-            <div class="git-hunk">
-              <button v-if="canExpand && expand" type="button" class="git-hunk-expand" :disabled="expanding"
-                :aria-label="t('展开 {0}', { 0: label ?? row.text })" @click="expand(false)">
-                <ChevronsUpDown class="git-hunk-expand-icon" aria-hidden="true" />
-                <span class="git-hunk-label">{{ expanding ? t('正在加载…') : (label ?? row.text) }}</span>
-                <code v-if="context">{{ context }}</code>
-              </button>
-              <span v-else class="git-hunk-summary">
-                <span class="git-hunk-label">{{ label ?? row.text }}</span>
-                <code v-if="context">{{ context }}</code>
-              </span>
-              <BButton v-if="hunkRows.has(row.index)" size="sm" :disabled="!canStage"
-                :aria-label="t('{0}第 {1} 块', { 0: selected.side === 'staged' ? t('取消暂存') : t('暂存'), 1: hunkRows.get(row.index)!.number })"
-                @click="mutate('hunk', hunkRows.get(row.index)!.id)">{{ selected.side === 'staged' ? t('取消暂存此块') : t('暂存此块') }}</BButton>
-            </div>
+          @choose-line="onSplitChooseLine">
+          <template #comment>
+            <GitInlineComment v-if="selection" v-model="comment" :selection="selection" @cancel="cancelComment" @add="addComment" />
           </template>
+        </EditableSplitDiff>
+        <WorkspaceReviewDiff v-else-if="patch" :label="t('提交差异')" class="change-git-diff git-diff-scroll" hide-hunk-headers
+          :rows="rows" :file-path="selected.path" :selected-rows="selectedRows" :reviewable="reviewable" :selection="drag?.range ?? selection" :dragging="!!drag" @pick="pickReviewLine">
           <template v-if="lines.length" #lineTools="{ row }">
             <div class="git-line-choice">
               <BCheckbox v-if="lineRows.has(row.index)" size="sm" :model-value="chosen.has(lineRows.get(row.index)!)" :disabled="!canStage"
                 :label="t('选择{0}行 {1}', { 0: row.kind === 'remove' ? t('删除') : t('新增'), 1: row.kind === 'remove' ? row.oldLine : row.newLine })"
                 @click="lineShift = $event.shiftKey" @update:model-value="chooseLine(row.index, $event)" />
             </div>
+          </template>
+          <template #comment>
+            <GitInlineComment v-if="selection" v-model="comment" :selection="selection" @cancel="cancelComment" @add="addComment" />
           </template>
         </WorkspaceReviewDiff>
         <p v-if="!splitEditable && patch && truncated" class="change-empty">{{ t('差异过长，已截断。') }}</p>
@@ -744,8 +738,16 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
 
 <style scoped>
 .change-amounts { display: flex; gap: 5px; flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
-.change-side-badge { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--au-surface-muted); color: var(--au-text-secondary); font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; }
-.change-side-badge[data-side='staged'] { background: color-mix(in srgb, var(--au-success-text) 12%, transparent); color: var(--au-success-text); }
+.change-diff-heading :deep(.change-side-badge.au-button) {
+  flex: none; min-height: 20px; padding: 2px 7px; border: 0; border-radius: 999px;
+  background: var(--au-surface-muted); color: var(--au-text-secondary);
+  font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap;
+}
+.change-diff-heading :deep(.change-side-badge[data-side='staged']) { background: color-mix(in srgb, var(--au-success-text) 12%, transparent); color: var(--au-success-text); }
+.change-diff-heading :deep(.change-side-badge:not(:disabled):hover) { background: var(--au-selection-surface); color: var(--au-text); }
+.change-file-tools { display: flex; flex: none; align-items: center; }
+.change-file-tools :deep(.au-button[data-icon-only]) { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; }
+.change-file-tools :deep(.lucide) { width: 14px; height: 14px; }
 .change-status { padding: 5px 10px; border-bottom: 1px solid var(--au-line); min-width: 0; }
 .change-status p { margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
 .change-large-diff { margin: 8px; padding: 8px 10px; border: 1px solid var(--au-line); border-radius: var(--au-radius-small); color: var(--au-text-secondary); font-size: 12px; }
@@ -753,16 +755,10 @@ onUnmounted(() => { flushCurrentAutoSave(); generation++; previewGeneration++; w
 .change-sticky-header .change-diff-heading { position: static; }
 .change-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 4px 6px; border-bottom: 1px solid var(--au-line); background: var(--au-surface); }
 .change-file-actions :deep(.au-button) { min-height: 24px; padding: 2px 7px; font-size: 12px; white-space: nowrap; }
-.change-discard-btn:hover:not(:disabled), :deep(.change-discard-action:hover:not(:disabled)) { color: var(--au-danger); }
+:deep(.change-discard-action:hover:not(:disabled)) { color: var(--au-danger); }
 .change-git-preview { min-width: 0; }
 .change-git-diff.git-diff-scroll { width: 100%; min-width: 0; height: auto; border: 0; border-radius: 0; }
 .change-git-diff :deep(.diff-content) { padding: 0; }
-.git-hunk-expand { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 6px; margin-inline-start: -6px; border: 0; border-radius: var(--au-radius-small); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
-.git-hunk-expand:hover:not(:disabled) { background: color-mix(in srgb, var(--au-accent) 8%, transparent); color: var(--au-accent-text, var(--au-accent)); }
-.git-hunk-expand:disabled { cursor: wait; opacity: 0.7; }
-.git-hunk-expand-icon { flex: none; width: 13px; height: 13px; color: var(--au-text-tertiary); }
-.git-hunk-expand:hover:not(:disabled) .git-hunk-expand-icon { color: var(--au-accent-text, var(--au-accent)); }
-.git-hunk-expand code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--au-text-tertiary); font: 12px/1.4 var(--au-font-mono); }
 .git-commit-body { display: grid; gap: 10px; min-width: 0; }
 .git-commit-body > .inspection-error { margin: 0; font-size: 12.5px; }
 </style>

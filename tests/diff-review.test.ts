@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseUnifiedDiff, selectDiffLines, reviewNote, reviewFeedback, reviewFeedbackBatch, reviewReferenceRows } from '@kona/web/diff-review'
+import { parseUnifiedDiff, selectDiffLines, splitReviewRange, reviewNote, reviewFeedback, reviewFeedbackBatch, reviewReferenceRows } from '@kona/web/diff-review'
 import { buildHunkLabels, ensureDiffLanguage, highlightDiffRows } from '@kona/editor/diff-highlight'
 
 const patch = 'diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -2,3 +2,4 @@ title\n unchanged\n-old\n+new\n+added\n end\n@@ -20 +21 @@\n-before\n+after\n\\ No newline at end of file\n'
@@ -35,6 +35,14 @@ test('review selections stay on one side and one hunk, and feedback preserves ex
   assert.throws(() => selectDiffLines(rows, { side: 'new', index: at('+new') }, { side: 'old', index: at('-old') }), /同一侧/)
   assert.throws(() => selectDiffLines(rows, { side: 'new', index: at('+new') }, { side: 'new', index: at('+after') }), /同一差异块/)
   assert.throws(() => reviewNote('x', 'f', patch, selection, '   '), /修改建议/)
+})
+
+test('split comments align with the last selected row and leave unmatched additions unpaired', () => {
+  const rows = parseUnifiedDiff(patch), at = (text: string) => rows.find(row => row.text === text)!.index
+  const range = selectDiffLines(rows, { side: 'new', index: at(' end') }, { side: 'new', index: at('+new') })
+  assert.deepEqual(splitReviewRange(rows, range), { side: 'new', start: 3, end: 5, opposite: 4 })
+  assert.equal(splitReviewRange(rows, selectDiffLines(rows, { side: 'old', index: at(' end') })).opposite, 5)
+  assert.equal(splitReviewRange(rows, selectDiffLines(rows, { side: 'new', index: at('+added') })).opposite, null)
 })
 
 test('review selection and feedback bounds do not silently truncate comments or source lines', () => {
@@ -72,16 +80,18 @@ test('diff highlighting computes hunk gaps, syntax tokens, and word-level inline
     ' const keep = true',
     '-import { BButton, BMenu, BProvider } from "@buddy-ui/vue"',
     '+import { BButton, BMenu, BPopover, BProvider } from "@buddy-ui/vue"',
+    ' const other = true',
     '@@ -31,3 +31,3 @@',
     ' // 注释',
     '-Codex 和 DSH 的原生统计',
     '+Codex、DSH 和 Claude 的原生统计',
+    ' // 结束',
   ].join('\n')
   const rows = parseUnifiedDiff(sample)
   const labels = buildHunkLabels(rows)
   const hunks = rows.filter(r => r.kind === 'range')
-  assert.deepEqual(labels.get(hunks[0]!.index), { label: '15 行未改动', context: 'function syncStatus()' })
-  assert.deepEqual(labels.get(hunks[1]!.index), { label: '12 行未改动', context: '' })
+  assert.deepEqual(labels.get(hunks[0]!.index), { label: '15 行未改动', context: 'function syncStatus()', gap: { oldStart: 1, newStart: 1, count: 15, isStart: true } })
+  assert.deepEqual(labels.get(hunks[1]!.index), { label: '12 行未改动', context: '', gap: { oldStart: 19, newStart: 19, count: 12, isStart: false } })
 
   await ensureDiffLanguage('src/App.vue', rows)
   const segs = highlightDiffRows(rows, 'src/App.vue')

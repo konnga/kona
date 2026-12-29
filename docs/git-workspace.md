@@ -7,10 +7,10 @@ Open **Workspace → Changes / History** or click the Git indicator in the sessi
 ## Diff Review & Granular Staging
 
 - **Comparison scopes**: Switch between **Unstaged**, **Staged**, **Session changes**, **Commit**, **Branch**, and **Latest turn** (when native patch records exist), with exact text `+ / −` counts and binary markers per file.
-- **Inline review comments**: In **Session changes**, hover a line number (`+`) to write line-level feedback and send it to the Agent via the composer draft; `⌘` / `Ctrl`-click any diff line to jump straight to that line in the editor.
-- **File, hunk & line staging**:
+- **Inline review comments**: In **Unstaged**, **Staged**, and **Session changes**, click or drag across line numbers (`+`) to write line-level feedback and send it to the Agent via the composer draft; `⌘` / `Ctrl`-click any diff line to jump straight to that line in the editor.
+- **File & line staging**:
   - Stage/unstage individual files or entire scopes, and **Revert all** (saves unstaged changes including untracked files to `git stash` before restoring).
-  - For tracked UTF-8 text files, stage or unstage individual hunks or check specific added/deleted lines (`Space` to toggle, `Shift` for ranges, across multiple hunks, up to 2,000 lines at once).
+  - For tracked UTF-8 text files, check added or deleted lines to stage or unstage them (`Space` to toggle, `Shift` for ranges, across multiple hunks, up to 2,000 lines at once).
 - **Atomic commits**: Kona holds the native `index.lock`, applies changes onto a temporary index, and swaps it atomically; commits run existing repository hooks and signing configs without skipping checks.
 
 ## Three-Way Conflict Editor & Operation Control

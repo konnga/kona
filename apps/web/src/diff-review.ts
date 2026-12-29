@@ -36,6 +36,14 @@ export function diffDisplayRows(rows: readonly DiffRow[], split: boolean): DiffD
   return result
 }
 
+// Align the comment with the displayed pair, even when insertions offset the two line numbers.
+export function splitReviewRange(rows: readonly DiffRow[], { side, start, end, rows: selected }: DiffSelection) {
+  const index = selected.at(-1)?.index
+  const pair = diffDisplayRows(rows, true).find(line => line.cells.some(cell => cell.row?.index === index))
+  const opposite = side === 'old' ? pair?.cells[1]?.row?.newLine : pair?.cells[0]?.row?.oldLine
+  return { side, start, end, opposite: opposite ?? null }
+}
+
 // Number only complete, structurally valid unified hunks. A truncated hunk may
 // still be displayed, but must not manufacture file line coordinates.
 export function parseUnifiedDiff(patch: string): DiffRow[] {

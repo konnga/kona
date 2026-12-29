@@ -45,7 +45,7 @@ try {
   await checkbox('删除', 25).check(); await checkbox('新增', 25).click({ modifiers: ['Shift'] })
   await expect(panel.getByRole('button', { name: '暂存所选行（4）', exact: true })).toBeEnabled(); await panel.getByRole('button', { name: '暂存所选行（4）', exact: true }).click(); await ready()
   await expect(checkbox('删除', 4)).toBeEnabled(); assert.equal(git(['show', ':main.ts']), chosen); assert.equal(git(['show', ':other.txt']), 'already staged\n'); assert.equal(readFileSync(file, 'utf8'), work)
-  await expect(panel.getByRole('button', { name: '暂存所选行（0）', exact: true })).toBeDisabled()
+  await expect(panel.locator('.change-file-actions')).toHaveCount(0)
   // Selection belongs to the current preview and is cleared on file/side changes.
   await checkbox('删除', 4).check(); await changeScope(panel, '已暂存'); await fileInTree.click(); await expect(checkbox('删除', 25)).toBeEnabled(); await expect(diff.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await checkbox('删除', 25).check(); await checkbox('新增', 25).click({ modifiers: ['Shift'] }); await panel.getByRole('button', { name: '取消暂存所选行（2）', exact: true }).click(); await ready(); await expect(checkbox('删除', 2)).toBeEnabled(); assert.equal(git(['show', ':main.ts']), first); assert.equal(readFileSync(file, 'utf8'), work)

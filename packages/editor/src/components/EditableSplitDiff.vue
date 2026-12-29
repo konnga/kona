@@ -2,10 +2,9 @@
 import { t } from '@kona/shared/i18n'
 import { BContextMenu, BScrollArea, type MenuEntry } from '@buddy-ui/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, Text, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, RangeSetBuilder, Text, Transaction } from '@codemirror/state'
 import {
   Decoration,
-  type DecorationSet,
   EditorView,
   GutterMarker,
   WidgetType,
@@ -18,6 +17,7 @@ import {
   highlightSpecialChars,
   keymap,
   lineNumbers,
+  lineNumberMarkers,
   rectangularSelection,
 } from '@codemirror/view'
 import {
@@ -65,19 +65,12 @@ import {
   pasteTextWithLineSupport,
 } from '../code-editor-commands'
 
-export interface SplitDiffHunk {
-  id: string
-  number: number
-  oldLine: number
-  newLine: number
-  label: string
-  context: string
-}
-
 export interface SplitDiffLineChoice {
   id: string
   patchLine: number
 }
+
+type ReviewSide = 'old' | 'new'
 
 const CHANGE_SYNC_MS = 120
 
@@ -91,18 +84,19 @@ const props = withDefaults(defineProps<{
   wrap?: boolean
   hideContext?: boolean
   tabSize?: number
-  hunks?: readonly SplitDiffHunk[]
   oldLineChoices?: ReadonlyMap<number, SplitDiffLineChoice>
   newLineChoices?: ReadonlyMap<number, SplitDiffLineChoice>
   selectedLineIds?: ReadonlySet<string>
   stageDisabled?: boolean
+  reviewLines?: Record<ReviewSide, ReadonlyMap<number, { text: string; index: number }>>
+  reviewDrag?: { side: ReviewSide; start: number; end: number } | undefined
+  reviewSelection?: { side: ReviewSide; start: number; end: number; opposite: number | null } | null
 }>(), {
   label: t('提交差异'),
   disabled: false,
   wrap: false,
   hideContext: false,
   tabSize: 2,
-  hunks: () => [],
   stageDisabled: false,
 })
 
@@ -110,11 +104,15 @@ const emit = defineEmits<{
   change: [text: string]
   save: []
   blur: []
-  stageHunk: [hunkId: string]
+  reviewLine: [index: number, side: ReviewSide, event: MouseEvent]
   chooseLine: [patchLine: number, checked: boolean, shiftKey: boolean]
 }>()
 
 const rootEl = ref<HTMLElement>()
+const commentBox = ref<HTMLElement>()
+const dragHighlight = new Compartment()
+const reviewA = new Compartment()
+const reviewB = new Compartment()
 const hostA = ref<HTMLElement>()
 const hostB = ref<HTMLElement>()
 const scrollAreaA = ref<InstanceType<typeof BScrollArea>>()
@@ -145,22 +143,11 @@ const phrasesB = new Compartment()
 const choiceGutterA = new Compartment()
 const choiceGutterB = new Compartment()
 
-const setHunkDeco = StateEffect.define<DecorationSet>()
-const hunkDecoField = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
-  update(deco, tr) {
-    for (const effect of tr.effects) {
-      if (effect.is(setHunkDeco)) return effect.value
-    }
-    return tr.docChanged ? deco.map(tr.changes) : deco
-  },
-  provide: field => EditorView.decorations.from(field),
-})
-
 function scheduleScrollRefresh() {
   if (scrollRefreshFrame !== undefined) return
   scrollRefreshFrame = requestAnimationFrame(() => {
     scrollRefreshFrame = undefined
+    positionComment()
     scrollAreaA.value?.refresh()
     scrollAreaB.value?.refresh()
   })
@@ -423,6 +410,106 @@ const highlighting = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--au-danger)' },
 ])
 
+class ReviewLineMarker extends GutterMarker {
+  constructor(readonly side: ReviewSide, readonly line: number, readonly index: number, readonly selected: boolean) { super() }
+  eq(other: ReviewLineMarker) { return this.index === other.index && this.line === other.line && this.side === other.side && this.selected === other.selected }
+  toDOM() {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'split-review-line'
+    button.textContent = String(this.line)
+    button.setAttribute('aria-description', t('点击添加批注，拖动选择多行'))
+    button.dataset.reviewIndex = String(this.index)
+    button.dataset.reviewSide = this.side
+    button.setAttribute('aria-label', this.side === 'old' ? t('选择原文件第 {0} 行', { 0: this.line }) : t('选择当前文件第 {0} 行', { 0: this.line }))
+    button.setAttribute('aria-pressed', String(this.selected))
+    button.onmousedown = event => event.stopPropagation()
+    button.onclick = event => { event.stopPropagation(); emit('reviewLine', this.index, this.side, event) }
+    return button
+  }
+}
+
+// Keep the Vue form outside the editable document so its keystrokes never edit source.
+class CommentGap extends WidgetType {
+  get estimatedHeight() { return 120 }
+  toDOM() {
+    const gap = document.createElement('div')
+    gap.className = 'split-review-gap'
+    gap.style.height = this.estimatedHeight + 'px'
+    return gap
+  }
+}
+
+function reviewExtensions(view: EditorView, side: ReviewSide) {
+  const lines = props.reviewLines?.[side]
+  if (!lines?.size) return []
+  const doc = view.state.doc, selection = props.reviewSelection
+  const markers = new RangeSetBuilder<GutterMarker>()
+  const decorations = []
+  for (const [number, { text, index }] of lines) {
+    if (number > doc.lines) continue
+    const line = doc.line(number)
+    if (line.text !== text) continue
+    const selected = selection?.side === side && number >= selection.start && number <= selection.end
+    markers.add(line.from, line.from, new ReviewLineMarker(side, number, index, selected))
+    if (selected) decorations.push(Decoration.line({ class: 'split-review-selected' }).range(line.from))
+    if (selection && number === (selection.side === side ? selection.end : selection.opposite)) {
+      const widget = new CommentGap()
+      decorations.push(Decoration.widget({ widget, side: 1, block: true }).range(line.to))
+    }
+  }
+  return [lineNumberMarkers.of(markers.finish()), EditorView.decorations.of(Decoration.set(decorations, true))]
+}
+
+function positionComment() {
+  const box = commentBox.value, root = rootEl.value
+  if (!box || !root || !merge) return
+  // Wrapped lines can end at different heights. Keep both panes clear until the form ends.
+  const gaps = [merge.a, merge.b].flatMap(view => {
+    const gap = view.dom.querySelector<HTMLElement>('.split-review-gap')
+    return gap ? [{ gap, top: gap.getBoundingClientRect().top }] : []
+  })
+  if (!gaps.length) return
+  const top = Math.max(...gaps.map(gap => gap.top))
+  const bottom = top + box.offsetHeight
+  box.style.top = (top - root.getBoundingClientRect().top) + 'px'
+  let resized = false
+  for (const entry of gaps) {
+    const height = Math.round(bottom - entry.top) + 'px'
+    if (entry.gap.style.height === height) continue
+    entry.gap.style.height = height
+    resized = true
+  }
+  if (resized) {
+    flushEditorMeasure(merge.a)
+    flushEditorMeasure(merge.b)
+    merge.reconfigure({})
+  }
+}
+
+function syncReview() {
+  if (!merge) return
+  merge.a.dispatch({ effects: reviewA.reconfigure(reviewExtensions(merge.a, 'old')) })
+  merge.b.dispatch({ effects: reviewB.reconfigure(reviewExtensions(merge.b, 'new')) })
+  merge.reconfigure({})
+  positionComment()
+  scheduleScrollRefresh()
+}
+
+let hovered: HTMLElement | null = null
+function highlightNumber(event?: PointerEvent) {
+  if (!props.reviewLines && !hovered) return
+  const target = event?.target instanceof HTMLElement ? event.target : null
+  const gutter = target?.closest('.cm-scroller')?.querySelector('.cm-lineNumbers')
+  const bounds = gutter?.getBoundingClientRect()
+  const cell = bounds && event ? document.elementFromPoint(bounds.left + bounds.width / 2, event.clientY)?.closest('.cm-gutterElement') : null
+  const button = cell?.querySelector<HTMLElement>('.split-review-line') ?? null
+  if (button === hovered) return
+  hovered?.removeAttribute('data-hover')
+  hovered = button
+  hovered?.setAttribute('data-hover', '')
+}
+
 class LineChoiceMarker extends GutterMarker {
   constructor(
     readonly side: 'a' | 'b',
@@ -465,55 +552,6 @@ class LineChoiceMarker extends GutterMarker {
   }
 }
 
-class HunkBarWidget extends WidgetType {
-  constructor(
-    readonly side: 'a' | 'b',
-    readonly hunk: SplitDiffHunk,
-    readonly disabled: boolean,
-  ) { super() }
-
-  eq(other: HunkBarWidget) {
-    return this.side === other.side
-      && this.hunk.id === other.hunk.id
-      && this.hunk.number === other.hunk.number
-      && this.hunk.context === other.hunk.context
-      && this.disabled === other.disabled
-  }
-
-  toDOM() {
-    const bar = document.createElement('div')
-    bar.className = 'split-diff-hunk-bar'
-    bar.dataset.side = this.side
-    if (this.side === 'a') {
-      if (this.hunk.context) {
-        const code = document.createElement('code')
-        code.className = 'split-diff-hunk-context'
-        code.textContent = this.hunk.context
-        bar.appendChild(code)
-      }
-    } else {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'split-diff-hunk-button'
-      btn.textContent = t('暂存此块')
-      btn.setAttribute('aria-label', t('{0}第 {1} 块', { 0: t('暂存'), 1: this.hunk.number }))
-      btn.disabled = this.disabled
-      btn.onmousedown = event => {
-        event.stopPropagation()
-      }
-      btn.onclick = event => {
-        event.stopPropagation()
-        if (!this.disabled) emit('stageHunk', this.hunk.id)
-      }
-      bar.appendChild(btn)
-    }
-    return bar
-  }
-
-  get estimatedHeight() { return 26 }
-  ignoreEvent() { return true }
-}
-
 function buildChoiceGutter(side: 'a' | 'b') {
   const hasChoices = (props.oldLineChoices?.size ?? 0) > 0 || (props.newLineChoices?.size ?? 0) > 0
   if (!hasChoices) return []
@@ -532,40 +570,12 @@ function buildChoiceGutter(side: 'a' | 'b') {
   })
 }
 
-function buildHunkDecorations(doc: Text, side: 'a' | 'b'): DecorationSet {
-  if (!props.hunks.length) return Decoration.none
-  const items: { pos: number; side: number; widget: HunkBarWidget }[] = []
-  for (const hunk of props.hunks) {
-    const rawLine = side === 'a' ? hunk.oldLine : hunk.newLine
-    const atEnd = rawLine > doc.lines
-    const lineNum = Math.max(1, Math.min(doc.lines, rawLine))
-    const pos = atEnd ? doc.length : doc.line(lineNum).from
-    items.push({
-      pos,
-      side: atEnd ? 1 : -1,
-      widget: new HunkBarWidget(side, hunk, props.stageDisabled),
-    })
-  }
-  items.sort((x, y) => x.pos - y.pos || x.side - y.side)
-  const builder = new RangeSetBuilder<Decoration>()
-  for (const item of items) {
-    builder.add(item.pos, item.pos, Decoration.widget({ widget: item.widget, block: true, side: item.side }))
-  }
-  return builder.finish()
-}
-
-function syncHunkDecorations() {
-  if (!merge) return
-  merge.a.dispatch({ effects: setHunkDeco.of(buildHunkDecorations(merge.a.state.doc, 'a')) })
-  merge.b.dispatch({ effects: setHunkDeco.of(buildHunkDecorations(merge.b.state.doc, 'b')) })
-}
-
 function syncChoiceGutters() {
   if (!merge) return
   merge.a.dispatch({ effects: choiceGutterA.reconfigure(buildChoiceGutter('a')) })
   merge.b.dispatch({ effects: choiceGutterB.reconfigure(buildChoiceGutter('b')) })
   const hasChoices = (props.oldLineChoices?.size ?? 0) > 0 || (props.newLineChoices?.size ?? 0) > 0
-  if (hasChoices) {
+  if (hasChoices || props.reviewLines) {
     merge.a.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden')
     merge.b.dom.querySelector('.cm-gutters')?.removeAttribute('aria-hidden')
   }
@@ -717,8 +727,9 @@ onMounted(() => {
         EditorView.editable.of(false),
         EditorView.contentAttributes.of({ 'aria-label': t('修改前内容'), 'aria-readonly': 'true' }),
         choiceGutterA.of(buildChoiceGutter('a')),
+        reviewA.of([]),
+        dragHighlight.of([]),
         lineNumbers(),
-        hunkDecoField,
         drawSelection({ cursorBlinkRate: 0 }),
         highlightSpecialChars(),
         search({ top: true }),
@@ -746,8 +757,9 @@ onMounted(() => {
         separatorB.of(EditorState.lineSeparator.of(ending)),
         accessB.of(rightAccess()),
         choiceGutterB.of(buildChoiceGutter('b')),
+        reviewB.of([]),
+        dragHighlight.of([]),
         lineNumbers(),
-        hunkDecoField,
         EditorState.allowMultipleSelections.of(true),
         EditorView.clickAddsSelectionRange.of(event => isMac ? (event.altKey || event.metaKey) && !event.ctrlKey : (event.altKey || event.ctrlKey)),
         history(),
@@ -813,7 +825,7 @@ onMounted(() => {
     })
   }
   syncChoiceGutters()
-  syncHunkDecorations()
+  syncReview()
   merge.a.requestMeasure()
   merge.b.requestMeasure()
   if (rootEl.value && typeof ResizeObserver !== 'undefined') {
@@ -834,6 +846,28 @@ onMounted(() => {
   }
   if (!codeLanguage(props.path, props.text)) syncLanguage(props.path, props.text)
   scheduleScrollRefresh()
+})
+
+// Avoid rebuilding every line marker on each pointer move.
+watch(() => props.reviewDrag, (range, previous) => {
+  if (!merge) return
+  const view = (range ?? previous)?.side === 'old' ? merge.a : merge.b
+  const lines = []
+  if (range) {
+    const highlight = Decoration.line({ class: 'split-review-selected' })
+    for (let n = range.start; n <= range.end && n <= view.state.doc.lines; n++) {
+      lines.push(highlight.range(view.state.doc.line(n).from))
+    }
+  }
+  view.dispatch({ effects: dragHighlight.reconfigure(EditorView.decorations.of(Decoration.set(lines))) })
+})
+
+watch([() => props.reviewLines, () => props.reviewSelection], syncReview, { flush: 'post' })
+watch(commentBox, (box, _, onCleanup) => {
+  if (!box) return
+  const observer = new ResizeObserver(positionComment)
+  observer.observe(box)
+  onCleanup(() => observer.disconnect())
 })
 
 watch(() => props.text, text => {
@@ -902,12 +936,6 @@ watch(editorPhrases, phrases => {
   merge.b.dispatch({ effects: phrasesB.reconfigure(EditorState.phrases.of(phrases)) })
 })
 
-watch([() => props.hunks, () => props.stageDisabled], () => {
-  syncHunkDecorations()
-  merge?.a.requestMeasure()
-  merge?.b.requestMeasure()
-})
-
 watch([() => props.oldLineChoices, () => props.newLineChoices, () => props.selectedLineIds, () => props.stageDisabled], () => {
   syncChoiceGutters()
 })
@@ -932,7 +960,7 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="split-diff-editor cm-mergeView" role="region" :aria-label="label">
-    <div class="cm-mergeViewEditors split-diff-editors">
+    <div class="cm-mergeViewEditors split-diff-editors" @pointerover="highlightNumber" @pointerleave="highlightNumber()">
       <BContextMenu
         class="cm-mergeViewEditor split-diff-context split-diff-pane-a"
         tabindex="-1"
@@ -970,11 +998,47 @@ onUnmounted(() => {
         </BScrollArea>
       </BContextMenu>
     </div>
+    <div v-if="reviewSelection" ref="commentBox" class="split-review-form"><slot name="comment" /></div>
   </div>
 </template>
 
 <style scoped>
+.split-review-form {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 2;
+  border-block: 1px solid var(--au-line);
+}
+.split-diff-editor :deep(.split-review-line) {
+  touch-action: none;
+  display: block;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  cursor: pointer;
+  position: relative;
+}
+.split-diff-editor :deep(.split-review-line:is(:hover, :focus-visible, [data-hover])) { color: transparent; }
+.split-diff-editor :deep(.split-review-line:is(:hover, :focus-visible, [data-hover])::after) {
+  content: '+';
+  position: absolute;
+  inset: 2px 0 auto auto;
+  width: 18px;
+  border-radius: 5px;
+  background: var(--au-text);
+  color: var(--au-surface);
+  font: 600 13px/18px var(--au-font);
+  text-align: center;
+}
+.split-diff-editor :deep(.cm-line.split-review-selected) { box-shadow: inset 0 0 0 100vmax var(--au-selection-surface); }
 .split-diff-editor {
+  position: relative;
   width: 100%;
   min-width: 0;
   overflow: visible;
@@ -1042,54 +1106,5 @@ onUnmounted(() => {
 .split-diff-editor :deep(.split-diff-checkbox svg) {
   width: 10px;
   height: 10px;
-}
-.split-diff-editor :deep(.split-diff-hunk-bar) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 26px;
-  padding: 0 8px;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  contain: inline-size;
-  background: var(--diff-hunk-bg);
-  border-block: 1px solid color-mix(in srgb, var(--au-line) 70%, transparent);
-  box-sizing: border-box;
-  font-family: var(--au-font);
-  font-size: 12px;
-  color: var(--au-text-secondary);
-}
-.split-diff-editor :deep(.split-diff-hunk-bar[data-side='b']) {
-  justify-content: flex-end;
-}
-.split-diff-editor :deep(.split-diff-hunk-context) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 12px/1.4 var(--au-font-mono);
-  color: var(--au-text-tertiary);
-}
-.split-diff-editor :deep(.split-diff-hunk-button) {
-  flex: none;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--au-control-border, var(--au-line));
-  border-radius: var(--au-radius-small, 6px);
-  background: var(--au-surface);
-  color: var(--au-text);
-  font: 500 11.5px/20px var(--au-font);
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-.split-diff-editor :deep(.split-diff-hunk-button:hover:not(:disabled)) {
-  background: var(--au-control-hover, var(--au-surface-muted));
-  border-color: var(--au-control-hover-border, var(--au-line));
-}
-.split-diff-editor :deep(.split-diff-hunk-button:disabled) {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 </style>

@@ -8,7 +8,10 @@ import type { GitCommitResult, GitFile, GitHunk, GitInitResult, GitLineStats, Gi
 import { changeLines, selectedContent } from './line-selection'
 import { addedLines, parseGitNumstat } from './statistics'
 
-const MAX_FILE = 32 * 1024 * 1024, MAX_TOTAL = 128 * 1024 * 1024
+const MAX_FILE = 32 * 1024 * 1024
+const MAX_HASH_FILE = 8 * 1024 * 1024
+const MAX_HASH_TOTAL = 64 * 1024 * 1024
+const SAMPLE_BYTES = 64 * 1024
 interface Context { root: string; index: string; gitDir: string }
 export async function gitRoot(cwd: string): Promise<string | null> {
   try { return await realpath((await git(cwd, ['rev-parse', '--show-toplevel'])).toString().trimEnd()) } catch { return null }
@@ -45,7 +48,24 @@ function parseStatus(bytes: Buffer): GitFile[] {
   if (files.length > 1000) throw new Error(t('改动文件超过 1000 个，请在 Git 工具中分批处理。'))
   return files
 }
-async function workingDigest(root: string, path: string, countLines = false): Promise<{ hash: string; size: number; directory: boolean; stats?: GitLineStats }> {
+async function readSlice(file: Awaited<ReturnType<typeof open>>, offset: number, length: number): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  let read = 0
+  while (read < length) {
+    const buffer = Buffer.alloc(Math.min(65536, length - read))
+    const result = await file.read(buffer, 0, buffer.length, offset + read)
+    if (!result.bytesRead) break
+    chunks.push(buffer.subarray(0, result.bytesRead))
+    read += result.bytesRead
+  }
+  return Buffer.concat(chunks)
+}
+async function workingDigest(
+  root: string,
+  path: string,
+  countLines = false,
+  hashBudget: { remaining: number } = { remaining: MAX_HASH_TOTAL },
+): Promise<{ hash: string; size: number; directory: boolean; stats?: GitLineStats }> {
   const full = join(root, path)
   let meta
   try { meta = await lstat(full) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { hash: 'deleted', size: 0, directory: false }; throw error }
@@ -53,12 +73,70 @@ async function workingDigest(root: string, path: string, countLines = false): Pr
   if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error(t('改动文件的父目录位于工作副本之外，无法操作。'))
   if (meta.isSymbolicLink()) { const target = await readlink(full); return { hash: digest(`link:${target}`), size: 0, directory: false, ...(countLines ? { stats: addedLines(Buffer.from(target)) } : {}) } }
   if (meta.isDirectory()) return { hash: `directory:${meta.mtimeMs}`, size: 0, directory: true }
-  if (!meta.isFile() || meta.size > MAX_FILE) throw new Error(t('改动文件不是普通文件或超过 32 MB，请在 Git 工具中操作。'))
+  if (!meta.isFile()) throw new Error(t('改动文件不是普通文件，请在 Git 工具中操作。'))
   const file = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
-    const bytes = await boundedRead(file, MAX_FILE), after = await file.stat()
-    if (bytes.length > MAX_FILE || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino) throw new Error(t('文件正在变化，请刷新改动。'))
-    return { hash: digest(Buffer.concat([Buffer.from(`${meta.mode & 0o111}:`), bytes])), size: bytes.length, directory: false, ...(countLines ? { stats: addedLines(bytes) } : {}) }
+    if (meta.size <= MAX_HASH_FILE && hashBudget.remaining >= meta.size) {
+      hashBudget.remaining -= meta.size
+      const hasher = createHash('sha256')
+      hasher.update(`${meta.mode & 0o111}:`)
+      const decoder = countLines ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }) : null
+      let binary = false, additions = 0, lastByte = -1, readSize = 0
+      const buffer = Buffer.alloc(65536)
+      for (;;) {
+        const result = await file.read(buffer, 0, buffer.length, null)
+        if (!result.bytesRead) break
+        const chunk = buffer.subarray(0, result.bytesRead)
+        readSize += chunk.length
+        if (readSize > meta.size) throw new Error(t('文件正在变化，请刷新改动。'))
+        hasher.update(chunk)
+        if (countLines && !binary) {
+          if (chunk.includes(0)) {
+            binary = true
+          } else {
+            try { decoder!.decode(chunk, { stream: true }) } catch { binary = true }
+            if (!binary) {
+              for (const byte of chunk) if (byte === 10) additions++
+              lastByte = chunk[chunk.length - 1]!
+            }
+          }
+        }
+      }
+      if (countLines && !binary) {
+        try { decoder!.decode() } catch { binary = true }
+        if (!binary && readSize > 0 && lastByte !== 10) additions++
+      }
+      const after = await file.stat()
+      if (!after.isFile() || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino || readSize !== meta.size) {
+        throw new Error(t('文件正在变化，请刷新改动。'))
+      }
+      return {
+        hash: hasher.digest('hex'),
+        size: readSize,
+        directory: false,
+        ...(countLines ? { stats: { additions: binary ? 0 : additions, deletions: 0, binary } } : {}),
+      }
+    }
+    const headLen = Math.min(SAMPLE_BYTES, meta.size)
+    const headSample = await readSlice(file, 0, headLen)
+    const tailSample = meta.size > SAMPLE_BYTES
+      ? await readSlice(file, meta.size - SAMPLE_BYTES, SAMPLE_BYTES)
+      : Buffer.alloc(0)
+    const after = await file.stat()
+    if (!after.isFile() || after.size !== meta.size || after.mtimeMs !== meta.mtimeMs || after.ino !== meta.ino) {
+      throw new Error(t('文件正在变化，请刷新改动。'))
+    }
+    const hasher = createHash('sha256')
+    hasher.update(`large:${meta.mode & 0o111}:${meta.size}:${meta.mtimeMs}:${meta.ctimeMs}:${meta.ino}:`)
+    hasher.update(headSample)
+    if (tailSample.length) hasher.update(tailSample)
+    const sampleBinary = headSample.includes(0) || tailSample.includes(0)
+    return {
+      hash: hasher.digest('hex'),
+      size: meta.size,
+      directory: false,
+      ...(countLines && sampleBinary ? { stats: { additions: 0, deletions: 0, binary: true } } : {}),
+    }
   } finally { await file.close() }
 }
 async function boundedRead(file: Awaited<ReturnType<typeof open>>, max: number): Promise<Buffer> {
@@ -74,10 +152,10 @@ async function lineStats(root: string, side: GitSide): Promise<Map<string, GitLi
 async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
   const [before, tip, symbolic, op] = await Promise.all([indexBytes(ctx.index), head(ctx.root), git(ctx.root, ['symbolic-ref', '-q', 'HEAD']).then(b => b.toString().trim()).catch(() => ''), operation(ctx)])
   const status = await git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none'])
-  const files = parseStatus(status), hashes: string[] = []; let total = 0
+  const files = parseStatus(status), hashes: string[] = []
+  const firstBudget = { remaining: MAX_HASH_TOTAL }
   for (const file of files) {
-    const value = await workingDigest(ctx.root, file.path, includeStats && file.untracked); total += value.size
-    if (total > MAX_TOTAL) throw new Error(t('改动总量超过 128 MB，请在 Git 工具中分批处理。'))
+    const value = await workingDigest(ctx.root, file.path, includeStats && file.untracked, firstBudget)
     file.submodule = value.directory; hashes.push(value.hash)
     if (value.stats) file.stats = { unstaged: value.stats }
   }
@@ -87,9 +165,10 @@ async function snapshot(ctx: Context, includeStats = false): Promise<GitState> {
   for (const file of files) { file.submodule ||= submodules.has(file.path); if (file.submodule) delete file.stats }
   if (includeStats && files.length) {
     const [staged, unstaged] = await Promise.all([lineStats(ctx.root, 'staged'), lineStats(ctx.root, 'unstaged')])
+    const secondBudget = { remaining: MAX_HASH_TOTAL }
     for (const [index, file] of files.entries()) {
       // Statistics are display-only, but must describe the same files as this revision.
-      if ((await workingDigest(ctx.root, file.path)).hash !== hashes[index]) throw new Error(t('文件正在变化，请刷新改动。'))
+      if ((await workingDigest(ctx.root, file.path, false, secondBudget)).hash !== hashes[index]) throw new Error(t('文件正在变化，请刷新改动。'))
       if (file.conflict || file.submodule || file.untracked) continue
       file.stats = {}
       const left = staged.get(file.path), right = unstaged.get(file.path)
@@ -153,28 +232,34 @@ async function readUnstagedOriginal(ctx: Context, file: GitFile, path: string): 
 async function preview(ctx: Context, state: GitState, path: string, side: GitSide): Promise<GitPreview> {
   const file = state.files.find(file => file.path === path)
   if (!file || (side === 'staged' ? file.index === ' ' : file.worktree === ' ')) throw new Error(t('文件不在所选改动列表中。'))
-  let patch: string, utf8 = true
+  let patch: string, utf8 = true, forceTruncated = false
   if (file.submodule) patch = t('子模块改动请在原 Git 工具中处理。')
   else if (file.untracked) {
     const meta = await lstat(join(ctx.root, path))
-    let bytes: Buffer
-    if (meta.isSymbolicLink()) bytes = Buffer.from(await readlink(join(ctx.root, path)))
-    else { const file = await open(join(ctx.root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); try { bytes = await boundedRead(file, MAX_FILE) } finally { await file.close() } }
-    if (bytes.includes(0)) patch = t('二进制文件，无法显示文本差异。')
-    else {
-      const text = bytes.toString('utf8'), lines = text ? text.split('\n') : [], newline = text.endsWith('\n'); if (newline) lines.pop()
-      patch = `--- /dev/null\n+++ ${JSON.stringify(path)}\n@@ -0,0 +${lines.length ? 1 : 0},${lines.length} @@\n` + lines.map(line => '+' + line + '\n').join('') + (text && !newline ? '\\ No newline at end of file\n' : '')
+    if (!meta.isSymbolicLink() && meta.size > MAX_FILE) {
+      utf8 = false
+      forceTruncated = true
+      patch = t('文件超过 32 MB，无法显示文本差异。')
+    } else {
+      let bytes: Buffer
+      if (meta.isSymbolicLink()) bytes = Buffer.from(await readlink(join(ctx.root, path)))
+      else { const file = await open(join(ctx.root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); try { bytes = await boundedRead(file, MAX_FILE) } finally { await file.close() } }
+      if (bytes.includes(0)) { utf8 = false; patch = t('二进制文件，无法显示文本差异。') }
+      else {
+        const text = bytes.toString('utf8'), lines = text ? text.split('\n') : [], newline = text.endsWith('\n'); if (newline) lines.pop()
+        patch = `--- /dev/null\n+++ ${JSON.stringify(path)}\n@@ -0,0 +${lines.length ? 1 : 0},${lines.length} @@\n` + lines.map(line => '+' + line + '\n').join('') + (text && !newline ? '\\ No newline at end of file\n' : '')
+      }
     }
   } else {
     const bytes = await git(ctx.root, [...diffArgs, ...(side === 'staged' ? ['--cached'] : []), '--', path])
     patch = bytes.toString('utf8'); utf8 = !bytes.includes(0) && Buffer.from(patch).equals(bytes)
     patch ||= t('没有可显示的文本差异。')
   }
-  const truncated = patch.length > 200000, tooLong = truncated || patch.split('\n').length > 5000
+  const truncated = forceTruncated || patch.length > 200000, tooLong = truncated || patch.split('\n').length > 5000
   const eligible = !tooLong && utf8 && !file.submodule && !file.conflict && !file.untracked && (side === 'staged' ? file.index : file.worktree) === 'M'
   const hunks = eligible ? splitHunks(patch, state.revision, path, side) : []
   const hunkUnavailable = hunks.length ? null : tooLong ? t('差异过长，请使用整个文件操作。') : t('此差异仅支持整个文件操作。')
-  const originalText = side === 'unstaged' ? await readUnstagedOriginal(ctx, file, path) : undefined
+  const originalText = side === 'unstaged' ? (utf8 ? await readUnstagedOriginal(ctx, file, path) : null) : undefined
   return { revision: state.revision, patch: patch.slice(0, 200000), truncated, hunks, lines: changeLines(patch, hunks), hunkUnavailable, ...(originalText !== undefined ? { originalText } : {}) }
 }
 export async function gitPreview(cwd: string, path: string, side: GitSide, revision: string): Promise<GitPreview> {

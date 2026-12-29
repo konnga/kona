@@ -20,6 +20,7 @@ export interface GitEnvironment {
   installed: boolean
   version: string | null
   path: string | null
+  custom?: boolean
   canInstallClt?: boolean
 }
 export interface GitInstallResult {
@@ -35,6 +36,8 @@ export interface DesktopBridge extends AppUpdateBridge, CurrencyBridge, LocaleBr
   setWindowAppearance?(themeSource: 'system' | 'light' | 'dark', backgroundColor?: string): void
   openDataDirectory?(): Promise<void>
   gitEnvironment?(): Promise<GitEnvironment>
+  configureGit?(path: string | null): Promise<GitEnvironment>
+  chooseGitExecutable?(): Promise<string | null>
   installGitClt?(): Promise<GitInstallResult>
   onBrowserShortcut(listener: (action: WorkbenchShortcut, tabId: string) => void): () => void
   onWindowVisibility(listener: (visible: boolean) => void): () => void
