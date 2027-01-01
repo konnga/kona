@@ -31,6 +31,9 @@ const PROJECT_COLORS = [
 const SEGMENT_MIX = [100, 74, 52, 36] as const
 const RADIUS = 66
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+const DONUT_STROKE_WIDTH = 18
+const DONUT_VISUAL_GAP = 6
+const DONUT_CAP_INSET = DONUT_STROKE_WIDTH / 2 + DONUT_VISUAL_GAP / 2
 
 const provider = useBContext()
 const surfaceAttributes = computed(() => ({
@@ -73,15 +76,22 @@ const shareOf = (row: UsageGroup) => {
 const donutSegments = computed(() => {
   if (!total.value) return []
   const positive = sorted.value.filter(row => valueOf(row) > 0)
-  const gap = positive.length > 1 ? 2.4 : 0
   let offset = 0
   return positive.map(row => {
     const length = (valueOf(row) / total.value) * CIRCUMFERENCE
-    const dash = Math.max(1.5, length - gap)
+    const full = positive.length === 1
+    // Short slices use butt caps. A rounded cap is wider than a tiny slice and
+    // causes neighbouring projects to share the same hit area.
+    const round = !full && length > 2 * DONUT_CAP_INSET + 1
+    const gap = full ? 0 : round ? 2 * DONUT_CAP_INSET : Math.min(DONUT_VISUAL_GAP, length * 0.25)
+    const dash = full ? CIRCUMFERENCE : Math.max(0.5, length - gap)
+    const start = full ? 0 : offset + gap / 2
     const seg = {
       row,
+      full,
+      round,
       dashArray: `${dash} ${CIRCUMFERENCE}`,
-      dashOffset: -offset,
+      dashOffset: -start,
     }
     offset += length
     return seg
@@ -185,7 +195,7 @@ onUnmounted(() => {
             cy="90"
             :r="RADIUS"
             fill="none"
-            stroke-width="20"
+            :stroke-width="DONUT_STROKE_WIDTH"
           />
           <circle
             v-for="seg in donutSegments"
@@ -200,9 +210,10 @@ onUnmounted(() => {
             :r="RADIUS"
             fill="none"
             :stroke="seg.row.color"
-            :stroke-width="hoveredId === seg.row.id || selectedId === seg.row.id ? 23 : 20"
-            :stroke-dasharray="seg.dashArray"
-            :stroke-dashoffset="seg.dashOffset"
+            :stroke-width="DONUT_STROKE_WIDTH"
+            :stroke-linecap="seg.round ? 'round' : 'butt'"
+            :stroke-dasharray="seg.full ? undefined : seg.dashArray"
+            :stroke-dashoffset="seg.full ? undefined : seg.dashOffset"
             transform="rotate(-90 90 90)"
             @pointerenter="hoveredId = seg.row.id"
             @pointerleave="hoveredId = ''"
@@ -224,6 +235,7 @@ onUnmounted(() => {
 
       <div class="usage-project-bars">
         <div class="usage-project-bars-head" aria-hidden="true">
+          <span>{{ t('项目') }}</span>
           <span class="usage-project-bar-values">
             <span>Token</span>
             <span>{{ t('费用') }}</span>
@@ -292,6 +304,7 @@ onUnmounted(() => {
 </template>
 
 <style>
+.usage-projects .usage-card-heading { flex-wrap: wrap; }
 .usage-project-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .usage-project-chart { display: grid; grid-template-columns: 164px minmax(0, 1fr); align-items: center; gap: 24px; }
 .usage-project-donut-wrap { position: relative; width: 164px; height: 164px; margin-inline: auto; flex: none; }
@@ -341,8 +354,8 @@ onUnmounted(() => {
 .usage-project-bar-fill[data-empty] { min-width: 0; }
 .usage-project-bar-fill i { display: block; height: 100%; min-width: 2px; }
 
-.usage-project-bars-head { display: grid; grid-template-columns: minmax(0, 168px) minmax(0, 1fr) auto; gap: 14px; margin-inline: -8px; padding: 0 8px 4px; font-size: 11px; color: var(--au-text-tertiary); }
-.usage-project-bars-head .usage-project-bar-values span { color: var(--au-text-tertiary); font-weight: 400; }
+.usage-project-bars-head { display: grid; grid-template-columns: minmax(0, 168px) minmax(0, 1fr) auto; gap: 14px; margin-inline: -8px; padding: 0 8px 4px; font-size: 11px; color: var(--au-text-secondary); }
+.usage-project-bars-head .usage-project-bar-values span { color: var(--au-text-secondary); font-weight: 400; }
 .usage-project-bars-head > .usage-project-bar-values { grid-column: 3; }
 .usage-project-bar-values { display: grid; grid-template-columns: 64px 76px 44px; justify-items: end; align-items: baseline; column-gap: 10px; white-space: nowrap; font-weight: 500; }
 .usage-project-bar-values span { text-align: right; color: var(--au-text-secondary); font-weight: 500; }

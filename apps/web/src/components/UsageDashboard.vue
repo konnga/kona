@@ -3,9 +3,10 @@ import { t, liveI18n, intlLocale } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Menu, X, ChevronDown, Check, Sparkles, Unplug, BarChart3 } from '@lucide/vue'
-import { BAlert, BButton, BDatePicker, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSkeleton, useBContext } from '@buddy-ui/vue'
+import { BAlert, BButton, BSearchField, BPopover, BChart, BScrollArea, BSegmentedControl, BSelectButton, BSkeleton, useBContext } from '@buddy-ui/vue'
 import { runtimeErrorMessage, runtimeUpdateRequired } from '@kona/shared/runtime'
 import AgentIcon from './AgentIcon.vue'
+import UsageDatePicker from './UsageDatePicker.vue'
 import UsageDistribution from './UsageDistribution.vue'
 import UsageHeatmap from './UsageHeatmap.vue'
 import UsageModelIcon from './UsageModelIcon.vue'
@@ -14,7 +15,7 @@ import UsageTrendTooltip from './UsageTrendTooltip.vue'
 import { useCurrency } from '../currency'
 import { usageDashboardLoader } from '../usage-dashboard-loader'
 import { usageAmount as amount, usageMoney as money, usageNumber as number, usageAxisNumber, usageDollars, usageUnknown, usageSparkline, usageChartColors, usageRequests, usageCacheRate, usageBreakdown } from '../usage-presentation'
-import type { CalendarValue, ChartSeries, DatePickerPreset, DateRangeValue } from '@buddy-ui/vue'
+import type { ChartSeries, DateRangeValue } from '@buddy-ui/vue'
 import type { Snapshot } from '@kona/shared/protocol'
 import type { TokenSavingsKind, TokenSavingsSummary } from '@kona/shared/orchestration'
 import { USAGE_AGENT_LABELS, canonicalUsageAgent, type UsageDashboard, type UsageQuery, type UsageDay } from '@kona/shared/usage-dashboard'
@@ -50,29 +51,10 @@ function formatSavingsMoney(usd: number): string {
 const heatmapLoading = ref(false)
 const heatmapDays = ref<UsageDay[]>([]), heatmapError = ref('')
 const selectedDate = ref(''), customRange = ref<DateRangeValue | null>(null), selectedAgents = ref<string[]>([]), selectedModel = ref(''), agentsOpen = ref(false), agentSearch = ref('')
-const desktopDatePicker = ref(typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true)
-let datePickerMedia: MediaQueryList | undefined
-function syncDatePickerLayout(event?: MediaQueryListEvent) {
-  desktopDatePicker.value = event ? event.matches : Boolean(datePickerMedia?.matches)
-}
 const hiddenSeries = ref<string[]>([])
 const externalProjects = ref<{ value: string; label: string }[]>([])
 let revision = 0, alive = true, timer: ReturnType<typeof setInterval> | undefined
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-const todayIso = computed(() => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(Date.now())
-  return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-')
-})
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  return new Date(Date.parse(`${iso}T12:00:00Z`) + deltaDays * 86400000).toISOString().slice(0, 10)
-}
-function previousMonthStart(iso: string): string {
-  const year = Number(iso.slice(0, 4))
-  const month = Number(iso.slice(5, 7))
-  const prevYear = month === 1 ? year - 1 : year
-  const prevMonth = month === 1 ? 12 : month - 1
-  return `${prevYear}-${String(prevMonth).padStart(2, '0')}-01`
-}
 const hasDateFilter = computed(() => Boolean(selectedDate.value || customRange.value))
 const activePreset = computed(() => hasDateFilter.value ? '' : days.value)
 const isSingleDay = computed(() =>
@@ -87,39 +69,6 @@ const datePickerValue = computed<DateRangeValue>(() =>
       ? { ...customRange.value }
       : { start: '', end: '' },
 )
-const datePickerIsoLabel = computed(() => {
-  const { start, end } = datePickerValue.value
-  if (!start) return undefined
-  return end && end !== start ? `${start} – ${end}` : start
-})
-const datePickerReferenceDate = computed<string | undefined>(() => {
-  const start = datePickerValue.value.start
-  if (!desktopDatePicker.value) return start || undefined
-  if (!start || start.slice(0, 7) === todayIso.value.slice(0, 7)) return previousMonthStart(todayIso.value)
-  return start
-})
-const datePresets = computed<DatePickerPreset[]>(() => {
-  const today = todayIso.value
-  const yesterday = shiftIsoDate(today, -1)
-  const utcDay = new Date(Date.parse(`${today}T12:00:00Z`)).getUTCDay()
-  const weekday = (utcDay + 6) % 7
-  const thisWeekStart = shiftIsoDate(today, -weekday)
-  const lastWeekStart = shiftIsoDate(thisWeekStart, -7)
-  const lastWeekEnd = shiftIsoDate(thisWeekStart, -1)
-  const year = Number(today.slice(0, 4))
-  const month = Number(today.slice(5, 7))
-  const thisMonthStart = `${year}-${String(month).padStart(2, '0')}-01`
-  const lastMonthStart = previousMonthStart(today)
-  const lastMonthEnd = new Date(Date.UTC(year, month - 1, 0, 12)).toISOString().slice(0, 10)
-  return [
-    { label: t('昨天'), value: { start: yesterday, end: yesterday } },
-    { label: t('本周'), value: { start: thisWeekStart, end: today } },
-    { label: t('上周'), value: { start: lastWeekStart, end: lastWeekEnd } },
-    { label: t('本月'), value: { start: thisMonthStart, end: today } },
-    { label: t('上月'), value: { start: lastMonthStart, end: lastMonthEnd } },
-    { label: t('近 {0} 天', { 0: 14 }), value: { start: shiftIsoDate(today, -13), end: today } },
-  ]
-})
 function selectPreset(next: string) {
   days.value = next
   selectedDate.value = ''
@@ -129,18 +78,9 @@ function selectHeatmapDate(next: string) {
   customRange.value = null
   selectedDate.value = selectedDate.value === next ? '' : next
 }
-function onDatePickerUpdate(value: CalendarValue) {
-  if (typeof value === 'string') return
-  if (value.start && value.end) {
-    customRange.value = { start: value.start, end: value.end }
-    selectedDate.value = ''
-  } else {
-    clearDateFilter()
-  }
-}
-function clearDateFilter() {
+function setDateRange(range: DateRangeValue | null) {
+  customRange.value = range
   selectedDate.value = ''
-  customRange.value = null
 }
 function toggleDistributionAgent(rowId: string) {
   const id = canonicalUsageAgent(rowId)
@@ -307,9 +247,6 @@ watch(() => JSON.stringify([props.snapshot.projects, props.snapshot.sessions.map
 watch(() => [props.available, props.active], () => { if (props.active && props.available) void load(true); else { revision++; loading.value = false; heatmapLoading.value = false } })
 function activate() { if (!document.hidden) void load(true) }
 onMounted(() => {
-  datePickerMedia = window.matchMedia('(min-width: 768px)')
-  syncDatePickerLayout()
-  datePickerMedia.addEventListener('change', syncDatePickerLayout)
   void load(true)
   document.addEventListener('visibilitychange', activate)
   timer = setInterval(() => { if (!document.hidden && !loading.value && !refreshing.value) void load(true) }, 60000)
@@ -319,7 +256,6 @@ onUnmounted(() => {
   revision++
   clearInterval(timer)
   document.removeEventListener('visibilitychange', activate)
-  datePickerMedia?.removeEventListener('change', syncDatePickerLayout)
 })
 </script>
 
@@ -330,26 +266,7 @@ onUnmounted(() => {
       <div class="usage-time-filters">
         <ActionButton class="mobile-only" variant="ghost" icon-only :label="t('打开会话导航')" shortcut="toggleNavigation" @click="emit('navigation')"><Menu aria-hidden="true" /></ActionButton>
         <BSegmentedControl :model-value="activePreset" :label="t('统计时间')" :options="[{ value: '1', label: t('今天') }, { value: '7', label: t('7 天') }, { value: '30', label: t('30 天') }, { value: '90', label: t('90 天') }, { value: '0', label: t('全部') }]" @update:model-value="selectPreset" />
-        <div class="usage-date-picker-wrap" :data-active="hasDateFilter || undefined">
-          <BDatePicker
-            :model-value="datePickerValue"
-            :data-iso-label="datePickerIsoLabel"
-            :label="t('自定义')"
-            hidden-label
-            mode="range"
-            commit-mode="confirm"
-            :number-of-months="desktopDatePicker ? 2 : 1"
-            v-bind="datePickerReferenceDate ? { referenceDate: datePickerReferenceDate } : {}"
-            :max="todayIso"
-            :locale="intlLocale()"
-            :presets="datePresets"
-            :placeholder="t('自定义')"
-            clearable
-            :clear-label="t('清除日期筛选')"
-            @update:model-value="onDatePickerUpdate"
-            @clear="clearDateFilter"
-          />
-        </div>
+        <UsageDatePicker :model-value="datePickerValue" :time-zone="timeZone" @update:model-value="setDateRange" />
       </div>
       <div class="usage-selects">
         <div class="usage-select-slot">
@@ -392,10 +309,12 @@ onUnmounted(() => {
           </article>
         </section>
 
-        <section class="usage-card usage-skeleton-section" aria-hidden="true">
+        <section class="usage-card usage-heatmap" aria-hidden="true">
           <div class="usage-card-heading">
             <BSkeleton shape="rectangle" class="usage-sk-heading" />
-            <BSkeleton shape="rectangle" class="usage-sk-heading-meta" />
+          </div>
+          <div class="usage-calendar-summary">
+            <BSkeleton v-for="n in 5" :key="n" shape="rectangle" class="usage-sk-stat" />
           </div>
           <BSkeleton shape="rectangle" class="usage-sk-heatmap" />
         </section>
@@ -502,8 +421,8 @@ onUnmounted(() => {
         />
 
         <section class="usage-distributions" :aria-label="t('用量分布')">
-          <UsageDistribution :title="t('工具分布')" category="Agent" :rows="data.agents" agents :selected-ids="selectedAgents" @select="toggleDistributionAgent($event.id)" />
-          <UsageDistribution :title="t('模型分布')" :category="t('模型')" :rows="data.models" :selected-ids="selectedModel ? [selectedModel] : []" @select="toggleDistributionModel($event.id)" />
+          <UsageDistribution :title="t('工具分布')" :rows="data.agents" agents :selected-ids="selectedAgents" @select="toggleDistributionAgent($event.id)" />
+          <UsageDistribution :title="t('模型分布')" :rows="data.models" :selected-ids="selectedModel ? [selectedModel] : []" @select="toggleDistributionModel($event.id)" />
         </section>
 
       </div>
@@ -547,34 +466,6 @@ onUnmounted(() => {
 .usage-agent-option > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-agent-check { width: 16px; height: 16px; flex: none; color: var(--au-accent); stroke-width: 2.5; }
 .usage-time-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.usage-date-picker-wrap {
-  flex: none;
-  --au-control-height: 32px;
-  --au-hit-height: 28px;
-  --au-control-padding: 10px;
-  --au-type-control: 12px;
-  --au-icon-size: 14px;
-}
-.usage-date-picker-wrap .au-field-frame { min-height: 32px; background: var(--au-surface); }
-.usage-date-picker-wrap[data-active] .au-field-frame {
-  background: var(--au-selection-surface);
-  --au-field-border: color-mix(in srgb, var(--au-accent) 28%, var(--au-line));
-}
-.usage-date-picker-wrap .au-date-trigger {
-  min-height: 32px;
-  padding: 4px 10px;
-  gap: 7px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.usage-date-picker-wrap .au-date-trigger [data-placeholder] { color: var(--au-text-secondary); }
-.usage-date-picker-wrap .au-date-trigger:not([data-iso-label]) { padding-inline: 8px; gap: 0; }
-.usage-date-picker-wrap .au-date-trigger:not([data-iso-label]) > span[data-placeholder] { display: none; }
-.usage-date-picker-wrap .au-date-trigger[data-iso-label] > span:not([data-placeholder]) { display: none; }
-.usage-date-picker-wrap .au-date-trigger[data-iso-label]::before { content: attr(data-iso-label); }
-.usage-date-picker-wrap .au-date-trigger svg { width: 14px; height: 14px; color: var(--au-text-secondary); }
-.usage-date-picker-wrap[data-active] .au-date-trigger svg { color: var(--au-accent); }
-.usage-date-picker-wrap .au-field-clear { min-width: 28px; min-height: 28px; }
 .usage-date-clear.au-button { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 999px; color: var(--au-text-secondary); }
 .usage-date-clear.au-button:hover { background: color-mix(in srgb, var(--au-accent) 14%, transparent); color: var(--au-text); }
 .usage-date-clear svg { width: 13px; height: 13px; }
@@ -616,13 +507,12 @@ onUnmounted(() => {
 .usage-sk-heading .au-skeleton-block { height: 16px; border-radius: 6px; }
 .usage-sk-heading-sm { width: 92px; }
 .usage-sk-heading-sm .au-skeleton-block { height: 16px; border-radius: 6px; }
-.usage-sk-heading-meta { width: 136px; }
-.usage-sk-heading-meta .au-skeleton-block { height: 14px; border-radius: 5px; }
+.usage-sk-stat .au-skeleton-block { height: 60px; border-radius: 10px; }
 .usage-sk-segment { width: 96px; }
 .usage-sk-segment .au-skeleton-block { height: 26px; border-radius: 8px; }
 .usage-sk-action { width: 48px; }
 .usage-sk-action .au-skeleton-block { height: 22px; border-radius: 6px; }
-.usage-sk-heatmap .au-skeleton-block { height: 108px; border-radius: 10px; }
+.usage-sk-heatmap .au-skeleton-block { height: 133px; border-radius: 10px; }
 .usage-sk-chart .au-skeleton-block { height: 196px; border-radius: 10px; }
 .usage-sk-project-chart { display: grid; grid-template-columns: 184px minmax(0, 1fr); align-items: center; gap: 24px; }
 .usage-sk-project-donut { width: 164px; margin-inline: auto; }
@@ -645,6 +535,9 @@ onUnmounted(() => {
 .usage-savings-item strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--au-text); }
 .usage-savings-item small { font-size: 11.5px; color: var(--au-text-tertiary); font-variant-numeric: tabular-nums; }
 .usage-savings-note { margin: 0; font-size: 11.5px; color: var(--au-text-tertiary); line-height: 1.45; }
+@container (max-width: 700px) {
+  .usage-distributions { grid-template-columns: minmax(0, 1fr); }
+}
 @container (min-width: 768px) {
   .usage-metric strong { font-size: 24px; }
   .usage-sparkline { width: 42px; }
@@ -660,7 +553,6 @@ onUnmounted(() => {
   .usage-selects > * { min-width: 0; }
   .usage-selects .au-select-button, .usage-selects [role='combobox'] { min-height: 36px; }
   .usage-dashboard .au-segment { min-height: 32px; }
-  .usage-date-picker-wrap .au-field-frame, .usage-date-picker-wrap .au-date-trigger { min-height: 32px; }
   .usage-card { padding: 14px; border-radius: 14px; }
   .usage-placeholder { min-height: 200px; padding: 36px 18px; }
   .usage-metric { padding: 13px 12px; }

@@ -30,7 +30,8 @@ const monthLabels = computed(() => {
   return weeks.value.map((week, index) => {
     if (index !== 0 && (week.id.slice(0, 7) === weeks.value[index - 1]?.id.slice(0, 7) || index - lastLabel < 3)) return ''
     lastLabel = index
-    return t('{0}月', { 0: Number(week.id.slice(5, 7)) })
+    const date = index === 0 ? props.days[0]!.id : week.id
+    return t('{0}月', { 0: Number(date.slice(5, 7)) })
   })
 })
 const summary = computed(() => {
@@ -138,9 +139,35 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 <template>
   <section ref="root" class="usage-card usage-heatmap" :aria-label="t('活跃记录')">
     <div class="usage-card-heading">
-  <h2>{{ t('活跃记录') }}<span class="usage-period">{{ t('近一年') }}</span></h2>
-  <div class="usage-calendar-intensity" aria-hidden="true"><span>{{ t('少') }}</span><i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" /><span>{{ t('多') }}</span></div>
-</div>
+      <h2>{{ t('活跃记录') }}<span class="usage-period">{{ t('近一年') }}</span></h2>
+      <div v-if="days.length && !error" class="usage-calendar-intensity" aria-hidden="true">
+        <span>{{ t('少') }}</span>
+        <i v-for="level in 5" :key="level" :style="{ background: usageActivityColor(level - 1) }" />
+        <span>{{ t('多') }}</span>
+      </div>
+    </div>
+    <dl v-if="days.length && !error" class="usage-calendar-summary">
+      <div class="usage-calendar-stat">
+        <dt>{{ t('活跃天数') }}</dt>
+        <dd><strong>{{ summary.activeCount }}</strong><span>/ {{ t('{0} 天', { 0: days.length }) }}</span></dd>
+      </div>
+      <div class="usage-calendar-stat">
+        <dt>{{ t('当前连续天数') }}</dt>
+        <dd><strong>{{ t('{0} 天', { 0: summary.currentStreak }) }}</strong></dd>
+      </div>
+      <div class="usage-calendar-stat">
+        <dt>{{ t('最长连续天数') }}</dt>
+        <dd><strong>{{ t('{0} 天', { 0: summary.maxStreak }) }}</strong><span v-if="summary.maxStreak">{{ shortDate(summary.maxStart) }} – {{ shortDate(summary.maxEnd) }}</span></dd>
+      </div>
+      <div class="usage-calendar-stat">
+        <dt>{{ t('日均') }}</dt>
+        <dd><strong>{{ summary.activeCount ? usageNumber(summary.dailyAverage) : '—' }}</strong></dd>
+      </div>
+      <div class="usage-calendar-stat">
+        <dt>{{ t('最活跃的一天') }}</dt>
+        <dd><strong>{{ summary.peakTokens ? usageNumber(summary.peakTokens) : '—' }}</strong><span v-if="summary.peakDate">{{ shortDate(summary.peakDate) }}</span></dd>
+      </div>
+    </dl>
     <p v-if="error" role="status" class="usage-empty">{{ error }}</p>
     <BSpinner v-else-if="!days.length && loading" :label="t('正在读取活跃记录')" />
     <BScrollArea v-else ref="scroll" :label="t('每日活跃用量')" orientation="horizontal" class="usage-calendar-scroll">
@@ -171,32 +198,52 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
         </template>
       </div>
     </BScrollArea>
-    <div v-if="days.length" class="usage-calendar-summary">
-      <div class="usage-calendar-stat">
-        <span class="usage-calendar-stat-label">{{ t('活跃天数') }}</span>
-        <div class="usage-calendar-stat-value"><strong>{{ summary.activeCount }}</strong><span>/ {{ t('{0} 天', { 0: days.length }) }}</span></div>
-      </div>
-      <div class="usage-calendar-stat">
-        <span class="usage-calendar-stat-label">{{ t('当前连续天数') }}</span>
-        <div class="usage-calendar-stat-value"><strong>{{ t('{0} 天', { 0: summary.currentStreak }) }}</strong></div>
-      </div>
-      <div class="usage-calendar-stat">
-        <span class="usage-calendar-stat-label">{{ t('最长连续天数') }}</span>
-        <div class="usage-calendar-stat-value"><strong>{{ t('{0} 天', { 0: summary.maxStreak }) }}</strong><span v-if="summary.maxStreak">{{ shortDate(summary.maxStart) }} – {{ shortDate(summary.maxEnd) }}</span></div>
-      </div>
-      <div class="usage-calendar-stat">
-        <span class="usage-calendar-stat-label">{{ t('日均') }}</span>
-        <div class="usage-calendar-stat-value"><strong>{{ summary.activeCount ? usageNumber(summary.dailyAverage) : '—' }}</strong></div>
-      </div>
-      <div class="usage-calendar-stat">
-        <span class="usage-calendar-stat-label">{{ t('最活跃的一天') }}</span>
-        <div class="usage-calendar-stat-value"><strong>{{ summary.peakTokens ? usageNumber(summary.peakTokens) : '—' }}</strong><span v-if="summary.peakDate">{{ shortDate(summary.peakDate) }}</span></div>
-      </div>
-    </div>
   </section>
 </template>
 
 <style>
+.usage-card.usage-heatmap { background: var(--au-bg); }
+.usage-calendar-intensity {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  color: var(--au-text-secondary);
+  font-size: 11px;
+  line-height: 14px;
+}
+.usage-calendar-intensity i { width: 8px; height: 8px; border-radius: 2px; }
+.usage-calendar-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 18px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-calendar-stat {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--au-surface-raised);
+}
+.usage-calendar-stat dt { font-size: 13px; line-height: 1.3; color: var(--au-text-secondary); }
+.usage-calendar-stat dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin: 0; line-height: 1.3; }
+.usage-calendar-stat strong { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.usage-calendar-stat dd span { font-size: 12px; color: var(--au-text-secondary); white-space: nowrap; }
+@container (560px < width <= 760px) {
+  .usage-calendar-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .usage-calendar-summary > * { grid-column: span 2; }
+  .usage-calendar-summary > :nth-child(n+4) { grid-column: span 3; }
+}
+@container (max-width: 560px) {
+  .usage-calendar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usage-calendar-summary > :nth-child(3) { grid-column: 1 / -1; }
+}
 .usage-calendar-scroll { padding: 3px; }
 .usage-calendar { display: grid; grid-template-columns: 24px repeat(var(--usage-weeks), minmax(10px, 1fr)); gap: 3px; min-width: calc(24px + var(--usage-weeks) * 13px); padding: 2px 0; }
 .usage-calendar-cell, .usage-calendar-padding { display: block; height: 12px; min-width: 0; border: 0; border-radius: 3px; padding: 0; }
@@ -205,29 +252,6 @@ onUnmounted(() => { observer?.disconnect(); window.removeEventListener('scroll',
 .usage-calendar-cell:focus-visible { outline: 2px solid var(--au-accent); outline-offset: 1px; }
 .usage-calendar-month { overflow: visible; height: 18px; white-space: nowrap; }
 .usage-calendar-month, .usage-calendar-weekday { font-size: 12px; line-height: 12px; color: var(--au-text-secondary); }
-.usage-calendar-intensity { display: flex; justify-content: flex-end; align-items: center; gap: 4px; color: var(--au-text-secondary); font-size: 12px; }
-.usage-calendar-intensity i { display: block; width: 10px; height: 10px; border-radius: 3px; }
-.usage-calendar-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 18px; font-variant-numeric: tabular-nums; }
-.usage-calendar-stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding-inline: 12px; }
-.usage-calendar-stat:first-child { padding-inline-start: 0; }
-.usage-calendar-stat:last-child { padding-inline-end: 0; }
-.usage-calendar-stat + .usage-calendar-stat { border-inline-start: 1px solid var(--au-line); }
-.usage-calendar-stat-label { font-size: 12px; line-height: 1.3; color: var(--au-text-secondary); white-space: nowrap; }
-.usage-calendar-stat-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; line-height: 1.25; }
-.usage-calendar-stat-value strong { font-size: 15px; font-weight: 650; letter-spacing: -.01em; color: var(--au-text); white-space: nowrap; }
-.usage-calendar-stat-value span { font-size: 12px; color: var(--au-text-secondary); white-space: nowrap; }
-@container (max-width: 760px) {
-  .usage-calendar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
-  .usage-calendar-stat { padding-inline: 0; }
-  .usage-calendar-stat + .usage-calendar-stat { border-inline-start: 0; }
-  .usage-calendar-stat:nth-child(even) { border-inline-start: 1px solid var(--au-line); padding-inline-start: 16px; }
-}
-@media (max-width: 767px) {
-  .usage-calendar-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
-  .usage-calendar-stat { padding-inline: 0; }
-  .usage-calendar-stat + .usage-calendar-stat { border-inline-start: 0; }
-  .usage-calendar-stat:nth-child(even) { border-inline-start: 1px solid var(--au-line); padding-inline-start: 16px; }
-}
 .usage-day-popover.au-popover { --au-popover-padding: 16px; border-radius: 14px; border: 1px solid var(--au-line); box-shadow: var(--au-shadow); font-variant-numeric: tabular-nums; }
 .usage-day-heading { margin: 0 0 13px; font-size: 13px; font-weight: 600; color: var(--au-text); }
 .usage-day-total { display: flex; align-items: baseline; gap: 7px; color: var(--au-text-secondary); font-size: 12px; }
