@@ -1,7 +1,11 @@
 allowBuilds:
   esbuild: true
   sharp: true
+# The published 0.1.7 manifest still references workspace:* for both packages.
+overrides:
+  '@buddy-ui/vue@0.1.7>@buddy-ui/core': 0.1.7
+  '@buddy-ui/vue@0.1.7>@buddy-ui/tokens': 0.1.7
 minimumReleaseAgeExclude:
-  - '@buddy-ui/core@0.1.0'
-  - '@buddy-ui/tokens@0.1.0'
-  - '@buddy-ui/vue@0.1.0'
+  - '@buddy-ui/core@0.1.7'
+  - '@buddy-ui/tokens@0.1.7'
+  - '@buddy-ui/vue@0.1.7'

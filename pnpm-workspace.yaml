@@ -3,7 +3,7 @@ packages:
   - 'packages/*'
 
 catalog:
-  '@buddy-ui/vue': ^0.1.6
+  '@buddy-ui/vue': ^0.1.7
   '@lucide/vue': 1.88.0
   '@tailwindcss/vite': ^4.3.5
   '@types/node': ^24.0.0
@@ -20,6 +20,11 @@ catalog:
   ws: ^8.23.1
   yaml: 2.9.0
   zod: ^4.6.7
+
+# The published 0.1.7 manifest still references workspace:* for both packages.
+overrides:
+  '@buddy-ui/vue@0.1.7>@buddy-ui/core': 0.1.7
+  '@buddy-ui/vue@0.1.7>@buddy-ui/tokens': 0.1.7
 
 onlyBuiltDependencies:
   - electron

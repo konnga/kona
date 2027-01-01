@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@buddy-ui/vue@0.1.7>@buddy-ui/core': 0.1.7
+  '@buddy-ui/vue@0.1.7>@buddy-ui/tokens': 0.1.7
+
 importers:
 
   .:
@@ -12,8 +16,8 @@ importers:
         specifier: ^5.1.0
         version: 5.1.4(astro@5.18.2(rollup@4.71.1)(typescript@5.9.3)(yaml@2.9.1))(rollup@4.71.1)(vue@3.5.47(typescript@5.9.3))(yaml@2.9.1)
       '@buddy-ui/vue':
-        specifier: ^0.1.0
-        version: 0.1.0(@vueuse/core@14.4.0(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
+        specifier: ^0.1.7
+        version: 0.1.7(@vueuse/core@14.4.0(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
       '@lobehub/icons-static-svg':
         specifier: 1.107.0
         version: 1.107.0
@@ -228,14 +232,14 @@ packages:
     resolution: {integrity: sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==}
     engines: {node: '>=6.9.0'}
 
-  '@buddy-ui/core@0.1.0':
-    resolution: {integrity: sha512-kL4aCA5NKLZjKENNYwrfmFhudADV3GBaSrdJKev2rbipP0xcKvrw+p8XwKzlU13J1PeJ3KbvwW9c0sI+B3gaxQ==}
+  '@buddy-ui/core@0.1.7':
+    resolution: {integrity: sha512-pIz0L2TMpw2XMM+QGV7Q2r15aaZOUqUqNcDJlAWdJ+ztSmBgwCO+Yi+JRVw5qHMSk+rvMgcQgZ2GjPkteZvVBQ==}
 
-  '@buddy-ui/tokens@0.1.0':
-    resolution: {integrity: sha512-iA4OVFR64MErFdLwoOp5lv2o1cgVWIh5l8GEErnYOFmaei1utgRX4NtWAiuJQwPpVqMi68aiqrGZfyCFcqflXw==}
+  '@buddy-ui/tokens@0.1.7':
+    resolution: {integrity: sha512-lg8MBoTrLrGKNA65ni7W95iRT8a4tYzMLM+V9XFVdTadGk32sHtfSGX8/R0Gll3ZWui0DLj73GsyzUgzrgempw==}
 
-  '@buddy-ui/vue@0.1.0':
-    resolution: {integrity: sha512-cDJ9GHpBcA24HKdcBoMcydhUsnRA6YfwhvPStzBHKTf3BUykgo2pO6v0HZhsdNO8LUdDYP8hUOEZ8jYDn9IVbQ==}
+  '@buddy-ui/vue@0.1.7':
+    resolution: {integrity: sha512-ks6lKyXVTZysffFW6EAGNxvCUEZSJuhpJM27wBpIjzcwOnpSOAYzzcn26Ty//7NlEzM0RF1b1pwfUdRtrpWXmg==}
     peerDependencies:
       vue: ^3.5.0
 
@@ -3160,14 +3164,14 @@ snapshots:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
 
-  '@buddy-ui/core@0.1.0': {}
+  '@buddy-ui/core@0.1.7': {}
 
-  '@buddy-ui/tokens@0.1.0': {}
+  '@buddy-ui/tokens@0.1.7': {}
 
-  '@buddy-ui/vue@0.1.0(@vueuse/core@14.4.0(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))':
+  '@buddy-ui/vue@0.1.7(@vueuse/core@14.4.0(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))':
     dependencies:
-      '@buddy-ui/core': 0.1.0
-      '@buddy-ui/tokens': 0.1.0
+      '@buddy-ui/core': 0.1.7
+      '@buddy-ui/tokens': 0.1.7
       '@internationalized/date': 3.12.4
       '@remixicon/vue': 4.9.0(vue@3.5.47(typescript@5.9.3))
       motion-v: 2.13.0(@vueuse/core@14.4.0(vue@3.5.47(typescript@5.9.3)))(vue@3.5.47(typescript@5.9.3))
