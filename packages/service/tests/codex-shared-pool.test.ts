@@ -9,6 +9,7 @@ import { Store } from '@kona/service/store'
 import { Manager } from '@kona/service/manager'
 import {
   canPoolCodexLaunch,
+  codexPoolArgs,
   codexPoolKey,
   CodexSharedServerPool,
 } from '@kona/service/agents/codex-shared-pool'
@@ -61,6 +62,11 @@ test('pool key ignores KONA_SESSION_ID, separates cwd/env, and excludes probes a
   assert.equal(codexPoolKey(base), codexPoolKey(same))
   assert.notEqual(codexPoolKey(base), codexPoolKey(otherCwd))
   assert.notEqual(codexPoolKey(base), codexPoolKey(otherEnv))
+  const custom = { ...base, contextWindow: '256000' }
+  assert.notEqual(codexPoolKey(custom), codexPoolKey(base))
+  assert.notEqual(codexPoolKey(custom), codexPoolKey({ ...custom, contextWindow: '131072' }))
+  assert.deepEqual(codexPoolArgs(custom), ['-c', 'model_context_window=256000', 'app-server'])
+  assert.deepEqual(codexPoolArgs(base), ['app-server'])
   assert.equal(canPoolCodexLaunch(base), true)
   assert.equal(canPoolCodexLaunch({ ...base, probe: true }), false)
   assert.equal(canPoolCodexLaunch({ ...base, mcpServer: { command: 'node', args: ['x'], env: { KONA_SESSION_ID: 's1' } } }), false)

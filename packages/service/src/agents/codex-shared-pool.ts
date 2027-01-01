@@ -36,6 +36,7 @@ export function codexPoolKey(launch: Launch): string {
   return JSON.stringify({
     command: launch.command,
     cwd: launch.cwd,
+    contextWindow: launch.contextWindow ?? null,
     isolateNativeMemory: Boolean(launch.isolateNativeMemory),
     env: envEntries,
   })
@@ -45,7 +46,9 @@ export function codexPoolArgs(launch: Launch): string[] {
   const memArgs = launch.isolateNativeMemory && !launch.probe
     ? ['-c', 'features.memories=false', '-c', 'memories.generate_memories=false', '-c', 'memories.use_memories=false']
     : []
-  return [...memArgs, 'app-server']
+  // A process-wide override keeps concurrent models out of each other's config.toml.
+  const windowArgs = launch.contextWindow ? ['-c', 'model_context_window=' + launch.contextWindow] : []
+  return [...memArgs, ...windowArgs, 'app-server']
 }
 
 function refusedServerRequest(frame: Frame): Frame {

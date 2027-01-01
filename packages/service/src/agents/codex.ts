@@ -20,6 +20,7 @@ import { codexGoal, readCodexGoal } from './codex-goal'
 import type { CodexThreadState } from '@kona/shared/native-history'
 import { activeCodexTurn, codexControlThread, initializeCodex } from './codex-control'
 import { CodexResumeBlocked, resumeCodexThread } from './codex-resume'
+import { codexPoolArgs } from './codex-shared-pool'
 
 export class CodexDriver extends Driver {
   private thread = ''
@@ -43,14 +44,12 @@ export class CodexDriver extends Driver {
   private replyEchoes = new Map<string, string>()
   private attached = false
   private readonly shared: boolean
+  get contextWindow() { return this.launch.contextWindow }
   constructor(private launch: Launch, emit: (event: DriverEvent) => void, connection?: AgentConnection, options?: { externalControl?: boolean }) {
     const mcpArgs = launch.mcpServer && !launch.probe
       ? ['-c', `mcp_servers.kona_orchestration=${JSON.stringify({ command: launch.mcpServer.command, args: launch.mcpServer.args, env: launch.mcpServer.env })}`]
       : []
-    const memArgs = launch.isolateNativeMemory && !launch.probe
-      ? ['-c', 'features.memories=false', '-c', 'memories.generate_memories=false', '-c', 'memories.use_memories=false']
-      : []
-    super(launch.command, [...mcpArgs, ...memArgs, 'app-server'], launch.cwd, emit, launch.env, connection)
+    super(launch.command, [...mcpArgs, ...codexPoolArgs(launch)], launch.cwd, emit, launch.env, connection)
     this.shared = options?.externalControl ?? !!connection
   }
   async ready(): Promise<void> {
