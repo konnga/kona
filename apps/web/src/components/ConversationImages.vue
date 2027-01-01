@@ -109,7 +109,7 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
 <style scoped>
 .conversation-images { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin: 6px 0; min-width: 0; }
 .conversation-images[data-align='end'] { justify-content: flex-end; margin: 0 0 8px; }
-.conversation-image { margin: 0; flex: none; max-width: 100%; }
+.conversation-image { margin: 0; flex: none; max-width: min(100%, 168px); }
 .image-viewer-trigger {
   display: block; padding: 0; border: 1px solid var(--au-line); border-radius: var(--au-radius-md, 10px);
   overflow: hidden; background: var(--au-surface-muted); cursor: zoom-in;
@@ -117,6 +117,6 @@ onBeforeUnmount(() => { generation++; visible = false; observer?.disconnect() })
 }
 .image-viewer-trigger:hover { border-color: var(--au-text-tertiary); box-shadow: 0 2px 8px color-mix(in srgb, #000000 10%, transparent); }
 .image-viewer-trigger:focus-visible { outline: 2px solid var(--au-accent); outline-offset: 2px; }
-.conversation-image img { display: block; height: 108px; min-width: 76px; max-width: min(100%, 168px); width: auto; object-fit: cover; }
+.conversation-image img { display: block; width: auto; height: auto; max-width: 100%; max-height: 108px; object-fit: contain; }
 .conversation-image-placeholder, .conversation-image-error { display: flex; align-items: center; gap: 8px; min-height: 76px; max-width: 220px; padding: 10px 12px; border: 1px solid var(--au-line); border-radius: var(--au-radius-md, 10px); color: var(--au-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
 </style>
