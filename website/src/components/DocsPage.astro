@@ -1,0 +1,25 @@
+---
+import { CONTENT, type Locale } from '../i18n/content'
+import { docPage, getDocs } from '../lib/docs'
+import Layout from '../layouts/Layout.astro'
+import DocsPageApp from './site/DocsPageApp.vue'
+
+interface Props { lang: Locale; slug?: string }
+const { lang, slug = '' } = Astro.props
+const t = CONTENT[lang]
+const { Content, pages, index, translations } = getDocs(lang, slug)
+const current = index === undefined ? undefined : pages[index]
+const siteTitle = 'Kona ' + t.nav.docs
+const title = current ? current.title + ' — ' + siteTitle : siteTitle
+const description = current
+  ? current.sections.map(section => section.text).join(lang === 'zh' ? '、' : ' · ')
+  : lang === 'zh'
+    ? '搜索 Kona 文档，了解如何接入 Agent、管理会话、审阅 Git 变更和配置工作区。'
+    : 'Search the Kona docs for guides to connecting agents, managing sessions, reviewing Git changes, and configuring your workspace.'
+---
+
+<Layout lang={lang} langAttr={t.langAttr} title={title} description={description} page={docPage(slug)}>
+  <DocsPageApp client:load lang={lang} page={docPage(slug)} pages={pages} index={index} translations={translations}>
+    {Content && <Content />}
+  </DocsPageApp>
+</Layout>

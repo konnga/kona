@@ -1,4 +1,5 @@
 import type { BrandKey } from '../data/brands'
+import { pageUrl } from '../utils/url'
 
 export type Locale = 'zh' | 'en'
 
@@ -39,11 +40,12 @@ export interface SiteContent {
     workflow: string
     agents: string
     faq: string
+    changelog: string
     docs: string
     download: string
     github: string
     paletteHint: string
-    menuLabel: string
+    navigationLabel: string
     languageLabel: string
     themeTitles: {
       system: string
@@ -223,11 +225,12 @@ export const CONTENT: Record<Locale, SiteContent> = {
       workflow: '审阅闭环',
       agents: '运行时',
       faq: 'FAQ',
+      changelog: '更新日志',
       docs: '文档',
       download: '下载',
       github: 'GitHub',
       paletteHint: '命令面板',
-      menuLabel: '导航菜单',
+      navigationLabel: '主导航',
       languageLabel: '切换语言',
       themeTitles: {
         system: '主题：跟随系统',
@@ -439,12 +442,12 @@ export const CONTENT: Record<Locale, SiteContent> = {
     },
     footer: {
       links: [
-        { label: '快速上手', href: `${GITHUB_REPO_URL}/blob/main/README.zh-CN.md#安装`, external: true },
-        { label: 'Agent 接入', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/agent-setup.md`, external: true },
-        { label: 'Git 工作区', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/git-workspace.md`, external: true },
-        { label: '用量看板', href: `${GITHUB_REPO_URL}/blob/main/docs/zh-CN/usage-dashboard.md`, external: true },
+        { label: '快速上手', href: pageUrl('zh', 'docs/quick-start'), external: false },
+        { label: 'Agent 接入', href: pageUrl('zh', 'docs/agent-setup'), external: false },
+        { label: 'Git 工作区', href: pageUrl('zh', 'docs/git-workspace'), external: false },
+        { label: '用量看板', href: pageUrl('zh', 'docs/usage-dashboard'), external: false },
         { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
-        { label: '版本发布', href: GITHUB_RELEASES_URL, external: true },
+        { label: '更新日志', href: pageUrl('zh', 'changelog'), external: false },
         { label: '问题反馈', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
       legal: '© 2026 Kona',
@@ -465,11 +468,12 @@ export const CONTENT: Record<Locale, SiteContent> = {
       workflow: 'Workflow',
       agents: 'Runtimes',
       faq: 'FAQ',
+      changelog: 'Changelog',
       docs: 'Docs',
       download: 'Download',
       github: 'GitHub',
       paletteHint: 'Command palette',
-      menuLabel: 'Menu',
+      navigationLabel: 'Main navigation',
       languageLabel: 'Language',
       themeTitles: {
         system: 'Theme: system',
@@ -681,12 +685,12 @@ export const CONTENT: Record<Locale, SiteContent> = {
     },
     footer: {
       links: [
-        { label: 'Quick Start', href: `${GITHUB_REPO_URL}#installation`, external: true },
-        { label: 'Agent Setup', href: `${GITHUB_REPO_URL}/blob/main/docs/agent-setup.md`, external: true },
-        { label: 'Git Workspace', href: `${GITHUB_REPO_URL}/blob/main/docs/git-workspace.md`, external: true },
-        { label: 'Usage Dashboard', href: `${GITHUB_REPO_URL}/blob/main/docs/usage-dashboard.md`, external: true },
+        { label: 'Quick Start', href: pageUrl('en', 'docs/quick-start'), external: false },
+        { label: 'Agent Setup', href: pageUrl('en', 'docs/agent-setup'), external: false },
+        { label: 'Git Workspace', href: pageUrl('en', 'docs/git-workspace'), external: false },
+        { label: 'Usage Dashboard', href: pageUrl('en', 'docs/usage-dashboard'), external: false },
         { label: 'GitHub', href: GITHUB_REPO_URL, external: true },
-        { label: 'Releases', href: GITHUB_RELEASES_URL, external: true },
+        { label: 'Changelog', href: pageUrl('en', 'changelog'), external: false },
         { label: 'Issues', href: `${GITHUB_REPO_URL}/issues`, external: true },
       ],
       legal: '© 2026 Kona',

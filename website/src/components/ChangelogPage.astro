@@ -1,0 +1,16 @@
+---
+import { CONTENT, type Locale } from '../i18n/content'
+import Layout from '../layouts/Layout.astro'
+import ChangelogPageApp from './site/ChangelogPageApp.vue'
+
+interface Props { lang: Locale }
+const { lang } = Astro.props
+const t = CONTENT[lang]
+const description = lang === 'zh'
+  ? '按版本查看 Kona 的新增功能、体验优化和问题修复。'
+  : 'Browse new features, improvements, and bug fixes in each Kona release.'
+---
+
+<Layout lang={lang} langAttr={t.langAttr} title={t.nav.changelog + ' — Kona'} description={description} page="changelog">
+  <ChangelogPageApp client:load lang={lang} />
+</Layout>

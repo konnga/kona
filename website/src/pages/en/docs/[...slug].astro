@@ -1,0 +1,8 @@
+---
+import DocsPage from '../../../components/DocsPage.astro'
+import { docPaths } from '../../../lib/docs'
+
+export const getStaticPaths = () => docPaths()
+---
+
+<DocsPage lang="en" slug={Astro.params.slug} />

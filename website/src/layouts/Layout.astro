@@ -3,20 +3,19 @@ import '@buddy-ui/vue/styles'
 import '../styles/tokens.css'
 import '../styles/global.css'
 import type { Locale } from '../i18n/content'
-import { withBase } from '../utils/url'
+import { pageUrl, withBase, type SitePage } from '../utils/url'
 
 interface Props {
   lang: Locale
   langAttr: string
   title: string
   description: string
-  page?: 'home' | 'download'
+  page?: SitePage
 }
 
 const { lang, langAttr, title, description, page = 'home' } = Astro.props
-const pagePath = page === 'download' ? 'download/' : ''
-const altZh = new URL(withBase(pagePath), Astro.site)
-const altEn = new URL(withBase(`en/${pagePath}`), Astro.site)
+const altZh = new URL(pageUrl('zh', page), Astro.site)
+const altEn = new URL(pageUrl('en', page), Astro.site)
 const canonical = lang === 'zh' ? altZh : altEn
 const iconLogo = withBase('kona-logo.png')
 const iconApple = withBase('kona-icon.png')

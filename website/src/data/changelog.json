@@ -1,0 +1,218 @@
+[
+  {
+    "version": "v0.1.6",
+    "publishedAt": "2026-12-29T16:10:32Z",
+    "zh": [
+      "### 新增功能",
+      "- 新增官网下载页，支持平台与架构选择、URL 参数记忆及发布元数据展示。",
+      "- Git 工作区新增行内评论与可配置的 Git 可执行路径，并支持按行统计的增量 diff 读取。",
+      "- 新增实时生成速度与解码采样指标，展示会话及本轮输出速度。",
+      "- 用量看板新增项目级图表并合并原生数据源清单。",
+      "### 体验优化",
+      "- Electron 打包下通过 helper 进程启动 Node 与 Git 子进程，避免依赖宿主可执行路径。",
+      "- 统一前端 tooltip 行为并移除原生 title，细化设置页、侧边栏与终端面板。",
+      "- 精简用量适配器数据源，移除 Warp、WPS Comate 与 Zed 解析器。",
+      "### 问题修复",
+      "- 移除 Agent 基准面板与 `platform.benchmarks` 接口，清理失效的平台治理数据。",
+      "- 同步更新工作区文档、实现笔记与三语文案。"
+    ],
+    "en": [
+      "### New Features",
+      "- Add a website download page with platform and architecture selection, URL parameter persistence, and release metadata.",
+      "- Add inline review comments, a configurable Git executable path, and line-stat incremental diff reads in the Git workspace.",
+      "- Measure live output speed and decode samples for session and turn-level generation rates.",
+      "- Add project-level charts to the usage dashboard and consolidate native usage sources.",
+      "### Improvements",
+      "- Spawn Node and Git child processes through the Electron helper when packaged instead of relying on host paths.",
+      "- Unify frontend tooltips by removing native title attributes, and refine Settings, sidebar, and terminal panels.",
+      "- Trim usage adapters by removing the Warp, WPS Comate, and Zed parsers.",
+      "### Bug Fixes",
+      "- Remove the Agent benchmark panel and `platform.benchmarks` RPC to drop stale platform governance data.",
+      "- Refresh workspace docs, implementation notes, and localized translations."
+    ]
+  },
+  {
+    "version": "v0.1.5",
+    "publishedAt": "2026-12-28T07:10:46Z",
+    "zh": [
+      "### 新增功能",
+      "- 用量明细支持按「全部 / 未计价 / 用量缺失」筛选记录、模型与会话分组。",
+      "- 新增 `hy4.1-flash-free`（含 `tencent/hy4.1-flash` 参考单价）、Antigravity Orchestrator 与 Gemini 4 短名的内置计价别名。",
+      "### 体验优化",
+      "- 池化复用只读 `CodexHistory` `app-server` 进程并支持空闲自动回收与异常重建，消除重复冷启开销。",
+      "- 优化设置页滚动时的悬停状态抑制与 macOS 顶部拖拽区域，终端主题卡片改为指针移动时触发预览。",
+      "- 优化用量热力图滚动监听性能并精简悬停卡片中的冗余按钮。",
+      "- 升级 `@buddy-ui/vue` 至 `0.1.4`。",
+      "### 问题修复",
+      "- 修复后台每 5 秒全项目冷启 Codex 进程引发的进程风暴与 macOS Dock 反复弹出 `exec` 图标问题，收敛为窗口聚焦时 30 秒按需轮询。",
+      "- 修复分屏会话面板在窗口隐藏或最小化时仍继续轮询原生历史的问题。",
+      "- 修复已有总量的账本补采记录被误计入「用量缺失」的问题。",
+      "- 发布流程强制校验带中英双语更新日志的 annotated tag，避免空更新日志或丢失分节标题。"
+    ],
+    "en": [
+      "### New Features",
+      "- Filter usage details by All, Unpriced, or Missing Usage across records, models, and sessions.",
+      "- Add built-in pricing aliases for `hy4.1-flash-free` (including the `tencent/hy4.1-flash` reference rate), Antigravity Orchestrator variants, and Gemini 4 short names.",
+      "### Improvements",
+      "- Pool warm read-only `CodexHistory` `app-server` processes with idle eviction and automatic crash replacement to eliminate repeated cold starts.",
+      "- Refine Settings page scroll hover suppression and macOS drag region, and trigger terminal theme previews only on pointer movement.",
+      "- Optimize usage heatmap scroll handling and remove redundant popover action buttons.",
+      "- Upgrade `@buddy-ui/vue` to `0.1.4`.",
+      "### Bug Fixes",
+      "- Fix the background Codex cold-start storm and bouncing macOS Dock `exec` icon by polling only the active project (and projects with active sessions) every 30 seconds while focused.",
+      "- Pause native history polling in split conversation panes when the window is hidden or minimized.",
+      "- Stop counting ledger fallback records with a known total token count as missing usage.",
+      "- Require annotated bilingual tag notes in release CI to prevent empty GitHub Release bodies or stripped section headings."
+    ]
+  },
+  {
+    "version": "v0.1.4",
+    "publishedAt": "2026-12-28T01:29:41Z",
+    "zh": [
+      "### 新增功能",
+      "- 会话消息中明确链接的工作目录外本地图片支持点击按需预览，经后台来源与文件安全核对（覆盖 Kona 运行记录及 ZCode / Codex 原生记录）。",
+      "- 新增图片右键菜单（查看大图、复制、保存、定位原文件、引用到对话）、多图缩略图条与加载骨架屏。",
+      "- 支持实时跟看外部 ZCode 客户端正在运行的原生会话，自动同步思考过程、工具执行与新轮次。",
+      "- 对话区域新增「回到底部」悬浮按钮。",
+      "- 支持自动发现常见桌面端客户端内置的 Agent CLI 路径，减少手动配置。",
+      "### 体验优化",
+      "- 左侧会话导航树支持分组吸顶，滚动长列表时保留当前项目与分组上下文。",
+      "- 同步工作区终端面板与全局终端停靠栏状态展示。",
+      "- 旧版后台等待升级切换时明确提示当前占用项（运行中会话、终端、用量统计等），并在旧后台已进入退出流程时自动等待完成切换。",
+      "### 问题修复",
+      "- 修复 ZCode 进行中思考标签与分屏面板的实时状态展示问题。",
+      "- 完善 GitHub Star 提示去重逻辑，避免重复触发。",
+      "- 优化原生历史读取性能并修复 Antigravity Orchestrator 变体的用量统计识别。"
+    ],
+    "en": [
+      "### New Features",
+      "- Preview locally linked images outside the workspace directory on demand inside messages after backend source and file verification (for Kona runs and ZCode / Codex native records).",
+      "- Add an image context menu (open viewer, copy, save, reveal in file manager, attach to chat), inline thumbnail strip, and loading skeletons.",
+      "- Follow external ZCode sessions live by watching the ZCode session database and syncing thinking progress, running tools, and new turns automatically.",
+      "- Add a floating scroll-to-bottom button in the conversation view.",
+      "- Automatically discover Agent CLIs bundled inside desktop client apps to reduce manual setup.",
+      "### Improvements",
+      "- Add sticky group headers in the session navigation tree to preserve project and group context while scrolling.",
+      "- Keep status consistent between the workspace terminal panel and the global terminal dock.",
+      "- Report what is keeping a previous background service busy during pending upgrades and wait automatically when it is already shutting down.",
+      "### Bug Fixes",
+      "- Fix in-progress thinking labels and split-pane live status for ZCode sessions.",
+      "- Tighten GitHub Star prompt deduplication to prevent repeat prompts.",
+      "- Improve native history loading performance and fix Antigravity Orchestrator variant usage parsing."
+    ]
+  },
+  {
+    "version": "v0.1.3",
+    "publishedAt": "2026-12-27T08:08:20Z",
+    "zh": [
+      "### 新增功能",
+      "- **执行模式随会话保存**：`默认` / `计划` / `自动` / `完全访问` 执行模式按会话持久化，重新打开会话时自动恢复，不必每次重选。",
+      "- **排队消息立即发送**：待发队列中的消息支持 `立即发送`、`立即作为插话发送`、`立即停止当前轮次并发送`，也可移回输入框继续编辑或取消排队。",
+      "- **在浏览器中预览 HTML**：对话里生成的 HTML 产物与工作区中的 HTML 文件可直接在内置浏览器标签页中打开预览。",
+      "- **GitHub Star 提示**：累计完成 3 次运行后，在空闲且没有打断输入的时刻出现一次性的 Star 提示；已登录 GitHub CLI 时可直接在应用内完成 Star，已 Star 的用户不会再看到；关闭后按 3 → 6 → 12 次运行的距离递减退避，并冷却 3 天。",
+      "### 体验优化与修复",
+      "- **窗口外观与主题同步**：原生窗口的明暗模式与背景色跟随应用内选择的主题及背景预设，切换主题时窗口底色保持一致。",
+      "- **会话轨迹预览显示轮次**：悬停左侧轨迹刻度时，预览卡片显示「当前轮次 / 总轮次」（如 `4/9`）。",
+      "- **审批与提问统一到顶部消息栏**：等待确认与提问可直接在顶部消息栏处理（前往会话 / 回答 / 允许 / 拒绝）并提示处理结果；浮动工作区、Agent 效率基准与本地用量读取状态同步做了细节调整。",
+      "- **ACP 模型校验**：Agent 模型目录中标记为禁用的选项（含分组禁用、`enabled: false`、带禁用原因）不能再被选为会话模型，并给出明确提示。",
+      "- **内置网页视图遮挡处理**：网页标签页被浮动工作区等浮层遮挡时以截图占位，避免内容透出或错位。"
+    ],
+    "en": [
+      "### New Features",
+      "- **Execution Mode Persists per Session**: The `Default` / `Plan` / `Auto` / `Full Access` execution mode is stored with each session and restored when you reopen it.",
+      "- **Send Queued Messages Now**: Queued follow-ups can be sent immediately, injected as a steer, or sent after stopping the current turn, and can be moved back to the composer or cancelled.",
+      "- **Preview HTML in the Browser**: HTML artifacts from the conversation and HTML files in the workspace open directly in an embedded browser tab.",
+      "- **GitHub Star Prompt**: After 3 completed runs, a one-time star prompt appears at a quiet moment with nothing running or being typed. With the GitHub CLI signed in you can star in-app; users who already starred never see it. Dismissing backs off 3 → 6 → 12 runs with a 3-day cooldown.",
+      "### Improvements & Fixes",
+      "- **Window Appearance Follows the Theme**: The native window's light/dark mode and background color follow the in-app theme and background preset, so the window base color stays consistent when switching themes.",
+      "- **Turn Counter in the Trail Preview**: Hovering a stop on the conversation trail now shows the hovered turn out of the total (e.g. `4/9`).",
+      "- **Approvals and Questions in the Top Message Bar**: Pending approvals and questions can be handled from the top message bar (open session / answer / allow / deny) with result feedback; the floating workspace, Agent efficiency benchmark, and local usage loading states received matching polish.",
+      "- **ACP Model Validation**: Options marked disabled in an Agent's model catalog (disabled groups, `enabled: false`, or a disabled reason) can no longer be selected as the session model, with a clear error.",
+      "- **Embedded Web View Occlusion**: When a browser tab is covered by the floating workspace or another overlay, a frozen screenshot takes its place so content does not bleed through or jump."
+    ]
+  },
+  {
+    "version": "v0.1.2",
+    "publishedAt": "2026-12-24T13:58:00Z",
+    "zh": [
+      "### 新增功能",
+      "- **对话底部实时运行状态**：为 Kona 发起的运行中会话和分屏对话新增底部实时状态行（`正在启动` / `正在执行` / `思考过程` / `正在回复` / `{Agent} 正在处理` / `正在停止` 与实时计时），并统一原生会话状态行的强调色转圈与呼吸动效，工具间隙与等待模型响应时一目了然。",
+      "- **GitHub Pull Requests 收件箱支持**：问题收件箱新增 GitHub Pull Requests 分类筛选、评论读取与直接回写评论支持（兼容 `gh` CLI 与 GitHub REST API 回退）。",
+      "### 优化与修复",
+      "- **自动更新机制升级**：支持 `If-None-Match` / `304 Not Modified` 条件请求（节省 GitHub API 限额）、窗口聚焦与系统休眠唤醒 30 分钟冷却防抖触发、1 小时后台轮询、网络波动指数退避重试，并将安装包 SHA-256 校验改为流式计算以消除大文件内存峰值。",
+      "- **Worktree 交互与提示优化**：统一侧边栏、工作总览、状态栏分支切换与新建任务中的 `worktree` 标签；清理列表提前标出「活动终端」状态并禁用清理、改用 `BAlert` 错误提示条；在 Electron preload 统一剥离 `Error invoking remote method` 内部前缀。",
+      "- **界面细节打磨**：优化任务详情页信息层级、复制目录路径交互与侧边栏项目头部悬浮样式。",
+      "- **发布流程修复**：修复 GitHub Actions 发布脚本拉取轻量 tag 导致更新日志无法读取 annotated tag 正文的问题。"
+    ],
+    "en": [
+      "### What's New",
+      "- **Live Turn Status in Conversation**: Added a live bottom status row for Kona-managed sessions and split panes (`Starting` / `Running` / `Thinking` / `Replying` / `{Agent} processing` / `Stopping` with live elapsed timer), aligned with native turn status styling and reduced-motion-safe subtle breathing animation.",
+      "- **GitHub Pull Requests in Issue Inbox**: Added GitHub Pull Requests filtering, comment reading, and posting back to PRs (via `gh` CLI with GitHub REST API fallback).",
+      "### Improvements & Fixes",
+      "- **Smarter Auto-Updater**: Added GitHub Releases ETag (`304 Not Modified`) caching, 1-hour background polling, window focus and system resume checks with 30-minute cooldown and debounce, transient failure retry backoff, and streaming SHA-256 installer verification.",
+      "- **Worktree UX & Error Cleanup**: Standardized `worktree` badges across sidebar, work overview, branch switcher, and task creation; surfaced active-terminal guards before pruning, switched error banners to `BAlert`, and stripped Electron's `Error invoking remote method` prefix centrally in preload.",
+      "- **UI Polish**: Refined Task Details hierarchy, cwd copy action, and sidebar projects header hover states.",
+      "- **Release CI Fix**: Fixed tag note extraction in `.github/workflows/release.yml` so annotated tag release notes are fetched cleanly on release runs."
+    ]
+  },
+  {
+    "version": "v0.1.1",
+    "publishedAt": "2026-12-24T00:59:38Z",
+    "zh": [
+      "### 新增功能",
+      "- **可编辑分屏 Diff**：Git 面板未暂存文本改动支持左右分屏直接编辑（基于 `@codemirror/merge`）。",
+      "- **文件浏览器复制 / 剪切 / 粘贴 / 移动**：支持工作区内文件与文件夹的复制、剪切、粘贴与移动操作，带快捷键和同名副本自动命名。",
+      "- **统一模型选择器**：重构输入框模型选择器，统一展示原生模型与自定义供应商模型，并同步处理 ACP `config_option_update`。",
+      "- **Git 分支 `worktree` 标识**：历史面板中其他 worktree 占用的分支直接以 `worktree` 徽章标识。",
+      "- **GitHub Issue 模板**：新增中英双语的缺陷反馈、功能建议与 Agent 接入表单模板。",
+      "### 问题修复与优化",
+      "- **DeepSeek Harness（DSH）**：",
+      "  - 自动合并 DSH Desktop 等 profile 中配置的 `llm-pi-ai` 自定义供应商到 ACP 会话（不修改 `~/.dsh`）。",
+      "  - 模型目录与连接探测改用临时持久化目录隔离，避免在项目下生成空白「未命名会话」。",
+      "  - 原生历史列表对齐 DSH 桌面端过滤规则，隐藏空会话与 `side` 会话；无 `session/title` 的真实会话自动回退首条用户消息作为标题。",
+      "  - 修复 ACP 启动阶段凭据加载竞态问题。",
+      "- **WorkBuddy / WorkBuddy AI 与 GUI 环境 PATH**：WorkBuddy 内置 Node CLI 改用应用内置运行时启动，并为图形化启动补齐常见工具目录（Homebrew、nvm、volta 等），修复 `env: node: No such file or directory` 报错。",
+      "- **内置终端 UTF-8 Locale**：主进程向后台透传系统语言环境，确保终端默认具备可用的 UTF-8 `LANG`。",
+      "- **交互与滚动体验**：为对话视口与代码编辑器加入同步帧虚拟滚轮处理、统一拖拽/缩放光标控制、优化变更文件树按规模自适应虚拟化，并升级 `@buddy-ui/vue` 至 `^0.1.3`。",
+      "- **工程与发版流程**：将仓库拆分为 `apps/{desktop,web}` 与 `packages/{shared,service,editor}` 的 pnpm workspace monorepo 结构；发版工作流支持直接读取 tag 中的双语更新日志并发布。"
+    ],
+    "en": [
+      "### New Features",
+      "- **Editable Split Diff**: Support side-by-side editable diff view for unstaged text changes in the Git panel, powered by `@codemirror/merge`.",
+      "- **Workspace File Operations**: Add copy, cut, paste, and move support (with keyboard shortcuts and VS Code-style duplicate naming) in the file explorer.",
+      "- **Unified Composer Model Picker**: Streamlined model selector combining native agent catalogs and custom providers, with live ACP `config_option_update` syncing.",
+      "- **Git Branch Worktree Badges**: Show clear `worktree` badges on branches checked out in other worktrees.",
+      "- **GitHub Issue Templates**: Added bilingual issue forms for bug reports, feature requests, and agent integrations.",
+      "### Bug Fixes & Improvements",
+      "- **DeepSeek Harness (DSH)**:",
+      "  - Merge custom `llm-pi-ai` providers configured in DSH Desktop/other profiles into `dsh acp` without mutating `~/.dsh`.",
+      "  - Isolate model catalog and probe checks to an ephemeral persistence directory so they no longer leave empty \"Untitled session\" entries in `~/.dsh/sessions`.",
+      "  - Align native history listing with DSH Desktop by filtering out blank and `side` sessions, and falling back to the first user message when `session/title` is absent.",
+      "  - Ensure `credentials` initializes deterministically on DSH ACP startup.",
+      "- **WorkBuddy / WorkBuddy AI & GUI PATH**: Launch WorkBuddy Node CLI scripts with Kona's bundled runtime (`ELECTRON_RUN_AS_NODE=1`) and hydrate common tool directories (Homebrew, nvm, volta, fnm, mise, etc.) to fix `env: node: No such file or directory` in GUI-launched apps.",
+      "- **Terminal UTF-8 Locale**: Propagate system locale into the background daemon and ensure a valid UTF-8 `LANG` in integrated terminals.",
+      "- **UI & Scrolling Polish**: Added frame-synchronized virtual wheel scrolling for conversations and code editors, unified drag/resize cursor management, adaptive virtualization for change file trees, and upgraded `@buddy-ui/vue` to `^0.1.3`.",
+      "- **Monorepo & Release Workflow**: Restructured the repository into a pnpm workspace monorepo (`apps/{desktop,web}`, `packages/{shared,service,editor}`) and simplified the release workflow to publish directly using tag release notes."
+    ]
+  },
+  {
+    "version": "v0.1.0",
+    "publishedAt": "2026-12-23T01:58:38Z",
+    "zh": [
+      "### 核心功能",
+      "- **多 Agent 桌面工作台**：统一驱动本机已安装的 20+ 编程 Agent CLI（深度集成 Claude Code、Codex CLI、Pi、DeepSeek Harness、Antigravity、WorkBuddy、ZCode，并原生兼容 18 个 ACP Agent），复用原生账号与会话历史，独立后台守护进程支持关窗保活。",
+      "- **分屏并行与多 Agent 协作**：单窗口支持最多 3 个会话实时分屏对照；支持按角色分工、独立 Git worktree 隔离执行、DAG 任务队列、汇总回传与一键合并分支。",
+      "- **工作区编辑、Git 与真实终端**：内置 CodeMirror 代码编辑器（默认静默自动保存、查找替换与行级引用）、行级 Diff 批注与暂存 / 3-way 冲突解决 / GitHub PR、`node-pty` 真实终端，以及隔离的内置开发预览浏览器。",
+      "- **零漂移路由、Skills / MCP 与用量统计**：按子进程隔离注入自定义模型服务（支持只读导入 `cc-switch`）不修改全局 CLI 配置；跨 Agent 同步 Skills 与 MCP；统一聚合本地日志呈现 Token 热力图、缓存命中率与费用估算。",
+      "- **应用内更新与多语言体验**：支持 macOS / Windows / Linux 后台检查更新、下载与一键替换重启，提供简体中文 / English / 日本語 / 한국어 界面。"
+    ],
+    "en": [
+      "### Highlights",
+      "- **Multi-Agent Desktop Workbench**: Drive 20+ locally installed coding Agent CLIs in one window—with deep integrations for Claude Code, Codex CLI, Pi, DeepSeek Harness, Antigravity, WorkBuddy, and ZCode plus 18 ACP-compatible agents—reusing native accounts and histories with an independent background daemon.",
+      "- **Split-Pane Parallelism & Orchestration**: Run up to 3 live agent sessions side by side, delegate subtasks in isolated Git worktrees with role presets and DAG queues, and merge branches back in one click.",
+      "- **Editor, Git Review & Real PTY**: Built-in CodeMirror editor with silent auto-save and line-range quoting, inline diff review with line-level staging, 3-way conflict resolution and GitHub PRs, persistent `node-pty` terminals, and an isolated localhost preview browser.",
+      "- **Zero-Drift Routing, Skills / MCP & Spend Analytics**: Inject custom model providers per child process (including read-only `cc-switch` imports) without mutating global CLI configs, sync Skills & MCP across agents, and track tokens, cache hits, and spend in one dashboard.",
+      "- **In-App Updates & Localization**: Automatic update checks, downloads, and seamless restarts across macOS, Windows, and Linux, with localized UI in English, 简体中文, 日本語, and 한국어."
+    ]
+  }
+]

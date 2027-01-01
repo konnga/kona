@@ -33,17 +33,14 @@ function openExternal(url: string) {
           </div>
         </div>
         <div class="final-art" aria-hidden="true">
-          <div class="art-glow" />
-          <svg class="art-orbits" viewBox="0 0 400 400" fill="none" focusable="false">
-            <circle cx="200" cy="200" r="175" />
-            <circle cx="200" cy="200" r="134" stroke-dasharray="2 7" />
-            <ellipse cx="200" cy="200" rx="188" ry="65" transform="rotate(-35 200 200)" />
-            <circle class="orbit-dot" cx="344" cy="100" r="5" />
-            <circle class="orbit-dot orbit-dot-small" cx="65" cy="312" r="3" />
-            <path class="orbit-hex" d="m70 55 14 8v16l-14 8-14-8V63Z" />
-            <path class="orbit-spark" d="M320 303v12m-6-6h12" />
-          </svg>
-          <img class="final-icon" :src="withBase('kona-logo.png')" alt="" width="192" height="192" />
+          <img
+            :src="withBase('art/terminal-garden.webp')"
+            alt=""
+            width="800"
+            height="762"
+            loading="lazy"
+            decoding="async"
+          />
         </div>
       </div>
     </section>
@@ -66,7 +63,7 @@ function openExternal(url: string) {
               :rel="link.external ? 'noopener noreferrer' : undefined"
             >
               <span>{{ link.label }}</span>
-              <ArrowUpRight :size="13" aria-hidden="true" />
+              <ArrowUpRight v-if="link.external" :size="13" aria-hidden="true" />
             </a>
           </div>
         </nav>
@@ -156,42 +153,24 @@ function openExternal(url: string) {
 
 .final-art {
   position: relative;
-  display: grid;
-  place-items: center;
+  isolation: isolate;
   width: 100%;
-  max-width: 380px;
-  aspect-ratio: 1;
+  max-width: 390px;
   justify-self: end;
 }
 
-.art-glow {
+.final-art::before {
+  content: '';
   position: absolute;
-  inset: 13%;
-  border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--atelier-accent) 17%, transparent), transparent 70%);
+  z-index: -1;
+  inset: 5% -8% -4%;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--atelier-accent) 14%, transparent), transparent 70%);
 }
 
-.art-orbits {
-  position: absolute;
-  inset: 0;
+.final-art img {
   width: 100%;
-  height: 100%;
-  stroke: var(--au-accent);
-  stroke-width: 0.8;
-  stroke-opacity: 0.2;
-}
-
-.orbit-dot { fill: var(--au-accent); fill-opacity: 0.6; stroke: none; }
-.orbit-dot-small { fill-opacity: 0.35; }
-.orbit-hex { fill: var(--au-accent-subtle); stroke-opacity: 0.35; }
-.orbit-spark { stroke-opacity: 0.5; }
-
-.final-icon {
-  position: relative;
-  width: 48%;
   height: auto;
-  filter: drop-shadow(0 18px 18px color-mix(in srgb, var(--au-accent) 17%, transparent));
-  transform: rotate(-8deg);
+  filter: drop-shadow(0 18px 22px rgb(36 28 16 / 0.16));
 }
 
 .footer-inner {
@@ -296,7 +275,7 @@ function openExternal(url: string) {
   .final-copy h2 { max-width: 12em; margin: 0 auto; font-size: 36px; }
   .final-sub { margin: 20px 0 26px; text-wrap: balance; }
   .final-cta { justify-content: center; gap: 10px; }
-  .final-art { width: 216px; }
+  .final-art { width: min(264px, 80%); }
   .footer-inner { flex-direction: column; gap: 32px; padding: 30px 0; }
   .footer-links { gap: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .footer-bottom { padding-bottom: 24px; }

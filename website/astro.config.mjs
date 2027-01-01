@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { defineConfig } from 'astro/config'
 import vue from '@astrojs/vue'
+import remarkDocs from './remark-docs.mjs'
 
 const websiteRequire = createRequire(import.meta.url)
 const vuePkgPath = websiteRequire.resolve('vue/package.json')
@@ -38,10 +39,13 @@ function singletonVueSsrPlugin() {
   }
 }
 
+const base = '/kona'
+
 export default defineConfig({
   site: 'https://konnga.github.io',
-  base: '/kona',
+  base,
   integrations: [vue()],
+  markdown: { remarkPlugins: [[remarkDocs, { base }]], syntaxHighlight: false },
   i18n: {
     defaultLocale: 'zh-cn',
     locales: ['zh-cn', 'en'],
