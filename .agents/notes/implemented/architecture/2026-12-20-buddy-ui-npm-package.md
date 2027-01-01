@@ -10,7 +10,9 @@ Status: implemented
 
 ## Decision
 
-Kona 根目录的 [package.json](../../../../package.json) 与官网的 [website/package.json](../../../../website/package.json) 改为直接依赖已发布的 npm 包 `@buddy-ui/vue`（`^0.1.0`），移除对 `../apple-ui` 的 `link:` 依赖声明以及冗余的 `@buddy-ui/core`、`@buddy-ui/tokens` 直接声明（由 `@buddy-ui/vue` 传递依赖）。
+Kona 的渲染端与编辑器通过[工作区依赖目录](../../../../pnpm-workspace.yaml)统一声明 `@buddy-ui/vue` 版本，官网在 [website/package.json](../../../../website/package.json) 中独立声明。两处均消费 npm 发布包，`@buddy-ui/core` 和 `@buddy-ui/tokens` 由 `@buddy-ui/vue` 传递引入。
+
+`@buddy-ui/vue@0.1.7` 的发布清单仍以 `workspace:*` 引用这两个包。根目录和[官网工作区](../../../../website/pnpm-workspace.yaml)的 pnpm overrides 仅对该版本指定同版 npm 依赖。升级到已修复清单的版本时可移除这两条覆盖。
 
 移除强制检查或构建相邻 `../apple-ui` 仓库的 `buddy:check`、`buddy:build`、`verify:buddy-hmr` 脚本及对应脚本文件，`build` 与 `check` 不再前置构建组件库。
 
