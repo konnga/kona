@@ -16,7 +16,7 @@ import {
 } from '../../i18n/content'
 import '../buddy/buddy-theme.css'
 import { setupScrollChoreography, setupScrollReveals } from '../../lib/motion'
-import { withBase } from '../../utils/url'
+import { pageUrl, withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
 import KonaWorkbenchApp from '../buddy/KonaWorkbenchApp.vue'
 import BlueprintCarousel from './BlueprintCarousel.vue'
@@ -92,6 +92,7 @@ const commandItems = computed<CommandItem[]>(() => {
     { id: 'act:sim-close', label: c.palette.actions.simulateClose, group: c.palette.groups.actions },
     { id: 'act:theme', label: c.palette.actions.cycleTheme, group: c.palette.groups.actions },
     { id: 'act:lang', label: c.palette.actions.switchLang, group: c.palette.groups.actions },
+    { id: 'act:docs', label: c.nav.docs, group: c.palette.groups.actions },
     { id: 'act:download', label: c.palette.actions.download, group: c.palette.groups.actions },
     { id: 'act:github', label: c.palette.actions.github, group: c.palette.groups.actions },
   ]
@@ -130,8 +131,8 @@ function handleCommandSelect(id: string) {
     cycleTheme()
   } else if (id === 'act:lang') {
     window.location.href = props.lang === 'zh' ? withBase('en/') : withBase('')
-  } else if (id === 'act:download') {
-    window.location.href = withBase(props.lang === 'zh' ? 'download/' : 'en/download/')
+  } else if (id === 'act:docs' || id === 'act:download') {
+    window.location.href = pageUrl(props.lang, id === 'act:docs' ? 'docs' : 'download')
   } else if (id === 'act:github') {
     openExternal(GITHUB_REPO_URL)
   }
@@ -220,24 +221,9 @@ onBeforeUnmount(() => {
              ACT 1: CENTERED EDITORIAL HERO + LIVE MACOS WORKBENCH STAGE
              ================================================================ -->
         <section class="hero-band">
-          <svg class="hero-hex left" viewBox="0 0 260 220" fill="none" aria-hidden="true">
-            <path
-              d="M40 20 L85 46 L85 98 L40 124 L-5 98 L-5 46 Z
-                 M130 20 L175 46 L175 98 L130 124 L85 98 L85 46 Z
-                 M85 98 L130 124 L130 176 L85 202 L40 176 L40 124 Z"
-              stroke="currentColor"
-              stroke-width="1"
-            />
-          </svg>
-          <svg class="hero-hex right" viewBox="0 0 260 220" fill="none" aria-hidden="true">
-            <path
-              d="M85 20 L130 46 L130 98 L85 124 L40 98 L40 46 Z
-                 M175 20 L220 46 L220 98 L175 124 L130 98 L130 46 Z
-                 M130 98 L175 124 L175 176 L130 202 L85 176 L85 124 Z"
-              stroke="currentColor"
-              stroke-width="1"
-            />
-          </svg>
+          <div class="hero-landscape" aria-hidden="true">
+            <img :src="withBase('art/mountain-valley.webp')" alt="" width="1536" height="1024" fetchpriority="low" decoding="async" />
+          </div>
 
           <div class="wrap-stage">
             <header class="hero-copy">
@@ -401,18 +387,33 @@ onBeforeUnmount(() => {
   background: radial-gradient(ellipse 68% 360px at 50% -60px, var(--accent-soft), transparent 72%);
 }
 
-.hero-hex {
+.hero-landscape {
   position: absolute;
-  top: 24px;
-  width: 260px;
-  height: 220px;
-  color: var(--accent);
-  opacity: 0.055;
+  inset: 0 0 auto;
+  height: min(680px, 75%);
+  mask-image: linear-gradient(#000 52%, transparent);
   pointer-events: none;
 }
 
-.hero-hex.left { left: -24px; }
-.hero-hex.right { right: -24px; }
+.hero-landscape img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 54%;
+  opacity: 0.68;
+}
+
+.hero-landscape::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 57% 78% at 50% 33%, var(--bg) 19%, transparent 100%);
+}
+
+[data-site-theme='dark'] .hero-landscape img {
+  opacity: 0.43;
+  filter: brightness(0.47) saturate(1.12);
+}
 
 .hero-copy {
   position: relative;
@@ -618,13 +619,18 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 880px) {
-  .hero-hex {
-    display: none;
+  .hero-landscape img { opacity: 0.45; }
+  .hero-landscape::after {
+    background: radial-gradient(ellipse 75% 72% at 50% 36%, var(--bg) 26%, transparent 100%);
   }
 }
 
 @media (max-width: 580px) {
   .sec-pad { padding: 68px 0; }
+  .hero-band { padding-top: 84px; }
+  .hero-landscape { height: 510px; }
+  .hero-landscape img { object-position: left bottom; }
+  .hero-copy h1 span { white-space: normal; }
   .native-grid {
     grid-template-columns: 1fr;
   }

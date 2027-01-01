@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { systemNames, type DownloadAsset } from '../../lib/downloads'
-import { withBase } from '../../utils/url'
 import PlatformIcon from './PlatformIcon.vue'
 
 defineProps<{ asset: DownloadAsset; version: string }>()
 const tilt = ref(0)
+const editions = {
+  mac: { sky: ['#ffe5a1', '#ffc03c', '#ee7613'], hills: ['#f79927', '#d06621', '#a1431d', '#582c21'] },
+  win: { sky: ['#dbf3ea', '#98cfce', '#519cac'], hills: ['#70bdbe', '#4e9ca5', '#337184', '#254555'] },
+  linux: { sky: ['#f4e1ff', '#d5b5e5', '#9d6cba'], hills: ['#b996cd', '#9470ae', '#71538e', '#4b365d'] },
+}
 
 function followPointer(event: PointerEvent) {
   if (event.pointerType !== 'mouse') return
@@ -16,9 +20,11 @@ function followPointer(event: PointerEvent) {
 
 <template>
   <div class="exhibit" aria-hidden="true" @pointermove="followPointer" @pointerleave="tilt = 0">
-    <div class="box" :style="{ '--turn': tilt + 'deg' }">
+    <div class="box" :style="{ '--turn': tilt + 'deg', '--cover-light': editions[asset.system].sky[0], '--cover-shade': editions[asset.system].sky[1] }">
       <div class="spine">
-        <img :src="withBase('kona-logo.png')" alt="" />
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" focusable="false">
+          <path d="M12 2.5l8 4.75v9.5l-8 4.75-8-4.75v-9.5Z M8 9l3 3-3 3m5 0h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
         <strong>Kona</strong>
         <span>{{ version }}</span>
       </div>
@@ -26,9 +32,9 @@ function followPointer(event: PointerEvent) {
         <svg viewBox="0 0 360 460" fill="none" focusable="false">
           <defs>
             <linearGradient id="sky" x2=".25" y2="1">
-              <stop stop-color="#ffe5a1" />
-              <stop offset=".47" stop-color="#ffc03c" />
-              <stop offset="1" stop-color="#ee7613" />
+              <stop :stop-color="editions[asset.system].sky[0]" />
+              <stop offset=".47" :stop-color="editions[asset.system].sky[1]" />
+              <stop offset="1" :stop-color="editions[asset.system].sky[2]" />
             </linearGradient>
             <path id="pine" d="M0 0 -2 8 -1 8 -4 15 -2 14 -6 22 -3 21 -8 31 -1 29 -1 34 1 34 1 29 8 31 3 21 6 22 2 14 4 15 1 8 2 8Z" />
             <pattern id="ink" width="3" height="3" patternUnits="userSpaceOnUse">
@@ -43,14 +49,17 @@ function followPointer(event: PointerEvent) {
           </g>
           <circle cx="253" cy="260" r="74" fill="#fff3ce" />
           <path d="M0 187h78m-61 7h92m-122 53h77m228-46h92m-75 7h51M120 228h96m-73 7h46" stroke="#fff1ba" stroke-width="2" opacity=".75" />
-          <path d="M-9 228C68 278 132 189 85 204S91 307 213 217" stroke="#432d1d" stroke-dasharray="4 5" stroke-width="1.6" stroke-linecap="round" />
-          <image :href="withBase('kona-logo.png')" x="207" y="183" height="54" width="54" transform="rotate(-11 234 210)" />
-          <path fill="#f79927" d="M0 273 47 250 73 261 100 254 125 265 145 256 211 280 254 268 269 273 339 237 360 240V400H0Z" />
-          <path fill="#d06621" d="M0 251 35 269 60 267 72 274 85 272 150 302 191 298 217 289 229 291 258 282 280 285 340 266 360 271V420H0Z" />
-          <path fill="#a1431d" d="M0 297 70 314 132 310 144 302 166 302 195 290 219 292 257 276 284 278 324 256 335 257 360 240V460H0Z" />
+          <g stroke="#392714" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path v-if="asset.system === 'mac'" d="M200 219Q211 210 224 218Q232 206 244 203M259 197q7-6 15-3 6-6 14-6" />
+            <path v-else-if="asset.system === 'win'" d="M236 230V200l34-6v36Zm17-33v33m-17-16h34" />
+            <path v-else d="m234 201 13 12-13 12m22 0h17" />
+          </g>
+          <path :fill="editions[asset.system].hills[0]" d="M0 273 47 250 73 261 100 254 125 265 145 256 211 280 254 268 269 273 339 237 360 240V400H0Z" />
+          <path :fill="editions[asset.system].hills[1]" d="M0 251 35 269 60 267 72 274 85 272 150 302 191 298 217 289 229 291 258 282 280 285 340 266 360 271V420H0Z" />
+          <path :fill="editions[asset.system].hills[2]" d="M0 297 70 314 132 310 144 302 166 302 195 290 219 292 257 276 284 278 324 256 335 257 360 240V460H0Z" />
           <path fill="url(#ink)" opacity=".35" d="M132 310 144 302 166 302 195 290 219 292 257 276 284 278 324 256 335 257 360 240V340H130Z" />
-          <path fill="#582c21" d="M0 272 46 281 85 303 110 310 143 313 193 331 248 332 307 360 360 360V460H0Z" />
-          <g fill="#582c21">
+          <path :fill="editions[asset.system].hills[3]" d="M0 272 46 281 85 303 110 310 143 313 193 331 248 332 307 360 360 360V460H0Z" />
+          <g :fill="editions[asset.system].hills[3]">
             <use v-for="i in 53" :key="i" href="#pine" :transform="'translate(' + (i*4-5) + ' ' + (252 + i*1.24 + i*17%11) + ') scale(.67)'" />
           </g>
           <g fill="#221e1d">
@@ -143,10 +152,10 @@ function followPointer(event: PointerEvent) {
   padding-block: 4cqw;
   gap: 5cqw;
   flex-direction: column;
-  color: #ffddb1;
+  color: var(--cover-light);
 }
-.spine img { width: 6cqw; }
-.spine strong { writing-mode: vertical-rl; font-size: 7cqw; letter-spacing: -.06em; color: #ffe1a2; }
+.spine svg { width: 5cqw; height: 5cqw; }
+.spine strong { writing-mode: vertical-rl; font-size: 7cqw; letter-spacing: -.06em; color: var(--cover-light); }
 .spine span { margin-top: auto; writing-mode: vertical-rl; font: 2.6cqw var(--font-mono); }
 .top {
   inset: 0 0 auto;
@@ -154,7 +163,7 @@ function followPointer(event: PointerEvent) {
   transform-origin: top;
   transform: translateY(calc(var(--height) / 2)) var(--pose)
     translateY(calc(var(--height) / -2)) rotateX(90deg) translateY(-100%);
-  background: linear-gradient(0deg, #ffecbe, #ffdf95 80%, #dbb975);
+  background: linear-gradient(0deg, var(--cover-light), var(--cover-shade));
   box-shadow: inset 0 0 1px 1px #ab62173a;
   border-left: 1.2cqw solid #49413a;
 }

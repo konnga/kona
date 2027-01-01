@@ -260,14 +260,6 @@ onBeforeUnmount(() => {
             @click="jumpToScene(tab.id)"
           >
             <span class="kw-pill-label">{{ isNarrow ? tab.shortLabel : tab.label }}</span>
-            <span class="kw-pill-track" aria-hidden="true">
-              <span
-                class="kw-pill-fill"
-                :style="{
-                  transform: `scaleX(${activeTab === tab.id ? sceneProgress : 0})`,
-                }"
-              />
-            </span>
           </button>
         </div>
       </div>
@@ -430,34 +422,7 @@ onBeforeUnmount(() => {
 }
 
 .kw-pill-label {
-  position: relative;
-  z-index: 1;
   white-space: nowrap;
-}
-
-.kw-pill-track {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 4px;
-  height: 2px;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-.kw-pill.active .kw-pill-track {
-  opacity: 1;
-}
-
-.kw-pill-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 99px;
-  background: var(--accent);
-  transform-origin: left center;
 }
 
 @media (max-width: 960px) {

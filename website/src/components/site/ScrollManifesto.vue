@@ -91,10 +91,6 @@ onBeforeUnmount(() => {
             {{ seg.text }}
           </span>
         </p>
-
-        <div class="manifesto-meter" aria-hidden="true">
-          <span class="manifesto-meter-fill" :style="{ transform: `scaleX(${Math.max(0.06, progress).toFixed(4)})` }" />
-        </div>
       </div>
     </div>
   </section>
@@ -141,7 +137,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 44px;
 }
 
 .manifesto-copy {
@@ -166,23 +161,6 @@ onBeforeUnmount(() => {
   color: var(--atelier-accent);
 }
 
-.manifesto-meter {
-  width: 120px;
-  height: 2px;
-  border-radius: 99px;
-  background: rgba(245, 240, 230, 0.14);
-  overflow: hidden;
-}
-
-.manifesto-meter-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 99px;
-  background: var(--atelier-accent);
-  transform-origin: left center;
-}
-
 @media (max-width: 860px) {
   .manifesto-track {
     min-height: auto;
@@ -202,10 +180,6 @@ onBeforeUnmount(() => {
   .mf-seg {
     opacity: 1 !important;
     transform: none !important;
-  }
-
-  .manifesto-meter {
-    display: none;
   }
 }
 </style>

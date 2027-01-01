@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { BButton, BProvider, BScrollArea } from '@buddy-ui/vue'
-import { ArrowUpRight, Check, ChevronDown, Download, ExternalLink, FolderOpen } from '@lucide/vue'
+import { ArrowRight, Check, ChevronDown, Download, ExternalLink, FolderOpen } from '@lucide/vue'
 import { CONTENT, GITHUB_RELEASES_URL, GITHUB_REPO_URL, type Locale } from '../../i18n/content'
 import { architectureHint, architectureLabel, DOWNLOAD_CONTENT } from '../../i18n/downloads'
 import { systemNames, formatDownloadSize, useDownloads, type DownloadArch, type DownloadSystem } from '../../lib/downloads'
+import { pageUrl } from '../../utils/url'
 import { useSiteTheme } from '../../lib/site-theme'
 import SoftwareBox from './SoftwareBox.vue'
 import PlatformIcon from './PlatformIcon.vue'
@@ -50,11 +51,10 @@ function chooseBuild(next: DownloadSystem, nextArch?: DownloadArch) {
 const steps = computed(() => t.value.steps[system.value])
 const platformHelp = computed(() => ({ mac: t.value.macHelp, win: t.value.winHelp, linux: t.value.linuxHelp })[system.value])
 const allFiles = computed(() => groups.value.flatMap(group => group.rows.flatMap(row => [row.primary, ...row.alternates])))
-const releaseUrl = computed(() => `${GITHUB_RELEASES_URL}/tag/${release.value.version}`)
+const releaseUrl = computed(() => pageUrl(props.lang, 'changelog') + '#' + release.value.version)
 const releaseDate = computed(() => release.value.publishedAt && new Intl.DateTimeFormat(CONTENT[props.lang].langAttr, {
   dateStyle: 'medium', timeZone: 'UTC',
 }).format(new Date(release.value.publishedAt)))
-const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang === 'zh' ? 'zh-CN/' : ''}agent-setup.md`)
 
 </script>
 
@@ -69,8 +69,8 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
             <div class="configuration">
               <h1 id="download-title">{{ t.title }}</h1>
               <div class="release-meta">
-                <a :href="releaseUrl" target="_blank" rel="noopener noreferrer">
-                  {{ release.version }} · {{ t.releaseNotes }}<ArrowUpRight :size="13" aria-hidden="true" />
+                <a :href="releaseUrl">
+                  {{ release.version }} · {{ t.releaseNotes }}
                 </a>
                 <time v-if="releaseDate" :datetime="release.publishedAt">{{ releaseDate }}</time>
               </div>
@@ -125,7 +125,7 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
           <section id="install" class="guide">
             <div class="section-heading">
               <h2>{{ t.install }}<span> / {{ selectedGroup.name }}</span></h2>
-              <a :href="setupUrl" target="_blank" rel="noopener noreferrer">{{ t.setupDocs }}<ArrowUpRight :size="15" aria-hidden="true" /></a>
+              <a :href="pageUrl(lang, 'docs/agent-setup')">{{ t.setupDocs }}<ArrowRight :size="15" aria-hidden="true" /></a>
             </div>
             <ol class="install-steps">
               <li v-for="(step, index) in steps" :key="step.title">
@@ -136,8 +136,12 @@ const setupUrl = computed(() => `${GITHUB_REPO_URL}/blob/main/docs/${props.lang 
             </ol>
           </section>
 
-          <details id="all-files" class="all-files">
-            <summary><FolderOpen :size="20" />{{ t.allFiles }}<span>{{ allFiles.length }}</span><ChevronDown :size="17" /></summary>
+          <details id="all-files" class="all-files" open>
+            <summary>
+              <FolderOpen :size="20" aria-hidden="true" />
+              {{ t.allFiles }}<span>{{ allFiles.length }}</span>
+              <ChevronDown :size="17" aria-hidden="true" />
+            </summary>
             <BScrollArea orientation="horizontal" :label="t.allFiles" class="files-scroll">
               <table class="files-table">
                 <thead><tr><th>{{ t.system }}</th><th>{{ t.architecture }}</th><th>{{ t.file }}</th><th>{{ t.size }}</th><th><span class="sr-only">{{ t.download }}</span></th></tr></thead>

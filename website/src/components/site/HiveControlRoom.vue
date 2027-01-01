@@ -15,8 +15,8 @@ import {
 } from '@lucide/vue'
 import type { BrandKey } from '../../data/brands'
 import type { Locale, SiteContent } from '../../i18n/content'
-import { withBase } from '../../utils/url'
 import BrandSvg from '../buddy/BrandSvg.vue'
+import DaemonGlyph from './DaemonGlyph.vue'
 import KonaMotionReel from './KonaMotionReel.vue'
 
 type HiveMode = 'reel' | 'worktree' | 'daemon' | 'handoff'
@@ -523,7 +523,7 @@ onBeforeUnmount(() => {
           <div class="daemon-capsule">
             <div class="cap-top">
               <div class="cap-icon">
-                <img :src="withBase('kona-logo.png')" alt="" width="44" height="44" />
+                <DaemonGlyph width="44" height="44" />
                 <span class="cap-pulse" />
               </div>
               <div class="cap-copy">
@@ -1076,13 +1076,6 @@ onBeforeUnmount(() => {
 .cap-icon {
   position: relative;
   flex: none;
-}
-
-.cap-icon img {
-  display: block;
-  width: 44px;
-  height: 44px;
-  object-fit: contain;
 }
 
 .cap-pulse {
