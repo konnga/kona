@@ -29,7 +29,7 @@ function changeScope(value: string) {
   if (option) emit('scope', option.value)
 }
 const repository = ref<GitRepository | null>(null), selectedRef = ref('HEAD'), branchSearch = ref('')
-const query = ref(''), path = ref(''), applied = ref({ search: '', path: '' })
+const query = ref(''), appliedSearch = ref('')
 const commits = shallowRef<GitCommit[]>([]), nextOffset = ref<number | null>(null), capped = ref(false), tracking = ref<GitLogPage['tracking']>(null)
 const selected = ref<GitCommit | null>(null), parent = ref('empty'), base = ref<GitCommit | null>(null)
 const comparison = ref<GitComparison | null>(null), preview = ref<GitHistoryPatch | null>(null), selectedPath = ref('')
@@ -46,7 +46,7 @@ const showBranchDetail = computed(() =>
     || extraWorktrees.value.length > 0
   ),
 )
-const showGraph = computed(() => !applied.value.search && !applied.value.path && commits.value.length > 0)
+const showGraph = computed(() => !appliedSearch.value && commits.value.length > 0)
 const graphLayout = computed(() => showGraph.value ? buildGitGraph(commits.value, repository.value?.head ?? null) : null)
 const commitRefs = computed(() => buildCommitRefs(repository.value))
 const repoPath = computed(() => repository.value?.root || props.session?.cwd || '')
@@ -341,7 +341,7 @@ async function load(more = false) {
   }
   error.value = ''
   try {
-    const value = await api().gitLog(id, { ref: selectedRef.value, tip: selectedTip, revision: repo.revision, offset: more ? nextOffset.value ?? 0 : 0, ...applied.value })
+    const value = await api().gitLog(id, { ref: selectedRef.value, tip: selectedTip, revision: repo.revision, offset: more ? nextOffset.value ?? 0 : 0, search: appliedSearch.value })
     if (seq !== generation) return
     commits.value = more ? [...commits.value, ...value.commits] : value.commits
     nextOffset.value = value.nextOffset
@@ -366,7 +366,7 @@ async function load(more = false) {
   }
 }
 async function chooseBranch(ref: string) { if (stale.value || ref === selectedRef.value) return; generation++; selectedRef.value = ref; await load() }
-async function filter() { if (loading.value || stale.value) return; generation++; applied.value = { search: query.value.trim(), path: path.value }; await load() }
+async function filter() { if (loading.value || stale.value) return; generation++; appliedSearch.value = query.value.trim(); await load() }
 async function inspect(commit: GitCommit) {
   selected.value = commit; parent.value = commit.parents[0] ?? 'empty'; bodyOpen.value = false
   await compare()
@@ -420,7 +420,6 @@ function swapCompare() {
   void compare()
 }
 function clearBase() { base.value = null; if (selected.value) void compare() }
-async function fileHistory() { if (!selectedPath.value) return; path.value = selectedPath.value; await filter() }
 async function check() {
   if (!props.open || !props.session || document.hidden || !repository.value?.isGit || loading.value || checking || stale.value) return
   checking = true; const seq = generation
@@ -546,7 +545,7 @@ watch([() => props.open, () => props.session?.id], () => {
   syncing.value = false
   pushOpen.value = false; pushLoading.value = false; pushState.value = null; prOpen.value = false
   actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''; notice.value = ''
-  generation++; clearSkeletonTimer(); showSkeleton.value = false; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; path.value = ''; applied.value = { search: '', path: '' }; commits.value = []; stale.value = false; error.value = ''; loading.value = false; loadingMore.value = false
+  generation++; clearSkeletonTimer(); showSkeleton.value = false; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; appliedSearch.value = ''; commits.value = []; stale.value = false; error.value = ''; loading.value = false; loadingMore.value = false
   if (props.open) void refresh()
 }, { immediate: true })
 onMounted(() => { timer = setInterval(() => void check(), 5000); window.addEventListener('focus', check) })
@@ -571,26 +570,26 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           <span v-if="repoName" class="history-repo-name" :aria-description="repoPath">{{ repoName }}</span>
         </div>
         <div class="history-toolbar-actions">
-          <BButton v-if="canQuickSwitch" variant="ghost" size="sm" :disabled="cannotWrite" @click="beginSwitch">
-            <ArrowLeftRight aria-hidden="true" />{{ t('切换分支') }}
-          </BButton>
-          <BButton v-if="canQuickDelete" variant="ghost" size="sm" class="history-danger-btn" :disabled="cannotWrite" @click="beginDelete">
-            <Trash2 aria-hidden="true" />{{ t('删除分支') }}
-          </BButton>
-          <ActionButton variant="ghost" size="sm" :label="t('同步远程最新代码')" :disabled="!canQuickSync" @click="syncRemote">
+          <ActionButton v-if="canQuickSwitch" variant="ghost" size="sm" icon-only side="bottom" :label="t('切换分支')" :disabled="cannotWrite" @click="beginSwitch">
+            <ArrowLeftRight aria-hidden="true" />
+          </ActionButton>
+          <ActionButton v-if="canQuickDelete" variant="ghost" size="sm" icon-only side="bottom" class="history-danger-btn" :label="t('删除分支')" :disabled="cannotWrite" @click="beginDelete">
+            <Trash2 aria-hidden="true" />
+          </ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only side="bottom" :label="t('同步远程最新代码')" :hint="syncing ? t('正在同步') : t('同步远程最新代码')" :disabled="!canQuickSync" @click="syncRemote">
             <BSpinner v-if="syncing" size="sm" :label="t('正在同步')" />
-            <Download v-else aria-hidden="true" />{{ syncing ? t('同步中…') : t('同步') }}
+            <Download v-else aria-hidden="true" />
           </ActionButton>
-          <ActionButton v-if="activeLocalBranch" variant="ghost" size="sm" :label="t('推送当前分支到远程')" :disabled="!canQuickPush" @click="beginQuickPush">
-            <Upload aria-hidden="true" />{{ t('推送') }}
+          <ActionButton v-if="activeLocalBranch" variant="ghost" size="sm" icon-only side="bottom" :label="t('推送当前分支到远程')" :disabled="!canQuickPush" @click="beginQuickPush">
+            <Upload aria-hidden="true" />
           </ActionButton>
-          <ActionButton v-if="activeLocalBranch && session && workspaceProjectId(session.id) === null" variant="ghost" size="sm" :label="t('创建或关联 Pull Request')" :disabled="!canQuickPr" @click="beginQuickPr">
-            <GitPullRequest aria-hidden="true" />PR
+          <ActionButton v-if="activeLocalBranch && session && workspaceProjectId(session.id) === null" variant="ghost" size="sm" icon-only side="bottom" :label="t('创建或关联 Pull Request')" :disabled="!canQuickPr" @click="beginQuickPr">
+            <GitPullRequest aria-hidden="true" />
           </ActionButton>
-          <BButton variant="ghost" size="sm" :disabled="cannotWrite || !(selected?.oid || tip || repository?.head)" @click="beginCreate">
-            <GitBranchPlus aria-hidden="true" />{{ t('新建分支') }}
-          </BButton>
-          <ActionButton variant="ghost" size="sm" icon-only :label="t('刷新历史')" :disabled="loading || actionBusy || syncing" @click="refresh">
+          <ActionButton variant="ghost" size="sm" icon-only side="bottom" :label="t('新建分支')" :disabled="cannotWrite || !(selected?.oid || tip || repository?.head)" @click="beginCreate">
+            <GitBranchPlus aria-hidden="true" />
+          </ActionButton>
+          <ActionButton variant="ghost" size="sm" icon-only side="bottom" :label="t('刷新历史')" :disabled="loading || actionBusy || syncing" @click="refresh">
             <RefreshCw aria-hidden="true" />
           </ActionButton>
         </div>
@@ -703,12 +702,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           </div>
           <div class="history-filters">
             <BSearchField v-model="query" :label="t('搜索提交说明')" hidden-label :placeholder="t('搜索提交说明')" :maxlength="200" @search="filter" />
-            <BTextField v-model="path" :label="t('历史文件路径')" hidden-label :placeholder="t('文件路径（可选）')" :maxlength="4096" @keydown.enter="filter" />
             <BButton variant="secondary" size="sm" class="history-query-btn" :disabled="loading || stale" @click="filter">{{ t('查询历史') }}</BButton>
-          </div>
-          <div v-if="applied.path" class="history-chip-bar history-file-filter">
-            <span class="muted">{{ t('文件历史：') }}<code>{{ applied.path }}</code></span>
-            <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="path = ''; filter()">{{ t('清除路径') }}</BButton>
           </div>
           <div v-if="base" class="history-chip-bar history-base">
             <div class="history-compare-route">
@@ -906,7 +900,6 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
                       <span v-if="diffCounts.deletions" class="git-deletions">−{{ diffCounts.deletions }}</span>
                     </span>
                     <div class="history-diff-actions">
-                      <BButton variant="ghost" size="sm" :disabled="loading || stale" @click="fileHistory">{{ t('此文件历史') }}</BButton>
                       <ActionButton variant="ghost" size="sm" icon-only :label="t('关闭提交详情')" @click="clearDetail">
                         <X aria-hidden="true" />
                       </ActionButton>

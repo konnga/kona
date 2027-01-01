@@ -15,7 +15,7 @@ function fixture(initial = true, sha256 = false) {
   if (initial) { writeFileSync(join(cwd, 'a.txt'), 'base\n'); git(['add', '.']); git(['commit', '-qm', 'initial']) }
   return { home, cwd, git, clean: () => rmSync(home, { recursive: true, force: true }) }
 }
-const input = (repo: GitRepository, ref = 'refs/heads/main'): GitLogInput => ({ ref, tip: ref === 'HEAD' ? repo.head! : repo.branches.find(branch => branch.ref === ref)!.oid, revision: repo.revision, offset: 0, search: '', path: '' })
+const input = (repo: GitRepository, ref = 'refs/heads/main'): GitLogInput => ({ ref, tip: ref === 'HEAD' ? repo.head! : repo.branches.find(branch => branch.ref === ref)!.oid, revision: repo.revision, offset: 0, search: '' })
 
 test('branches include remote tracking, ahead/behind and literal worktree paths without fetching', async () => {
   const f = fixture()
@@ -39,7 +39,7 @@ test('branches include remote tracking, ahead/behind and literal worktree paths 
   } finally { f.clean() }
 })
 
-test('history pagination is bound to refs, supports literal message and file filtering, and preserves metadata', async () => {
+test('history pagination is bound to refs, supports literal message filtering, and preserves metadata', async () => {
   const f = fixture()
   try {
     const tree = f.git(['rev-parse', 'HEAD^{tree}']).trim(); let tip = f.git(['rev-parse', 'HEAD']).trim()
@@ -51,7 +51,6 @@ test('history pagination is bound to refs, supports literal message and file fil
     assert.equal(new Set([...first.commits, ...second.commits].map(commit => commit.oid)).size, 63)
     const search = await gitLog(f.cwd, { ...request, search: '[literal.*]' }); assert.equal(search.commits.length, 1); assert.equal(search.commits[0]?.subject, 'change 42 [literal.*]'); assert(search.commits[0]?.body.includes('\x1e record separator data'))
     assert.equal(search.commits[0]?.author, 'History Test'); assert.equal(search.commits[0]?.email, 'test@example.invalid')
-    assert.equal((await gitLog(f.cwd, { ...request, path: 'a.txt' })).commits.length, 1)
     f.git(['commit', '--allow-empty', '-qm', 'moved'])
     await assert.rejects(() => gitLog(f.cwd, { ...request, offset: 50 }), /已变化/)
     assert.equal((await gitCommitDetail(f.cwd, first.commits[0]!.oid)).subject, 'change 61')

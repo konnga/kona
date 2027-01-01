@@ -21,7 +21,7 @@ Open **Workspace → Changes / History** or click the Git indicator in the sessi
 
 ## Branch History & Commit Comparison
 
-- **Read-only browser**: Lists local/remote branches, worktree ownership, and locally cached ahead/behind counts (no implicit `fetch`). Paginates commits in topological order (50 per page, up to 10,000) with commit-message search, single-file path history, merge-parent selection, and fixed two-commit tree diffs.
+- **Read-only browser**: Lists local/remote branches, worktree ownership, and locally cached ahead/behind counts (no implicit `fetch`). Paginates commits in topological order (50 per page, up to 10,000) with commit-message search, merge-parent selection, and fixed two-commit tree diffs.
 - **Branch actions**:
   - **Create branch**: Creates a local ref from the selected commit without switching the working tree.
   - **Safe checkout**: Requires a clean index, clean working tree, and no unsaved drafts in the same worktree; recycles idle Agent processes while keeping native session IDs and task baselines.

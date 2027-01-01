@@ -14,7 +14,7 @@ Status: implemented
 
 提交详情通过 cat-file 长度协议解析，不用可能出现在说明中的文本分隔符拆记录；读取精确 SHA-1／SHA-256 commit 对象并关闭 replace refs。保留原始父提交列表，合并提交要求选择明确父节点，浅克隆缺失对象不伪装根提交。
 
-[Buddy UI 面板](../../../../apps/web/src/components/GitHistoryPanel.vue)提供分支筛选、提交说明查询、文件路径历史和比较起点。比较使用两个具体 commit ID 的树；root 对比空版本，非 root 不接受模糊空基准。仅后台验证过的历史差异路径可以读取 patch；禁用外部 diff、textconv 和重命名推断，保持与现有提交工作区一致的差异方向。
+[Buddy UI 面板](../../../../apps/web/src/components/GitHistoryPanel.vue)提供分支筛选、提交说明查询和比较起点。比较使用两个具体 commit ID 的树；root 对比空版本，非 root 不接受模糊空基准。仅后台验证过的历史差异路径可以读取 patch；禁用外部 diff、textconv 和重命名推断，保持与现有提交工作区一致的差异方向。
 
 ## Alternatives considered
 

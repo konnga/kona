@@ -44,13 +44,20 @@ function openFile(path: string, deleted: boolean) {
           :aria-label="`${file.change === 'deleted' ? t('查看当前差异') : t('打开文件')} ${file.path}`"
           @click="openFile(file.target, file.change === 'deleted')">
           <span class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
+          <span v-if="file.counts" class="turn-change-counts" :aria-description="t('按本轮已记录的补丁统计')">
+            <span v-if="file.counts.additions" class="git-additions">+{{ file.counts.additions }}</span>
+            <span v-if="file.counts.deletions" class="git-deletions">−{{ file.counts.deletions }}</span>
+          </span>
+          <span v-else class="turn-change-kind">{{ changes[file.change] }}</span>
         </BButton>
-        <span v-else class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
-        <span v-if="file.counts" class="turn-change-counts" :aria-description="t('按本轮已记录的补丁统计')">
-          <span v-if="file.counts.additions" class="git-additions">+{{ file.counts.additions }}</span>
-          <span v-if="file.counts.deletions" class="git-deletions">−{{ file.counts.deletions }}</span>
-        </span>
-        <span v-else class="turn-change-kind">{{ changes[file.change] }}</span>
+        <template v-else>
+          <span class="turn-change-path"><span class="turn-change-directory">{{ file.directory }}</span><span class="turn-change-name">{{ file.name }}</span></span>
+          <span v-if="file.counts" class="turn-change-counts" :aria-description="t('按本轮已记录的补丁统计')">
+            <span v-if="file.counts.additions" class="git-additions">+{{ file.counts.additions }}</span>
+            <span v-if="file.counts.deletions" class="git-deletions">−{{ file.counts.deletions }}</span>
+          </span>
+          <span v-else class="turn-change-kind">{{ changes[file.change] }}</span>
+        </template>
       </li>
     </ul>
     <div v-if="remaining || summary.total > summary.files.length" class="turn-change-footer">
@@ -80,11 +87,11 @@ function openFile(path: string, deleted: boolean) {
 .turn-change-summary strong { font-size: 14px; font-weight: 600; }
 .turn-change-review { flex: none; }
 .turn-change-counts { display: inline-flex; flex: none; gap: 5px; font-variant-numeric: tabular-nums; }
-.turn-change-list { list-style: none; margin: 0; padding: 3px 10px; border-top: 1px solid var(--au-line); }
-.turn-change-row { display: flex; align-items: center; min-width: 0; gap: 8px; padding-inline-end: 2px; }
-.turn-change-file.au-button { flex: 1; min-width: 0; justify-content: flex-start; padding-inline: 2px; text-align: start; font-size: inherit; font-weight: 400; }
+.turn-change-list { list-style: none; margin: 0; padding: 4px 8px; border-top: 1px solid var(--au-line); }
+.turn-change-row { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.turn-change-file.au-button { display: flex; width: 100%; flex: 1 1 auto; min-width: 0; justify-content: flex-start; gap: 8px; padding-inline: 8px; text-align: start; font-size: inherit; font-weight: 400; }
 .turn-change-path { display: flex; flex: 1; min-width: 0; white-space: nowrap; }
-.turn-change-row > .turn-change-path { padding: 6px 2px; }
+.turn-change-row > .turn-change-path { padding: 6px 0; }
 .turn-change-directory, .turn-change-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .turn-change-directory { color: var(--au-text-secondary); }
 .turn-change-name { max-width: 100%; flex: 0 0 auto; color: var(--au-text); font-weight: 500; }

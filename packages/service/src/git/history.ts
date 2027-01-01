@@ -11,8 +11,7 @@ const git = (root: string, args: string[], input?: Buffer) => command(root, ['--
 const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 function oid(value: string) { if (!oidPattern.test(value)) throw new Error(t('提交 ID 无效，请从历史列表重新选择。')); return value }
 function utf8(bytes: Buffer): string { const text = bytes.toString('utf8'); if (!Buffer.from(text).equals(bytes)) throw new Error(t('Git 包含非 UTF-8 名称，当前历史视图无法读取。')); return text }
-function filePath(path: string, optional = false) {
-  if (optional && !path) return
+function filePath(path: string) {
   if (!path || path.length > 4096 || path.includes('\0') || isAbsolute(path) || path.split('/').some(value => !value || value === '.' || value === '..' || value.toLowerCase() === '.git')) throw new Error(t('历史文件路径无效。'))
 }
 async function root(cwd: string) { return realpath((await git(cwd, ['rev-parse', '--show-toplevel'])).toString().replace(/\n$/, '')) }
@@ -137,7 +136,6 @@ export async function gitLog(cwd: string, input: GitLogInput): Promise<GitLogPag
   } else if (input.tip) {
     oid(input.tip)
   }
-  filePath(input.path, true)
   if (!Number.isInteger(input.offset) || input.offset < 0 || input.offset > 9950 || input.search.length > 200 || /[\0\r\n]/.test(input.search)) throw new Error(t('历史查询参数无效。'))
   const repository = await gitRepository(cwd); changed(repository, input.revision)
   const branch = all ? undefined : repository.branches.find(branch => branch.ref === input.ref)
@@ -154,7 +152,7 @@ export async function gitLog(cwd: string, input: GitLogInput): Promise<GitLogPag
   const refs = all
     ? [...(repository.head ? ['HEAD'] : []), '--branches', '--remotes']
     : [input.tip!]
-  const args = ['log', '--topo-order', '--no-decorate', '--no-show-signature', '--no-renames', '--format=%H', '--max-count=51', `--skip=${input.offset}`, ...(input.search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${input.search}`] : []), ...refs, '--', ...(input.path ? [input.path] : [])]
+  const args = ['log', '--topo-order', '--no-decorate', '--no-show-signature', '--no-renames', '--format=%H', '--max-count=51', `--skip=${input.offset}`, ...(input.search ? ['--fixed-strings', '--regexp-ignore-case', `--grep=${input.search}`] : []), ...refs, '--']
   const ids = (await git(repository.root, args)).toString().trim().split('\n').filter(Boolean).map(oid)
   const trackingPromise: Promise<GitLogPage['tracking']> = !all && input.offset === 0 && branch?.upstream && branch.upstreamOid && input.tip
     ? git(repository.root, ['rev-list', '--left-right', '--count', `${input.tip}...${branch.upstreamOid}`, '--']).then(bytes => {

@@ -14,7 +14,7 @@ export interface GitCommit {
   oid: string; parents: string[]; author: string; email: string; authoredAt: number
   subject: string; body: string
 }
-export interface GitLogInput { ref: string; tip: string | null; revision: string; offset: number; search: string; path: string }
+export interface GitLogInput { ref: string; tip: string | null; revision: string; offset: number; search: string }
 export interface GitLogPage {
   commits: GitCommit[]; nextOffset: number | null; capped: boolean; tip: string | null
   tracking: { upstream: string; ahead: number; behind: number } | null
