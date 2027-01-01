@@ -262,7 +262,7 @@ const showDetailExtras = computed(() =>
 )
 const actionOpen = ref(false), actionKind = ref<GitBranchAction['kind']>('create'), branchName = ref(''), startPoint = ref(''), targetRef = ref('')
 const actionTitle = computed(() => ({ create: t('新建分支'), switch: t('切换分支'), delete: t('删除分支') })[actionKind.value])
-const plan = ref<GitBranchPlan | null>(null), actionError = ref(''), actionBusy = ref(false), notice = ref('')
+const plan = ref<GitBranchPlan | null>(null), actionError = ref(''), actionBusy = ref(false)
 const toast = useAppToast()
 const unsaved = computed(() => repository.value ? workspaceDirtyFiles(repository.value.root, props.sessions) : [])
 const syncing = ref(false)
@@ -434,16 +434,16 @@ function beginCreate() {
 async function syncRemote() {
   const id = props.session?.id
   if (!id || !canQuickSync.value) return
-  syncing.value = true; error.value = ''; notice.value = ''
+  syncing.value = true; error.value = ''
   try {
     const mode = unsaved.value.length ? 'fetch' : 'pull'
     const result = await api().gitSync(id, mode)
-    notice.value = unsaved.value.length
+    const description = unsaved.value.length
       ? t('检测到未保存文件，仅获取远程引用，未更新本地工作目录。')
       : result.message
     toast.notify({
       title: result.status === 'updated' ? t('已同步远程最新代码') : result.status === 'up-to-date' ? t('代码已是最新') : t('已获取远程最新记录'),
-      description: notice.value,
+      description,
       tone: result.status === 'diverged' || result.status === 'blocked' ? 'info' : 'success',
       duration: 4500,
     })
@@ -529,7 +529,12 @@ async function apply() {
   try {
     const result = await api().applyGitBranch(id, value.id)
     if (seq !== actionGeneration) return
-    notice.value = `${result.message} ${result.ref.replace('refs/heads/', '')} · ${result.oid.slice(0, 12)}`
+    toast.notify({
+      title: result.message,
+      description: `${result.ref.replace('refs/heads/', '')} · ${result.oid.slice(0, 12)}`,
+      tone: 'success',
+      duration: 4500,
+    })
     selectedRef.value = result.kind === 'delete' ? value.fromRef ?? 'HEAD' : result.ref; actionOpen.value = false; await refresh()
   } catch (cause) { if (seq === actionGeneration) { actionError.value = failure(cause); stale.value = true } }
   finally {
@@ -544,7 +549,7 @@ watch(actionOpen, open => { if (!open && !actionBusy.value) { actionGeneration++
 watch([() => props.open, () => props.session?.id], () => {
   syncing.value = false
   pushOpen.value = false; pushLoading.value = false; pushState.value = null; prOpen.value = false
-  actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''; notice.value = ''
+  actionGeneration++; actionOpen.value = false; actionBusy.value = false; plan.value = null; actionError.value = ''
   generation++; clearSkeletonTimer(); showSkeleton.value = false; clearDetail(); repository.value = null; selectedRef.value = 'HEAD'; base.value = null; branchSearch.value = ''; query.value = ''; appliedSearch.value = ''; commits.value = []; stale.value = false; error.value = ''; loading.value = false; loadingMore.value = false
   if (props.open) void refresh()
 }, { immediate: true })
@@ -594,8 +599,7 @@ onUnmounted(() => { generation++; actionGeneration++; clearSkeletonTimer(); clea
           </ActionButton>
         </div>
       </header>
-      <div v-if="notice || error || stale || repository?.shallow" class="history-banners">
-        <p v-if="notice" role="status" class="git-notice">{{ notice }}</p>
+      <div v-if="error || stale || repository?.shallow" class="history-banners">
         <p v-if="error" role="alert" class="inspection-error">{{ error }}</p>
         <p v-if="stale" role="status" class="muted">{{ t('分支或历史已变化，请刷新。当前比较仍绑定原提交 ID。') }}</p>
         <p v-if="repository?.shallow" class="muted">{{ t('浅克隆：仅显示本机已有历史，更早的父提交可能无法比较。') }}</p>
