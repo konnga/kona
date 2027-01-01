@@ -58,7 +58,7 @@ import { GitService } from './git'
 import * as gitWorkspace from './git/workspace'
 import type { GitPushInput, GitPushPlan } from '@kona/shared/git-push'
 import { PullRequests } from './pull-requests'
-import { SCRATCH_PROJECT_ID, isScratchProject, workspaceProjectId } from '@kona/shared/workspace'
+import { SCRATCH_PROJECT_ID, isScratchProject, parseWorktreeWorkspaceId, workspaceProjectId } from '@kona/shared/workspace'
 import type { PullRequestInput } from '@kona/shared/pull-requests'
 import { Delegations } from './delegations'
 import type { DelegateInput } from '@kona/shared/delegations'
@@ -82,6 +82,7 @@ import { linkedImageTarget, linksToImage } from './linked-images'
 import { resultArtifacts, sampleWorkspace, validResultPath } from './run-results'
 import type { ArtifactFilePreview, RunArtifact, RunEvidence, RunResults, TaskResultReceipt } from '@kona/shared/run-results'
 import { Terminals } from './terminals'
+import { PortService } from './ports'
 import { submittedReviewComment, type CodeReview, type CodeReviewInput } from '@kona/shared/code-reviews'
 import { RunActivity } from './work-activity'
 import type { WorkActivity } from '@kona/shared/work-overview'
@@ -116,6 +117,7 @@ export class Manager {
   private codexTurns = new CodexTurnControls(id => this.changed({ sessionId: id }))
   private usageDashboardService: UsageDashboardService
   readonly governance: PlatformGovernanceService
+  readonly ports: PortService
   readonly orchestration: OrchestrationService
   readonly attachedProjects: AttachedProjectsService
   readonly inbox: IssueInboxService
@@ -264,6 +266,7 @@ export class Manager {
       notifyChanged: sessionId => this.changed(sessionId ? { sessionId } : {}),
     })
     this.attachedProjects = new AttachedProjectsService(store, this.governance)
+    this.ports = new PortService(store, this.governance, this.terminalManager)
     this.inbox = new IssueInboxService(store, this.governance)
     this.remoteHosts = new RemoteHostsService(store)
     this.companion = new CompanionServer({
@@ -1404,16 +1407,20 @@ export class Manager {
       let driver = this.drivers.get(id)
       const previousMode = this.driverModes.get(id) ?? 'default'
       const modeBucket = (mode: ExecutionMode) => (mode === 'plan' || mode === 'full-access' ? mode : 'standard')
-      const modeNeedsRestart = Boolean(driver) && modeBucket(previousMode) !== modeBucket(run.executionMode) && this.store.session(id).agentId !== 'zcode'
-      if (driver && (this.staleDrivers.delete(id) || modeNeedsRestart)) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); this.driverModes.delete(id); driver = undefined }
+      const session = this.store.session(id)
+      const model = codexSelection?.model ?? session.model
+      const profileId = this.profiles.bound(id)
+      const contextWindow = session.agentId === 'codex' ? this.profiles.codexContextWindow(profileId, model) : codexSelection?.contextWindow
+      const modeNeedsRestart = Boolean(driver) && modeBucket(previousMode) !== modeBucket(run.executionMode) && session.agentId !== 'zcode'
+      const windowChanged = driver instanceof CodexDriver && driver.contextWindow !== contextWindow
+      if (driver && (this.staleDrivers.delete(id) || modeNeedsRestart || windowChanged)) { driver.dispose(); await driver.process.closed; this.drivers.delete(id); this.driverModes.delete(id); driver = undefined }
       if (!driver?.process.alive) {
-        const session = this.store.session(id)
         if (session.agentId === 'codex' && session.nativeId) {
           const thread = await this.history.use({ projectId: session.projectId, agentId: 'codex', cwd: session.cwd, profileId: this.profiles.bound(id) }, reader => reader.thread(session.nativeId!))
           if (thread.active) throw new CodexResumeBlocked('active')
           await checkInputs()
         }
-        const launchBase = await this.accounts.launch({ agentId: session.agentId, command, cwd: session.cwd, model: codexSelection?.model ?? session.model, nativeId: session.nativeId, profileId: this.profiles.bound(session.id) })
+        const launchBase = await this.accounts.launch({ agentId: session.agentId, command, cwd: session.cwd, model, nativeId: session.nativeId, profileId })
         const govSettings = this.governance.getSettings()
         const injectMcp = (govSettings.autoInjectOrchestrationMcp || this.orchestration.shouldInjectMcp(session.id)) && process.env.KONA_TEST_MODE !== '1'
         const mcpServer = injectMcp ? this.orchestration.mcpConfig() : undefined
@@ -1421,7 +1428,7 @@ export class Manager {
         const launch = {
           ...launchBase,
           ...(codexSelection?.effort ? { effort: codexSelection.effort } : {}),
-          ...(codexSelection?.contextWindow ? { contextWindow: codexSelection.contextWindow } : {}),
+          ...(contextWindow ? { contextWindow } : {}),
           env: { ...launchBase.env, KONA_HOME: this.store.home, KONA_SESSION_ID: session.id },
           ...(mcpServer ? { mcpServer: { ...mcpServer, env: { ...mcpServer.env, KONA_SESSION_ID: session.id } } } : {}),
           ...(extraDirs.length ? { extraDirs } : {}),
@@ -1869,7 +1876,11 @@ export class Manager {
   }
   terminals(id?: string) {
     if (!id) return this.terminalManager.list()
-    if (id !== GLOBAL_TERMINAL_SESSION_ID) this.store.workspace(id)
+    if (id !== GLOBAL_TERMINAL_SESSION_ID) {
+      const wt = parseWorktreeWorkspaceId(id)
+      if (wt) this.store.project(wt.projectId)
+      else this.store.workspace(id)
+    }
     return this.terminalManager.list(id)
   }
   async openTerminal(id: string, requestId: string, cols: number, rows: number) {
@@ -1881,6 +1892,19 @@ export class Manager {
       try {
         if (this.closing) throw new Error(t('后台正在退出。'))
         return await this.terminalManager.open(id, requestId, cwd, cwd, cols, rows, customShell)
+      } finally { this.terminalStarting--; this.changed({}) }
+    }
+    const wt = parseWorktreeWorkspaceId(id)
+    if (wt) {
+      this.store.project(wt.projectId)
+      this.terminalStarting++
+      try {
+        const targetPath = await this.ports.resolveWorktreePathByWorkspaceId(id, wt.projectId)
+        if (!targetPath) throw new Error(t('未找到对应的 Worktree。'))
+        const root = await gitWorkspace.gitRoot(targetPath)
+        const scope = root ?? targetPath
+        if (this.closing) throw new Error(t('后台正在退出。'))
+        return await this.terminalManager.open(id, requestId, targetPath, scope, cols, rows, customShell)
       } finally { this.terminalStarting--; this.changed({}) }
     }
     const session = this.store.workspace(id)

@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import type { AgentId, AgentInfo, SessionState } from './protocol'
+import type { CustomLaunchCommand } from './ports'
 import { MODEL_CATALOG_AGENTS } from './agent-models'
 import { NATIVE_HISTORY_AGENTS } from './native-history'
 
@@ -114,6 +115,7 @@ export interface PlatformSettings {
   webhook: WebhookSettings
   scheduledJobs: ScheduledJob[]
   worktreeConfigs: Record<string, ProjectWorktreeConfig>
+  projectLaunchCommands: Record<string, CustomLaunchCommand[]>
   autoReview: AutoReviewConfig
   autoInjectOrchestrationMcp: boolean
   autoFailoverProfile: boolean
@@ -125,6 +127,7 @@ export interface PlatformSettings {
 }
 
 export interface WorktreeRecord {
+  workspaceId?: string
   path: string
   branch: string
   commit: string
@@ -276,6 +279,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   },
   scheduledJobs: [],
   worktreeConfigs: {},
+  projectLaunchCommands: {},
   autoReview: {
     enabled: false,
     reviewerAgentId: '',
@@ -381,7 +385,7 @@ export interface PlatformBridge {
   platformTestWebhook(url: string): Promise<{ ok: boolean; message: string }>
   platformRunGates(sessionId: string): Promise<VerificationGateRun[]>
   platformGateRuns(sessionId: string): Promise<VerificationGateRun[]>
-  platformWorktrees(): Promise<WorktreeRecord[]>
+  platformWorktrees(includeStatus?: boolean): Promise<WorktreeRecord[]>
   platformPruneWorktree(projectId: string, path: string, deleteBranch: boolean): Promise<WorktreeCleanupResult>
   platformIntegrateSubtask(parentTaskId: string, childTaskId: string, mode: 'cherry-pick' | 'merge'): Promise<IntegrateSubtaskResult>
   platformCompares(): Promise<CompareRun[]>

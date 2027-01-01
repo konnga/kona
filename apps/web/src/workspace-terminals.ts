@@ -1,7 +1,10 @@
 import { t } from './i18n'
 import type { TerminalBridge, TerminalInfo } from '@kona/shared/terminal'
-import type { Project } from '@kona/shared/protocol'
+import type { Project, Session } from '@kona/shared/protocol'
+import type { WorktreeRecord } from '@kona/shared/platform-governance'
+import { worktreeSemanticLabel } from '@kona/shared/ports'
 import { isScratchProject } from '@kona/shared/workspace'
+import { workspaceFolderName } from './workspace-tabs'
 
 // Show only as much of the parent path as needed to distinguish project names.
 export function terminalProjectLabels(projects: readonly Project[]) {
@@ -27,6 +30,56 @@ export function terminalProjectLabels(projects: readonly Project[]) {
     result.set(project.id, { ...project, label })
   }
   return result
+}
+
+function normalizeSlashPath(value: string): string {
+  return value.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function truncateLabel(text: string, maxChars = 26): string {
+  const clean = text.trim()
+  if (clean.length <= maxChars) return clean
+  return clean.slice(0, maxChars - 1).trimEnd() + '…'
+}
+
+export function resolveTerminalPaneTitle(input: {
+  sessionId: string
+  cwd: string
+  session?: Pick<Session, 'id' | 'title' | 'cwd' | 'worktree'> | undefined
+  worktree?: Pick<WorktreeRecord, 'path' | 'branch' | 'sessionTitle' | 'isMain'> | undefined
+  fallbackLabel?: string | undefined
+}): string {
+  const fallback = input.fallbackLabel ?? t('终端')
+  const rawCwd = input.cwd || input.session?.cwd || input.worktree?.path || ''
+  if (!rawCwd) return fallback
+
+  const isWorktree = Boolean((input.worktree && !input.worktree.isMain) || input.session?.worktree)
+  if (!isWorktree) {
+    return workspaceFolderName(rawCwd) || fallback
+  }
+
+  const rootPath = input.worktree?.path || input.session?.cwd || rawCwd
+  const normRoot = normalizeSlashPath(rootPath)
+  const normCurrent = normalizeSlashPath(rawCwd)
+
+  // If the user explicitly cd'd outside the worktree root altogether, reflect actual folder.
+  if (normRoot && normCurrent && normCurrent !== normRoot && !normCurrent.startsWith(normRoot + '/')) {
+    return workspaceFolderName(rawCwd) || fallback
+  }
+
+  const baseTitle = truncateLabel(worktreeSemanticLabel({
+    cwd: rootPath,
+    branch: input.worktree?.branch,
+    sessionTitle: input.session?.title ?? input.worktree?.sessionTitle,
+    isMain: false,
+  }))
+
+  if (normRoot && normCurrent && normCurrent.startsWith(normRoot + '/')) {
+    const subFolder = workspaceFolderName(rawCwd)
+    return subFolder ? `${baseTitle}/${subFolder}` : baseTitle
+  }
+
+  return baseTitle || workspaceFolderName(rawCwd) || fallback
 }
 
 export type WorkspaceTerminalState =

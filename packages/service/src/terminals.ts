@@ -17,7 +17,7 @@ import serialize from '@xterm/addon-serialize'
 const ptyRequire = createRequire(import.meta.url)
 const MAX_BUFFER = 512 * 1024
 interface Entry {
-  info: TerminalInfo; scope: string; child: ChildProcess; terminal: HeadlessTerminal | null; serializer: Serializer | null
+  info: TerminalInfo; scope: string; child: ChildProcess; ptyPid: number | null; terminal: HeadlessTerminal | null; serializer: Serializer | null
   snapshot: string | null; explicitlyClosed: boolean
   ready: Promise<void>; closed: Promise<void>; sequence: number; resetAfter: number
   chunks: { sequence: number; data: string }[]; chars: number; parsed: Promise<void>
@@ -140,6 +140,11 @@ export class Terminals {
   constructor(private changed: () => void, private emitData?: (event: TerminalStreamEvent) => void) {}
   list(sessionId?: string): TerminalInfo[] { return [...this.entries.values()].filter(entry => !sessionId || entry.info.sessionId === sessionId).map(entry => ({ ...entry.info })) }
   activeCount(): number { return [...this.entries.values()].filter(entry => entry.info.state !== 'exited').length }
+  activePtyEntries(): Array<{ id: string; sessionId: string; cwd: string; scope: string; ptyPid: number | null }> {
+    return [...this.entries.values()]
+      .filter(entry => entry.info.state === 'running')
+      .map(entry => ({ id: entry.info.id, sessionId: entry.info.sessionId, cwd: entry.info.cwd, scope: entry.scope, ptyPid: entry.ptyPid }))
+  }
   hasWorkspace(cwd: string): boolean { return [...this.entries.values()].some(entry => entry.info.state !== 'exited' && (within(entry.scope, cwd) || within(cwd, entry.scope))) }
   hasSession(id: string): boolean { return this.list(id).some(info => info.state !== 'exited') }
   private entry(sessionId: string, id: string): Entry {
@@ -162,7 +167,7 @@ export class Terminals {
     const child = spawn(nodeExecPath(), ['-e', TERMINAL_HOST_SOURCE], { env: hostEnv, cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
     let readyResolve!: () => void, readyReject!: (error: Error) => void, closeResolve!: () => void
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject }), closed = new Promise<void>(resolve => { closeResolve = resolve })
-    const entry: Entry = { info, scope, child, terminal, serializer, snapshot: null, explicitlyClosed: false, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
+    const entry: Entry = { info, scope, child, ptyPid: null, terminal, serializer, snapshot: null, explicitlyClosed: false, ready, closed, sequence: 0, resetAfter: 0, chunks: [], chars: 0, parsed: Promise.resolve(), pending: new Map(), inputs: new Map(), inputChars: 0 }
     this.entries.set(id, entry); this.requests.set(requestId, id)
     if (this.requests.size > 200) this.requests.delete(this.requests.keys().next().value!)
     const timer = setTimeout(() => { readyReject(new Error(t('终端启动超时。'))); void this.close(sessionId, id) }, 10000)
@@ -190,8 +195,8 @@ export class Terminals {
       this.emitData?.({ sessionId: entry.info.sessionId, terminalId: id, sequence: entry.sequence, data: '', terminal: { ...entry.info } })
     }
     child.on('error', () => finish(null)); child.on('close', code => finish(code))
-    child.on('message', (message: { type: string; data?: string; id?: string; error?: string; message?: string; exitCode?: number }) => {
-      if (message.type === 'ready') { clearTimeout(timer); readyResolve(); this.changed() }
+    child.on('message', (message: { type: string; data?: string; id?: string; error?: string; message?: string; exitCode?: number; pid?: number }) => {
+      if (message.type === 'ready') { if (typeof message.pid === 'number' && message.pid > 0) entry.ptyPid = message.pid; clearTimeout(timer); readyResolve(); this.changed() }
       else if (message.type === 'fault') readyReject(new Error(message.message ?? t('终端启动失败。')))
       else if (message.type === 'exit') { entry.info.exitCode = message.exitCode ?? null }
       else if (message.type === 'data' && typeof message.data === 'string') {

@@ -37,11 +37,18 @@ The right-hand workspace hosts up to 24 universal tabs per session. Click `+` to
 
 Real `node-pty` + `xterm.js` shells (up to 3 per workspace, 8 app-wide) in workspace tabs or the bottom dock, with split panes (`⌘D`), history search (`⌘F`), clear (`⌘K`), OSC 7 live working-directory sync, and clickable file/URL links.
 
-Use the arrow beside a terminal tab in the bottom dock to switch to an open terminal. Choose a project marked with **+** to open a terminal in its root directory. Your conversation stays in place and background processes keep running.
+Use the arrow beside a terminal tab in the bottom dock to switch to an open terminal, open an active Git worktree, or choose a project marked with **+** to open a terminal in its root directory. Worktree terminal tabs automatically display the session title or semantic branch name instead of raw worktree hash directories. Your conversation stays in place and background processes keep running.
 
 - **Daemon persistence**: Background PTYs survive tab switches, pane collapse, and window closes with a 1,000-line screen buffer; output stays in daemon memory and is never written to SQLite.
 - **Non-blocking & independent**: Runs as a manual local shell alongside active Agents, file edits, and Git writes (checked only before deleting a Git worktree), outside Agent tool approvals.
 - **Platform support**: Verified end-to-end on macOS arm64; Linux (Bash/Zsh) and Windows (Git Bash → PowerShell → `cmd.exe`) adapters are implemented and pending native desktop verification.
+
+## Port Manager & Worktree Quick Launch
+
+The **Ports** popover in the bottom-right status bar tracks active local TCP ports and launches dev servers across Git worktrees:
+
+- **Port attribution & controls**: Displays ports spawned inside Kona terminals or matching registered project and worktree directories by default (with a toggle for all local user listening ports). Copy `http://localhost:<port>`, preview in the built-in browser or system browser, jump to the owning terminal tab, or stop the foreground server process group while keeping the interactive shell alive. With the Cloudflare plugin, expand the Vite entry to see its callback, worker and inspector ports. A Node.js inspector with a single service entry is grouped the same way. The status count, launch badges and takeover menu include only top-level ports.
+- **Worktree quick launch & conflict takeover**: Automatically detects `package.json` scripts (`pnpm`, `yarn`, `bun`, `npm`) alongside per-project custom launch commands. Launch directly into an idle or new built-in terminal for any worktree, take over ports occupied by sibling worktrees in one click, or select **Auto-assign port** to run multiple previews. Kona passes a free port through the `PORT` environment variable. The launch script must read this variable to use the assigned port.
 
 ## Built-in Browser
 

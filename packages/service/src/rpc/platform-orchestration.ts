@@ -11,8 +11,24 @@ export function registerPlatformOrchestrationRoutes(router: RpcRouter): void {
     .add('platform.webhook-test', z.object({ method: z.literal('platform.webhook-test'), url: z.string().min(1).max(2000) }).strict(), (p, { manager }) => manager.governance.testWebhook(p.url))
     .add('platform.gates-run', z.object({ method: z.literal('platform.gates-run'), sessionId: short }).strict(), (p, { manager }) => manager.governance.runGates(p.sessionId, false))
     .add('platform.gates-list', z.object({ method: z.literal('platform.gates-list'), sessionId: short }).strict(), (p, { manager }) => manager.governance.getGateRuns(p.sessionId))
-    .add('platform.worktrees', z.object({ method: z.literal('platform.worktrees') }).strict(), (_p, { manager }) => manager.governance.listWorktrees())
+    .add('platform.worktrees', z.object({ method: z.literal('platform.worktrees'), includeStatus: z.boolean().optional() }).strict(), (p, { manager }) => manager.governance.listWorktrees(p.includeStatus !== undefined ? { includeStatus: p.includeStatus } : undefined))
     .add('platform.worktree-prune', z.object({ method: z.literal('platform.worktree-prune'), projectId: short, path: z.string().min(1).max(4096), deleteBranch: z.boolean() }).strict(), (p, { manager }) => manager.governance.pruneWorktree(p.projectId, p.path, p.deleteBranch))
+    .add('ports.snapshot', z.object({ method: z.literal('ports.snapshot'), scope: z.enum(['project', 'all']).optional() }).strict(), (p, { manager }) => manager.ports.snapshot(p.scope ?? 'project'))
+    .add('ports.targets', z.object({ method: z.literal('ports.targets'), projectId: short.optional() }).strict(), (p, { manager }) => manager.ports.launchTargets(p.projectId))
+    .add('ports.stop', z.object({ method: z.literal('ports.stop'), port: z.number().int().min(1).max(65535), pid: z.number().int().min(2).max(2147483647) }).strict(), (p, { manager }) => manager.ports.stopListeningPort(p.port, p.pid))
+    .add('ports.prepare-launch', z.object({
+      method: z.literal('ports.prepare-launch'),
+      input: z.object({
+        workspaceId: short,
+        command: z.string().min(1).max(600),
+        autoPort: z.boolean().optional(),
+        preferredPort: z.number().int().min(1024).max(65535).optional(),
+        takeover: z.object({
+          port: z.number().int().min(1).max(65535),
+          pid: z.number().int().min(2).max(2147483647),
+        }).strict().optional(),
+      }).strict(),
+    }).strict(), (p, { manager }) => manager.ports.prepareLaunchCommand(p.input))
     .add('platform.integrate-subtask', z.object({ method: z.literal('platform.integrate-subtask'), parentTaskId: short, childTaskId: short, mode: z.enum(['cherry-pick', 'merge']) }).strict(), (p, { manager }) => manager.governance.integrateSubtask(p.parentTaskId, p.childTaskId, p.mode))
     .add('platform.compares', z.object({ method: z.literal('platform.compares') }).strict(), (_p, { manager }) => manager.governance.listCompares())
     .add('platform.compare-create', z.object({

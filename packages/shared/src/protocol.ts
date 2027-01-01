@@ -91,9 +91,10 @@ import type { AgentInstructionsBridge } from './agent-instructions'
 import type { RunResultsBridge } from './run-results'
 import type { SessionMetricsBridge } from './session-metrics'
 import type { PlatformBridge } from './platform-governance'
+import type { PortManagerBridge } from './ports'
 import type { OrchestrationBridge } from './orchestration'
 import type { Phase3Bridge } from './phase3'
-export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, PlatformBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, AgentInstructionsBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
+export interface RuntimeBridge extends Phase3Bridge, OrchestrationBridge, PlatformBridge, PortManagerBridge, SessionMetricsBridge, RunResultsBridge, CapabilityManagementBridge, AgentInstructionsBridge, McpConfigurationBridge, AgentCapabilitiesBridge, TaskPresetBridge, TaskQueueBridge, DelegationBridge, PullRequestBridge, GitPushBridge, GitRemoteBridge, GitOperationBridge, GitConflictBridge, GitBridge, GitHistoryBridge, GitBranchBridge, TaskBridge, FileBridge, TerminalBridge {
   nativeSessions(input: NativeListInput): Promise<NativeThreadPage>
   nativeHistory(input: NativeReadInput): Promise<NativeHistoryPage>
   nativeItem(input: import('./native-history').NativeItemInput): Promise<ChatItem>

@@ -28,6 +28,8 @@ import {
   type WorktreeCleanupResult,
   type WorktreeRecord,
 } from '@kona/shared/platform-governance'
+import type { CustomLaunchCommand } from '@kona/shared/ports'
+import { projectWorkspace, worktreeWorkspaceId } from '@kona/shared/workspace'
 import { git } from './git/command'
 import { changes } from './workspace'
 import { parseWorktreeInclude, prepareWorktreeEnvironment, type WorktreeSetupOutcome } from './worktree-setup'
@@ -198,6 +200,29 @@ function sanitizeJobs(raw: unknown): ScheduledJob[] {
   return result
 }
 
+function sanitizeProjectLaunchCommands(raw: unknown): Record<string, CustomLaunchCommand[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, CustomLaunchCommand[]> = {}
+  for (const [projectId, list] of Object.entries(raw as Record<string, unknown>)) {
+    if (!projectId.trim() || !Array.isArray(list)) continue
+    const items: CustomLaunchCommand[] = []
+    const seen = new Set<string>()
+    for (const item of list) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const r = item as Record<string, unknown>
+      const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 64) : randomUUID()
+      const command = typeof r.command === 'string' ? r.command.replace(/[\r\n]+/g, ' ').trim().slice(0, 600) : ''
+      const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : command.slice(0, 40)
+      if (!command || seen.has(id)) continue
+      seen.add(id)
+      items.push({ id, name, command, autoPort: Boolean(r.autoPort) })
+      if (items.length >= 20) break
+    }
+    if (items.length) out[projectId] = items
+  }
+  return out
+}
+
 function sanitizeWorktreeConfigs(raw: unknown): Record<string, ProjectWorktreeConfig> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, ProjectWorktreeConfig> = {}
@@ -248,6 +273,7 @@ function sanitizeSettings(raw: unknown): PlatformSettings {
     webhook: sanitizeWebhook(record.webhook),
     scheduledJobs: sanitizeJobs(record.scheduledJobs),
     worktreeConfigs: sanitizeWorktreeConfigs(record.worktreeConfigs),
+    projectLaunchCommands: sanitizeProjectLaunchCommands(record.projectLaunchCommands),
     autoReview: sanitizeAutoReview(record.autoReview),
     autoInjectOrchestrationMcp: Boolean(record.autoInjectOrchestrationMcp),
     autoFailoverProfile: Boolean(record.autoFailoverProfile),
@@ -466,7 +492,8 @@ export class PlatformGovernanceService {
     return runs
   }
 
-  async listWorktrees(): Promise<WorktreeRecord[]> {
+  async listWorktrees(options?: { includeStatus?: boolean }): Promise<WorktreeRecord[]> {
+    const includeStatus = options?.includeStatus !== false
     const projects = this.store.projects()
     const sessions = this.store.sessions()
     const sessionsByCwd = new Map<string, Session>()
@@ -476,22 +503,21 @@ export class PlatformGovernanceService {
         sessionsByCwd.set(normalized, s)
       }
     }
-    const records: WorktreeRecord[] = []
-    for (const project of projects) {
+    const perProject = await Promise.all(projects.map(async project => {
       let raw: string
       try {
         raw = (await git(project.path, ['worktree', 'list', '--porcelain'], undefined, 8000)).toString('utf8')
       } catch {
-        continue
+        return [] as WorktreeRecord[]
       }
       const parsed = parseWorktreePorcelain(raw)
       const mainPath = resolve(project.path)
-      for (const entry of parsed) {
+      return await Promise.all(parsed.map(async entry => {
         const entryPath = resolve(entry.path)
         const isMain = entryPath === mainPath
         const matched = sessionsByCwd.get(entryPath) ?? null
         let dirtyCount = 0
-        if (!entry.prunable) {
+        if (includeStatus && !entry.prunable) {
           try {
             const status = (await git(entryPath, ['status', '--porcelain'], undefined, 6000)).toString('utf8').trim()
             dirtyCount = status ? status.split(/\r?\n/).filter(Boolean).length : 0
@@ -499,7 +525,14 @@ export class PlatformGovernanceService {
             dirtyCount = 0
           }
         }
-        records.push({
+        const activeSession = matched && !matched.archived ? matched : null
+        const workspaceId = activeSession
+          ? activeSession.id
+          : isMain
+            ? projectWorkspace(project).id
+            : worktreeWorkspaceId(project.id, entryPath)
+        return {
+          workspaceId,
           path: entryPath,
           branch: entry.branch || '(detached)',
           commit: entry.commit.slice(0, 8),
@@ -514,10 +547,10 @@ export class PlatformGovernanceService {
           hasActiveTerminal: this.hooks.hasActiveTerminal(entryPath),
           isMain,
           prunable: entry.prunable,
-        })
-      }
-    }
-    return records
+        } satisfies WorktreeRecord
+      }))
+    }))
+    return perProject.flat()
   }
 
   async pruneWorktree(projectId: string, targetPath: string, deleteBranch: boolean): Promise<WorktreeCleanupResult> {

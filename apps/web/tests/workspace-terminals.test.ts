@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WorkspaceTerminals, terminalProjectLabels, type WorkspaceTerminalState } from '@kona/web/workspace-terminals'
+import { WorkspaceTerminals, resolveTerminalPaneTitle, terminalProjectLabels, type WorkspaceTerminalState } from '@kona/web/workspace-terminals'
+import { parseWorktreeWorkspaceId, worktreeWorkspaceId } from '@kona/shared/workspace'
 import type { TerminalBridge, TerminalInfo } from '@kona/shared/terminal'
 
 test('terminal projects preserve order and distinguish matching folder names across platforms', () => {
@@ -12,6 +13,54 @@ test('terminal projects preserve order and distinguish matching folder names acr
     { id: 'd', name: 'web', path: '/src/tools/web', createdAt: 0 },
   ])
   assert.deepEqual([...labels.values()].map(project => project.label), ['client/apps/web', 'api', 'server/apps/web', 'tools/web'])
+})
+
+test('worktree terminal pane titles use session title for auto-generated branches and branch name for semantic branches', () => {
+  // Kona auto-generated worktree folder & branch (<prefix>/<12-hex>) falls back to session title
+  assert.equal(
+    resolveTerminalPaneTitle({
+      sessionId: 'sess-1',
+      cwd: '/Users/dev/.kona/worktrees/8a3f9c12e4b0',
+      session: { id: 'sess-1', title: '添加端口管理菜单', cwd: '/Users/dev/.kona/worktrees/8a3f9c12e4b0', worktree: true },
+      worktree: { path: '/Users/dev/.kona/worktrees/8a3f9c12e4b0', branch: 'kona/8a3f9c12e4b0', sessionTitle: '添加端口管理菜单', isMain: false },
+    }),
+    '添加端口管理菜单',
+  )
+
+  // Custom semantic branch inside worktree shows semantic branch name
+  assert.equal(
+    resolveTerminalPaneTitle({
+      sessionId: 'sess-2',
+      cwd: '/Users/dev/.kona/worktrees/1b2c3d4e5f60',
+      session: { id: 'sess-2', title: '支付流程调整', cwd: '/Users/dev/.kona/worktrees/1b2c3d4e5f60', worktree: true },
+      worktree: { path: '/Users/dev/.kona/worktrees/1b2c3d4e5f60', branch: 'feat/checkout-v2', sessionTitle: '支付流程调整', isMain: false },
+    }),
+    'feat/checkout-v2',
+  )
+
+  // Subdirectory inside a worktree appends subfolder name
+  assert.equal(
+    resolveTerminalPaneTitle({
+      sessionId: 'sess-1',
+      cwd: '/Users/dev/.kona/worktrees/8a3f9c12e4b0/apps/web',
+      session: { id: 'sess-1', title: '添加端口管理菜单', cwd: '/Users/dev/.kona/worktrees/8a3f9c12e4b0', worktree: true },
+    }),
+    '添加端口管理菜单/web',
+  )
+
+  // Main repository terminal keeps standard folder name
+  assert.equal(
+    resolveTerminalPaneTitle({
+      sessionId: 'project:p1',
+      cwd: '/Users/dev/code/kona',
+    }),
+    'kona',
+  )
+
+  // Deterministic worktree workspace IDs round-trip projectId cleanly and remain short
+  const wsId = worktreeWorkspaceId('proj-123', '/Users/dev/.kona/worktrees/external-wt')
+  assert(wsId.length <= 64)
+  assert.equal(parseWorktreeWorkspaceId(wsId)?.projectId, 'proj-123')
 })
 
 function deferred<T>() {

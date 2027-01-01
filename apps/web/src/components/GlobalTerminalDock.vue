@@ -12,11 +12,12 @@ import type { AppearanceMode } from '../appearance'
 import { resolveTerminalTheme, terminalChromeStyle, terminalThemePreview } from '../terminal-themes'
 import type { TerminalFileLink } from '../terminal-links'
 import { terminalThemeForMode } from '../workbench-preferences'
-import { WorkspaceTerminals, terminalProjectLabels, type WorkspaceTerminalState } from '../workspace-terminals'
-import { workspaceFolderName } from '../workspace-tabs'
+import { WorkspaceTerminals, resolveTerminalPaneTitle, terminalProjectLabels, type WorkspaceTerminalState } from '../workspace-terminals'
 import { GLOBAL_TERMINAL_SESSION_ID, type TerminalInfo } from '@kona/shared/terminal'
 import type { Project, Session, Snapshot } from '@kona/shared/protocol'
-import { projectWorkspace, workspaceProjectId, type WorkspaceContext } from '@kona/shared/workspace'
+import type { WorktreeRecord } from '@kona/shared/platform-governance'
+import { worktreeSemanticLabel } from '@kona/shared/ports'
+import { parseWorktreeWorkspaceId, projectWorkspace, workspaceProjectId, worktreeWorkspaceId, type WorkspaceContext } from '@kona/shared/workspace'
 import { setDragCursor } from '../drag-cursor'
 
 const resizeCursorToken = Symbol('global-terminal-resize')
@@ -202,6 +203,8 @@ const terminals = new WorkspaceTerminals(terminalStates, {
     if (sessionId === GLOBAL_TERMINAL_SESSION_ID) return true
     const session = props.snapshot.sessions.find(item => item.id === sessionId)
     if (session) return !session.archived
+    const wt = parseWorktreeWorkspaceId(sessionId)
+    if (wt) return props.snapshot.projects.some(project => project.id === wt.projectId)
     const projectId = workspaceProjectId(sessionId)
     return projectId !== null && props.snapshot.projects.some(project => project.id === projectId)
   },
@@ -263,9 +266,57 @@ const runningCount = computed(() =>
 )
 watch(runningCount, count => emit('count', count), { immediate: true })
 
+const knownWorktrees = ref<WorktreeRecord[]>([])
+let loadingWorktrees = false
+let lastWorktreeRefreshAt = 0
+
+async function refreshKnownWorktrees(force = false) {
+  if (loadingWorktrees || !props.available || typeof window.desktop?.platformWorktrees !== 'function') return
+  if (!force && knownWorktrees.value.length > 0 && Date.now() - lastWorktreeRefreshAt < 10_000) return
+  loadingWorktrees = true
+  try {
+    knownWorktrees.value = await window.desktop.platformWorktrees(false)
+    lastWorktreeRefreshAt = Date.now()
+  } catch {
+    // Keep existing cached worktree records if background is busy.
+  } finally {
+    loadingWorktrees = false
+  }
+}
+
+const worktreeSignature = computed(() => {
+  const projects = props.snapshot.projects.map(p => `${p.id}:${p.path}`).join('|')
+  const wtSessions = props.snapshot.sessions
+    .filter(s => s.worktree && !s.archived)
+    .map(s => `${s.id}:${s.cwd}:${s.title}`)
+    .join('|')
+  return `${projects}#${wtSessions}`
+})
+
+function normalizePathKey(value: string): string {
+  return value.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+function worktreeForPane(pane: GlobalTerminalPane): WorktreeRecord | undefined {
+  const targetCwd = normalizePathKey(pane.cwd)
+  for (const rec of knownWorktrees.value) {
+    if (rec.isMain || rec.prunable) continue
+    if (rec.workspaceId && rec.workspaceId === pane.sessionId) return rec
+    if (rec.sessionId && rec.sessionId === pane.sessionId) return rec
+    const recPath = normalizePathKey(rec.path)
+    if (targetCwd && recPath && (targetCwd === recPath || targetCwd.startsWith(recPath + '/'))) return rec
+  }
+  return undefined
+}
+
 function contextFor(pane: GlobalTerminalPane): WorkspaceContext {
   const session = props.snapshot.sessions.find(item => item.id === pane.sessionId)
   if (session) return session
+  const wt = parseWorktreeWorkspaceId(pane.sessionId)
+  if (wt !== null) {
+    const matched = worktreeForPane(pane)
+    return { id: pane.sessionId, cwd: pane.cwd || matched?.path || '', state: 'idle', archived: false, baseCommit: null, worktree: true }
+  }
   const projectId = workspaceProjectId(pane.sessionId)
   if (projectId !== null) {
     const project = props.snapshot.projects.find(item => item.id === projectId)
@@ -277,6 +328,11 @@ function contextFor(pane: GlobalTerminalPane): WorkspaceContext {
 function ownerLabel(sessionId: string): string {
   const session = props.snapshot.sessions.find(item => item.id === sessionId)
   if (session) return session.title
+  const wt = parseWorktreeWorkspaceId(sessionId)
+  if (wt !== null) {
+    const rec = knownWorktrees.value.find(item => item.workspaceId === sessionId || worktreeWorkspaceId(item.projectId, item.path) === sessionId)
+    if (rec) return `${rec.projectName} · ${rec.branch}`
+  }
   const projectId = workspaceProjectId(sessionId)
   if (projectId !== null) {
     const project = props.snapshot.projects.find(item => item.id === projectId)
@@ -286,17 +342,23 @@ function ownerLabel(sessionId: string): string {
 }
 
 function paneLabel(pane: GlobalTerminalPane): string {
-  if (pane.cwd) return workspaceFolderName(pane.cwd)
+  const session = props.snapshot.sessions.find(item => item.id === pane.sessionId)
+  const worktree = worktreeForPane(pane)
   const ctx = contextFor(pane)
-  if (ctx.cwd) return workspaceFolderName(ctx.cwd)
-  return t('终端')
+  return resolveTerminalPaneTitle({
+    sessionId: pane.sessionId,
+    cwd: pane.cwd || ctx.cwd,
+    session,
+    worktree,
+    fallbackLabel: t('终端'),
+  })
 }
 
 const terminalProjects = computed(() => terminalProjectLabels(props.snapshot.projects))
 
 function terminalOwner(pane: GlobalTerminalPane) {
   const session = props.snapshot.sessions.find(item => item.id === pane.sessionId)
-  const projectId = session?.projectId ?? workspaceProjectId(pane.sessionId)
+  const projectId = session?.projectId ?? workspaceProjectId(pane.sessionId) ?? parseWorktreeWorkspaceId(pane.sessionId)?.projectId
   return { session, project: projectId ? terminalProjects.value.get(projectId) : undefined }
 }
 
@@ -307,7 +369,9 @@ const tabLabels = computed(() => {
     const pane = focusedPaneOf(tab)
     const folder = pane ? paneLabel(pane) : t('终端')
     const project = pane && terminalOwner(pane).project
-    const name = project && project.name === folder ? project.label : folder
+    const name = project
+      ? (project.name === folder || project.label === folder ? project.label : `${project.label} · ${folder}`)
+      : folder
     const ids = groups.get(name) ?? []
     ids.push(tab.id)
     groups.set(name, ids)
@@ -417,6 +481,84 @@ function createPrimaryTab(fresh = true, target = defaultTarget()) {
   selectTab(tab)
 }
 
+interface WorktreeMenuCandidate {
+  workspaceId: string
+  projectId: string
+  cwd: string
+  label: string
+}
+
+const unopenedWorktreeCandidates = computed<WorktreeMenuCandidate[]>(() => {
+  const projects = terminalProjects.value
+  const openSessionIds = new Set<string>()
+  const openPaths = new Set<string>()
+  for (const tab of tabs.value) {
+    if (tabExited(tab) || isTabClosing(tab)) continue
+    for (const pane of tab.panes) {
+      if (openErrorOf(pane)) continue
+      openSessionIds.add(pane.sessionId)
+      const norm = normalizePathKey(pane.cwd || contextFor(pane).cwd)
+      if (norm) openPaths.add(norm)
+    }
+  }
+
+  const candidates: WorktreeMenuCandidate[] = []
+  const seenPaths = new Set<string>()
+  const activeProjId = props.activeSession?.projectId ?? props.activeProject?.id ?? ''
+
+  // 1. Active non-archived worktree sessions in snapshot
+  for (const session of props.snapshot.sessions) {
+    if (!session.worktree || session.archived) continue
+    const project = projects.get(session.projectId)
+    if (!project) continue
+    const normPath = normalizePathKey(session.cwd)
+    seenPaths.add(normPath)
+    if (openSessionIds.has(session.id) || (normPath && openPaths.has(normPath))) continue
+    const matchedRec = knownWorktrees.value.find(r => !r.isMain && normalizePathKey(r.path) === normPath)
+    const wtName = worktreeSemanticLabel({
+      cwd: session.cwd,
+      branch: matchedRec?.branch,
+      sessionTitle: session.title,
+    })
+    candidates.push({
+      workspaceId: session.id,
+      projectId: session.projectId,
+      cwd: session.cwd,
+      label: `${project.label} · ${wtName}`,
+    })
+  }
+
+  // 2. External / orphan git worktrees from git worktree list
+  for (const rec of knownWorktrees.value) {
+    if (rec.isMain || rec.prunable || rec.sessionArchived) continue
+    const project = projects.get(rec.projectId)
+    if (!project) continue
+    const normPath = normalizePathKey(rec.path)
+    if (seenPaths.has(normPath)) continue
+    seenPaths.add(normPath)
+    const wsId = rec.workspaceId ?? (rec.sessionId || worktreeWorkspaceId(rec.projectId, rec.path))
+    if (openSessionIds.has(wsId) || (normPath && openPaths.has(normPath))) continue
+    const wtName = worktreeSemanticLabel({
+      cwd: rec.path,
+      branch: rec.branch,
+      sessionTitle: rec.sessionTitle,
+    })
+    candidates.push({
+      workspaceId: wsId,
+      projectId: rec.projectId,
+      cwd: rec.path,
+      label: `${project.label} · ${wtName}`,
+    })
+  }
+
+  return candidates.sort((a, b) => {
+    const aCurrent = a.projectId === activeProjId ? 0 : 1
+    const bCurrent = b.projectId === activeProjId ? 0 : 1
+    if (aCurrent !== bCurrent) return aCurrent - bCurrent
+    return a.label.localeCompare(b.label)
+  })
+})
+
 const projectMenu = computed<MenuEntry[]>(() => {
   const projects = terminalProjects.value
   const roots = new Set<string>()
@@ -425,12 +567,12 @@ const projectMenu = computed<MenuEntry[]>(() => {
     const pane = focusedPaneOf(tab)
     if (!pane) continue
     const { session, project } = terminalOwner(pane)
+    const isWt = Boolean(session?.worktree || parseWorktreeWorkspaceId(pane.sessionId) || worktreeForPane(pane))
     // A worktree terminal should not hide the option to open the project root.
-    if (project && !session?.worktree && !tabExited(tab) && !isTabClosing(tab) && !openErrorOf(pane)) {
+    if (project && !isWt && !tabExited(tab) && !isTabClosing(tab) && !openErrorOf(pane)) {
       roots.add(project.id)
     }
-    const name = project && project.name !== paneLabel(pane)
-      ? project.label + ' · ' + tabLabel(tab) : tabLabel(tab)
+    const name = tabLabel(tab)
     items.push({
       id: tab.id,
       label: tabExited(tab) ? name + ' · ' + t('已结束') : name,
@@ -438,12 +580,20 @@ const projectMenu = computed<MenuEntry[]>(() => {
       disabled: isTabClosing(tab),
     })
   }
+  unopenedWorktreeCandidates.value.forEach((wt, index) => {
+    items.push({
+      id: `wt-open:${wt.workspaceId}`,
+      label: wt.label,
+      separatorBefore: index === 0 && items.length > 0,
+      disabled: !props.available || runningCount.value >= 8,
+    })
+  })
   const unopened = [...projects.values()].filter(project => !roots.has(project.id))
   unopened.forEach((project, index) => {
     items.push({
       id: projectWorkspace(project).id,
       label: project.label,
-      separatorBefore: index === 0,
+      separatorBefore: index === 0 && items.length > 0,
       disabled: !props.available || runningCount.value >= 8,
     })
   })
@@ -455,6 +605,12 @@ function switchProjectTerminal(id: string) {
   selectedFromMenu = true
   const tab = tabs.value.find(item => item.id === id)
   if (tab && !isTabClosing(tab)) return selectTab(tab)
+  if (id.startsWith('wt-open:')) {
+    const wsId = id.slice('wt-open:'.length)
+    const target = unopenedWorktreeCandidates.value.find(item => item.workspaceId === wsId)
+    if (target && props.available) createPrimaryTab(false, { sessionId: target.workspaceId, cwd: target.cwd })
+    return
+  }
   const project = terminalProjects.value.get(workspaceProjectId(id) ?? '')
   if (project && props.available) createPrimaryTab(false, { sessionId: id, cwd: project.path })
 }
@@ -799,10 +955,14 @@ function splitResizeKey(tab: GlobalTerminalTab, index: number, event: KeyboardEv
 }
 
 watch(() => props.terminalAvailable, available => {
-  if (available) void hydrate()
+  if (available) {
+    void hydrate()
+    void refreshKnownWorktrees()
+  }
 }, { immediate: true })
 watch(() => props.available, available => {
   if (!available) return
+  void refreshKnownWorktrees()
   for (const pane of allPanes.value) {
     if (stateOf(pane).status === 'idle') void terminals.connect(pane.id)
   }
@@ -810,6 +970,101 @@ watch(() => props.available, available => {
 watch(() => props.snapshot, () => {
   if (props.terminalAvailable && allPanes.value.length) void hydrate()
 })
+watch(worktreeSignature, () => {
+  if (props.available && (open.value || tabs.value.length > 0)) void refreshKnownWorktrees(true)
+})
+watch(open, isOpen => {
+  if (isOpen && props.available) void refreshKnownWorktrees()
+})
+
+async function focusTerminalById(terminalId: string): Promise<boolean> {
+  if (!terminalId) return false
+  open.value = true
+  error.value = ''
+  const locate = () => {
+    for (const tab of tabs.value) {
+      const pane = tab.panes.find(item => stateOf(item).terminalId === terminalId)
+      if (pane) return { tab, pane }
+    }
+    return null
+  }
+  let hit = locate()
+  if (!hit) {
+    await hydrate()
+    hit = locate()
+  }
+  if (!hit) return false
+  focusPane(hit.tab, hit.pane.id)
+  selectTab(hit.tab)
+  return true
+}
+
+async function runCommandInWorkspace(input: {
+  workspaceId: string
+  cwd: string
+  command: string
+  reusableTerminalIds?: readonly string[] | undefined
+}): Promise<boolean> {
+  const cmd = input.command.replace(/[\r\n]+/g, ' ').trim()
+  if (!cmd || !props.available) return false
+  open.value = true
+  error.value = ''
+  void refreshKnownWorktrees()
+  if (!tabs.value.length) await hydrate()
+
+  const reusable = new Set(input.reusableTerminalIds)
+  const targetNorm = normalizePathKey(input.cwd)
+  let targetTab: GlobalTerminalTab | undefined
+  let targetPane: GlobalTerminalPane | undefined
+
+  for (const tab of tabs.value) {
+    if (isTabClosing(tab) || tabExited(tab)) continue
+    for (const pane of tab.panes) {
+      if (pane.exited || openErrorOf(pane)) continue
+      const st = stateOf(pane)
+      if (st.status !== 'ready' || !st.terminalId || !reusable.has(st.terminalId)) continue
+      if (pane.sessionId === input.workspaceId && targetNorm && normalizePathKey(pane.cwd) === targetNorm) {
+        targetTab = tab
+        targetPane = pane
+        break
+      }
+    }
+    if (targetPane) break
+  }
+
+  if (!targetTab || !targetPane) {
+    const created = createPane(true, { sessionId: input.workspaceId, cwd: input.cwd })
+    if (!created) return false
+    const tab: GlobalTerminalTab = {
+      id: crypto.randomUUID(),
+      panes: [created],
+      focusedPaneId: created.id,
+      ratios: [1],
+    }
+    tabs.value.push(tab)
+    targetTab = tab
+    targetPane = created
+  }
+
+  focusPane(targetTab, targetPane.id)
+  selectTab(targetTab)
+  await terminals.connect(targetPane.id)
+
+  const readyState = stateOf(targetPane)
+  if (readyState.status !== 'ready' || !readyState.terminalId || !window.desktop?.writeTerminal) {
+    if (!error.value) error.value = readyState.status === 'error' ? readyState.error : t('终端尚未就绪，无法发送启动命令。')
+    return false
+  }
+
+  try {
+    await window.desktop.writeTerminal(targetPane.sessionId, readyState.terminalId, crypto.randomUUID(), `${cmd}\r`)
+    void nextTick(() => panelRefs.get(targetPane!.id)?.focus())
+    return true
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : t('发送启动命令失败。')
+    return false
+  }
+}
 
 const onWindowFocus = () => {
   if (props.terminalAvailable) void hydrate()
@@ -834,7 +1089,7 @@ onUnmounted(() => {
   terminals.dispose()
 })
 
-defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
+defineExpose({ open: openDock, toggle, create: () => void openDock(true), focusTerminalById, runCommandInWorkspace })
 </script>
 
 <template>
@@ -1193,7 +1448,7 @@ defineExpose({ open: openDock, toggle, create: () => void openDock(true) })
   display: flex;
   align-items: center;
   min-width: 96px;
-  max-width: 210px;
+  max-width: 260px;
   min-height: 28px;
   border-radius: var(--au-radius-small);
   transition: background-color var(--au-duration), color var(--au-duration);
