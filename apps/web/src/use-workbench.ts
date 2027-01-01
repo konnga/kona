@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { agentCanStart } from '@kona/shared/agent-setup'
 import { computed, onMounted, onUnmounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { AgentId, Attachment, ExecutionMode, HistoryMode, PermissionAnswer, SessionDetail, Snapshot } from '@kona/shared/protocol'
-import type { CodexModelSelection } from '@kona/shared/agent-models'
+import { SESSION_MODEL_AGENTS, type CodexModelSelection } from '@kona/shared/agent-models'
 import { runtimeUpdateRequired, type RuntimeStatus } from '@kona/shared/runtime'
 import { NativeTranscript, emptyNativeTranscript } from './native-transcript'
 import { sessionStatusReadable } from './session-status-read'
@@ -31,8 +31,27 @@ export function useWorkbench() {
       if (!activeId.value) model.value = selection?.model ?? ''
     },
   })
-  watch([agentId, projectId], () => { model.value = ''; codexDrafts.delete('') })
+  let preserveSelectionOnAgentChange = false
+  watch([agentId, projectId], () => {
+    if (preserveSelectionOnAgentChange) {
+      preserveSelectionOnAgentChange = false
+      return
+    }
+    model.value = ''; codexDrafts.delete('')
+  })
   watch(model, value => { if (!activeId.value && codexDrafts.get('')?.model !== value) codexDrafts.delete('') })
+  function selectAgentModel(nextAgentId: AgentId, nextSelection: CodexModelSelection | null) {
+    if (agentId.value !== nextAgentId) {
+      preserveSelectionOnAgentChange = true
+      agentId.value = nextAgentId
+    }
+    if (SESSION_MODEL_AGENTS.includes(nextAgentId)) {
+      codexSelection.value = nextSelection
+    } else {
+      codexDrafts.delete('')
+      model.value = nextSelection?.model ?? ''
+    }
+  }
   const error = ref(''), connected = ref(false), loading = ref(true), sending = ref(false)
   const connectionError = ref('')
   const runtime = ref<RuntimeStatus>({ state: 'disconnected', detail: '', canRestart: false })
@@ -641,5 +660,5 @@ export function useWorkbench() {
     void synchronize().finally(() => { loading.value = false })
   })
   onUnmounted(() => { window.removeEventListener('focus', catchUpNative); stopWindowVisibility?.(); disposed = true; native.dispose(); unsubscribe?.(); if (timer) clearTimeout(timer) })
-  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, isolated, executionMode, queuedMessages, immediateSending, enqueueFollowUp, sendQueuedNow, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, deleteSession, hideNativeThread, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
+  return { hasUnsent, appendUnsent, externalRunning, takingOver, takeOverNativeTurn, stopNativeTurn, nativeWatching, snapshot, detail, transcript, historyMode, nativeHistoryAvailable, captureNativeView: () => native.captureView(), restoreNativeView: (view: Parameters<typeof native.restoreView>[0]) => native.restoreView(view), showNative: () => native.showNative(), showRuntime: () => native.showRuntime(), refreshNative: () => native.refresh(), earlierNative: () => native.earlier(), activeId, projectId, agentId, model, codexSelection, selectAgentModel, isolated, executionMode, queuedMessages, immediateSending, enqueueFollowUp, sendQueuedNow, removeQueuedFollowUp, editQueuedFollowUp, takeQueuedFollowUp, attachments, attaching, attach, removeAttachment, appendFeedback, appendPlanFeedback, appendReviewFeedback, planReferences, reviewReferences, handoff, draft, error, connectionError, connected, loading, sending, session, running, readyAgents, probing, probeAgent, runtime, reconnect, restartRuntime, select, chooseProject, addProject, removeProject, send, stop, answer, archive, deleteSession, hideNativeThread, rename, configure, detect, detectingAgents, detectedAgentCount, refresh }
 }

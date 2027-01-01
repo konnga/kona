@@ -14,9 +14,9 @@ Status: implemented
 
 Claude 使用 no-session-persistence，Codex 使用 ephemeral thread，Pi 使用 no-session，ZCode 使用 deferred session，DeepSeek Harness 探测与目录读取额外通过临时 `--patch` 将 `session-persistence-jsonl` 重定向到临时目录并禁用 `session-projection-cache`（进程退出后删除），避免在用户项目目录留下空原生会话。其他 ACP Agent 的标准模型目录依赖 session/new，供应商可能保留空会话元数据，随后优先用 session/close 关闭。查询由模型选择器读取或用户点击刷新触发。
 
-[ModelPicker](../../../../apps/web/src/components/ModelPicker.vue)使用 Buddy UI 选择器，提供默认模型、原生候选和手动填写；未接入目录的 Agent 保留文本框。模型 ID 原样存入新会话并交给适配器，不解码 ACP value、不把标签当 ID。当前目录只缓存于界面内存，按 Agent、执行路径、版本、Kona 已知的账号上下文和项目隔离；关闭再打开设置可复用，切换 Agent／项目清除旧选择，迟到结果丢弃。列表失败不发任务、不自动改选模型。原生配置变化由用户刷新目录，真实任务仍由 Agent 最终校验可用性。
+[ModelPicker](../../../../apps/web/src/components/ModelPicker.vue)统一提供会话、分屏和任务所需的模型目录、分组、搜索与刷新。[任务表单](../../../../apps/web/src/components/ModelPickerField.vue)只保存模型 ID，使用当前 Agent 账号，不切换供应商或展示无法保存的思考档位与上下文窗口。未接入目录的 Agent 在任务表单中保留文本框。模型 ID 原样存入新会话并交给适配器，不解码 ACP value、不把标签当 ID。当前目录只缓存于界面内存，按 Agent、执行路径、版本、Kona 已知的账号上下文和项目隔离；关闭再打开设置可复用，切换 Agent／项目清除旧选择，迟到结果丢弃。列表失败不发任务、不自动改选模型。原生配置变化由用户刷新目录，真实任务仍由 Agent 最终校验可用性。
 
-[Codex 输入框](../../../../apps/web/src/components/ComposerModelPicker.vue)从目录提供模型列表和该模型的离散思考档位。当前已有消息的实际运行参数仍来自 Codex 原生记录。新选择随下一次手动发送进入 `turn/start`，并与本次运行一同保存为会话偏好。后续轮次可复用这一偏好与原生会话 ID。
+[Codex 输入框](../../../../apps/web/src/App.vue)从目录提供模型列表和该模型的离散思考档位。当前已有消息的实际运行参数仍来自 Codex 原生记录。新选择随下一次手动发送进入 `turn/start`，并与本次运行一同保存为会话偏好。后续轮次可复用这一偏好与原生会话 ID。
 
 ZCode 选择模型先读取原生候选，再用 session/setModel 发送 providerId/modelId 及推理等级。保持同一当前模型时沿用它当前有效等级，否则使用候选声明的默认等级；没有有效默认值明确失败，不猜测等级。设置后读取当前状态确认才允许发送 prompt。首次真实选择因缺少 reasoningLevel 失败，修复后真实运行时确认生效；云端推理仍未验证。
 

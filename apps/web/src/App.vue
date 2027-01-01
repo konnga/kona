@@ -2,18 +2,17 @@
 import ActionButton from './components/ActionButton.vue'
 import BrandMark from './components/BrandMark.vue'
 import ComposerActionHints from './components/ComposerActionHints.vue'
-import ComposerAgentPicker from './components/ComposerAgentPicker.vue'
 import ComposerAttachments from './components/ComposerAttachments.vue'
 import ComposerModePicker from './components/ComposerModePicker.vue'
-import ComposerModelPicker from './components/ComposerModelPicker.vue'
+import ModelPicker from './components/ModelPicker.vue'
 import ComposerQueueBar from './components/ComposerQueueBar.vue'
 import ComposerSlashPopup from './components/ComposerSlashPopup.vue'
 import RuntimeStatusBanner from './components/RuntimeStatusBanner.vue'
 import AppUpdateBanner from './components/AppUpdateBanner.vue'
 import { useAppUpdate } from './composables/use-app-update'
-import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SlidersHorizontal, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
+import { ArrowUpRight, ChevronLeft, ChevronUp, ChevronDown, Columns2, CornerDownRight, Folder, GitBranch, ListPlus, Maximize2, Minimize2, RefreshCw, SquarePen, X, Ellipsis, PanelLeft, FolderOpen, Globe, LayoutDashboard, ListTodo, ChartNoAxesCombined, Quote } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
-import { AgentComposer, BAlertDialog, BButton, BCheckbox, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
+import { AgentComposer, BAlertDialog, BButton, BCommandPalette, BMenu, BMessage, BProvider, BScrollArea, BSearchField, BSelectButton, BSheet, BSplitView, BSpinner, BTextArea, type CommandItem } from '@buddy-ui/vue'
 import NativeGoalBar from './components/NativeGoalBar.vue'
 import NativeCurrentWork from './components/NativeCurrentWork.vue'
 import RuntimeTurnStatus from './components/RuntimeTurnStatus.vue'
@@ -109,12 +108,11 @@ import type { PendingRequest, PendingWork, Task } from '@kona/shared/tasks'
 const WorkBuddyPanel = defineAsyncComponent(() => import('./components/WorkBuddyPanel.vue'))
 const DoubaoPanel = defineAsyncComponent(() => import('./components/DoubaoPanel.vue'))
 const NativeSessionsPanel = defineAsyncComponent(() => import('./components/NativeSessionsPanel.vue'))
-import ModelPicker from './components/ModelPicker.vue'
 const AgentSetupPanel = defineAsyncComponent(() => import('./components/AgentSetupPanel.vue'))
 import { agentCanStart, agentSetupStep, nativeAccountAgent } from '@kona/shared/agent-setup'
 import type { AgentId, Project, Session } from '@kona/shared/protocol'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
-import { MODEL_CATALOG_AGENTS, SESSION_MODEL_AGENTS, type AgentModel, type CodexModelSelection } from '@kona/shared/agent-models'
+import { SESSION_MODEL_AGENTS, type CodexModelSelection } from '@kona/shared/agent-models'
 
 const work = useWorkbench()
 const appUpdate = useAppUpdate()
@@ -283,8 +281,6 @@ const nativeOpen = ref(false), nativeTarget = ref<Session | null>(null)
 const nativeProjectId = ref(''), nativeAgentId = ref<AgentId>('codex')
 const query = ref(''), editingTitleId = ref('')
 const composer = ref<InstanceType<typeof AgentComposer>>()
-const modelSettings = ref(false)
-const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
 const handoffOpen = ref(false), handoffInstruction = ref(''), handoffTarget = ref<AgentId>('codex')
 const handoffSourceId = ref(''), overview = ref<InstanceType<typeof WorkOverviewComponent>>()
 watch(activeId, id => { if (handoffOpen.value && id !== handoffSourceId.value) handoffOpen.value = false })
@@ -712,7 +708,6 @@ const composerThread = computed(() => {
 })
 const composerModel = computed(() => composerThread.value?.model || session.value?.model)
 const canSelectSessionModel = computed(() => !!activeAgent.value && SESSION_MODEL_AGENTS.includes(activeAgent.value.id))
-const composerModelPickerVisible = computed(() => !!activeAgent.value && (canSelectSessionModel.value || (!session.value && MODEL_CATALOG_AGENTS.includes(activeAgent.value.id))))
 const composerModelSelection = computed<CodexModelSelection | null>({
   get: () => canSelectSessionModel.value
     ? codexSelection.value
@@ -1264,6 +1259,18 @@ function toggleTerminal() {
 function openGlobalTerminal(fresh = false) {
   void globalTerminal.value?.open(fresh)
 }
+function focusGlobalTerminalById(terminalId: string) {
+  if (preferencesOpen.value) preferencesOpen.value = false
+  void globalTerminal.value?.focusTerminalById(terminalId)
+}
+function launchWorktreeInTerminal(payload: { workspaceId: string; cwd: string; command: string; reusableTerminalIds: string[] }) {
+  if (preferencesOpen.value) preferencesOpen.value = false
+  void globalTerminal.value?.runCommandInWorkspace(payload)
+}
+function openPortInBuiltInBrowser(url: string) {
+  if (preferencesOpen.value) preferencesOpen.value = false
+  openBrowser(url)
+}
 function quoteTerminal(value: { sessionId: string; text: string }) {
   feedback(value)
   if (terminalMaximized.value) terminalMaximized.value = false
@@ -1313,6 +1320,8 @@ function openTerminalFile(target: { path: string; line?: number; column?: number
 
 const inWorkbench = () => !preferencesOpen.value && !usageOpen.value && !tasksOpen.value && !overviewOpen.value
 const tabsVisible = computed(() => inWorkbench() && workspaceOpen.value && !(terminalOpen.value && terminalMaximized.value))
+// Settings is a modal over the still-visible conversation and workspace, not a page switch.
+const workspaceVisible = computed(() => !tasksOpen.value && !overviewOpen.value && !usageOpen.value && workspaceOpen.value && !(terminalOpen.value && terminalMaximized.value))
 watch(tabsVisible, visible => window.desktop?.setWorkspaceTabsVisible?.(visible), { immediate: true })
 onUnmounted(() => window.desktop?.setWorkspaceTabsVisible?.(false))
 
@@ -2517,7 +2526,23 @@ useWorkbenchShortcuts({
             </template>
             <template #tools>
               <template v-if="!session">
-                <ComposerAgentPicker v-model="agentId" :agents="selectableAgents" :disabled="sending" :data-composer-hint="t('选择 Agent')" />
+                <ModelPicker
+                  v-model="composerModelSelection"
+                  :agent-id="agentId"
+                  :agent-name="activeAgent?.name"
+                  :agents="selectableAgents"
+                  :project-id="projectId || SCRATCH_PROJECT_ID"
+                  :selected-profile-id="activeAgent?.selectedProfile?.id"
+                  :selected-profile-name="activeAgent?.selectedProfile?.name"
+                  :current-model="model"
+                  :disabled="sending || !selectableAgents.length"
+                  :catalog-disabled="(!session && !!activeId) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
+                  align="start"
+                  @select-agent-model="work.selectAgentModel"
+                  @profile-changed="work.refresh()"
+                  @open-providers="preferencesSection = 'providers'; openPreferences()"
+                  @open-setup="openAgentSetup"
+                />
                 <span class="composer-project-control">
                   <button
                     v-if="projectId"
@@ -2574,19 +2599,18 @@ useWorkbenchShortcuts({
                 @dispatched="childRequestsBar?.refresh(); work.refresh()"
                 @launched="id => { void work.refresh(); select(id) }"
               />
-              <ActionButton v-if="!session" variant="ghost" size="sm" icon-only :label="t('会话设置')" :hint="t('会话设置')" :aria-pressed="modelSettings" @click="modelSettings = true"><SlidersHorizontal aria-hidden="true" /></ActionButton>
               <BButton v-if="canQueueFollowUp" size="sm" variant="ghost" @click="enqueueFollowUpWithFeedback"><ListPlus aria-hidden="true" />{{ t('排队') }}</BButton>
               <BButton v-if="canSteerCurrent" size="sm" variant="primary" :disabled="steering" @click="steerCurrentTurn"><CornerDownRight aria-hidden="true" />{{ steering ? t('插话中…') : t('插话') }}</BButton>
-              <ComposerModelPicker v-if="composerModelPickerVisible && activeAgent" v-model="composerModelSelection"
-                :key="JSON.stringify([activeAgent.id, session?.id ?? (projectId || SCRATCH_PROJECT_ID), activeAgent.command, activeAgent.version, activeAgent.accountRevision, session ? (session.profileId ?? '') : (activeAgent.selectedProfile?.id ?? '')])"
+              <ModelPicker v-if="session && canSelectSessionModel && activeAgent" v-model="composerModelSelection"
+                :key="session.id"
                 :agent-id="activeAgent.id" :agent-name="activeAgent.name"
-                :project-id="session?.projectId ?? (projectId || SCRATCH_PROJECT_ID)" :session-id="session?.id"
-                :selected-profile-id="session ? session.profileId : activeAgent.selectedProfile?.id"
-                :selected-profile-name="session ? session.profileName : activeAgent.selectedProfile?.name"
-                :current-model="session ? detail?.codexSelection?.model ?? composerModel : model"
-                :current-effort="session ? (detail?.codexSelection ? detail.codexSelection.effort : (activeAgent.id === 'codex' ? composerThread?.effort : null)) : null"
-                :current-context-window="session ? (detail?.codexSelection?.contextWindow ?? null) : null"
-                :disabled="!activeAgent.installed || (!session && !!activeId) || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
+                :project-id="session.projectId" :session-id="session.id"
+                :selected-profile-id="session.profileId"
+                :selected-profile-name="session.profileName"
+                :current-model="detail?.codexSelection?.model ?? composerModel"
+                :current-effort="detail?.codexSelection ? detail.codexSelection.effort : (activeAgent.id === 'codex' ? composerThread?.effort : null)"
+                :current-context-window="detail?.codexSelection?.contextWindow ?? null"
+                :disabled="!activeAgent.installed || !connected || runtime.state !== 'connected' || sending || running || work.externalRunning.value || !!nativeTurnControl"
                 @profile-changed="work.refresh()"
                 @open-providers="preferencesSection = 'providers'; openPreferences()" />
               <div v-else-if="session" class="composer-agent">
@@ -2634,6 +2658,8 @@ useWorkbenchShortcuts({
           @split="openInSplitPane()"
           @toggle-zoom="toggleZoomPane(pane.id)"
           @open-workspace="handlePaneWorkspaceToggle(pane.id, $event)"
+          @open-providers="preferencesSection = 'providers'; openPreferences()"
+          @open-setup="openAgentSetup"
           @open-file="(path, line) => handlePaneOpenFile(pane.id, path, line)"
           @open-changes="path => handlePaneOpenChanges(pane.id, path)"
           @session-created="id => handleSecondarySessionCreated(pane, id)"
@@ -2658,7 +2684,7 @@ useWorkbenchShortcuts({
           <BButton v-else-if="overviewReturn" variant="ghost" size="sm" @click="openOverview"><ChevronLeft aria-hidden="true" />{{ t('返回总览') }}</BButton>
           <BButton v-if="session?.state === 'awaiting'" variant="ghost" size="sm" @click="focusRequest()">{{ t('等待确认') }}</BButton>
         </div>
-        <SessionWorkspace :overlay-context="workspaceOverlayContext" :floating-hidden="preferencesOpen" @floating-change="floatingSummary = $event" :project="focusedWorkspaceProject" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="tabsVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="focusedWorkspaceSession" :task="focusedWorkspaceTask" :snapshot="snapshot" :items="focusedWorkspaceItems" :turn-refreshing="focusedWorkspaceRefreshing" @refresh-turn="focusedSecondaryPane ? splitPaneRefs.get(focusedSecondaryPane.id)?.refresh() : (transcript.source === 'native' ? work.refreshNative() : work.refresh())" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
+        <SessionWorkspace :overlay-context="workspaceOverlayContext" :floating-hidden="preferencesOpen" @floating-change="floatingSummary = $event" :project="focusedWorkspaceProject" :choose-project="work.chooseProject" @open-result="openSessionResult" @task-feedback="taskFeedback" ref="workspace" v-show="workspaceOpen" :expandable="canExpandWorkspace" v-model:expanded="workspaceExpanded" @browser-reference="browserReference" @browser-capture="browserCapture" :open="workspaceVisible" v-model:view="workspaceView" :draft-reference="draftReference" :review-reference="reviewReference" :sent-review-target="sentReviewTarget" @clear-review-reference="reviewReference = null" @review-feedback="reviewFeedback" @return-to-draft="returnToDraft" @plan-feedback="planFeedback" @update:open="setWorkspaceOpen($event)" :session="focusedWorkspaceSession" :task="focusedWorkspaceTask" :snapshot="snapshot" :items="focusedWorkspaceItems" :turn-refreshing="focusedWorkspaceRefreshing" @refresh-turn="focusedSecondaryPane ? splitPaneRefs.get(focusedSecondaryPane.id)?.refresh() : (transcript.source === 'native' ? work.refreshNative() : work.refresh())" :result-target="resultTarget" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" :available="connected && runtime.state === 'connected'" @feedback="feedback" @open-terminal="openGlobalTerminal($event)" @open-session="openRelatedSession" @continue-session="continueSession" @execute="executeTask" @review-files="reviewTaskFiles" />
       </template>
       </BSplitView>
       <div v-if="workspaceOverlayMode && workspaceOpen" class="workspace-overlay-backdrop" aria-hidden="true" @click="setWorkspaceOpen(false)" />
@@ -2694,7 +2720,7 @@ useWorkbenchShortcuts({
     <GlobalTerminalDock ref="globalTerminal" v-model:open="terminalOpen" v-model:maximized="terminalMaximized" :snapshot="snapshot" :active-session="session" :active-project="activeProject ?? null" :effective-theme="effectiveAppearanceMode" :available="connected && runtime.state === 'connected'" :terminal-available="connected && ['connected', 'update-pending', 'legacy'].includes(runtime.state)" @count="terminalCount = $event" @quote="quoteTerminal" @open-file="openTerminalFile" />
     <div id="floating-workspace-host" class="floating-workspace-host" />
     <AppUpdateBanner :update="appUpdate.state.value" :visible="appUpdate.bannerVisible.value && !preferencesOpen" @details="openUpdateDetails" @download="appUpdate.downloadUpdate()" @install="appUpdate.installUpdate()" @dismiss="appUpdate.dismissBanner()" />
-    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :floating-items="floatingSummary.items" :terminal-open="terminalOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @select-floating="selectFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" />
+    <AgentStatusBar :active-view="tabsVisible ? workspaceView : ''" :settings-open="preferencesOpen" :update-available="appUpdate.hasUpdate.value" :dirty-count="dirtyFiles.length" :floating-open="floatingSummary.open && !preferencesOpen" :floating-count="floatingSummary.count" :floating-title="floatingSummary.activeTitle" :floating-items="floatingSummary.items" :terminal-open="terminalOpen" :terminal-count="terminalCount" :agents="orderedAgents" @reorder-agents="reorderAgents" :ordered="agentOrder.length > 0" :active-agent-id="activeAgent?.id" :session="session" :projects="snapshot.projects" :active-project="activeProject ?? null" :sessions="snapshot.sessions" :runtime="runtime" :available="connected && runtime.state === 'connected'" @settings="openPreferences" @floating="toggleFloatingWorkspace" @select-floating="selectFloatingWorkspace" @git="openGitHistoryTab" @terminal="toggleTerminal" @capabilities="openCapabilityTab()" @open-port-browser="openPortInBuiltInBrowser" @focus-terminal-id="focusGlobalTerminalById" @launch-worktree="launchWorktreeInTerminal" />
     <BSheet v-model:open="sidebarOpen" class="navigation-sheet" :title="t('会话')" description="" side="left" @close-auto-focus="restoreDrawerFocus">
       <ActionButton variant="ghost" class="new-conversation" :label="t('新会话')" shortcut="newConversation" @click="newConversation"><SquarePen aria-hidden="true" /> {{ t('新会话') }}</ActionButton>
       <BButton variant="ghost" class="nav-action" @click="openOverview"><LayoutDashboard aria-hidden="true" />{{ t('总览') }} {{ pendingCount || '' }}</BButton>
@@ -2729,37 +2755,6 @@ useWorkbenchShortcuts({
     <WorkBuddyPanel v-if="workbuddyOpen" v-model:open="workbuddyOpen" />
     <DoubaoPanel v-if="doubaoOpen" v-model:open="doubaoOpen" />
     <NativeSessionsPanel v-if="nativeOpen" v-model:open="nativeOpen" :projects="snapshot.projects" :agents="snapshot.agents" :target="nativeTarget" :project-id="nativeProjectId" :preferred-agent="nativeAgentId" @select="selectNative" />
-    <BSheet v-model:open="modelSettings" class="session-settings-sheet" :title="t('会话设置')" description="">
-      <div class="session-settings-body">
-        <div v-if="activeAgent || activeProject" class="session-settings-context">
-          <AgentIcon v-if="activeAgent" :agent="activeAgent.id" />
-          <strong>{{ activeAgent?.name }}</strong>
-          <span v-if="activeProject" class="session-settings-sep" aria-hidden="true">·</span>
-          <span v-if="activeProject" class="session-settings-project">{{ activeProject.name }}</span>
-        </div>
-
-        <div class="session-option-card">
-          <div class="session-option-row">
-            <ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="activeAgent" :project-id="projectId || SCRATCH_PROJECT_ID" :disabled="sending || runtime.state !== 'connected'" />
-          </div>
-        </div>
-
-        <div class="session-option-card">
-          <div class="session-option-row">
-            <div class="session-option-head">
-              <span class="session-option-title">{{ t('历史保存') }}</span>
-            </div>
-            <BSelectButton v-if="nativeHistoryAvailable" v-model="historyMode" :label="t('历史保存')" :options="[{ value: 'native', label: t('由 Agent 保存') }, { value: 'local', label: t('同时保留 Kona 运行记录') }]" />
-            <p v-if="nativeHistoryAvailable && historyMode === 'native'" class="session-option-hint">{{ t('Kona 保存关联与运行记录，正文只作临时显示。后台退出后从 Agent 读取历史；上传附件和结果文件快照保留在本机。') }}</p>
-            <p v-else-if="!nativeHistoryAvailable" class="session-option-hint">{{ t('此 Agent 暂不支持读取原生历史，Kona 会保留运行记录。') }}</p>
-          </div>
-          <div class="session-option-row">
-            <BCheckbox v-model="isolated" :label="t('使用独立工作副本')" :hint="t('从 Git 当前提交创建 worktree；未提交的改动不会复制。归档会话会保留文件。')" />
-          </div>
-        </div>
-      </div>
-      <template #footer><BButton variant="primary" @click="modelSettings = false">{{ t('完成') }}</BButton></template>
-    </BSheet>
     <BSheet v-model:open="handoffOpen" :title="t('移交任务')" :description="t('新会话将接收结构化上下文包（Context Bundle）与可见历史，并在同一个工作目录中继续。原会话保留。')"><div class="session-options"><pre v-if="handoffSummary" class="handoff-context-preview">{{ handoffSummary }}</pre><AgentSelectButton v-model="handoffTarget" :agents="handoffAgents" :label="t('接手 Agent')" :disabled="sending" /><BTextArea v-model="handoffInstruction" :label="t('补充要求')" :placeholder="t('说明下一步要完成什么')" :disabled="sending" /><p v-if="error" role="alert" class="inspection-error">{{ error }}</p></div><template #footer><BButton variant="primary" :disabled="sending || !handoffAvailable || handoffSourceId !== activeId || !handoffAgents.some(agent => agent.id === handoffTarget)" @click="handoff">{{ t('移交并继续') }}</BButton></template></BSheet>
     <WorktreeMergeSheet v-if="sessionMergeOpen" :open="sessionMergeOpen" :session-id="session?.id" :title="session?.title" @update:open="sessionMergeOpen = $event" @merged="work.refresh()" />
     <BSheet v-model:open="busyWorktreeOpen" :title="t('当前目录正有 Agent 运行')" :description="t('同一工作目录不能同时执行多个会话。可以为本次任务自动创建独立 Git Worktree 并行运行。')"><template #footer><BButton variant="primary" @click="sendInParallelWorktree">{{ t('创建独立 Worktree 并发送') }}</BButton><BButton variant="ghost" @click="busyWorktreeOpen = false">{{ t('取消') }}</BButton></template></BSheet>

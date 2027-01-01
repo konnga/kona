@@ -55,6 +55,9 @@ export function agentSupportsProvider(agentId: AgentId, protocol: ModelProviderP
   return MODEL_PROVIDER_PROTOCOL_META[protocol].agents.includes(agentId)
 }
 
+export const PROVIDER_CONTEXT_MIN = 1024
+export const PROVIDER_CONTEXT_MAX = 10_000_000
+
 export interface ModelProviderModel {
   id: string
   name: string

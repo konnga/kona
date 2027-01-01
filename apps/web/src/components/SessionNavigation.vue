@@ -54,7 +54,7 @@ const preferences = computed(() => props.navigation.preferences)
 const overlays = ref<InstanceType<typeof SessionRowOverlays>>()
 const viewport = ref<HTMLElement>()
 const treeView = ref<InstanceType<typeof BTreeView>>()
-const rowHeight = computed(() => props.compact ? 48 : 40)
+const rowHeight = computed(() => props.compact ? 48 : 32)
 const height = ref(320)
 const scrollTop = ref(0)
 let resize: ResizeObserver | undefined
@@ -645,8 +645,9 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
   --au-tree-toggle-size: 12px;
   box-sizing: border-box;
   height: var(--session-row-height);
+  min-height: var(--session-row-height);
   gap: 6px;
-  padding-block: 3px;
+  padding-block: 2px;
   padding-inline-end: 4px;
   border-radius: 0;
   font-size: 13px;
@@ -655,7 +656,7 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 }
 .session-tree-sticky-item:has(.navigation-project-label) {
   gap: 6px;
-  padding-block: 5px;
+  padding-block: 2px;
 }
 .session-tree-sticky-item:has(.navigation-project-label) > .au-tree-actions {
   gap: 2px;
@@ -685,13 +686,13 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 .session-tree-sticky-item .project-tree-action.au-button {
   width: 24px;
   min-width: 24px;
-  height: 28px;
-  min-height: 28px;
+  height: 24px;
+  min-height: 24px;
   padding: 4px;
 }
 .session-tree-sticky-item .project-tree-action .lucide {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .sidebar-empty-state {
   display: flex;
@@ -718,8 +719,9 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 }
 .session-tree .au-tree-item {
   height: var(--session-row-height);
+  min-height: var(--session-row-height);
   gap: 6px;
-  padding-block: 3px;
+  padding-block: 2px;
   padding-inline-end: 4px;
   font-size: 13px;
   font-weight: 400;
@@ -746,13 +748,13 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
   align-items: center;
   gap: 8px;
   min-width: 0;
-  color: var(--au-text-secondary);
-  font-size: 16px;
-  font-weight: 500;
+  color: var(--au-text);
+  font-size: 14px;
+  font-weight: 600;
 }
 .navigation-project-label > svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex: none;
   stroke-width: 1.8;
 }
@@ -764,13 +766,13 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 }
 .session-tree .au-tree-item:has(.navigation-project-label) {
   gap: 6px;
-  padding-block: 5px;
+  padding-block: 2px;
 }
 .session-tree .au-tree-item:has(.navigation-project-label) > .au-tree-actions {
   gap: 2px;
 }
 .session-tree .navigation-project-label {
-  gap: 4px;
+  gap: 6px;
 }
 .session-tree .navigation-pinned-label {
   font-size: 13px;
@@ -791,13 +793,13 @@ function beginSessionDrag(node: NavigationTreeNode | undefined, event: PointerEv
 .session-tree .project-tree-action.au-button {
   width: 24px;
   min-width: 24px;
-  height: 28px;
-  min-height: 28px;
+  height: 24px;
+  min-height: 24px;
   padding: 4px;
 }
 .session-tree .project-tree-action .lucide {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .session-tree .session-split-action.au-button {
   opacity: 0;

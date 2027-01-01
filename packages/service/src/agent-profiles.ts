@@ -390,6 +390,14 @@ export class AgentProfiles {
     if (isWorkbuddyAgent(profile.agentId)) return workbuddyModelId(profile.model)
     return profile.model
   }
+  codexContextWindow(profileId: string, model: string): string | undefined {
+    const parsed = parseProviderProfileId(profileId)
+    if (parsed?.agentId !== 'codex') return undefined
+    const provider = this.providers?.find(parsed.providerId)
+    if (provider?.protocol !== 'openai-responses') return undefined
+    const target = model || provider.defaultModel
+    return provider.models.find(item => item.enabled && item.id === target)?.contextWindow?.toString()
+  }
   providerModels(profileId: string, agentId: AgentId): AgentModel[] | null {
     const parsed = parseProviderProfileId(profileId)
     if (!parsed || parsed.agentId !== agentId || !this.providers) return null

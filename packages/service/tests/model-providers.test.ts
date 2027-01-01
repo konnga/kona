@@ -109,8 +109,8 @@ test('AgentProfiles resolves provider:<id>:<agentId> with isolated homes, multi-
     enabled: true,
     defaultModel: 'gpt-5.4',
     models: [
-      { id: 'gpt-5.4', name: 'GPT-5.4', enabled: true, reasoning: true },
-      { id: 'gpt-5.4-mini', name: 'GPT-5.4 Mini', enabled: true },
+      { id: 'gpt-5.4', name: 'GPT-5.4', enabled: true, reasoning: true, contextWindow: 256000 },
+      { id: 'gpt-5.4-mini', name: 'GPT-5.4 Mini', enabled: true, contextWindow: 131072 },
     ],
     createdAt: now,
     updatedAt: now,
@@ -159,6 +159,10 @@ test('AgentProfiles resolves provider:<id>:<agentId> with isolated homes, multi-
   assert.match(toml, /base_url = "https:\/\/relay\.example\.com\/v1"/)
   assert.match(toml, /wire_api = "responses"/)
   assert.equal(profiles.providerModels(codexPid, 'codex')?.length, 2)
+  assert.equal(profiles.codexContextWindow(codexPid, ''), '256000')
+  assert.equal(profiles.codexContextWindow(codexPid, 'gpt-5.4-mini'), '131072')
+  assert.equal(profiles.codexContextWindow(codexPid, 'unknown'), undefined)
+  assert.equal(profiles.codexContextWindow('', 'gpt-5.4'), undefined)
 
   // Editing codex provider updates config.toml cleanly on next environment()
   await providers.save({
@@ -173,6 +177,7 @@ test('AgentProfiles resolves provider:<id>:<agentId> with isolated homes, multi-
     updatedAt: now + 1,
   })
   const codexEnv2 = await profiles.environment(codexPid, true)
+  assert.equal(profiles.codexContextWindow(codexPid, 'gpt-5.4-mini'), undefined)
   const toml2 = await readFile(join(codexEnv2.CODEX_HOME!, 'config.toml'), 'utf8')
   assert.match(toml2, /base_url = "https:\/\/relay2\.example\.com\/v1"/)
   assert.match(toml2, /model = "gpt-5\.4-mini"/)

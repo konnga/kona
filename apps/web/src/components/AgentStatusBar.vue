@@ -5,8 +5,9 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { Blocks, Check, File, FolderOpen, GitBranch, GitCompare, Globe, Image as ImageIcon, PictureInPicture2, PlugZap, Plus, RefreshCw, Settings, Sparkles, Terminal, X } from '@lucide/vue'
 import { BButton, BMeter, BPopover, BScrollArea } from '@buddy-ui/vue'
 import AgentIcon from './AgentIcon.vue'
+import PortManagerPopover from './PortManagerPopover.vue'
 import SortableList from './SortableList.vue'
-import type { AgentId, AgentInfo, Session } from '@kona/shared/protocol'
+import type { AgentId, AgentInfo, Project, Session } from '@kona/shared/protocol'
 import type { RuntimeStatus } from '@kona/shared/runtime'
 import type { FloatingWorkspaceTabSummary } from '../floating-workspace'
 import type { WorkspaceTabKind } from '../workspace-tabs'
@@ -17,8 +18,8 @@ import { moveNavigationItem } from '../session-navigation'
 import { workbenchPreferences } from '../workbench-preferences'
 import { platformSettingsState } from '../platform-governance'
 
-const props = defineProps<{ activeView: string; settingsOpen?: boolean; updateAvailable?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; floatingItems?: readonly FloatingWorkspaceTabSummary[]; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
-const emit = defineEmits<{ settings: []; floating: []; selectFloating: [id: string]; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]] }>()
+const props = defineProps<{ activeView: string; settingsOpen?: boolean; updateAvailable?: boolean; dirtyCount?: number; floatingOpen?: boolean; floatingCount?: number; floatingTitle?: string; floatingItems?: readonly FloatingWorkspaceTabSummary[]; terminalOpen?: boolean; terminalCount?: number; agents: AgentInfo[]; ordered: boolean; activeAgentId?: AgentId | undefined; session: Session | null; projects?: readonly Project[]; activeProject?: Project | null; available: boolean; sessions: Session[]; runtime: RuntimeStatus }>()
+const emit = defineEmits<{ settings: []; floating: []; selectFloating: [id: string]; git: []; terminal: []; capabilities: []; reorderAgents: [ids: readonly AgentId[]]; openPortBrowser: [url: string]; focusTerminalId: [terminalId: string]; launchWorktree: [payload: { workspaceId: string; cwd: string; command: string; reusableTerminalIds: string[] }] }>()
 const floatingPopoverOpen = ref(false)
 let floatingOpenOnPress = false
 watch(() => props.floatingCount, count => {
@@ -312,6 +313,15 @@ onUnmounted(() => { disposed = true; unsubscribe?.(); if (subscriptionId) void w
         <span class="agent-status-floating-title">{{ floatingTitle || t('悬浮窗') }}</span>
       </ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'history' ? 'page' : undefined" label="Git" :hint="t('提交历史')" @click="emit('git')"><GitBranch aria-hidden="true" /><span>Git</span></ActionButton>
+      <PortManagerPopover
+        :projects="projects ?? []"
+        :active-project="activeProject ?? null"
+        :active-session="session"
+        :available="available"
+        @open-browser="emit('openPortBrowser', $event)"
+        @focus-terminal="emit('focusTerminalId', $event)"
+        @launch-in-terminal="emit('launchWorktree', $event)"
+      />
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-pressed="terminalOpen || undefined" :label="t('终端')" :hint="terminalOpen ? t('隐藏终端') : t('打开终端')" shortcut="toggleTerminal" @click="emit('terminal')"><Terminal aria-hidden="true" /><span>{{ t('终端') }}</span><span v-if="terminalCount" class="agent-status-count">{{ terminalCount }}</span></ActionButton>
       <ActionButton variant="ghost" size="sm" class="agent-status-action" :aria-current="activeView === 'skills' || activeView === 'mcp' ? 'page' : undefined" label="Skills & MCP" :hint="t('管理 Skills、MCP 与 AI 指令')" @click="emit('capabilities')"><Blocks aria-hidden="true" /><span>Skills &amp; MCP</span></ActionButton>
     </div>

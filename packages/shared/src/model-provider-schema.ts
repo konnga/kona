@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { t } from './i18n'
 import {
+  PROVIDER_CONTEXT_MIN,
+  PROVIDER_CONTEXT_MAX,
   compatibleAgentsForProtocol,
   isAllowedCustomEnvKey,
   validateProviderBaseUrl,
@@ -18,7 +20,7 @@ export const modelProviderModelSchema = z.object({
   name: z.string().trim().max(200).optional(),
   enabled: z.boolean().default(true),
   reasoning: z.boolean().optional(),
-  contextWindow: z.number().int().min(1024).max(10_000_000).optional(),
+  contextWindow: z.number().int().min(PROVIDER_CONTEXT_MIN).max(PROVIDER_CONTEXT_MAX).optional(),
   maxTokens: z.number().int().min(64).max(2_000_000).optional(),
 }).strict()
 

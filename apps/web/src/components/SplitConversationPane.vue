@@ -2,7 +2,7 @@
 import { t, liveI18n } from '../i18n'
 import ActionButton from './ActionButton.vue'
 import AgentIcon from './AgentIcon.vue'
-import ComposerAgentPicker from './ComposerAgentPicker.vue'
+import ModelPicker from './ModelPicker.vue'
 import ComposerActionHints from './ComposerActionHints.vue'
 import ComposerAttachments from './ComposerAttachments.vue'
 import ConversationItem from './ConversationItem.vue'
@@ -18,6 +18,7 @@ import { openBrowserKey } from '../browser-context'
 import { AgentComposer, BButton, BScrollArea, BSelectButton, BSpinner } from '@buddy-ui/vue'
 import { Columns2, Folder, Globe, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import type { AgentId, AgentInfo, Attachment, ChatItem, PermissionAnswer, SessionDetail, SessionState, Snapshot } from '@kona/shared/protocol'
+import { SESSION_MODEL_AGENTS, type CodexModelSelection } from '@kona/shared/agent-models'
 import type { RuntimeStatus } from '@kona/shared/runtime'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 import { SCRATCH_PROJECT_ID, isScratchProject } from '@kona/shared/workspace'
@@ -49,6 +50,8 @@ const emit = defineEmits<{
   split: []
   toggleZoom: []
   openWorkspace: [view?: string]
+  openProviders: []
+  openSetup: [agentId: AgentId]
   openFile: [path: string, line?: number]
   openChanges: [path?: string]
   sessionCreated: [sessionId: string]
@@ -79,6 +82,12 @@ const localProjectOptions = computed(() => [
   ...props.snapshot.projects.map(project => ({ value: project.id, label: project.name })),
 ])
 const localAgentId = ref<AgentId>(props.selectableAgents[0]?.id ?? 'claude')
+const localModelSelection = ref<CodexModelSelection | null>(null)
+function selectLocalAgentModel(nextAgentId: AgentId, nextSelection: CodexModelSelection | null) {
+  localAgentId.value = nextAgentId
+  localModelSelection.value = nextSelection
+}
+watch(localProjectId, () => { localModelSelection.value = null })
 const loading = ref(false)
 const sending = ref(false)
 const attaching = ref(false)
@@ -380,6 +389,7 @@ async function send(text: string): Promise<void> {
   const files = [...attachments.value]
   try {
     let id = props.sessionId
+    const selectedModel = localModelSelection.value
     if (!id) {
       const targetProjectId = localProjectId.value || SCRATCH_PROJECT_ID
       const scratch = isScratchProject(targetProjectId)
@@ -387,13 +397,18 @@ async function send(text: string): Promise<void> {
         projectId: targetProjectId,
         agentId: localAgentId.value,
         historyMode: !scratch && nativeHistoryAvailable.value ? 'native' : 'local',
+        ...(selectedModel?.model ? { model: selectedModel.model } : {}),
       })
       id = created.id
+      localModelSelection.value = null
       detail.value = { session: created, items: [] }
       emit('sessionCreated', id)
     }
+    const sessionModelSelection = selectedModel && SESSION_MODEL_AGENTS.includes(localAgentId.value)
+      ? { ...selectedModel }
+      : undefined
     const mode = getSessionExecutionMode(id, detail.value?.session.executionMode)
-    await window.desktop.send(id, message, files.map(file => file.id), undefined, undefined, mode)
+    await window.desktop.send(id, message, files.map(file => file.id), undefined, sessionModelSelection, mode)
     native.runAccepted(id)
     if (draft.value.trim() === message) draft.value = ''
     attachments.value = []
@@ -691,7 +706,22 @@ defineExpose({
             </template>
             <template #tools>
               <template v-if="!session">
-                <ComposerAgentPicker v-model="localAgentId" :agents="selectableAgents" :disabled="sending" />
+                <ModelPicker
+                  v-model="localModelSelection"
+                  :agent-id="localAgentId"
+                  :agent-name="activeAgent?.name"
+                  :agents="selectableAgents"
+                  :project-id="localProjectId || SCRATCH_PROJECT_ID"
+                  :selected-profile-id="activeAgent?.selectedProfile?.id"
+                  :selected-profile-name="activeAgent?.selectedProfile?.name"
+                  :disabled="sending || !selectableAgents.length"
+                  :catalog-disabled="!connected || runtime.state !== 'connected' || sending || running || externalRunning || !!nativeTurnControl"
+                  align="start"
+                  @select-agent-model="selectLocalAgentModel"
+                  @profile-changed="emit('changed')"
+                  @open-providers="emit('openProviders')"
+                  @open-setup="emit('openSetup', $event)"
+                />
                 <span v-if="snapshot.projects.length" class="composer-project-control">
                   <button
                     v-if="localProjectId"

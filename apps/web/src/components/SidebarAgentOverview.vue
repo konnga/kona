@@ -481,8 +481,8 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
   max-height: 44%;
   display: flex;
   flex-direction: column;
-  margin: 6px -12px 0;
-  padding: 6px 12px 2px;
+  margin: 6px -8px 0;
+  padding: 6px 8px 2px;
   border-top: 1px solid var(--au-line);
 }
 
@@ -497,21 +497,33 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
   align-items: center;
   gap: 4px;
   flex: none;
-  min-height: 36px;
-  padding: 5px 5px 5px 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 4px 0 0;
   border-radius: calc(var(--au-radius) - 4px);
-  transition: background-color 120ms ease;
+  position: relative;
+  isolation: isolate;
 }
-
-.agent-dock-header:hover {
+.agent-dock-header::before {
+  content: '';
+  position: absolute;
+  inset-block: 1px;
+  inset-inline: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: transparent;
+  transition: background-color 120ms ease;
+  pointer-events: none;
+}
+.agent-dock-header:hover::before {
   background: var(--au-item-hover);
 }
 
 .agent-dock-disclosure.au-button {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
-  min-height: 26px;
+  height: 32px;
+  min-height: 32px;
   justify-content: flex-start;
   gap: 5px;
   padding-inline: 6px;
@@ -578,17 +590,17 @@ function activate(entry: SidebarAgentEntry, event?: MouseEvent) {
 }
 
 .agent-dock-actions :deep(.au-button) {
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   color: var(--au-text-secondary);
 }
 
 .agent-dock-actions :deep(.au-button .lucide) {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .agent-dock-actions :deep(.au-button[aria-expanded='true']) {

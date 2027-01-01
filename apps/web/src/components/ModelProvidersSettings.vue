@@ -19,6 +19,8 @@ import {
   MODEL_PROVIDER_PRESETS,
   MODEL_PROVIDER_PROTOCOLS,
   MODEL_PROVIDER_PROTOCOL_META,
+  PROVIDER_CONTEXT_MAX,
+  PROVIDER_CONTEXT_MIN,
   compatibleAgentsForProtocol,
   isLocalProviderEndpoint,
   parseProviderProfileId,
@@ -32,6 +34,7 @@ import {
   type CcSwitchImportPreview,
   type ClaudeModelMapping,
   type ModelProvider,
+  type ModelProviderModel,
   type ModelProviderPreset,
   type ModelProviderProbeInput,
   type ModelProviderProtocol,
@@ -40,6 +43,7 @@ import type { AgentId, AgentInfo } from '@kona/shared/protocol'
 import { modelBrand, modelVendor, providerBrand, type ModelVendorInfo } from '../brand-identity'
 import AgentIcon from './AgentIcon.vue'
 import BrandIcon from './BrandIcon.vue'
+import TopologyBranches from './TopologyBranches.vue'
 import { useAppMessage } from '../message'
 
 const AGENT_NAMES: Readonly<Partial<Record<AgentId, string>>> = {
@@ -53,6 +57,22 @@ const AGENT_NAMES: Readonly<Partial<Record<AgentId, string>>> = {
 }
 
 let nextDraftId = 0
+
+function modelDraft(model: ModelProviderModel) {
+  return { ...model, contextWindow: String(model.contextWindow ?? '') }
+}
+
+function invalidContext(value: string) {
+  return value !== '' && (!/^[0-9]+$/.test(value) || Number(value) < PROVIDER_CONTEXT_MIN || Number(value) > PROVIDER_CONTEXT_MAX)
+}
+
+function contextLabel(value: string) {
+  if (!value || invalidContext(value)) return t('上下文')
+  const tokens = Number(value)
+  if (tokens % 1_000_000 === 0) return tokens / 1_000_000 + 'M'
+  if (tokens % 1000 === 0) return tokens / 1000 + 'K'
+  return String(tokens)
+}
 
 function providerForm(provider?: ModelProvider, draftId = provider ? 0 : ++nextDraftId) {
   return {
@@ -69,7 +89,7 @@ function providerForm(provider?: ModelProvider, draftId = provider ? 0 : ++nextD
     enabled: provider?.enabled ?? true,
     targetAgents: provider ? [...provider.targetAgents] : defaultTargetsForProtocol('anthropic-messages'),
     defaultModel: provider?.defaultModel ?? '',
-    models: provider?.models.map(m => ({ ...m })) ?? [],
+    models: provider?.models.map(modelDraft) ?? [],
     mappingHaiku: provider?.modelMapping?.haiku ?? '',
     mappingSonnet: provider?.modelMapping?.sonnet ?? '',
     mappingOpus: provider?.modelMapping?.opus ?? '',
@@ -150,6 +170,21 @@ const selectedTargetAgents = computed(() =>
   form.value.targetAgents.filter(agentId => compatibleAgents.value.includes(agentId)),
 )
 const enabledModels = computed(() => form.value.models.filter(m => m.enabled))
+const contextEditor = ref('')
+const contextPresets = ['', '128000', '200000', '256000', '1000000']
+const unsupportedContextAgents = computed(() => selectedTargetAgents.value.filter(id => id === 'claude' || id === 'zcode').map(agentName))
+const contextRange = `${PROVIDER_CONTEXT_MIN} – ${PROVIDER_CONTEXT_MAX} tokens`
+
+async function toggleContext(id: string, event: MouseEvent) {
+  const row = (event.currentTarget as HTMLElement).closest('.provider-model-item')
+  contextEditor.value = contextEditor.value === id ? '' : id
+  if (!contextEditor.value) return
+  await nextTick()
+  const input = row?.querySelector<HTMLInputElement>('.provider-context-editor input')
+  input?.focus({ preventScroll: true })
+  input?.select()
+  row?.scrollIntoView({ block: 'nearest' })
+}
 
 const missingRequiredFields = computed(() => {
   const missing: string[] = []
@@ -159,6 +194,7 @@ const missingRequiredFields = computed(() => {
   if (!isLocalForm.value && !hasEffectiveKey.value) missing.push('API Key')
   if (!selectedTargetAgents.value.length) missing.push(t('至少一个适用 Agent'))
   if (!enabledModels.value.length) missing.push(t('至少一个启用模型'))
+  if (form.value.models.some(m => invalidContext(m.contextWindow))) missing.push(t('上下文窗口'))
   if (websiteUrlError.value) missing.push(t('有效的官网链接'))
   if (envRowsError.value) missing.push(t('合法的环境变量'))
   return missing
@@ -216,7 +252,9 @@ const configPreview = computed(() => {
   )
 
   if (form.value.protocol === 'openai-responses') {
+    const windowSize = enabledModels.value.find(model => model.id === defaultModel)?.contextWindow
     const lines = [
+      ...(windowSize && !invalidContext(windowSize) ? ['# codex -c model_context_window=' + Number(windowSize) + ' app-server'] : []),
       t('# Codex config.toml（独立隔离目录）'),
       `model = ${JSON.stringify(defaultModel)}`,
       'model_provider = "kona"',
@@ -234,11 +272,11 @@ const configPreview = computed(() => {
 
   if (form.value.protocol === 'openai-completions') {
     const enabledModels = form.value.models.filter(m => m.enabled)
-    const list = (enabledModels.length ? enabledModels : [{ id: defaultModel, name: defaultModel, enabled: true }]).map(m => ({
+    const list = (enabledModels.length ? enabledModels : [modelDraft({ id: defaultModel, name: defaultModel, enabled: true })]).map(m => ({
       id: m.id,
       name: m.name || m.id,
       reasoning: Boolean(m.reasoning),
-      contextWindow: m.contextWindow ?? 128000,
+      contextWindow: m.contextWindow && !invalidContext(m.contextWindow) ? Number(m.contextWindow) : 128000,
       maxTokens: m.maxTokens ?? 16384,
     }))
     const payload = {
@@ -335,6 +373,7 @@ async function hydrateProviderKey(target: ProviderForm) {
 }
 
 function showForm(next: ProviderForm) {
+  contextEditor.value = ''
   pendingSwitch.value = null
   confirmRemoveOpen.value = false
   apiKeyRevealed.value = false
@@ -426,7 +465,8 @@ function applyPreset(preset?: ModelProviderPreset) {
     ? [...preset.defaultTargetAgents]
     : defaultTargetsForProtocol(preset.protocol)
   form.value.defaultModel = preset.defaultModel
-  form.value.models = preset.models.map(m => ({ ...m, enabled: true }))
+  contextEditor.value = ''
+  form.value.models = preset.models.map(m => modelDraft({ ...m, enabled: true }))
   form.value.mappingHaiku = preset.modelMapping?.haiku ?? ''
   form.value.mappingSonnet = preset.modelMapping?.sonnet ?? ''
   form.value.mappingOpus = preset.modelMapping?.opus ?? ''
@@ -525,91 +565,10 @@ const sourceHostLabel = computed(() => {
   return protocolMeta(form.value.protocol).shortLabel
 })
 
-interface RouteLine {
-  agentId: AgentId
-  d: string
-  lit: boolean
-  active: boolean
+function routeState(agentId: AgentId) {
+  if (!form.value.enabled || !form.value.targetAgents.includes(agentId)) return 'off'
+  return editingId.value && isAgentUsingProvider(agentId, editingId.value) ? 'active' : 'selected'
 }
-
-const routeCanvasRef = ref<HTMLElement | null>(null)
-const sourcePortRef = ref<HTMLElement | null>(null)
-const targetPortEls = new Map<AgentId, HTMLElement>()
-const routeLines = ref<RouteLine[]>([])
-let routeResizeObserver: ResizeObserver | null = null
-
-function setTargetPortRef(agentId: AgentId, el: unknown) {
-  if (el instanceof HTMLElement) targetPortEls.set(agentId, el)
-  else targetPortEls.delete(agentId)
-}
-
-function updateRouteLines() {
-  const canvas = routeCanvasRef.value
-  const sourcePort = sourcePortRef.value
-  if (!canvas || !sourcePort) {
-    routeLines.value = []
-    return
-  }
-  const cRect = canvas.getBoundingClientRect()
-  if (cRect.width <= 0 || cRect.height <= 0) return
-  const sRect = sourcePort.getBoundingClientRect()
-  const x1 = sRect.left + sRect.width / 2 - cRect.left
-  const y1 = sRect.top + sRect.height / 2 - cRect.top
-
-  const next: RouteLine[] = []
-  for (const agentId of compatibleAgents.value) {
-    const port = targetPortEls.get(agentId)
-    if (!port) continue
-    const tRect = port.getBoundingClientRect()
-    const x2 = tRect.left + tRect.width / 2 - cRect.left
-    const y2 = tRect.top + tRect.height / 2 - cRect.top
-    if (x2 <= x1 + 8) continue
-    const dx = x2 - x1
-    const cx1 = x1 + dx * 0.52
-    const cx2 = x2 - dx * 0.48
-    const lit = form.value.targetAgents.includes(agentId)
-    const active = Boolean(lit && editingId.value && isAgentUsingProvider(agentId, editingId.value))
-    next.push({
-      agentId,
-      d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-      lit,
-      active,
-    })
-  }
-  routeLines.value = next
-}
-
-function scheduleRouteLines() {
-  void nextTick(updateRouteLines)
-}
-
-watch(
-  [
-    compatibleAgents,
-    () => form.value.targetAgents,
-    () => form.value.name,
-    () => form.value.baseUrl,
-    () => form.value.enabled,
-    editingId,
-    () => props.agents,
-  ],
-  scheduleRouteLines,
-  { deep: true },
-)
-
-watch(routeCanvasRef, (canvas) => {
-  routeResizeObserver?.disconnect()
-  routeResizeObserver = null
-  if (!canvas || typeof ResizeObserver === 'undefined') return
-  routeResizeObserver = new ResizeObserver(() => updateRouteLines())
-  routeResizeObserver.observe(canvas)
-  scheduleRouteLines()
-})
-
-onBeforeUnmount(() => {
-  routeResizeObserver?.disconnect()
-  routeResizeObserver = null
-})
 
 function addManualModel() {
   const id = form.value.newModelId.trim()
@@ -621,6 +580,7 @@ function addManualModel() {
   formError.value = ''
   form.value.models.push({
     id,
+    contextWindow: '',
     name: form.value.newModelName.trim() || id,
     enabled: true,
   })
@@ -630,6 +590,7 @@ function addManualModel() {
 }
 
 function removeFormModel(id: string) {
+  if (contextEditor.value === id) contextEditor.value = ''
   form.value.models = form.value.models.filter(m => m.id !== id)
   if (form.value.defaultModel === id) {
     form.value.defaultModel = form.value.models.find(m => m.enabled)?.id ?? ''
@@ -732,7 +693,7 @@ async function save() {
       name: m.name || m.id,
       enabled: m.enabled,
       ...(m.reasoning !== undefined ? { reasoning: m.reasoning } : {}),
-      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+      ...(m.contextWindow ? { contextWindow: Number(m.contextWindow) } : {}),
       ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
     }))
     const defaultModel = models.find(m => m.id === form.value.defaultModel.trim() && m.enabled)?.id
@@ -880,7 +841,7 @@ async function fetchModelsForCurrent() {
     let added = 0
     for (const item of models) {
       if (existing.has(item.id)) continue
-      form.value.models.push({ id: item.id, name: item.name || item.id, enabled: form.value.models.length < 12 })
+      form.value.models.push({ id: item.id, name: item.name || item.id, enabled: form.value.models.length < 12, contextWindow: '' })
       existing.add(item.id)
       added++
     }
@@ -1349,37 +1310,12 @@ onMounted(() => { if (props.available) void load() })
       </div>
 
       <!-- 2. Target Agents interactive routing diagram -->
-      <section class="provider-section">
+      <section class="provider-section provider-route-section">
         <div class="provider-section-head">
           <h3>{{ t('应用于哪些 Agent') }}</h3>
           <span class="provider-section-meta">{{ protocolMeta(form.protocol).label }}</span>
         </div>
-        <div
-          ref="routeCanvasRef"
-          class="provider-routing"
-          :data-has-lit="selectedTargetAgents.length > 0 || undefined"
-        >
-          <svg
-            v-if="routeLines.length"
-            class="provider-route-svg"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <g v-for="line in routeLines" :key="line.agentId">
-              <path
-                v-if="line.active"
-                class="provider-route-glow"
-                :d="line.d"
-              />
-              <path
-                class="provider-route-path"
-                :data-lit="line.lit || undefined"
-                :data-active="line.active || undefined"
-                :d="line.d"
-              />
-            </g>
-          </svg>
-
+        <div class="provider-routing" :data-disabled="!form.enabled || undefined">
           <div
             class="provider-route-source"
             :data-lit="(selectedTargetAgents.length > 0 && form.enabled) || undefined"
@@ -1391,77 +1327,65 @@ onMounted(() => { if (props.available) void load() })
             </div>
             <span class="provider-route-source-sub">{{ sourceHostLabel }}</span>
             <span
-              ref="sourcePortRef"
               class="provider-route-port provider-route-port-out"
               :data-lit="(selectedTargetAgents.length > 0 && form.enabled) || undefined"
               aria-hidden="true"
             />
           </div>
 
-          <div class="provider-route-spacer" aria-hidden="true" />
-
-          <div class="provider-route-targets" role="group" :aria-label="t('选择适用 Agent')">
+          <TopologyBranches
+            v-slot="{ item: agentId, state }"
+            class="provider-route-targets"
+            role="group"
+            :aria-label="t('选择适用 Agent')"
+            :items="compatibleAgents"
+            :item-key="agentId => agentId"
+            :state="routeState"
+          >
             <div
-              v-for="agentId in compatibleAgents"
-              :key="agentId"
               class="provider-route-target"
-              role="switch"
-              tabindex="0"
-              :aria-checked="form.targetAgents.includes(agentId)"
-              :aria-label="t('允许 {0} 使用此供应商', { 0: agentName(agentId) })"
               :data-lit="form.targetAgents.includes(agentId) || undefined"
-              :data-active="(form.targetAgents.includes(agentId) && editingId && isAgentUsingProvider(agentId, editingId)) || undefined"
-              @click="toggleTargetAgent(agentId, !form.targetAgents.includes(agentId))"
-              @keydown.enter.prevent="toggleTargetAgent(agentId, !form.targetAgents.includes(agentId))"
-              @keydown.space.prevent="toggleTargetAgent(agentId, !form.targetAgents.includes(agentId))"
+              :data-active="state === 'active' || undefined"
             >
-              <span
-                :ref="el => setTargetPortRef(agentId, el)"
-                class="provider-route-port provider-route-port-in"
-                :data-lit="form.targetAgents.includes(agentId) || undefined"
-                :data-active="(form.targetAgents.includes(agentId) && editingId && isAgentUsingProvider(agentId, editingId)) || undefined"
-                aria-hidden="true"
-              />
-              <div class="provider-route-agent">
+              <span class="provider-route-port provider-route-port-in" aria-hidden="true" />
+              <BButton
+                class="provider-route-agent"
+                variant="ghost"
+                role="switch"
+                :aria-checked="form.targetAgents.includes(agentId)"
+                :aria-label="t('允许 {0} 使用此供应商', { 0: agentName(agentId) })"
+                :disabled="saving"
+                @click="toggleTargetAgent(agentId, !form.targetAgents.includes(agentId))"
+              >
                 <AgentIcon :agent="agentId" />
-                <div class="provider-agent-copy">
-                  <div class="provider-agent-title">
+                <span class="provider-agent-copy">
+                  <span class="provider-agent-title">
                     <strong>{{ agentName(agentId) }}</strong>
                     <span v-if="agentInfo(agentId) && !agentInfo(agentId)!.installed" class="provider-badge">{{ t('未安装') }}</span>
-                  </div>
+                  </span>
                   <span v-if="otherSelectedProviderName(agentId)" class="provider-agent-sub">
                     {{ t('当前：') }}{{ otherSelectedProviderName(agentId) }}
                   </span>
-                </div>
-              </div>
-              <div class="provider-route-actions" @click.stop @keydown.stop>
-                <template v-if="mode === 'edit' && editingId && canApplyDirectly(agentId)">
-                  <button
-                    v-if="isAgentUsingProvider(agentId, editingId)"
-                    type="button"
-                    class="provider-route-default-pill"
-                    data-active
-                    :disabled="switchingAgent === agentId"
-                    :aria-description="t('点击切回本机配置')"
-                    @click="applyToAgent(agentId, false)"
-                  >
-                    <Check aria-hidden="true" />
-                    {{ t('当前使用') }}
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    class="provider-route-default-pill"
-                    :disabled="switchingAgent === agentId"
-                    @click="applyToAgent(agentId, true)"
-                  >
-                    {{ t('设为当前') }}
-                  </button>
+                </span>
+              </BButton>
+              <BButton
+                v-if="form.enabled && canApplyDirectly(agentId)"
+                class="provider-route-default-pill"
+                size="sm"
+                :variant="state === 'active' ? 'primary' : 'ghost'"
+                :disabled="switchingLocked"
+                :loading="switchingAgent === agentId"
+                :aria-description="state === 'active' ? t('点击切回本机配置') : undefined"
+                @click="applyToAgent(agentId, state !== 'active')"
+              >
+                <template v-if="state === 'active'">
+                  <Check aria-hidden="true" />{{ t('当前使用') }}
                 </template>
-                <span v-else-if="needsSaveToApply(agentId)" class="provider-agent-sub">{{ t('保存后可设为当前') }}</span>
-              </div>
+                <template v-else>{{ t('设为当前') }}</template>
+              </BButton>
+              <span v-else-if="needsSaveToApply(agentId)" class="provider-agent-sub provider-save-hint">{{ t('保存后可设为当前') }}</span>
             </div>
-          </div>
+          </TopologyBranches>
         </div>
         <p v-if="!selectedTargetAgents.length" role="alert" class="inspection-error">{{ t('请至少选择一个适用 Agent。') }}</p>
       </section>
@@ -1534,6 +1458,18 @@ onMounted(() => { if (props.available) void load() })
                     </div>
                   </div>
                   <div class="provider-model-item-actions">
+                    <BButton
+                      size="sm"
+                      variant="ghost"
+                      class="provider-pill-toggle provider-context-toggle"
+                      :disabled="saving"
+                      :data-active="!!item.contextWindow || contextEditor === item.id || undefined"
+                      :aria-label="t('上下文窗口') + ' · ' + item.name"
+                      :aria-expanded="contextEditor === item.id || invalidContext(item.contextWindow)"
+                      @click="toggleContext(item.id, $event)"
+                    >
+                      <SlidersHorizontal aria-hidden="true" />{{ contextLabel(item.contextWindow) }}
+                    </BButton>
                     <button
                       type="button"
                       class="provider-pill-toggle"
@@ -1563,6 +1499,31 @@ onMounted(() => { if (props.available) void load() })
                     >
                       <X aria-hidden="true" />
                     </BButton>
+                  </div>
+                  <div v-if="contextEditor === item.id || invalidContext(item.contextWindow)" class="provider-context-editor">
+                    <BTextField
+                      v-model="item.contextWindow"
+                      inputmode="numeric"
+                      :label="t('上下文窗口') + ' (tokens)'"
+                      :placeholder="t('默认')"
+                      :disabled="saving"
+                      :error="invalidContext(item.contextWindow) ? t('请输入有效整数。') + ' ' + contextRange : ''"
+                      @keydown.enter.prevent="!invalidContext(item.contextWindow) && (contextEditor = '')"
+                    />
+                    <div class="provider-context-presets">
+                      <BButton
+                        v-for="value in contextPresets"
+                        :key="value"
+                        variant="ghost"
+                        size="sm"
+                        :aria-pressed="item.contextWindow === value"
+                        :disabled="saving"
+                        @click="item.contextWindow = value"
+                      >{{ value ? contextLabel(value) : t('默认') }}</BButton>
+                    </div>
+                    <span v-for="agent in unsupportedContextAgents" :key="agent" class="provider-agent-sub">
+                      {{ agent }} · {{ t('此 Agent 暂不支持上下文窗口设置。') }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1911,241 +1872,125 @@ onMounted(() => { if (props.available) void load() })
 .provider-section-meta { font-size: 12px; color: var(--au-text-secondary); }
 
 /* Target Agents interactive routing diagram */
+.provider-route-section { container-type: inline-size; }
 .provider-routing {
-  position: relative;
+  --link-width: clamp(66px, 15cqi, 144px);
+  --active-link: var(--au-accent);
   display: grid;
-  grid-template-columns: minmax(148px, 196px) 58px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
   align-items: center;
-  padding: 16px;
+  padding: 14px 18px;
   border: 1px solid var(--au-line);
   border-radius: var(--au-radius-card, 12px);
   background-color: var(--au-surface);
-  background-image: radial-gradient(color-mix(in srgb, var(--au-text) 9%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(color-mix(in srgb, var(--au-text) 8%, transparent) 1px, transparent 1px);
   background-size: 14px 14px;
-  overflow: hidden;
 }
-.provider-route-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: visible;
-}
-.provider-route-glow {
-  fill: none;
-  stroke: var(--au-accent);
-  stroke-width: 6;
-  stroke-linecap: round;
-  opacity: 0.14;
-}
-.provider-route-path {
-  fill: none;
-  stroke: var(--au-line);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  transition: stroke 180ms ease, stroke-width 180ms ease, opacity 180ms ease;
-}
-.provider-route-path[data-lit] {
-  stroke: color-mix(in srgb, var(--au-accent) 68%, var(--au-line));
-  stroke-width: 1.75;
-}
-.provider-route-path[data-active] {
-  stroke: var(--au-accent);
-  stroke-width: 2;
-  stroke-dasharray: 5 5;
-  animation: provider-route-flow 0.9s linear infinite;
-}
-@keyframes provider-route-flow {
-  to { stroke-dashoffset: -20; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .provider-route-path[data-active] { animation: none; }
-}
-
-.provider-route-source {
+.provider-route-source, .provider-route-target {
   position: relative;
-  z-index: 1;
+  min-width: 0;
+  border: 1px solid var(--au-line);
+  border-radius: 11px;
+  background: var(--au-surface);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.provider-route-source {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--au-line);
-  border-radius: 12px;
-  background: var(--au-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--au-text) 5%, transparent);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  gap: 6px;
+  padding: 14px;
 }
-.provider-route-source[data-lit] {
-  border-color: color-mix(in srgb, var(--au-accent) 44%, var(--au-line));
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--au-accent) 9%, transparent);
+.provider-route-source[data-lit], .provider-routing:not([data-disabled]) .provider-route-target[data-lit] {
+  border-color: var(--au-accent-border);
+  background: color-mix(in srgb, var(--au-accent) 4%, var(--au-surface));
 }
 .provider-route-source-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
-  --au-icon-size: 16px;
-}
-.provider-route-source-head strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--au-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.provider-route-source-icon { width: 15px; height: 15px; flex: none; color: var(--au-text-secondary); }
-.provider-route-source-sub {
-  font: 11.5px/1.3 var(--au-font-mono);
-  color: var(--au-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.provider-route-port {
-  position: relative;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  box-sizing: border-box;
-  border: 1.5px solid var(--au-line);
-  background: var(--au-surface);
-  flex: none;
-  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
-}
-.provider-route-port-out {
-  position: absolute;
-  inset-inline-end: -5px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.provider-route-port[data-lit] {
-  border-color: var(--au-accent);
-  background: var(--au-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--au-accent) 18%, transparent);
-}
-.provider-route-port[data-active] {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--au-accent) 26%, transparent);
-}
-
-.provider-route-targets {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  min-width: 0;
-}
-.provider-route-target {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 50px;
-  padding: 9px 12px 9px 14px;
-  border: 1px solid var(--au-line);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--au-bg) 68%, var(--au-surface));
-  cursor: pointer;
-  user-select: none;
-  opacity: 0.72;
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
-}
-.provider-route-target:hover:not([aria-disabled]) {
-  opacity: 1;
-  border-color: var(--au-control-hover-border, var(--au-line));
-}
-.provider-route-target:focus-visible {
-  outline: 3px solid var(--au-focus);
-  outline-offset: 2px;
-}
-.provider-route-target[aria-disabled] { cursor: default; pointer-events: none; }
-.provider-route-target[data-lit] {
-  opacity: 1;
-  background: color-mix(in srgb, var(--au-accent) 5%, var(--au-surface));
-  border-color: color-mix(in srgb, var(--au-accent) 46%, var(--au-line));
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--au-accent) 9%, transparent);
-}
-.provider-route-target[data-active] {
-  background: color-mix(in srgb, var(--au-accent) 9%, var(--au-surface));
-  border-color: var(--au-accent);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--au-accent) 14%, transparent);
-}
-.provider-route-port-in {
-  margin-inline-start: -19px;
-  margin-inline-end: 2px;
-}
-.provider-route-agent {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 1;
+  gap: 8px;
   min-width: 0;
   --au-icon-size: 19px;
 }
-.provider-agent-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.provider-agent-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.provider-agent-title strong { font-size: 13.5px; font-weight: 550; color: var(--au-text); }
-.provider-agent-sub { font-size: 11.5px; color: var(--au-text-secondary); }
-.provider-route-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-.provider-route-default-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--au-line);
-  border-radius: 999px;
-  background: var(--au-surface);
+.provider-route-source-head strong, .provider-agent-title strong { font-size: 14px; color: var(--au-text); overflow-wrap: anywhere; }
+.provider-route-source-icon { color: var(--au-accent); }
+.provider-route-source-sub {
+  font: 12px/1.4 var(--au-font-mono);
   color: var(--au-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  overflow-wrap: anywhere;
 }
-.provider-route-default-pill .lucide { width: 12px; height: 12px; }
-.provider-route-default-pill:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--au-accent) 45%, var(--au-line));
-  color: var(--au-text);
+.provider-route-port {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 2px solid var(--au-choice-border);
+  background: var(--au-surface);
+  pointer-events: none;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
-.provider-route-default-pill[data-active] {
+.provider-route-port-out { right: -6px; }
+.provider-route-port-in { left: -6px; }
+.provider-route-target[data-lit] .provider-route-port { border-color: var(--au-accent); }
+.provider-route-port[data-lit], .provider-route-target[data-active] .provider-route-port {
   border-color: var(--au-accent);
   background: var(--au-accent);
-  color: var(--au-action-foreground, #fff);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--au-accent) 15%, transparent);
 }
-.provider-route-default-pill[data-active]:hover:not(:disabled) {
-  filter: brightness(0.92);
-  color: var(--au-action-foreground, #fff);
+.provider-route-target {
+  display: flex;
+  align-items: center;
+  padding-right: 10px;
+  gap: 6px;
 }
-.provider-route-default-pill:disabled { opacity: 0.55; cursor: not-allowed; }
-.provider-route-default-pill:focus-visible { outline: 3px solid var(--au-focus); outline-offset: 2px; }
-
-@media (max-width: 600px) {
+.provider-routing .provider-route-target[data-lit][data-active] {
+  background: color-mix(in srgb, var(--au-accent) 8%, var(--au-surface));
+  border-color: var(--au-accent);
+}
+.provider-route-agent.au-button {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  height: auto;
+  padding: 8px 4px 8px 15px;
+  justify-content: flex-start;
+  gap: 9px;
+  text-align: left;
+  white-space: normal;
+  color: var(--au-text);
+  --au-icon-size: 20px;
+}
+.provider-agent-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.provider-agent-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.provider-agent-title strong { font-weight: 550; }
+.provider-agent-sub { font-size: 12px; font-weight: 400; color: var(--au-text-secondary); overflow-wrap: anywhere; }
+.provider-save-hint { max-width: 44%; text-align: end; }
+.provider-route-default-pill.au-button { flex: none; border-radius: 999px; font-size: 12px; padding-inline: 10px; height: 32px; min-height: 32px; }
+.provider-route-default-pill .lucide { width: 13px; height: 13px; }
+@container (max-width: 560px) {
   .provider-routing {
+    --stacked: 1;
+    --branch-inset: 8px;
+    --link-width: 32px;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px;
+    padding: 12px 12px 7px;
   }
-  .provider-route-svg,
-  .provider-route-spacer,
-  .provider-route-port-out { display: none; }
-  .provider-route-source {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-  }
-  .provider-route-port-in { margin-inline-start: 0; margin-inline-end: 0; }
+  .provider-route-source { flex-flow: row wrap; align-items: center; justify-content: space-between; padding: 11px 12px; }
+  .provider-route-port-out { left: calc(var(--link-width) / 2 - 6px); top: calc(100% + 1px); }
+}
+@container (max-width: 360px) {
+  .provider-routing { --link-width: 24px; padding-inline: 8px; }
+  .provider-route-agent.au-button { gap: 6px; padding-left: 10px; }
+  .provider-route-target { padding-right: 6px; gap: 3px; }
+  .provider-route-default-pill.au-button { padding-inline: 6px; }
 }
 
 /* Models & Claude slot mapping */
 .provider-model-add { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .provider-models-scroll { max-height: 340px; border: 1px solid var(--au-line); border-radius: var(--au-radius-control, 10px); background: var(--au-bg); }
-.provider-models-list { display: flex; flex-direction: column; }
+.provider-models-list { display: flex; flex-direction: column; container-type: inline-size; }
 .provider-model-group { display: flex; flex-direction: column; }
 .provider-model-group + .provider-model-group { border-top: 1px solid var(--au-line); }
 .provider-model-group-head {
@@ -2171,7 +2016,7 @@ onMounted(() => { if (props.available) void load() })
 .provider-group-toggle:hover:not(:disabled) { background: var(--au-item-hover); color: var(--au-text); }
 .provider-group-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 .provider-model-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; scroll-margin-top: 34px;
   padding: 7px 8px 7px 12px; border-bottom: 1px solid color-mix(in srgb, var(--au-line) 70%, transparent); min-width: 0;
 }
 .provider-model-item:last-child { border-bottom: 0; }
@@ -2196,7 +2041,18 @@ onMounted(() => { if (props.available) void load() })
   font-family: var(--au-font-mono); font-size: 11px; color: var(--au-text-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.provider-model-item-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.provider-model-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.provider-context-toggle.au-button { min-height: 26px; font-variant-numeric: tabular-nums; }
+.provider-context-editor { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 6px 4px 6px 0; }
+.provider-context-editor > :first-child { flex: 1 1 160px; min-width: 0; }
+.provider-context-presets { display: flex; flex-wrap: wrap; align-items: center; min-height: 36px; gap: 2px; }
+.provider-context-presets .au-button { padding-inline: 7px; font-size: 12px; }
+.provider-context-presets .au-button[aria-pressed="true"] { background: var(--au-accent-subtle); color: var(--au-accent-text); }
+.provider-context-editor .provider-agent-sub { flex-basis: 100%; }
+@container (max-width: 480px) {
+  .provider-model-main { flex-basis: 100%; }
+  .provider-model-item-actions { margin-left: auto; }
+}
 .provider-pill-toggle {
   display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 7px;
   border: 1px solid var(--au-line); border-radius: 6px; background: var(--au-surface);
@@ -2345,7 +2201,5 @@ onMounted(() => { if (props.available) void load() })
   .provider-model-add,
   .provider-mapping-grid,
   .provider-env-row { grid-template-columns: minmax(0, 1fr); }
-  .provider-agent-row { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .provider-agent-controls { width: 100%; justify-content: flex-end; }
 }
 </style>

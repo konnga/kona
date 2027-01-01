@@ -9,17 +9,17 @@ import type { Task } from '@kona/shared/tasks'
 import { sessionActive, TASK_LABELS } from '@kona/shared/tasks'
 import type { DelegatePlan, DelegationDetail, TaskResultPlan } from '@kona/shared/delegations'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
-import ModelPicker from './ModelPicker.vue'
+import { useTaskModel } from '../composables/use-task-model'
+import ModelPickerField from './ModelPickerField.vue'
 import AgentSelectButton from './AgentSelectButton.vue'
 import TaskPresetPicker from './TaskPresetPicker.vue'
 import type { PresetSelection, ExecutionDefaults, TaskTemplate } from '@kona/shared/task-presets'
 import TaskQueuePanel from './TaskQueuePanel.vue'
-import type { AgentModel } from '@kona/shared/agent-models'
 const props = defineProps<{ task: Task; detail: DelegationDetail; snapshot: Snapshot; available: boolean }>()
 const emit = defineEmits<{ changed: []; openSession: [id: string]; execute: [task: Task]; feedback: [value: { sessionId: string; text: string }] }>()
 const presets = ref<PresetSelection>({ role: null, template: null })
-const createOpen = ref(false), returnOpen = ref(false), title = ref(''), goal = ref(''), planText = ref(''), agentId = ref<AgentId>('codex'), model = ref(''), historyMode = ref<HistoryMode>('native'), summary = ref('')
-const plan = ref<DelegatePlan | null>(null), resultPlan = ref<TaskResultPlan | null>(null), busy = ref(false), writing = ref(false), error = ref(''), notice = ref(''), settings = ref(false), modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
+const createOpen = ref(false), returnOpen = ref(false), title = ref(''), goal = ref(''), planText = ref(''), agentId = ref<AgentId>('codex'), historyMode = ref<HistoryMode>('native'), summary = ref('')
+const plan = ref<DelegatePlan | null>(null), resultPlan = ref<TaskResultPlan | null>(null), busy = ref(false), writing = ref(false), error = ref(''), notice = ref(''), settings = ref(false)
 const toast = useAppToast()
 const integrating = reactive<Record<string, boolean>>({})
 const childTokens = reactive<Record<string, number>>({})
@@ -59,6 +59,7 @@ async function integrateChild(childTaskId: string, mode: 'cherry-pick' | 'merge'
 
 watch(() => props.detail.children.map(c => c.task.currentSessionId).join(','), () => { void loadChildMetrics() }, { immediate: true })
 const agents = computed(() => props.snapshot.agents.filter(agent => agent.supported && agent.installed && agent.accountConnected !== false)), agent = computed(() => agents.value.find(agent => agent.id === agentId.value))
+const model = useTaskModel(() => agent.value, () => props.task.projectId)
 const active = computed(() => props.snapshot.sessions.some(session => props.task.sessionIds.includes(session.id) && sessionActive(session.state)))
 const disabled = computed(() => !props.available || busy.value || active.value)
 let generation = 0, planOwner = '', opener: HTMLElement | null = null
@@ -138,7 +139,7 @@ onUnmounted(() => { generation++; void discard() })
         <p v-if="!agent" role="status" class="muted">{{ t('所选 Agent 尚未就绪，请完成配置或选择其他 Agent。') }}</p>
         <BDisclosureGroup v-model:open="settings" :label="t('执行设置')" variant="plain">
           <div class="delegation-form">
-            <ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="agent" :project-id="task.projectId" :disabled="busy" />
+            <ModelPickerField v-model="model" :agent="agent" :project-id="task.projectId" :disabled="busy" />
             <BSelectButton v-if="NATIVE_HISTORY_AGENTS.includes(agentId)" v-model="historyMode" :label="t('子任务历史')" :options="[{ value: 'native', label: t('由 Agent 保存') }, { value: 'local', label: t('同时保留 Kona 运行记录') }]" :disabled="busy" />
           </div>
         </BDisclosureGroup>

@@ -7,12 +7,12 @@ import { BButton, BSelectButton, BSheet, BSwitch, BTextArea, BTextField } from '
 import type { AgentId, HistoryMode, Snapshot } from '@kona/shared/protocol'
 import type { Task } from '@kona/shared/tasks'
 import type { ExecutionDefaults, PresetSelection, TaskTemplate } from '@kona/shared/task-presets'
-import type { AgentModel } from '@kona/shared/agent-models'
 import { agentCanStart, agentSetupStep } from '@kona/shared/agent-setup'
 import { NATIVE_HISTORY_AGENTS } from '@kona/shared/native-history'
 import AgentIcon from './AgentIcon.vue'
 import AgentSetupPanel from './AgentSetupPanel.vue'
-import ModelPicker from './ModelPicker.vue'
+import { useTaskModel } from '../composables/use-task-model'
+import ModelPickerField from './ModelPickerField.vue'
 import TaskPresetPicker from './TaskPresetPicker.vue'
 import { platformSettingsState } from '../platform-governance'
 
@@ -27,9 +27,8 @@ const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ created: [task: Task, execute: boolean]; dismissed: []; changed: [] }>()
 
 const title = ref(''), goal = ref(''), plan = ref(''), projectId = ref('')
-const agentId = ref<AgentId>('codex'), model = ref(''), historyMode = ref<HistoryMode>('native')
+const agentId = ref<AgentId>('codex'), historyMode = ref<HistoryMode>('native')
 const workspace = ref('current'), presets = ref<PresetSelection>({ role: null, template: null })
-const modelCatalog = ref<{ context: string; models: AgentModel[] } | null>(null)
 const busy = ref(false), error = ref(''), createdTitle = ref('')
 const createMore = ref(false), expanded = ref(false), setupOpen = ref(false)
 type Panel = '' | 'plan' | 'presets' | 'settings'
@@ -60,6 +59,7 @@ const workspaceOptions = liveI18n(() => ([
   { value: 'isolated', label: 'worktree' },
 ]))
 const selectedAgent = computed(() => props.snapshot.agents.find(agent => agent.id === agentId.value))
+const model = useTaskModel(() => selectedAgent.value, () => projectId.value)
 const supportsNativeHistory = computed(() => NATIVE_HISTORY_AGENTS.includes(agentId.value))
 const hasCustomSettings = computed(() => Boolean(model.value.trim()) || (supportsNativeHistory.value && historyMode.value !== 'native'))
 const suggestedTitle = computed(() => goal.value.trim().split('\n')[0]?.slice(0, 80) ?? '')
@@ -76,10 +76,9 @@ watch(open, value => {
   const preferredProject = seed?.projectId || props.projectId
   projectId.value = props.snapshot.projects.some(project => project.id === preferredProject) ? preferredProject : props.snapshot.projects[0]?.id ?? ''
   agentId.value = availableAgents.value.find(agentCanStart)?.id ?? availableAgents.value[0]?.id ?? 'codex'
-  model.value = ''; modelCatalog.value = null; historyMode.value = 'native'; workspace.value = 'current'
+  model.value = ''; historyMode.value = 'native'; workspace.value = 'current'
   createMore.value = false; expanded.value = false; panel.value = ''; submitted = false
 })
-watch([agentId, projectId], () => { model.value = ''; modelCatalog.value = null })
 watch(goal, () => { createdTitle.value = '' })
 
 async function applyDefaults(value: ExecutionDefaults) {
@@ -192,7 +191,7 @@ async function create(execute = false) {
         <BTextArea v-if="panel === 'plan'" ref="planInput" v-model="plan" :label="t('计划')" hidden-label :placeholder="t('按步骤说明如何完成')" :rows="5" :max-rows="10" :maxlength="20000" :disabled="busy" />
         <TaskPresetPicker v-else-if="panel === 'presets'" v-model="presets" :snapshot="snapshot" :project-id="projectId" :active="open" :disabled="busy" side="top" @template="applyTemplate" @defaults="applyDefaults" />
         <div v-else class="task-settings-grid" :class="{ 'is-single': !supportsNativeHistory }">
-          <ModelPicker v-model="model" v-model:catalog="modelCatalog" :agent="selectedAgent" :project-id="projectId" :disabled="busy" side="top" />
+          <ModelPickerField v-model="model" :agent="selectedAgent" :project-id="projectId" :disabled="busy" side="top" />
           <div v-if="supportsNativeHistory" class="task-setting-field">
             <div class="task-setting-field-head">
               <span class="task-setting-field-label">{{ t('历史保存') }}</span>
